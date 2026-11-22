@@ -54,6 +54,9 @@ export function SideScroll({
       <ScrollView
         ref={scroll}
         testID={testID}
+        // A horizontal ScrollView defaults to flexGrow 1. Measured on the simulator: a code
+        // reply inside a hugging bubble grew to 1095 points for 178 of words, and 178 with this.
+        style={styles.scroller}
         horizontal
         showsHorizontalScrollIndicator={indicator}
         contentContainerStyle={contentContainerStyle}
@@ -93,6 +96,10 @@ function SideFade({ color, testID }: { color: string; testID?: string }) {
 }
 
 const styles = StyleSheet.create({
+  // Takes its content's height and no more; see the note on the ScrollView.
+  scroller: {
+    flexGrow: 0,
+  },
   fade: {
     position: 'absolute',
     top: 0,
