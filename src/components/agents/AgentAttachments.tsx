@@ -6,7 +6,7 @@
  */
 
 import { toastFailure } from '../../lib/toastFailure';
-import { useCallback, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { CloseIcon, FileIcon, FileTextIcon, FolderOpenIcon, ImageIcon } from '@/components/icons';
 import { IconButton } from '../primitives/IconButton';
 import { GalleryLightbox, imagesOf, useImageViewer } from './AgentGallery';
@@ -19,7 +19,7 @@ import {
   type Agent,
   type Attachment,
 } from '../../lib/agents';
-
+import { imagesIn, notPlaced, placedImages, splitAtImages } from '../../lib/inlineImages';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import type { DraftAttachment } from './useComposerAttachments';
 import { AgentVideoChip } from './AgentVideoChip';
@@ -47,32 +47,56 @@ interface ComposerAttachmentsProps {
   onRemove?: (id: string) => void;
   /** A video the Mac had no room for: send the message again. */
   onRetry?: (id: string) => void;
+  /** Each image's number, as its [Image N] says. Off for a sending message's leftovers. */
+  numbered?: boolean;
 }
 
 /** Staged files above the text, each removable until it's sent. */
-export function ComposerAttachments({ items, onRemove, onRetry }: ComposerAttachmentsProps) {
+export function ComposerAttachments({
+  items,
+  onRemove,
+  onRetry,
+  numbered = true,
+}: ComposerAttachmentsProps) {
   if (items.length === 0) return null;
+  // Image N is the Nth image, as its [Image N] in the words says.
+  const images = numbered ? imagesIn(items) : [];
   return (
     <ul className="agent-composer__attachments" aria-label="Attached files">
-      {items.map((item) =>
-        item.video ? (
-          <AgentVideoChip
-            key={item.id}
-            name={item.name}
-            size={item.size}
-            video={item.video}
-            onRemove={onRemove && (() => onRemove(item.id))}
-            onRetry={onRetry && (() => onRetry(item.id))}
-          />
-        ) : (
+      {items.map((item) => {
+        if (item.video) {
+          return (
+            <AgentVideoChip
+              key={item.id}
+              name={item.name}
+              size={item.size}
+              video={item.video}
+              onRemove={onRemove && (() => onRemove(item.id))}
+              onRetry={onRetry && (() => onRetry(item.id))}
+            />
+          );
+        }
+        const n = images.indexOf(item) + 1;
+        return (
           <li
             key={item.id}
             className="agent-attachment-chip"
             data-kind={item.previewUrl ? 'image' : 'file'}
-            title={`${item.name} · ${formatBytes(item.size)}`}
+            title={`${n ? `Image ${n} · ` : ''}${item.name} · ${formatBytes(item.size)}`}
           >
             {item.previewUrl ? (
-              <img className="agent-attachment-chip__thumb" src={item.previewUrl} alt={item.name} />
+              <>
+                <img
+                  className="agent-attachment-chip__thumb"
+                  src={item.previewUrl}
+                  alt={n ? `Image ${n}: ${item.name}` : item.name}
+                />
+                {n > 0 && (
+                  <span className="agent-attachment-chip__number" aria-hidden>
+                    {n}
+                  </span>
+                )}
+              </>
             ) : (
               <>
                 <span className="agent-attachment-chip__glyph" aria-hidden>
@@ -97,8 +121,8 @@ export function ComposerAttachments({ items, onRemove, onRetry }: ComposerAttach
               />
             )}
           </li>
-        )
-      )}
+        );
+      })}
     </ul>
   );
 }
@@ -334,5 +358,75 @@ export function AttachmentLightbox({
       onIndex={setIndex}
       onClose={onClose}
     />
+  );
+}
+
+/**
+ * A message's pictures where its words put them (`[Image N]`, lib/inlineImages):
+ * `image(n)` draws image N there, `rest` / `restSending` are what the row
+ * above the words still shows, and `viewer` is the full-size view when the
+ * chat has none of its own.
+ */
+export function useBubbleImages(
+  agent: Agent,
+  text: string,
+  attachments: Attachment[],
+  sending?: DraftAttachment[]
+) {
+  const images = imagesIn(attachments);
+  const drafts = sending ? imagesIn(sending) : [];
+  const count = sending?.length ? drafts.length : images.length;
+  const placed = placedImages(text, count);
+  const { view, viewer } = useImageViewer(agent, () => imagesOf(agent.id, images));
+  const image = (n: number): ReactNode => {
+    if (sending?.length) {
+      const draft = drafts[n - 1];
+      return (
+        <span key={`image-${n}`} className="agent-bubble__image" data-sending="">
+          <img src={draft.previewUrl} alt={draft.name} />
+        </span>
+      );
+    }
+    const file = images[n - 1];
+    return (
+      <button
+        key={`image-${n}`}
+        type="button"
+        className="agent-bubble__image"
+        onClick={() => view(file)}
+        aria-label={`View ${file.name}`}
+        title={file.name}
+      >
+        <AttachmentImage agent={agent} attachment={file} />
+      </button>
+    );
+  };
+  return {
+    count,
+    image,
+    viewer,
+    rest: notPlaced(attachments, placed),
+    restSending: sending ? notPlaced(sending, placed) : undefined,
+  };
+}
+
+/** Words with the pictures put among them: each run of words drawn by `words`. */
+export function WordsWithImages({
+  text,
+  count,
+  image,
+  words,
+}: {
+  text: string;
+  count: number;
+  image: (n: number) => ReactNode;
+  words: (text: string, key: string) => ReactNode;
+}) {
+  return (
+    <>
+      {splitAtImages(text, count).map((segment, i) =>
+        segment.kind === 'image' ? image(segment.n) : words(segment.text, `words-${i}`)
+      )}
+    </>
   );
 }

@@ -1182,22 +1182,24 @@ fn line_for(
     let said = said_line(m, me, names)?;
     let files: Vec<String> = home
         .map(|home| {
+            let labels = super::attachments::image_labels(&m.attachments);
             m.attachments
                 .iter()
+                .zip(labels)
                 // A video's frames are named on its own line.
-                .filter(|a| a.role != Some(super::attachments::Role::Frame))
-                .filter_map(|a| {
+                .filter(|(a, _)| a.role != Some(super::attachments::Role::Frame))
+                .filter_map(|(a, label)| {
                     let p = super::attachments::resolve(home, &a.path).ok()?;
                     Some(match a.role {
                         Some(super::attachments::Role::Video) => {
-                            super::attachments::video_line(home, a)
+                            (label, super::attachments::video_line(home, a))
                         }
-                        _ => p.display().to_string(),
+                        _ => (label, p.display().to_string()),
                     })
                 })
                 // As `attachments::prompt_block` lists them, on one line each.
-                .filter(|p| !p.chars().any(|c| c.is_control() || store::breaks_line(c)))
-                .map(|p| format!("- {p}"))
+                .filter(|(_, p)| !p.chars().any(|c| c.is_control() || store::breaks_line(c)))
+                .map(|(label, p)| format!("- {label}{p}"))
                 .collect()
         })
         .unwrap_or_default();
