@@ -6359,6 +6359,33 @@ function seedMessages(a: Agent, now: number): AgentMessage[] {
         },
       ],
     });
+    // Another agent's cards, copied here as they're asked (`agents/chief_copy.rs`):
+    // a line with no words carrying the card, and a secret as a pointer only.
+    add({
+      ts: now - 3.4 * 60_000,
+      kind: 'agent',
+      text: '',
+      decide: [
+        {
+          agentId: 'ops',
+          agentName: 'Ops',
+          approval: {
+            requestId: 'req_ops_email',
+            title: 'Send an email · Gmail',
+            detail: 'To: dana@northwind.example\n\nHi Dana, tonight’s release is out.',
+            status: 'pending' as const,
+            tool: 'mcp__gmail__send',
+            input: { to: 'dana@northwind.example', body: 'Hi Dana, tonight’s release is out.' },
+          },
+        },
+      ],
+    });
+    add({
+      ts: now - 3.3 * 60_000,
+      kind: 'note',
+      text: 'Ops needs a secret. Open its chat to enter it.',
+      peer: { id: 'ops', name: 'Ops' },
+    });
     // An import over the connector, as the Mac's connector.rs writes its two cards.
     add({
       ts: now - 3 * 60_000,

@@ -1362,6 +1362,14 @@ const PROBE = [
       'Quiet hours: the ask, the Chief’s one line saying what is set, then the routine’s line (“Routine · late, was due …”, as the desk says it) and its answer saying it waited',
   },
   {
+    name: 'probe-chief-copies',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    act: scrollToIncludes('needs a secret'),
+    check:
+      'Another agent’s card in the Chief’s chat: Ops’s small key and name over its “Send an email · Gmail” card with Deny and Allow, no empty bubble above it; then the quiet line “Ops needs a secret. Open its chat to enter it.” with no field',
+  },
+  {
     name: 'probe-morning-brief',
     route: '/chat/chief',
     ready: 'Chief of Staff',
