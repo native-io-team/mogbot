@@ -2072,12 +2072,15 @@ export const AgentChat = memo(function AgentChat({
             if (m.decide?.length) {
               return (
                 <div key={m.id} className="agent-decide-message">
-                  <AgentBubble
-                    message={m}
-                    arrived={arrived}
-                    agent={rowAgent}
-                    onRemember={setRemembering}
-                  />
+                  {/* A card copied from another agent's chat has no words of its own. */}
+                  {m.text.trim() !== '' && (
+                    <AgentBubble
+                      message={m}
+                      arrived={arrived}
+                      agent={rowAgent}
+                      onRemember={setRemembering}
+                    />
+                  )}
                   <DecideCards message={m} />
                 </div>
               );

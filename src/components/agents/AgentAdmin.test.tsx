@@ -27,6 +27,9 @@ vi.mock('../../lib/agentsStore', () => ({
   refreshAgents: () => Promise.resolve(),
   loadMessages,
   useAgentsSelector: (select: (s: unknown) => unknown) => select(store.value),
+  // The asking agent's key heads each card (AgentKey reads the team).
+  subscribeAgents: () => () => undefined,
+  getAgentsSnapshot: () => store.value,
 }));
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../../contexts/ToastContext', () => ({ useOptionalToast: () => ({ showToast }) }));

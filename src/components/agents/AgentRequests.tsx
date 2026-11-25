@@ -149,9 +149,21 @@ export function AgentRequestsBar({
   // In the Chief's chat the number is the team's, the one every other surface
   // shows (the Chief included); elsewhere the bar counts only this chat's peers.
   const setupView = useTeamSetup();
-  const team = useAgentsSelector((s) =>
+  const teamAll = useAgentsSelector((s) =>
     agent.isMain ? countNeedsYou(s.agents, setupView) : undefined
   );
+  // Less the agents whose every waiting card is already in this chat (copied
+  // in by `chief_copy`): the bar speaks only of what isn't above it.
+  const team = useMemo(() => {
+    if (teamAll === undefined) return undefined;
+    const allShown = asking.filter((a) => {
+      const waiting = (messages[a.id] ?? []).filter(
+        (m) => m.approval && m.approval.status === 'pending'
+      );
+      return waiting.length > 0 && waiting.every((m) => shownRequestIds.has(m.approval!.requestId));
+    }).length;
+    return Math.max(0, teamAll - allShown);
+  }, [teamAll, asking, messages, shownRequestIds]);
   // Their cards are in their own chats: read each once.
   const unloaded = asking
     .filter((a) => !messages[a.id])

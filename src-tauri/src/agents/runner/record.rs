@@ -128,7 +128,13 @@ pub(super) fn record_as(
     if alert {
         super::work::on_message(&message);
     }
-    announce(app, message, alert)
+    let message = announce(app, message, alert)?;
+    // Another agent's card also shows in the Chief's chat, answered there
+    // through the same claim (`chief_copy`). A quiet copy is never copied on.
+    if alert {
+        crate::agents::chief_copy::copy(app, &message);
+    }
+    Ok(message)
 }
 
 /// The rest of `record`, for a message already in the log: the sidebar row,
@@ -170,6 +176,8 @@ pub(super) fn announce(
             }
             // A note, a change card or a session line says nothing after the failure.
             MessageKind::Note | MessageKind::Changes | MessageKind::Session => {}
+            // Another agent's card copied in (`chief_copy`) isn't this agent speaking.
+            MessageKind::Agent if message.text.is_empty() && !message.decide.is_empty() => {}
             _ => agent.failure = None,
         }
     });

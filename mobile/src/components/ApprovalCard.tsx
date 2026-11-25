@@ -61,7 +61,8 @@ import { haptic } from '../lib/haptics';
 import { useInFlight } from '../lib/once';
 import { answerApproval, call, describeError } from '../lib/session';
 import { useApp } from '../lib/store';
-import { fonts, iconSize, radius, space, type } from '../lib/theme';
+import { fonts, iconSize, keySize, radius, space, type } from '../lib/theme';
+import { AgentKey } from './AgentKey';
 import { makeStyles, useAppearance, useColors } from '../lib/appearance';
 import { choose } from './menu';
 import { SettingsChange } from './settingsChange';
@@ -594,9 +595,12 @@ export function DecideCards({
         };
         return (
           <View key={id} style={{ gap: space['2xs'] }}>
-            <T variant="caption" color={colors.textMuted}>
-              {item.agentName}
-            </T>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+              <AgentKey id={owner.id} name={owner.name} color={owner.color} size={keySize.xs} />
+              <T variant="caption" color={colors.textMuted}>
+                {item.agentName}
+              </T>
+            </View>
             <ApprovalCard
               message={card}
               approval={approval}

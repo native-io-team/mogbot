@@ -18,6 +18,7 @@ import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../primitives/Button';
 import { ApprovalCard } from './AgentChatItems';
+import { AgentKey } from './AgentKey';
 import { Row, Toggle } from './AgentSettingsRows';
 import { answerApproval, type Agent, type AgentMessage } from '../../lib/agents';
 import {
@@ -219,6 +220,7 @@ export function DecideCards({ message }: { message: AgentMessage }) {
   const items = message.decide ?? [];
   const { showToast } = useOptionalToast();
   const lines = useAgentsSelector((s) => s.messages);
+  const agents = useAgentsSelector((s) => s.agents);
   const loadedIds = items.map((d) => d.agentId).filter((id) => lines[id] !== undefined);
   const missing = [...new Set(items.map((d) => d.agentId))].filter((id) => !loadedIds.includes(id));
   useEffect(() => {
@@ -244,7 +246,15 @@ export function DecideCards({ message }: { message: AgentMessage }) {
         };
         return (
           <div key={item.approval.requestId} className="agent-decide__item">
-            <span className="agent-decide__who">{item.agentName}</span>
+            <span className="agent-decide__who">
+              <AgentKey
+                id={item.agentId}
+                name={item.agentName}
+                color={agents?.find((a) => a.id === item.agentId)?.color}
+                size="xs"
+              />
+              {item.agentName}
+            </span>
             <ApprovalCard
               message={card}
               agentName={item.agentName}

@@ -260,6 +260,8 @@ const MessageRowBody = memo(function MessageRowBody({
       // Blocks (`show`): drawn from data; the text is their plain version.
       const set = readBlocks(message);
       const files = attachmentsOutsideBlocks(message.attachments, set);
+      // A card copied from another agent's chat has no words of its own.
+      const bare = !!message.decide?.length && !message.text.trim();
       return (
         <Pressable
           onLongPress={hold}
@@ -279,7 +281,7 @@ const MessageRowBody = memo(function MessageRowBody({
         >
           {set ? (
             <Blocks message={message} set={set} />
-          ) : (
+          ) : bare ? null : (
             // A bubble, as yours is, on the other side: a quieter fill and the
             // small corner toward the agent.
             // Paths in it are checked on the Mac: images drawn under it,

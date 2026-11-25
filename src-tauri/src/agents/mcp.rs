@@ -3348,11 +3348,17 @@ async fn ask_inner(
     }
     let pointer = approval.title.clone();
     card.approval = Some(approval);
-    let _ = runner::record(app, card);
+    let recorded = runner::record(app, card);
     store::refresh_pending(&caller.id);
     super::notify::refresh_badge(app);
-    // Working for another agent: a line where the user is talking says so.
-    runner::point_to_card(app, caller, &pointer);
+    // Working for another agent: a line where the user is talking says so,
+    // unless the card itself is already there (`chief_copy`).
+    let copied = recorded
+        .as_ref()
+        .is_ok_and(|m| super::chief_copy::copy_for(caller, m).is_some());
+    if !copied {
+        runner::point_to_card(app, caller, &pointer);
+    }
     wait_on_card(app, caller, request_id, rx).await
 }
 
