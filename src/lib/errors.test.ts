@@ -750,10 +750,7 @@ describe('asCommandError fallback (issue #790)', () => {
     expect(formatCommandError(err)).not.toContain('[object Object]');
   });
 
-  it('falls back to String() for values JSON cannot serialize', () => {
-    const circular: Record<string, unknown> = {};
-    circular.self = circular;
-    expect(formatCommandError(asCommandError(circular))).toBe('[object Object]');
+  it('falls back to String() for values JSON cannot represent', () => {
     expect(asCommandError(undefined)).toEqual({ type: 'Other', message: 'undefined' });
   });
 });
@@ -1107,5 +1104,33 @@ describe('isRecognizedGitFailure — trusts the backend flag and switch_branch w
     expect(isRecognizedGitFailure('error: you need to resolve your current index first')).toBe(
       true
     );
+  });
+});
+
+// Issue #87: the last resort used to print "[object Object]" for rejections JSON can't walk.
+describe('asCommandError for rejections JSON.stringify refuses', () => {
+  it('keeps what a circular object says', () => {
+    const request: Record<string, unknown> = { url: '/x', status: 500 };
+    request.self = request;
+    const err = asCommandError(request);
+    expect(err.type === 'Other' && err.message).toContain('"status":500');
+    expect(formatCommandError(err)).not.toContain('[object Object]');
+  });
+
+  it('keeps one object shown twice, and a BigInt', () => {
+    const shared = { code: 7 };
+    const message = formatCommandError(asCommandError({ a: shared, b: shared, size: 10n }));
+    expect(message).toBe('{"a":{"code":7},"b":{"code":7},"size":"10"}');
+  });
+
+  it('says what it is, with its keys, when a getter throws', () => {
+    const bag = {
+      get boom(): string {
+        throw new Error('no');
+      },
+      other: 1,
+    };
+    const message = formatCommandError(asCommandError(bag));
+    expect(message).toBe('[object Object] (keys: boom, other)');
   });
 });
