@@ -1,10 +1,11 @@
+import { toastFailure } from '../lib/toastFailure';
 import { CodeIcon, EditIcon, EyeIcon, PlusIcon, CloseIcon, TerminalIcon } from '@/components/icons';
 import { useOptionalToast } from '../contexts/ToastContext';
 import { runMenuAction } from '../lib/nativeMenu';
 import { kbd } from '../lib/shortcuts';
 import { isMac } from '../lib/setup';
 import { openNewWindow } from '../lib/window';
-import { asCommandError, formatCommandError } from '../lib/errors';
+
 import { useCommands } from './useCommands';
 
 /**
@@ -31,10 +32,7 @@ export function useMenuCommands() {
         category: 'action' as const,
         keywords: ['window', 'another', 'second'],
         shortcut: mac ? kbd('mod', 'alt', 'N') : undefined,
-        run: () =>
-          void openNewWindow().catch((e: unknown) =>
-            showToast(formatCommandError(asCommandError(e)), 'error')
-          ),
+        run: () => void openNewWindow().catch((e: unknown) => toastFailure(showToast, e)),
       },
       {
         id: 'terminal.newTab',

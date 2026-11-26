@@ -44,4 +44,13 @@ describe('toastFailure', () => {
     toastFailure(show, loop);
     expect((show.mock.calls[0] as string[])[0]).not.toContain('[object Object]');
   });
+
+  it('treats a project folder that is gone as expected, whatever its flag', () => {
+    const show = vi.fn();
+    toastFailure(show, {
+      type: 'Other',
+      message: "The folder 'x' no longer exists — it may have been moved, renamed, or deleted",
+    });
+    expect(show.mock.calls[0][3]).toEqual({ expected: true });
+  });
 });

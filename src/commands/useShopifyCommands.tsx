@@ -1,3 +1,4 @@
+import { toastFailure } from '../lib/toastFailure';
 import { useCommands } from './useCommands';
 import { useOpenModal } from '../contexts/ModalContext';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -8,7 +9,7 @@ import {
   shopifyAdminUrl,
 } from '../lib/shopify';
 import type { ProjectType } from '../lib/static-server';
-import { asCommandError, formatCommandError } from '../lib/errors';
+
 import { ShopifyBagIcon } from '@/components/icons';
 
 /**
@@ -63,7 +64,7 @@ export function useShopifyCommands({
             onSendToAgent(buildPushPrompt(store));
             showToast('Prompt pasted — press Enter in the terminal to run it', 'success');
           } catch (err) {
-            showToast(formatCommandError(asCommandError(err)), 'error');
+            toastFailure(showToast, err);
           }
         },
       },
@@ -92,7 +93,7 @@ export function useShopifyCommands({
             }
             await openUrl(shopifyAdminUrl(store));
           } catch (err) {
-            showToast(formatCommandError(asCommandError(err)), 'error');
+            toastFailure(showToast, err);
           }
         },
       },

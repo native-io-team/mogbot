@@ -78,6 +78,7 @@ export function useUsageAccounts() {
         // working: said plainly, never an 'error' toast, which files a report.
         const err = asCommandError(e);
         const refused = err.type === 'Validation' || isExpectedCommandError(err);
+        // toast-ok: a refusal is shown as info, never an error toast
         showToast(formatCommandError(err), refused ? 'info' : 'error');
         return false;
       }

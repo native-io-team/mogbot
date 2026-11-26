@@ -13,7 +13,12 @@
  * as its `cause`, which is where the flag is read from.
  */
 
-import { asCommandError, formatCommandError, isExpectedCommandError } from './errors';
+import {
+  asCommandError,
+  formatCommandError,
+  isExpectedCommandError,
+  isProjectFolderGoneError,
+} from './errors';
 import type { ToastOptions } from '../hooks/useToasts';
 
 type ShowToast = (
@@ -25,7 +30,9 @@ type ShowToast = (
 
 export function toastFailure(showToast: ShowToast, error: unknown, prefix = ''): void {
   const cause = error instanceof Error ? (error as Error & { cause?: unknown }).cause : undefined;
+  const source = cause ?? error;
   showToast(prefix + formatCommandError(asCommandError(error)), 'error', undefined, {
-    expected: isExpectedCommandError(cause ?? error),
+    // A project folder that's gone is by design too (the flag doesn't always survive IPC).
+    expected: isExpectedCommandError(source) || isProjectFolderGoneError(source),
   });
 }

@@ -13,6 +13,7 @@
  * @module components/dashboard/AccentColorSetting
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckIcon } from '@/components/icons';
 import { useOptionalToast } from '../../contexts/ToastContext';
@@ -26,7 +27,7 @@ import {
   DEFAULT_ACCENT,
   isAccentKey,
 } from '../../lib/accent';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useResolvedTheme } from '../../lib/theme';
 
 const selectChief = (s: { agents: { id: string; isMain: boolean; color: string }[] }) =>
@@ -62,7 +63,7 @@ export function AccentColorSetting() {
       } catch (err) {
         // The preview already painted it; put the saved colour back.
         applyAccentVars(accentVars(chief.color));
-        showToast(formatCommandError(asCommandError(err)), 'error');
+        toastFailure(showToast, err);
       } finally {
         setPending(null);
       }

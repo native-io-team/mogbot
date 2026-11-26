@@ -12,6 +12,7 @@
  * @module components/ProjectList
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   DashboardProject,
@@ -23,13 +24,7 @@ import {
   setDevServerPort,
 } from '../../lib/project';
 import { preferredPortForProject } from '../../lib/ports';
-import {
-  asCommandError,
-  formatCommandError,
-  isExpectedCommandError,
-  isExpectedRenameRefusal,
-  isProjectFolderGoneError,
-} from '../../lib/errors';
+import { asCommandError, formatCommandError, isExpectedRenameRefusal } from '../../lib/errors';
 import { logger } from '../../lib/logger';
 import { trackEvent, trackError } from '../../lib/analytics';
 import {
@@ -359,10 +354,7 @@ export function ProjectList({
       logger.error('Failed to toggle main branch warning', {
         error: formatCommandError(asCommandError(error)),
       });
-      showToast(
-        `Couldn't change the main branch warning: ${formatCommandError(asCommandError(error))}`,
-        'error'
-      );
+      toastFailure(showToast, error, "Couldn't change the main branch warning: ");
     }
   };
 
@@ -398,7 +390,7 @@ export function ProjectList({
       logger.error('Failed to upload thumbnail', {
         error: formatCommandError(asCommandError(error)),
       });
-      showToast(`Couldn't use that picture: ${formatCommandError(asCommandError(error))}`, 'error');
+      toastFailure(showToast, error, "Couldn't use that picture: ");
     }
   };
 
@@ -414,10 +406,7 @@ export function ProjectList({
       logger.error('Failed to export template', {
         error: formatCommandError(asCommandError(error)),
       });
-      showToast(
-        `Couldn't save the template: ${formatCommandError(asCommandError(error))}`,
-        'error'
-      );
+      toastFailure(showToast, error, "Couldn't save the template: ");
     }
   };
 
@@ -444,10 +433,7 @@ export function ProjectList({
       logger.error('Failed to delete folder', {
         error: formatCommandError(asCommandError(error)),
       });
-      showToast(
-        `Couldn't delete the folder: ${formatCommandError(asCommandError(error))}`,
-        'error'
-      );
+      toastFailure(showToast, error, "Couldn't delete the folder: ");
     } finally {
       setDeletingFolder(false);
     }
@@ -472,7 +458,7 @@ export function ProjectList({
       void trackEvent('project_moved_to_workspace', { $screen_name: 'Dashboard' });
       showToast(`Moved "${projectName}" to ${workspaceName}`, 'success');
     } catch (err) {
-      showToast(formatCommandError(asCommandError(err)), 'error');
+      toastFailure(showToast, err);
     } finally {
       setMoveWorkspaceProject(null);
       setMoveWorkspaceCurrentId(null);
@@ -517,12 +503,7 @@ export function ProjectList({
       } catch (error) {
         // A folder moved/deleted outside Ship Studio is Expected — still shown,
         // not filed as a bug (issue #951).
-        showToast(
-          `Couldn't load settings for ${project.name}: ${formatCommandError(asCommandError(error))}`,
-          'error',
-          undefined,
-          { expected: isProjectFolderGoneError(error) || isExpectedCommandError(error) }
-        );
+        toastFailure(showToast, error, `Couldn't load settings for ${project.name}: `);
       }
     },
     [projectSettingsModal, showToast]
@@ -536,9 +517,10 @@ export function ProjectList({
         setProjectSettingsPort(port);
         showToast('Project settings saved', 'success');
       } catch (error) {
-        showToast(
-          `Couldn't save settings for ${projectSettingsTarget.name}: ${formatCommandError(asCommandError(error))}`,
-          'error'
+        toastFailure(
+          showToast,
+          error,
+          `Couldn't save settings for ${projectSettingsTarget.name}: `
         );
       }
     },

@@ -209,7 +209,7 @@ import {
   useAgentsSelector,
   useLiveAgent,
 } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
 import { ImportTalkBar } from './ImportTalkBar';
 import { ImportGuideAsk, ImportGuideProvider, useImportGuide } from './ImportGuide';
 import { ChiefPhoneOffer, reachedFirstResult } from './ChiefPhoneOffer';
@@ -1857,7 +1857,15 @@ export const AgentChat = memo(function AgentChat({
       void reviewTextImport(typed).catch((error: unknown) => {
         setDraft(typed);
         const err = asCommandError(error);
-        showToast(err.type === 'Validation' ? err.reason : formatCommandError(err), 'error');
+        // toast-ok: a refused recipe says its reason; Validation is by design
+        showToast(
+          err.type === 'Validation' ? err.reason : formatCommandError(err),
+          'error',
+          undefined,
+          {
+            expected: err.type === 'Validation' || isExpectedCommandError(err),
+          }
+        );
       });
       return;
     }

@@ -1,3 +1,4 @@
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FileIcon, TrashIcon } from '@/components/icons';
 import type { ChangedFile, ChangeStatus } from '../../lib/git';
@@ -5,7 +6,6 @@ import { discardChanges } from '../../lib/branches';
 import { DiffModal } from './DiffModal';
 import { Button } from '../primitives/Button';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
 
 interface ChangedFilesSectionProps {
   changedFiles: ChangedFile[];
@@ -53,7 +53,7 @@ export function ChangedFilesActions({
       showToast('All changes discarded', 'success');
       onDiscard?.();
     } catch (error) {
-      showToast(`Failed to discard changes: ${formatCommandError(asCommandError(error))}`, 'error');
+      toastFailure(showToast, error, 'Failed to discard changes: ');
     } finally {
       setIsDiscarding(false);
     }

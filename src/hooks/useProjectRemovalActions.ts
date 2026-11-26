@@ -8,15 +8,11 @@
 import { useState } from 'react';
 import type { DashboardProject } from '../lib/project';
 import { deleteProject, removeProjectFromApp } from '../lib/project';
-import {
-  asCommandError,
-  formatCommandError,
-  isExpectedCommandError,
-  isProjectFolderGoneError,
-} from '../lib/errors';
+import { asCommandError, formatCommandError, isProjectFolderGoneError } from '../lib/errors';
 import { logger } from '../lib/logger';
 import { trackError, trackEvent } from '../lib/analytics';
 import type { ToastOptions } from './useToasts';
+import { toastFailure } from '../lib/toastFailure';
 
 interface UseProjectRemovalActionsParams {
   pinnedSet?: ReadonlySet<string>;
@@ -125,13 +121,8 @@ export function useProjectRemovalActions({
           error: formatCommandError(asCommandError(error)),
         });
       }
-      showToast(
-        `Failed to remove project: ${formatCommandError(asCommandError(error))}`,
-        'error',
-        undefined,
-        // A folder that's already gone is by design, not a malfunction (issue #110).
-        { expected: isProjectFolderGoneError(error) || isExpectedCommandError(error) }
-      );
+      // A folder that's already gone is by design, not a malfunction (issue #110).
+      toastFailure(showToast, error, 'Failed to remove project: ');
     } finally {
       setRemoving(false);
     }

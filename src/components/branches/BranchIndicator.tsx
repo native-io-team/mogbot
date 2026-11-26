@@ -11,6 +11,7 @@
  * @module components/branches/BranchIndicator
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BranchIcon, FileIcon, TrashIcon } from '@/components/icons';
 import type { ChangedFile, ChangeStatus } from '../../lib/git';
@@ -19,7 +20,6 @@ import { DiffModal } from './DiffModal';
 import { Button } from '../primitives/Button';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
 
 interface BranchIndicatorProps {
   currentBranch: string;
@@ -119,7 +119,7 @@ export function BranchIndicator({
       onDiscard?.();
       setOpen(false);
     } catch (error) {
-      showToast(`Failed to discard changes: ${formatCommandError(asCommandError(error))}`, 'error');
+      toastFailure(showToast, error, 'Failed to discard changes: ');
     } finally {
       setIsDiscarding(false);
     }
