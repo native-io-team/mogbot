@@ -844,7 +844,11 @@ export const AgentChat = memo(function AgentChat({
     [agent.name, engineReady, viewing]
   );
 
-  const toastError = useCallback((message: string) => showToast(message, 'error'), [showToast]);
+  const toastError = useCallback(
+    (message: string, expected?: boolean) =>
+      showToast(message, 'error', undefined, { expected: !!expected }),
+    [showToast]
+  );
   const attachments = useComposerAttachments(toastError);
   // A recipe file isn't an attachment: the window's drop puts it up for review.
   const { over: dropping, dom: dropHandlers } = useFileDrop(

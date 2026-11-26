@@ -28,7 +28,7 @@ import {
   MAX_ATTACHMENTS,
   type OutgoingAttachment,
 } from '../../lib/agents';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
 import { dropPointToLogical, isPointInRect, type DropPoint } from '../../lib/dropTarget';
 import { isWindows } from '../../lib/setup';
 
@@ -68,7 +68,11 @@ function toBase64(file: File): Promise<string> {
   });
 }
 
-export function useComposerAttachments(onError: (message: string) => void) {
+/**
+ * `onError(message, expected)`: `expected` is true for a refusal the app meant
+ * to make (a folder, too many, too big), which is not a malfunction.
+ */
+export function useComposerAttachments(onError: (message: string, expected?: boolean) => void) {
   const [items, setItems] = useState<DraftAttachment[]>([]);
   const itemsRef = useRef(items);
   useLayoutEffect(() => {
@@ -88,7 +92,7 @@ export function useComposerAttachments(onError: (message: string) => void) {
     (incoming: DraftAttachment[]) => {
       if (incoming.length === 0) return;
       const room = MAX_ATTACHMENTS - itemsRef.current.length;
-      if (incoming.length > room) onError(tooMany);
+      if (incoming.length > room) onError(tooMany, true);
       const accepted = incoming.slice(0, Math.max(room, 0));
       if (accepted.length) setItems((current) => [...current, ...accepted]);
     },
@@ -99,7 +103,7 @@ export function useComposerAttachments(onError: (message: string) => void) {
     (files: File[]) => {
       const fitting = files.filter((file) => {
         if (file.size <= MAX_ATTACHMENT_BYTES) return true;
-        onError(tooBig(file.name || 'That file', file.size));
+        onError(tooBig(file.name || 'That file', file.size), true);
         return false;
       });
       add(
@@ -122,7 +126,7 @@ export function useComposerAttachments(onError: (message: string) => void) {
     async (paths: string[]) => {
       if (paths.length === 0) return;
       if (itemsRef.current.length + paths.length > MAX_ATTACHMENTS) {
-        onError(tooMany);
+        onError(tooMany, true);
         paths = paths.slice(0, Math.max(MAX_ATTACHMENTS - itemsRef.current.length, 0));
       }
       try {
@@ -135,7 +139,7 @@ export function useComposerAttachments(onError: (message: string) => void) {
           }))
         );
       } catch (error) {
-        onError(formatCommandError(asCommandError(error)));
+        onError(formatCommandError(asCommandError(error)), isExpectedCommandError(error));
       }
     },
     [add, onError]

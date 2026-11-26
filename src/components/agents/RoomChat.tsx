@@ -192,7 +192,11 @@ export function RoomChat({
       ? s.engines.some((e) => engineIsReady(e.id, s.engines, s.engineReady))
       : s.engineReady
   );
-  const toastError = useCallback((message: string) => showToast(message, 'error'), [showToast]);
+  const toastError = useCallback(
+    (message: string, expected?: boolean) =>
+      showToast(message, 'error', undefined, { expected: !!expected }),
+    [showToast]
+  );
   const attachments = useComposerAttachments(toastError);
   const staged = attachments.items;
   const { over: dropping, dom: dropHandlers } = useFileDrop(
