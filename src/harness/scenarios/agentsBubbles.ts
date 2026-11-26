@@ -82,7 +82,7 @@ export const agentsWideScenario: Scenario = {
   viewport: { width: 1700, height: 900 },
 };
 
-/** Settings → Appearance → Advanced → Chat width: the same wide window at the two wider columns. */
+/** Settings → Appearance → More → Chat width: the same wide window at the two wider columns. */
 export const agentsChatWidthScenarios: Scenario[] = (['medium', 'wide'] as const).map((w) => ({
   ...agentsWideScenario,
   id: `agents-chat-width-${w}`,
@@ -93,7 +93,7 @@ export const agentsChatWidthScenarios: Scenario[] = (['medium', 'wide'] as const
   query: `&chatWidth=${w}`,
 }));
 
-/** Composer suggestions (Settings → Appearance → Advanced), on: the Tab hint beside the offered words. */
+/** Composer suggestions (Settings → Appearance → More), on: the Tab hint beside the offered words. */
 export const agentsComposerSuggestionScenario: Scenario = {
   ...agentsBubbleScenarios[4],
   id: 'agents-composer-suggestion',

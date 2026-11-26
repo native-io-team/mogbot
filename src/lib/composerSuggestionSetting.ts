@@ -1,5 +1,5 @@
 /**
- * Settings → Appearance → Advanced → "Suggest what to say next": whether Claude
+ * Settings → Appearance → More → "Suggest what to say next": whether Claude
  * Code guesses your next message and the composer offers it (lib/composerSuggestion).
  * Off by default. The Mac holds the choice (`get/set_composer_suggestions`) and
  * only asks Claude Code for a guess while it is on; a window follows the change

@@ -4,21 +4,21 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { AppearanceAdvanced } from './AppearanceAdvanced';
 
-describe('Appearance → Advanced', () => {
+describe('Appearance → More', () => {
   it('keeps the chat width folded until asked', () => {
     mockIPC(() => null);
     render(<AppearanceAdvanced />);
     expect(screen.queryByText('Chat width')).toBeNull();
-    const toggle = screen.getByRole('button', { name: 'Advanced' });
+    const toggle = screen.getByRole('button', { name: 'More' });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(toggle);
     expect(screen.getByText('Chat width')).toBeTruthy();
     expect(
-      screen.getByRole('button', { name: 'Hide advanced' }).getAttribute('aria-expanded')
+      screen.getByRole('button', { name: 'Hide' }).getAttribute('aria-expanded')
     ).toBe('true');
   });
 
-  it('is under Advanced in the settings page, not up front in Look', () => {
+  it('is under More in the settings page, not up front in Look', () => {
     const src = readFileSync('src/components/dashboard/SettingsModal.tsx', 'utf8');
     expect(src).toContain('<AppearanceAdvanced />');
     expect(src).not.toContain('<ChatWidthSetting />');
@@ -47,7 +47,7 @@ describe('chat width styles', () => {
 });
 
 describe('next-message suggestions setting', () => {
-  it('is off by default, sits in the Advanced fold, and saves when switched', async () => {
+  it('is off by default, sits in the More fold, and saves when switched', async () => {
     const calls: unknown[] = [];
     mockIPC((cmd, args) => {
       calls.push([cmd, args]);
@@ -55,7 +55,7 @@ describe('next-message suggestions setting', () => {
     });
     render(<AppearanceAdvanced />);
     expect(screen.queryByText('Suggest what to say next')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
     const toggle = screen.getByRole('switch', { name: 'Suggest what to say next' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(toggle);

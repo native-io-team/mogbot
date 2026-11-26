@@ -1,5 +1,5 @@
 /**
- * Settings → Appearance → Advanced: settings few people need, folded away.
+ * Settings → Appearance → More: settings few people need, folded away.
  * It holds the Chat width and the next-message suggestions; closed by default so the page stays short.
  *
  * @module components/dashboard/AppearanceAdvanced
@@ -20,14 +20,14 @@ export function AppearanceAdvanced() {
   const suggestions = useComposerSuggestionsEnabled();
   const [open, setOpen] = useState(false);
   return (
-    <section className="settings-group" aria-label="Advanced appearance">
+    <section className="settings-group" aria-label="More appearance settings">
       <TextButton
         className="settings-advanced-toggle"
         aria-expanded={open}
         aria-controls="appearance-advanced-body"
         onClick={() => setOpen((v) => !v)}
       >
-        {open ? 'Hide advanced' : 'Advanced'}
+        {open ? 'Hide' : 'More'}
       </TextButton>
       {open && (
         <div className="settings-section" id="appearance-advanced-body">

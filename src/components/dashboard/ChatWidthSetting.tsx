@@ -1,5 +1,5 @@
 /**
- * Settings → Appearance → Advanced → Chat width: Narrow / Medium / Wide.
+ * Settings → Appearance → More → Chat width: Narrow / Medium / Wide.
  * Narrow is today's column and the default; bubbles stay at every width.
  *
  * The choice applies at once (every open window follows, see lib/chatWidth.ts)

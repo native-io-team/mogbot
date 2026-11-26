@@ -33,7 +33,7 @@ const WHAT_EACH_SHOWS: Record<SettingsPage, string> = {
   projects:
     'Three groups, a hairline between each: Where projects live (Projects folder with its path field, Shared libraries with Manage…), Commits (the commit-message and credit switches), Previews and terminals (keep dev servers running, thumbnails, terminal GPU). Rows at the agents’ pages’ rhythm.',
   appearance:
-    'Look (Theme, accent colour), then Project workspace (Compact toolbar, Element breadcrumb), then a quiet Advanced link, folded: Chat width is not on the page until it is opened.',
+    'Look (Theme, accent colour), then Project workspace (Compact toolbar, Element breadcrumb), then a quiet More link, folded: Chat width is not on the page until it is opened.',
   advanced:
     'Reports (Usage analytics & error reports), then Extras (Spotify controls), a hairline between.',
 };
@@ -54,9 +54,9 @@ const pageScenario = (page: (typeof SETTINGS_PAGES)[number]): Scenario => ({
 const appearanceAdvancedScenario: Scenario = {
   ...pageScenario(SETTINGS_PAGES.find((p) => p.id === 'appearance')!),
   id: 'settings-page-appearance-advanced',
-  title: 'Settings — Appearance, Advanced opened',
+  title: 'Settings — Appearance, More opened',
   looksRightWhen:
-    'The Appearance page with Advanced opened: its link now reads Hide advanced, and one row, Chat width (Narrow, Medium, Wide, Narrow chosen), sits under it. No other row moved.',
+    'The Appearance page with More opened: its link now reads Hide, and one row, Chat width (Narrow, Medium, Wide, Narrow chosen), sits under it. No other row moved.',
   afterCommand: [{ click: '[aria-controls="appearance-advanced-body"]' }],
 };
 

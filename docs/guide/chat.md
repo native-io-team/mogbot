@@ -27,7 +27,7 @@ Send something while it is working and it waits its turn. Under your message you
 
 ## How wide the chat runs
 
-Settings → Appearance → **Advanced** (folded away until you open it) has **Chat width**: Narrow, Medium or Wide. Narrow is how the chat has always been and stays the default. Bubbles stay at every width. The choice applies to every open window at once.
+Settings → Appearance → **More** (folded away until you open it) has **Chat width**: Narrow, Medium or Wide. Narrow is how the chat has always been and stays the default. Bubbles stay at every width. The choice applies to every open window at once.
 
 In the same fold, **Suggest what to say next** is off by default. Turn it on and, after Claude Code answers something you asked in your own chat, its guess at your next message appears in the empty message box, with a line under the box that says **Tab** to use this suggestion and **Esc** to dismiss it. Tab puts it in the box, Enter sends it. It is never offered while the agent is working, after a routine, a teammate's message or outside text, or in a room. While it is on, Claude Code stays open for up to four seconds after a reply to receive the guess; anything else waiting for that agent (a teammate's message, a routine) ends that wait at once.
 
