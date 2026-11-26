@@ -253,7 +253,9 @@ mod tests {
         .map(|s| s.to_string())
         .collect();
         let started = std::time::Instant::now();
-        let out = super::improve(samples, names, None).await.expect("words");
+        let out = super::improve(samples, names, None, None)
+            .await
+            .expect("words");
         println!("{:?} in {:?}", out, started.elapsed());
         assert!(!out.text.is_empty());
     }
