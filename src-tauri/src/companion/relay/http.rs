@@ -748,6 +748,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_small_video_sent_whole_in_the_head_reaches_the_server_with_its_length() {
+        // A video of 128 KB or less fits the head frame (no `more`): hyper
+        // sizes the whole body itself, so the server's video check (411
+        // without a length) never refuses it.
+        let (port, head_rx) = reading_server().await;
+        let (out_tx, mut out_rx) = mpsc::channel(8);
+        let mut http = Http::new(port, 3, out_tx);
+        let mut headers = HashMap::new();
+        headers.insert("Content-Length".to_string(), "999".to_string());
+        let req = HttpRequest {
+            id: 9,
+            method: "PUT".into(),
+            path: "/v1/blobs".into(),
+            headers,
+            body: Some(B64.encode(vec![7u8; 100])),
+            more: false,
+        };
+        assert!(http.start(req).is_none());
+        let head = head_rx.await.unwrap().to_ascii_lowercase();
+        assert!(
+            head.contains("content-length: 100"),
+            "the body's own length: {head}"
+        );
+        assert!(
+            !head.contains("999"),
+            "never the phone's word for a whole body: {head}"
+        );
+        let res: Value = serde_json::from_str(&out_rx.recv().await.unwrap()).unwrap();
+        assert_eq!(res["status"], 204, "the server read all 100 bytes");
+    }
+
+    #[tokio::test]
     async fn a_last_partial_batch_is_acked_once() {
         for (pieces, want) in [(8, vec![8]), (3, vec![3]), (9, vec![8, 9])] {
             let (port, _head) = reading_server().await;
