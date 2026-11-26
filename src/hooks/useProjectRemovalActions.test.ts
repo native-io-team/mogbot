@@ -89,7 +89,29 @@ describe('useProjectRemovalActions', () => {
     expect(loggerWarnMock).toHaveBeenCalledTimes(1);
     expect(loggerErrorMock).not.toHaveBeenCalled();
     expect(trackErrorMock).not.toHaveBeenCalled();
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('Failed to remove'), 'error');
+    expect(showToast).toHaveBeenCalledWith(
+      expect.stringContaining('Failed to remove'),
+      'error',
+      undefined,
+      { expected: true }
+    );
+  });
+
+  // Issue #110: the toast reported the same by-design refusal the log skips.
+  it('a real failure on remove-from-app still toasts as a reportable error', async () => {
+    removeProjectFromAppMock.mockRejectedValue({ type: 'Other', message: 'Disk is full' });
+    const { result, showToast } = setup();
+
+    await act(async () => {
+      await result.current.handleRemoveFromApp(makeProject());
+    });
+
+    expect(showToast).toHaveBeenCalledWith(
+      expect.stringContaining('Disk is full'),
+      'error',
+      undefined,
+      { expected: false }
+    );
   });
 
   it('logs a vanished folder as a warning, not an error, on delete', async () => {
