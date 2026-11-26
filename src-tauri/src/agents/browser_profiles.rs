@@ -430,7 +430,7 @@ pub fn front_step(tried: usize, windows: usize) -> Option<bool> {
 /// Chrome brought forward (and rotated a window, `rotate`): how many
 /// windows it has. `None`: it couldn't (not installed, no permission).
 #[cfg(all(target_os = "macos", not(test)))]
-async fn raise_chrome(rotate: bool) -> Option<usize> {
+pub(crate) async fn raise_chrome(rotate: bool) -> Option<usize> {
     let script = format!(
         "tell application \"Google Chrome\"\nactivate\nset n to count of windows\nif {rotate} and n > 1 then set index of window n to 1\nreturn n\nend tell"
     );
@@ -450,7 +450,7 @@ async fn raise_chrome(rotate: bool) -> Option<usize> {
 }
 
 #[cfg(any(not(target_os = "macos"), test))]
-async fn raise_chrome(_rotate: bool) -> Option<usize> {
+pub(crate) async fn raise_chrome(_rotate: bool) -> Option<usize> {
     None
 }
 

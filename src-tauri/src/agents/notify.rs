@@ -371,6 +371,22 @@ pub fn init(app: &AppHandle) {
             return;
         };
         open_agent(&handle, &agent_id);
+        // A sign-in only the person can pass, in their own Chrome: that tab
+        // comes forward too, over the chat (#37).
+        if super::logins::waits_in_chrome(&super::store::login_cards(&agent_id)) {
+            tauri::async_runtime::spawn(async move {
+                let id = agent_id.clone();
+                let shown = tauri::async_runtime::spawn_blocking(move || {
+                    crate::user_chrome::tools::show_agents_tab(&id)
+                })
+                .await
+                .unwrap_or(false);
+                if shown {
+                    super::browser_profiles::raise_chrome(false).await;
+                }
+                tracing::info!(agent = %agent_id, shown, "[Agents] notification click: their Chrome tab");
+            });
+        }
     });
 }
 

@@ -902,6 +902,8 @@ export interface LoginOption {
   /** What it means: where it signs in, where the sign-in is kept. */
   detail: string;
   connectionId?: string;
+  /** "Done in my Chrome": the person's step, in the tab open in their Chrome on the Mac (`LoginOption::in_chrome`). */
+  inChrome?: boolean;
 }
 
 export type LoginFlowState = 'starting' | 'waiting' | 'failed' | 'cancelled';
