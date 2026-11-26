@@ -92,6 +92,7 @@ describe('what a video may be', () => {
   it("says each state in the spec's words", () => {
     expect(videoWords.meta(42, 38 * 1024 * 1024)).toBe('0:42 · 38 MB');
     expect(videoWords.meta(undefined, 6 * 1024 * 1024)).toBe('6.0 MB');
+    expect(videoWords.meta(72, 2.1 * 1024 * 1024 * 1024)).toBe('1:12 · 2.1 GB');
     expect(videoWords.taking(4, 12)).toBe('Taking frames · 4 of 12');
     expect(videoWords.uploading(23 << 20, 38 << 20)).toBe('Uploading · 23 of 38 MB');
     expect(videoWords.cutOff(22 << 20, 38 << 20)).toBe('Upload cut off at 22 of 38 MB.');

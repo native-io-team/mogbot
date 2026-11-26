@@ -31,7 +31,7 @@ import { ReplyLine } from './ReplyChip';
 import type { ReplyRef } from '../../lib/replyTo';
 import { AgentSecretHint } from './AgentSecretHint';
 import { useMentionPicker } from './AgentMentions';
-import type { DraftAttachment } from './useComposerAttachments';
+import { videoHoldsSend, type DraftAttachment } from './useComposerAttachments';
 import { sortAgents, type Agent, type ResultRef } from '../../lib/agents';
 import { getAgentsSnapshot } from '../../lib/agentsStore';
 import { setComposerDraft, useComposerDraft } from '../../lib/composerDraft';
@@ -205,7 +205,11 @@ export const AgentComposer = memo(function AgentComposer({
   const setDraft = useMemo(() => (text: string) => setComposerDraft(agentId, text), [agentId]);
   const dictating = dictation.phase !== 'idle';
   const blank = isUnfilled(draft, unfilled);
-  const canSend = !blank && (draft.trim().length > 0 || staged.length > 0 || quotes.length > 0);
+  // A video sends once its frames are taken, and never while it can't go.
+  const canSend =
+    !blank &&
+    !videoHoldsSend(staged) &&
+    (draft.trim().length > 0 || staged.length > 0 || quotes.length > 0);
 
   // In sidebar order as it is now: computed again as you type, so the picker
   // opening on "@" lists them the way the sidebar does at that moment.

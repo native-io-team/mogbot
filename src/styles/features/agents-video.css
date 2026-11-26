@@ -1,0 +1,156 @@
+/*
+ * Video attachments (#101, spec-video-attachments.md): the tile in the
+ * message box, and its states. Same 64 px tile as the phone's, so a picked
+ * video reads alike on both.
+ */
+:root {
+  /* The tile and the phone's: 64 px, both devices. */
+  --agents-video-tile: calc(
+    var(--space-24) * 2 + var(--space-16)
+  ); /* css-ok: 64 px, the spec's tile on desk and phone */
+  /* On a picture, the same in both themes: dark layers, white marks. */
+  --agents-video-tag: rgba(var(--black-rgb), 0.7);
+  --agents-video-veil: rgba(var(--black-rgb), 0.4);
+  --agents-video-mark: rgb(var(--white-rgb));
+}
+
+.agent-video-chip {
+  position: relative;
+  display: flex;
+  flex: 1 1 100%;
+  align-items: flex-start;
+  gap: var(--spacing-md);
+  min-width: 0;
+  padding: var(--spacing-2xs);
+}
+
+.agent-video-chip__tile {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  justify-content: space-between;
+  width: var(--agents-video-tile);
+  height: var(--agents-video-tile);
+  overflow: hidden;
+  border: var(--stroke-1) solid var(--border-default);
+  border-radius: var(--radius-12);
+  background: var(--surface-recessed);
+}
+
+.agent-video-chip__tile[data-file] {
+  padding: var(--spacing-xs);
+  background: var(--surface-panel);
+}
+
+.agent-video-chip__kind {
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-label);
+  color: var(--text-secondary);
+}
+
+.agent-video-chip__size {
+  font-size: var(--font-size-caption);
+  color: var(--text-muted);
+}
+
+.agent-video-chip__poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The length, on the poster's lower left, on a dark tag in both themes. */
+.agent-video-chip__length {
+  position: absolute;
+  bottom: var(--spacing-2xs);
+  left: var(--spacing-2xs);
+  padding: 0 var(--spacing-xs);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--agents-video-mark);
+  background: var(--agents-video-tag);
+  border-radius: var(--radius-pill);
+}
+
+/* Taking frames, uploading, or stopped with a retry: a veil over the poster. */
+.agent-video-chip__veil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--spacing-sm);
+  color: var(--agents-video-mark);
+  background: var(--agents-video-veil);
+}
+
+.agent-video-chip__track {
+  width: 100%;
+  --progress-height: var(--space-04);
+}
+
+.agent-video-chip__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  min-width: 0;
+  padding-top: var(--spacing-2xs);
+  line-height: var(--line-height-compact);
+}
+
+.agent-video-chip__name {
+  overflow: hidden;
+  font-size: var(--font-size-body-md);
+  font-weight: var(--font-weight-label);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-primary);
+}
+
+.agent-video-chip__meta,
+.agent-video-chip__status {
+  font-size: var(--font-size-body-sm);
+  color: var(--text-muted);
+}
+
+.agent-video-chip__status[data-error] {
+  color: var(--text-error);
+}
+
+.agent-video-chip__bar {
+  max-width: calc(var(--agents-video-tile) * 4.5);
+  margin-top: var(--spacing-2xs);
+}
+
+.agent-video-chip__retry {
+  align-self: flex-start;
+  margin-top: var(--spacing-xs);
+}
+
+.agent-video-chip__cancel {
+  align-self: center;
+  margin-inline-end: var(--spacing-md);
+}
+
+/* Remove on the tile's corner, as the photo chip's. */
+.agent-video-chip .agent-video-chip__remove {
+  position: absolute;
+  top: 0;
+  left: calc(var(--agents-video-tile) - var(--spacing-sm));
+  width: var(--spacing-lg);
+  min-width: 0;
+  height: var(--spacing-lg);
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--radius-pill);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-video-chip .ss-progress * {
+    transition: none;
+  }
+}

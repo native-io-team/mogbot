@@ -46,9 +46,7 @@ export function formatDuration(seconds: number): string {
 /** The words for each state, one place (the spec's exact copy). */
 export const videoWords = {
   meta: (seconds: number | undefined, bytes: number) =>
-    seconds === undefined
-      ? formatBytes(bytes)
-      : `${formatDuration(seconds)} · ${formatBytes(bytes)}`,
+    seconds === undefined ? videoBytes(bytes) : `${formatDuration(seconds)} · ${videoBytes(bytes)}`,
   taking: (done: number, of: number) => `Taking frames · ${done} of ${of}`,
   uploading: (sent: number, of: number) => `Uploading · ${megabytes(sent)} of ${megabytes(of)} MB`,
   tooBig: expectedMessage('Too big. Videos can be up to 200 MB and 10 minutes.'),
@@ -63,6 +61,12 @@ export const videoWords = {
   tryAgain: 'Try again',
   cancel: 'Cancel',
 };
+
+/** "38 MB", "2.1 GB": a video's size (attachments elsewhere stop at MB). */
+export function videoBytes(bytes: number): string {
+  const gb = bytes / (1024 * 1024 * 1024);
+  return gb >= 1 ? `${gb.toFixed(1)} GB` : formatBytes(bytes);
+}
 
 function megabytes(bytes: number): number {
   return Math.round(bytes / (1024 * 1024));
