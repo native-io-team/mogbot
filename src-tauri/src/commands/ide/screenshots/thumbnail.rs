@@ -330,7 +330,10 @@ pub async fn capture_project_thumbnail(
     // that's still starting up can miss the first probe and answer the next.
     if !super::dev_server_listening_with_retry(&url).await {
         tracing::warn!("Dev server health check failed for {}", url);
-        return Err(("Dev server not responding, skipping thumbnail capture".to_string()).into());
+        // A dev server that isn't up is a normal state, not a malfunction (issue #75).
+        return Err(CommandError::expected(
+            "Dev server not responding, skipping thumbnail capture",
+        ));
     }
 
     let shipstudio_dir = project.join(".shipstudio");
