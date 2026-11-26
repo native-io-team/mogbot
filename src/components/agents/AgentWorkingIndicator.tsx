@@ -33,6 +33,7 @@ import { AgentKey } from './AgentKey';
 import { useLiveStep } from './AgentLiveStep';
 import { WorkMenu } from './AgentTakeover';
 import { useLiveWork } from './AgentWork';
+import { stepsWords } from '../../lib/agentWork';
 
 interface WorkingIndicatorProps {
   activity: string | null;
@@ -189,13 +190,7 @@ export function WorkingIndicator({
             aria-expanded={live.open}
             aria-controls={live.controls}
             // The row shows the timer only; the steps so far are said to assistive tech.
-            aria-label={[
-              words,
-              tail,
-              work && work.stepCount > 0
-                ? `${work.stepCount} ${work.stepCount === 1 ? 'step' : 'steps'}`
-                : null,
-            ]
+            aria-label={[words, tail, work && work.stepCount > 0 ? stepsWords(work) : null]
               .filter(Boolean)
               .join(' · ')}
             title={live.open ? 'Hide the steps' : 'Show the steps'}

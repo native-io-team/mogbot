@@ -962,6 +962,55 @@ fn a_page_can_leave_steps_out_and_say_so() {
     assert_eq!(json_page[0]["work"], value["work"]);
 }
 
+/// #101: a page without its steps still says how many the list folds away,
+/// a video's frames read in a row showing as one line, in both forms.
+#[test]
+fn a_page_without_steps_says_how_many_frame_reads_fold() {
+    let read = |label: &str| WorkStep {
+        at: 1,
+        kind: StepKind::Read,
+        label: label.into(),
+        ..WorkStep::blank()
+    };
+    let mut steps: Vec<WorkStep> = (1..=12)
+        .map(|i| read(&format!("Read frame-{i:02}.jpg")))
+        .collect();
+    steps.push(WorkStep {
+        kind: StepKind::Edit,
+        ..read("Edited cut.sh")
+    });
+    // A lone frame and a frame-named edit never fold.
+    steps.push(read("Read frame-01.png"));
+    steps.push(WorkStep {
+        kind: StepKind::Edit,
+        ..read("Read frame-02.jpg")
+    });
+    let work = TurnWork {
+        started_at: 1,
+        ended_at: Some(2),
+        step_count: 15,
+        steps,
+        ..TurnWork::default()
+    };
+    let mut page = vec![{
+        let mut m = message(MessageKind::Agent, "m1");
+        m.work = Some(work.clone());
+        m
+    }];
+    let mut json_page = vec![serde_json::to_value(&page[0]).unwrap()];
+    omit_steps(&mut page);
+    assert_eq!(page[0].work.as_ref().unwrap().frames_folded, 11);
+    let value = serde_json::to_value(&page[0]).unwrap();
+    assert_eq!(value["work"]["framesFolded"], serde_json::json!(11));
+    omit_steps_json(&mut json_page);
+    assert_eq!(json_page[0]["work"], value["work"]);
+    // No frames, nothing said.
+    assert!(serde_json::to_value(&TurnWork::default())
+        .unwrap()
+        .get("framesFolded")
+        .is_none());
+}
+
 /// `use_account` from a check-in only raises a card; the timeline must not
 /// say the account was switched.
 #[test]
