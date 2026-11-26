@@ -9,13 +9,14 @@
  * @module components/workspace/SessionAgentChat
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useMemo } from 'react';
 import { AgentChat } from '../agents/AgentChat';
 import { PaneBoundary } from '../agents/AgentsErrorBoundary';
 import { Spinner } from '../primitives/Spinner';
 import { focusAgent, markAgentUnread, updateAgent, type Agent } from '../../lib/agents';
 import { agentIn, readChat, startConversation, useAgentsList } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
+
 import { conversationForProject } from '../../lib/agentConversations';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { requestAgentsIntent } from '../../commands/useAgentsCommands';
@@ -56,9 +57,7 @@ export function SessionAgentChat({
   useEffect(() => {
     if (!projectPath || !loaded || isMain) return;
     void conversationForProject(agentId, projectPath).catch((e: unknown) =>
-      showToast(formatCommandError(asCommandError(e)), 'error', undefined, {
-        expected: isExpectedCommandError(e),
-      })
+      toastFailure(showToast, e)
     );
   }, [agentId, projectPath, loaded, isMain, showToast]);
 
@@ -70,12 +69,7 @@ export function SessionAgentChat({
     [agentId, onGoAgents]
   );
   const run = useCallback(
-    (f: () => Promise<unknown>) =>
-      void f().catch((e: unknown) =>
-        showToast(formatCommandError(asCommandError(e)), 'error', undefined, {
-          expected: isExpectedCommandError(e),
-        })
-      ),
+    (f: () => Promise<unknown>) => void f().catch((e: unknown) => toastFailure(showToast, e)),
     [showToast]
   );
   const actions = useMemo(

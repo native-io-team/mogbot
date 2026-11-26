@@ -1,3 +1,4 @@
+import { toastFailure } from '../../lib/toastFailure';
 import {
   memo,
   useCallback,
@@ -651,10 +652,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
         // the dashboard can load the correct project set.
         onGoHome();
       } catch (error) {
-        showToast(
-          `Failed to switch workspace: ${formatCommandError(asCommandError(error))}`,
-          'error'
-        );
+        toastFailure(showToast, error, 'Failed to switch workspace: ');
       } finally {
         setSwitchingWorkspaceId(null);
       }

@@ -10,6 +10,7 @@
  *    the only path for Cloudflare Pages, which leaves nothing on disk.
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useRef, useState } from 'react';
 import { ModalFrame } from '../primitives/ModalFrame';
 import { Button } from '../primitives/Button';
@@ -118,7 +119,7 @@ export function HostingLinkPicker({
         });
         onLinked();
       } catch (err) {
-        showToast(formatCommandError(asCommandError(err)), 'error');
+        toastFailure(showToast, err);
       } finally {
         setSaving(false);
       }
@@ -170,7 +171,7 @@ export function HostingLinkPicker({
         });
         onLinked();
       } catch (err) {
-        showToast(formatCommandError(asCommandError(err)), 'error');
+        toastFailure(showToast, err);
       } finally {
         setSaving(false);
       }

@@ -13,6 +13,7 @@
  * @module components/workspace/SpotifyWidget
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import {
   useCallback,
   useEffect,
@@ -180,7 +181,7 @@ export function SpotifyWidget({ isSidebarHidden }: SpotifyWidgetProps) {
       await spotifyControl('playpause');
     } catch (err) {
       setOptimisticPlaying(null);
-      showToast(formatCommandError(asCommandError(err)), 'error');
+      toastFailure(showToast, err);
     }
   }, [state, optimisticPlaying, showToast]);
 
@@ -188,7 +189,7 @@ export function SpotifyWidget({ isSidebarHidden }: SpotifyWidgetProps) {
     try {
       await spotifyControl('next');
     } catch (err) {
-      showToast(formatCommandError(asCommandError(err)), 'error');
+      toastFailure(showToast, err);
     }
   }, [showToast]);
 
@@ -196,7 +197,7 @@ export function SpotifyWidget({ isSidebarHidden }: SpotifyWidgetProps) {
     try {
       await spotifyControl('previous');
     } catch (err) {
-      showToast(formatCommandError(asCommandError(err)), 'error');
+      toastFailure(showToast, err);
     }
   }, [showToast]);
 
@@ -222,7 +223,7 @@ export function SpotifyWidget({ isSidebarHidden }: SpotifyWidgetProps) {
           await spotifyControl('seek', value);
         } catch (err) {
           setOptimisticPosition(null);
-          showToast(formatCommandError(asCommandError(err)), 'error');
+          toastFailure(showToast, err);
         }
       })();
     },
@@ -235,7 +236,7 @@ export function SpotifyWidget({ isSidebarHidden }: SpotifyWidgetProps) {
     try {
       await spotifyControl('activate');
     } catch (err) {
-      showToast(formatCommandError(asCommandError(err)), 'error');
+      toastFailure(showToast, err);
     }
   }, [showToast]);
 

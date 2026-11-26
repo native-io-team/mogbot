@@ -20,6 +20,7 @@
  * @module components/terminal/TabAccountChip
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useState } from 'react';
 import { CheckIcon, ChevronIcon } from '@/components/icons';
 import { Dropdown, DropdownDivider, DropdownItem } from '../primitives/Dropdown';
@@ -35,7 +36,7 @@ import {
   type TabAccountNotice,
   type TabAccountOption,
 } from '../../lib/tabAccounts';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { usePolling } from '../../hooks/usePolling';
 
@@ -152,7 +153,7 @@ export function TabAccountChip({ sessionId, onSwitch }: TabAccountChipProps) {
       onSwitch(notice);
       for (const ms of AFTER_MOVE_MS) window.setTimeout(load, ms);
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   };
 
@@ -161,7 +162,7 @@ export function TabAccountChip({ sessionId, onSwitch }: TabAccountChipProps) {
     try {
       setMode(await setTabAccountMode(next));
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   };
 
