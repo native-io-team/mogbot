@@ -203,6 +203,19 @@ impl From<std::io::Error> for CommandError {
         if err.kind() == std::io::ErrorKind::NotFound {
             return CommandError::expected(format!("I/O error: {err}"));
         }
+        // macOS EPERM (os error 1): the privacy layer (TCC) refused access to
+        // a folder such as Documents or Desktop. The user's to grant, never a
+        // malfunction, and `classify_fs_error` already says so where it has
+        // a path; this blanket conversion has none, so the same advice
+        // without one (issue #83).
+        if cfg!(target_os = "macos") && err.raw_os_error() == Some(1) {
+            return CommandError::expected(format!(
+                "{} isn't allowed to read or write a file here (Operation not permitted). \
+                 Grant access in System Settings → Privacy & Security → Files & Folders \
+                 (or Full Disk Access), then try again.",
+                crate::brand::NAME
+            ));
+        }
         CommandError::Io {
             message: err.to_string(),
         }
@@ -379,5 +392,30 @@ mod tests {
         assert!(err.to_string().contains("paging file"), "got: {err}");
         assert!(windows_out_of_memory_in_message("failed (os error 80)", None).is_none());
         assert!(windows_out_of_memory_in_message("Access is denied. (os error 5)", None).is_none());
+    }
+}
+
+#[cfg(test)]
+mod eperm_tests {
+    use super::CommandError;
+
+    /// Issue #83: a bare `?` on a macOS "Operation not permitted" (os error
+    /// 1) became a reported `Io` failure, though `classify_fs_error` calls
+    /// the same error expected and tells the user where to grant access.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn macos_eperm_through_the_blanket_conversion_is_expected() {
+        let e = std::io::Error::from_raw_os_error(1);
+        let err: CommandError = e.into();
+        assert!(matches!(err, CommandError::Expected { .. }), "got: {err:?}");
+        let msg = err.to_string();
+        assert!(msg.contains("Privacy & Security"), "got: {msg}");
+    }
+
+    /// Other errors keep their label: only EPERM is reclassified.
+    #[test]
+    fn other_io_errors_stay_io() {
+        let e = std::io::Error::other("disk exploded");
+        assert!(matches!(CommandError::from(e), CommandError::Io { .. }));
     }
 }
