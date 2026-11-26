@@ -479,7 +479,7 @@ export const agentsLoginsScenarios: Scenario[] = [
   instagramScene(
     'agents-login-instagram-in-chrome',
     'Agents — Instagram sign-in while working in your Chrome',
-    'Publicist’s chat: “Publicist needs your Instagram”, then the muted honest line and “Done in my Chrome” beside “Not now”, its line saying to finish the step in the Instagram tab already open in your Chrome. No key and no password field.',
+    'Publicist’s chat: “Publicist needs your Instagram”, then the muted honest line, one short line “Sign in in its tab in Chrome, then click Done.” and “Done in my Chrome” beside “Not now”. No key and no password field.',
     {
       service: 'instagram',
       noConnector: 'Instagram has no connector agents can sign in to.',
@@ -488,6 +488,7 @@ export const agentsLoginsScenarios: Scenario[] = [
           id: 'browser',
           method: 'browser',
           label: 'Done in my Chrome',
+          inChrome: true,
           detail:
             'Publicist was working on www.instagram.com in your own Chrome on this Mac. Finish the step there (its tab is open), then tap this and it carries on in that same Chrome.',
         },

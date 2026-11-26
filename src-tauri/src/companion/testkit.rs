@@ -3337,6 +3337,7 @@ pub fn login_card() -> crate::agents::store::AgentMessage {
         label: label.into(),
         detail: format!("{label}, on this Mac."),
         connection_id: (method == Method::Existing).then(|| "c1".to_string()),
+        in_chrome: false,
     };
     let mut m = crate::agents::runner::new_message(AGENT, MessageKind::Approval, "");
     m.id = "m40".into();

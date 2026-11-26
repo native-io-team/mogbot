@@ -6,7 +6,7 @@ import { ARM_MS } from './useCardGuard';
 import { OpenReachContext } from './openReach';
 import type { AgentMessage, Approval } from '../../lib/agents';
 import type { LoginRequest } from '../../lib/agentLogins';
-import { loginCardView } from '../../lib/agentLogins';
+import { loginCardView, wayLine } from '../../lib/agentLogins';
 
 const GMAIL: LoginRequest = {
   service: 'gmail',
@@ -63,6 +63,22 @@ const renderCard = (m: AgentMessage, onAnswer = vi.fn()) =>
 afterEach(() => {
   clearMocks();
   vi.useRealTimers();
+});
+
+describe('wayLine', () => {
+  it('Done in my Chrome says to sign in in its tab first (#37); Use my browser keeps its line', () => {
+    const done = {
+      id: 'browser',
+      method: 'browser' as const,
+      label: 'Done in my Chrome',
+      detail: 'Publicist was working on www.instagram.com in your own Chrome.',
+      inChrome: true,
+    };
+    expect(wayLine(done, 'Instagram')).toBe('Sign in in its tab in Chrome, then click Done.');
+    expect(wayLine({ ...done, label: 'Use my browser', inChrome: undefined }, 'Instagram')).toMatch(
+      /^Uses your Chrome on /
+    );
+  });
 });
 
 describe('loginCardView', () => {

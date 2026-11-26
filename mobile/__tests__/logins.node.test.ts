@@ -175,6 +175,10 @@ describe('a login card, in words', () => {
     expect(phoneLine(o('browser'), 'tap', 'Gmail')).toBe(
       'Uses your Chrome on your computer. It asks before anything it sends.'
     );
+    // "Done in my Chrome" (signed out there): sign in in that tab first (#37).
+    const done = phoneLine({ ...o('browser'), inChrome: true }, 'tap', 'Instagram');
+    expect(done).toBe('Sign in in its tab in Chrome on your computer, then tap Done.');
+    expect(done.length).toBeLessThanOrEqual(70);
     expect(
       servesPhoneSignIn({
         methods: ['agents.loginPhoneBegin'],
@@ -256,6 +260,7 @@ describe('a login card, in words', () => {
       detail: 'Needs signing in again. Until then it asks on a card.',
     });
     expect(rows[2].detail).toMatch(/www\.linkedin\.com.*isn’t set up/);
+    expect(rows[2].detail).not.toMatch(/Claude in Chrome/);
   });
 });
 
