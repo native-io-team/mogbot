@@ -336,3 +336,27 @@ fn a_sends_waits_fit_the_phones_deadline() {
         REQUEST_DEADLINE
     );
 }
+
+/// A send that meets a stuck registry lock: the line is stored first and read
+/// back at once, and the bookkeeping behind it answers "busy" within its wait
+/// rather than holding the request (#76).
+#[test]
+fn a_send_behind_a_wedged_lock_keeps_its_message_and_answers_busy() {
+    let _serial = tests_lock();
+    let (_dir, agent) = scratch();
+    let (held, release) = wedge(&agent.id);
+    let id = agent.id.clone();
+    let (stored, bookkeeping) = within(move || {
+        let stored = append_message(&super::tests::note(&id, "still here"));
+        let bookkeeping = update(&id, |a| a.unread += 1).map(|_| ());
+        (stored, bookkeeping)
+    });
+    let _ = release.send(());
+    held.join().unwrap();
+    lock::set_wait_for_tests(None);
+    stored.expect("the line was not stored behind a stuck lock");
+    assert_eq!(bookkeeping.unwrap_err().to_string(), lock::BUSY);
+    let kept = messages(&agent.id, 10).unwrap();
+    assert!(kept.iter().any(|m| m.text == "still here"), "{kept:?}");
+    set_root_for_tests(None);
+}
