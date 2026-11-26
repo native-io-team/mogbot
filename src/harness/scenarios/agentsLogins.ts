@@ -99,6 +99,41 @@ const recruiterWith = (pending: number) =>
 const chatFor = (agentId: string, lines: unknown[]) => (args: Record<string, unknown>) =>
   args.agentId === agentId ? lines : messagesFor(args);
 
+/** Publicist's chat with an Instagram sign-in card (issue #109). */
+function instagramScene(
+  id: string,
+  title: string,
+  looksRightWhen: string,
+  login: Record<string, unknown>
+): Scenario {
+  return {
+    id,
+    title,
+    looksRightWhen,
+    requires: '.agent-login',
+    openSelector: AGENTS_TAB,
+    steps: [{ click: '[data-agent-id="social"]' }],
+    commands: {
+      agents_overview: overview(TEAM),
+      agents_messages: chatFor('social', [
+        loginCard('social', 'Publicist needs your Instagram', {
+          title: 'Instagram',
+          why: 'Sign in to Instagram to post the launch photos.',
+          abilities: [
+            { id: 'read', label: 'Read your feed, profile and messages' },
+            {
+              id: 'write',
+              label: 'Post, comment and send messages — it asks you on a card each time',
+            },
+          ],
+          ...login,
+        }),
+      ]),
+      ...COMMANDS,
+    },
+  };
+}
+
 const COMMANDS = {
   agents_login_start: null,
   agents_login_cancel: null,
@@ -396,6 +431,69 @@ export const agentsLoginsScenarios: Scenario[] = [
       ...COMMANDS,
     },
   },
+  // Issue #109: what `logins::build` gave for "Instagram" before (a service
+  // it didn't know and no web address, so a key and nothing else) and after.
+  instagramScene(
+    'agents-login-instagram-before',
+    'Agents — Instagram sign-in, before #109: a key card',
+    'Publicist’s chat: “Publicist needs your Instagram”, the reason, a muted “There’s no connector for Instagram here.”, and only “Enter an API key” as the way in: what the issue reported. Kept to compare with the fixed card; no build draws this now.',
+    {
+      service: 'other',
+      noConnector: 'There’s no connector for Instagram here.',
+      options: [
+        {
+          id: 'key',
+          method: 'key',
+          label: 'Enter an API key',
+          detail:
+            'Only for a key made for apps, never a password. It goes into this Mac’s Keychain; Publicist gets $INSTAGRAM_KEY, never the value.',
+        },
+      ],
+      key: {
+        name: 'instagram_key',
+        purpose: 'Sign in to Instagram to post the launch photos.',
+        kind: 'api_key',
+        fields: [{ label: 'API key', env: 'INSTAGRAM_KEY' }],
+        reference: 'secret:social/instagram_key',
+      },
+    }
+  ),
+  instagramScene(
+    'agents-login-instagram',
+    'Agents — Instagram sign-in: your Chrome, never a key',
+    'Publicist’s chat: “Publicist needs your Instagram”, the reason, read and post lines (posting asks each time), a muted “Instagram has no connector agents can sign in to.”, the Chrome line, and a neutral “Use my browser” beside “Not now”. No key and no password field anywhere.',
+    {
+      service: 'instagram',
+      noConnector: 'Instagram has no connector agents can sign in to.',
+      options: [
+        {
+          id: 'browser',
+          method: 'browser',
+          label: 'Use my browser',
+          detail:
+            'Publicist works in your own Chrome on this Mac, where you’re already signed in to www.instagram.com. Anything that sends, posts or pays asks you here first; it never sees your password.',
+        },
+      ],
+    }
+  ),
+  instagramScene(
+    'agents-login-instagram-in-chrome',
+    'Agents — Instagram sign-in while working in your Chrome',
+    'Publicist’s chat: “Publicist needs your Instagram”, then the muted honest line and “Done in my Chrome” beside “Not now”, its line saying to finish the step in the Instagram tab already open in your Chrome. No key and no password field.',
+    {
+      service: 'instagram',
+      noConnector: 'Instagram has no connector agents can sign in to.',
+      options: [
+        {
+          id: 'browser',
+          method: 'browser',
+          label: 'Done in my Chrome',
+          detail:
+            'Publicist was working on www.instagram.com in your own Chrome on this Mac. Finish the step there (its tab is open), then tap this and it carries on in that same Chrome.',
+        },
+      ],
+    }
+  ),
   {
     id: 'agents-login-codex',
     title: 'Agents — a Codex agent asking for Gmail: nothing here can',
