@@ -522,6 +522,34 @@ pub fn in_users_chrome_on(agent_id: &str, site: &str) -> bool {
         })
 }
 
+/// The site a bare name means ("Etsy" → "etsy.com"), only from a tab the
+/// agent has open in the user's own Chrome whose host's name is that word:
+/// what's on screen, never a guessed address.
+pub fn users_chrome_site_named(agent_id: &str, name: &str) -> Option<String> {
+    let want: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if want.len() < 2 {
+        return None;
+    }
+    [user_chrome_key(agent_id), agent_id.to_string()]
+        .iter()
+        .map(|k| page_of(k))
+        .find_map(|p| {
+            p.tabs
+                .values()
+                .chain(p.url.iter())
+                .filter_map(|u| host_of(u))
+                .find(|h| {
+                    let labels: Vec<&str> = h.split('.').collect();
+                    labels.len() >= 2 && labels[labels.len() - 2].eq_ignore_ascii_case(&want)
+                })
+        })
+        .map(|h| h.trim_start_matches("www.").to_string())
+}
+
 /// The host of a web URL (`http`/`https` only).
 pub fn host_of(url: &str) -> Option<String> {
     let u = url::Url::parse(url.trim()).ok()?;

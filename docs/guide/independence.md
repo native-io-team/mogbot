@@ -120,7 +120,9 @@ Unleashed, the turn also ends with one line listing what was sent or pushed with
 
 Agents never ask for a password in the chat. When one needs a key or token, it shows a masked card,
 and what you type goes into your Mac's Keychain, not the chat. To connect a service, you get a
-sign-in card: connect the app, use your own browser, or paste an API key.
+sign-in card: connect the app, use your own browser, or paste an API key. A website you sign in to
+(Instagram, Facebook, TikTok, or any site the agent has open in your Chrome) only ever offers your
+own Chrome, never a key.
 
 ## Pictures in your Chrome
 

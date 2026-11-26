@@ -134,6 +134,41 @@ pub const SERVICES: &[Service] = &[
         why_not: Some("LinkedIn has no connector agents can sign in to."),
         key: None,
     },
+    // Websites signed in to only in the user's own Chrome: no connector and
+    // no key a person can make (issue #109: "Instagram" went to a key card).
+    Service {
+        id: "instagram",
+        title: "Instagram",
+        aliases: &["instagram", "insta"],
+        connector: Connector::None,
+        site: Some("www.instagram.com"),
+        read: "Read your feed, profile and messages",
+        write: "Post, comment and send messages",
+        why_not: Some("Instagram has no connector agents can sign in to."),
+        key: None,
+    },
+    Service {
+        id: "facebook",
+        title: "Facebook",
+        aliases: &["facebook"],
+        connector: Connector::None,
+        site: Some("www.facebook.com"),
+        read: "Read your feed, pages and messages",
+        write: "Post, comment and send messages",
+        why_not: Some("Facebook has no connector agents can sign in to."),
+        key: None,
+    },
+    Service {
+        id: "tiktok",
+        title: "TikTok",
+        aliases: &["tiktok", "tik tok"],
+        connector: Connector::None,
+        site: Some("www.tiktok.com"),
+        read: "Read your feed, profile and messages",
+        write: "Post, comment and send messages",
+        why_not: Some("TikTok has no connector agents can sign in to."),
+        key: None,
+    },
     Service {
         id: "x",
         title: "X",
@@ -631,8 +666,16 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
             });
     }
     // The site to sign in on: a known service's, or the ask itself when it
-    // names a website nothing here knows ("walmart.com", issue #38).
-    let unknown_site = known.is_none().then(|| website(&ask.service)).flatten();
+    // names a website nothing here knows ("walmart.com", issue #38), or a
+    // bare name ("Etsy") of a site the agent has open in the user's Chrome
+    // (issue #109: a bare name with no site got only a key).
+    let unknown_site = known
+        .is_none()
+        .then(|| {
+            website(&ask.service)
+                .or_else(|| super::browser_gate::users_chrome_site_named(&agent.id, &ask.service))
+        })
+        .flatten();
     let site_of = known.and_then(|s| s.site).or(unknown_site.as_deref());
     // The agents' own browser first: either engine, and the person signs in
     // from the phone or here, never with a per-site Allow at the Mac.
@@ -2931,6 +2974,50 @@ mod tests {
             why: "Screen candidates".into(),
             quiet: false,
         }
+    }
+
+    /// Issue #109: request_login for "Instagram" (signed out, in the user's
+    /// Chrome) drew only "Enter an API key". A website with no key offers the
+    /// user's Chrome and never a key.
+    #[test]
+    fn instagram_is_a_website_signed_in_to_in_the_users_chrome_never_a_key() {
+        with_root(|| {
+            let a = agent("Social", Engine::Claude);
+            for name in ["Instagram", "instagram", "Facebook", "TikTok"] {
+                let card = build(&a, &ask(name, &[])).unwrap();
+                let methods: Vec<_> = card.options.iter().map(|o| o.method).collect();
+                assert_eq!(methods, vec![Method::Browser], "{name}");
+                assert!(card.key.is_none(), "{name}");
+            }
+            // Working on Instagram in the user's Chrome: finish it there.
+            let mut p = super::super::browser_gate::Page::default();
+            p.tabs
+                .insert(1, "https://www.instagram.com/accounts/login/".into());
+            super::super::browser_gate::note_user_chrome_page(&a.id, |page| *page = p);
+            let card = build(&a, &ask("Instagram", &[])).unwrap();
+            assert_eq!(card.options.len(), 1);
+            assert_eq!(card.options[0].label, "Done in my Chrome");
+        });
+    }
+
+    /// Issue #109's other half: a bare name nothing here knows, for a site the
+    /// agent has open in the user's Chrome, is that site; without the tab it
+    /// stays a key card (nothing on screen says which site it is).
+    #[test]
+    fn a_bare_name_of_a_site_open_in_the_users_chrome_is_that_site() {
+        with_root(|| {
+            let a = agent("Shop", Engine::Claude);
+            let before = build(&a, &ask("Etsy", &[])).unwrap();
+            assert!(before.key.is_some());
+            let mut p = super::super::browser_gate::Page::default();
+            p.tabs.insert(7, "https://www.etsy.com/signin".into());
+            super::super::browser_gate::note_user_chrome_page(&a.id, |page| *page = p);
+            let card = build(&a, &ask("Etsy", &[])).unwrap();
+            assert!(card.key.is_none());
+            assert_eq!(card.options.len(), 1);
+            assert_eq!(card.options[0].label, "Done in my Chrome");
+            assert!(card.options[0].detail.contains("etsy.com"));
+        });
     }
 
     /// Julian, 2026-11-16: working on X in his own Chrome, the agent hit
