@@ -1387,7 +1387,6 @@ fn paused_is_kept_only_when_true() {
     assert!(!serde_json::from_value::<Agent>(v).unwrap().paused);
 }
 
-<<<<<<< HEAD
 /// One registry change waits for the disk once, not twice, and the one it
 /// keeps is the main file's, before its rename: the `.bak` copy is written
 /// without an fsync. Two fsyncs of the whole registry under the lock held it
@@ -1408,7 +1407,24 @@ fn a_registry_write_waits_for_the_disk_once() {
         let main = std::fs::read(registry_path().unwrap()).unwrap();
         assert_eq!(bak, main, "the backup is still the version just written");
     });
-=======
+}
+
+/// The other half of the same rule: the main file keeps its fsync. Dropping
+/// the lazy `.bak` must not become dropping the durable write.
+#[test]
+fn a_registry_write_still_syncs_the_main_file() {
+    with_root(|| {
+        let a = create(new("Scribe")).unwrap();
+        SYNCED.with(|v| v.borrow_mut().clear());
+        update(&a.id, |a| a.unread = 4).unwrap();
+        let synced = SYNCED.with(|v| v.borrow().clone());
+        assert!(
+            synced.contains(&registry_path().unwrap()),
+            "the main file was not synced: {synced:?}"
+        );
+    });
+}
+
 #[test]
 fn a_card_id_is_kept_only_when_it_looks_like_one_of_ours() {
     use super::card_id;
@@ -1424,5 +1440,4 @@ fn a_card_id_is_kept_only_when_it_looks_like_one_of_ours() {
         assert_eq!(card_id(Some(bad.to_string())), None, "{bad}");
     }
     assert_eq!(card_id(None), None);
->>>>>>> d2fd4f865
 }
