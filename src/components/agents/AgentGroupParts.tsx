@@ -31,7 +31,21 @@ import {
   toggleCollapsed,
   type AgentSection,
 } from '../../lib/agentGroups';
-import type { PinnedPlacement } from '../../lib/agents';
+import { needsYou, type PinnedPlacement } from '../../lib/agents';
+import { StatusPill } from '../primitives/StatusPill';
+
+/**
+ * A folded label's own say of how many of what it hides wait on you: folding
+ * never hides an approval (the phone's folded labels say it alike).
+ */
+export function FoldWaiting({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <StatusPill tone="waiting" className="agents-list__group-waiting">
+      {count} {count === 1 ? 'needs' : 'need'} you
+    </StatusPill>
+  );
+}
 
 /** How far the pointer moves before a press becomes a drag. */
 const DRAG_START_PX = 5;
@@ -252,6 +266,7 @@ export function AgentGroupSection({
     >
       <ChevronRightIcon size={10} className="agents-list__hidden-chevron" />
       <span className="agents-list__group-title">{section.title}</span>
+      {collapsed && <FoldWaiting count={section.agents.filter(needsYou).length} />}
       <span className="agents-list__group-count">{section.agents.length}</span>
     </button>
   );

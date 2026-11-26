@@ -45,6 +45,8 @@ jest.mock('../src/lib/session', () => ({
   canCall: () => false,
   describeError: String,
   call: jest.fn(),
+  loadLatest: jest.fn(() => Promise.resolve()),
+  loadRoomLatest: jest.fn(() => Promise.resolve()),
 }));
 jest.mock('../src/lib/quota', () => ({ useQuotaLines: () => [] }));
 jest.mock('../src/lib/glance', () => ({ useGlance: () => null }));
@@ -131,4 +133,84 @@ it('keeps only names in the saved folds', () => {
   ]);
   expect(readPrefs({ folded: 'rooms' as never }).folded).toEqual([]);
   expect(readPrefs(null).folded).toEqual([]);
+});
+
+describe('a fold never hides an approval', () => {
+  const asking = (a: ReturnType<typeof agent>) => ({ ...a, pendingApprovals: 1 });
+
+  it('a folded folder says how many of its agents need you, and an open one says nothing', async () => {
+    state(['rooms']);
+    setApp({
+      overview: {
+        agents: [
+          { ...asking(finance), folder: 'f1', pinned: false },
+          { ...ops, pinned: false },
+        ],
+        folders: { folders: [{ id: 'f1', name: 'Clients' }] },
+        engineReady: true,
+        engines: [],
+      } as never,
+    });
+    await render(<Agents />);
+    expect(screen.queryByText('1 needs you')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Clients'));
+    expect(screen.getByText('1 needs you')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Clients'));
+    expect(screen.queryByText('1 needs you')).toBeNull();
+  });
+
+  it('a folded folder with nobody waiting says nothing', async () => {
+    state(['rooms']);
+    setApp({
+      overview: {
+        agents: [
+          { ...finance, folder: 'f1', pinned: false },
+          { ...ops, pinned: false },
+        ],
+        folders: { folders: [{ id: 'f1', name: 'Clients' }] },
+        engineReady: true,
+        engines: [],
+      } as never,
+    });
+    await render(<Agents />);
+    await fireEvent.press(screen.getByLabelText('Clients'));
+    expect(screen.queryByText(/need/)).toBeNull();
+  });
+
+  it('folded Rooms say how many rooms need you', async () => {
+    state(['rooms']);
+    // A member of the room is waiting on you in it.
+    setApp({
+      overview: {
+        agents: [
+          {
+            ...finance,
+            pendingApprovals: 1,
+            status: { state: 'waiting', room: room.id },
+          },
+          ops,
+        ],
+        engineReady: true,
+        engines: [],
+      } as never,
+    });
+    await render(<Agents />);
+    await fireEvent.press(screen.getByLabelText('Rooms'));
+    expect(screen.queryByText('Month end')).toBeNull();
+    expect(screen.getByText('1 needs you')).toBeTruthy();
+  });
+
+  it('the Hidden row says how many hidden agents need you', async () => {
+    state(['rooms']);
+    setApp({
+      overview: {
+        agents: [finance, { ...asking(ops), hidden: true }],
+        engineReady: true,
+        engines: [],
+      } as never,
+    });
+    await render(<Agents />);
+    expect(screen.getByText(/Hidden ·/)).toBeTruthy();
+    expect(screen.getByText('1 needs you')).toBeTruthy();
+  });
 });

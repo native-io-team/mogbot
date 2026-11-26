@@ -51,6 +51,7 @@ import {
 } from '../primitives/ContextMenu';
 import {
   AgentGroupSection,
+  FoldWaiting,
   MoveToGroupItems,
   NewGroupField,
   useAgentPointerDrag,
@@ -557,6 +558,7 @@ export function AgentsSidebar({
             >
               <ChevronRightIcon size={10} className="agents-list__hidden-chevron" />
               Hidden · {hidden.length}
+              {!showHidden && <FoldWaiting count={hidden.filter(needsYou).length} />}
             </button>
           )}
           {showHidden && hidden.map(row)}
