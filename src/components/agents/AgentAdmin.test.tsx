@@ -34,7 +34,7 @@ vi.mock('../../lib/agentsStore', () => ({
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../../contexts/ToastContext', () => ({ useOptionalToast: () => ({ showToast }) }));
 
-import { AgentAdminSettings, DecideCards } from './AgentAdmin';
+import { AgentAdminSettings, DecideCards, showsWords } from './AgentAdmin';
 import { isAdmin, restorableLine } from '../../lib/agentAdmin';
 import type { Agent, AgentMessage } from '../../lib/agents';
 
@@ -169,7 +169,8 @@ describe('DecideCards', () => {
   // CTO, 25 Nov: compact clamps a long field to two lines behind "Show all",
   // and Allow doesn't wait on it. A card copied into the Chief's chat is where
   // it gets answered, so it shows whole; an admin's batch keeps the short form.
-  const body = 'Hi Dana,\n\nThe pricing page is live. ' + 'Here is everything that changed. '.repeat(8);
+  const body =
+    'Hi Dana,\n\nThe pricing page is live. ' + 'Here is everything that changed. '.repeat(8);
   const email = {
     requestId: 'lg-email',
     title: 'Send an email · Gmail',
@@ -190,8 +191,36 @@ describe('DecideCards', () => {
     expect(screen.queryByRole('button', { name: /show all/i })).not.toBeInTheDocument();
   });
 
-  it('keeps an admin batch short, behind Show all', () => {
+  it('shows a send whole in an admin batch too', () => {
     render(<DecideCards message={asLine('1 thing only you can decide:')} />);
+    expect(screen.getByText(/everything that changed/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /show all/i })).not.toBeInTheDocument();
+  });
+
+  it('keeps other long cards in an admin batch short, behind Show all', () => {
+    const query = 'select * from orders where ' + "status = 'open' and ".repeat(12) + 'true';
+    const run = {
+      requestId: 'lg-run',
+      title: 'Run a query · Postgres',
+      detail: query,
+      status: 'pending' as const,
+      tool: 'mcp__postgres__query',
+      input: { sql: query },
+    };
+    const line = {
+      ...batch,
+      decide: [{ agentId: 'ledger', agentName: 'Ledger', approval: run }],
+    } as AgentMessage;
+    render(<DecideCards message={line} />);
     expect(screen.getByRole('button', { name: /show all/i })).toBeInTheDocument();
+  });
+
+  it('counts plans, Slack replies and calls carrying words as sends', () => {
+    expect(showsWords({ ...push, plan: { actions: [] } } as never)).toBe(true);
+    expect(showsWords({ ...push, slackReply: { text: 'hi' } } as never)).toBe(true);
+    expect(showsWords(email)).toBe(true);
+    expect(showsWords(push)).toBe(false);
+    expect(showsWords({ ...push, input: { body: '  ' } })).toBe(false);
+    expect(showsWords(undefined)).toBe(false);
   });
 });

@@ -212,6 +212,24 @@ export function AgentAdminSettings() {
   );
 }
 
+/** Fields a send or post tool carries its words in (read from the call, not the tool's name). */
+const WORD_FIELDS = ['body', 'text', 'message', 'content'];
+
+/**
+ * A card whose words go out as the user: a plan (`ask_plan`), a Slack reply,
+ * or a tool call carrying a message's text. These are never clamped.
+ */
+export function showsWords(approval: AgentMessage['approval']): boolean {
+  if (!approval) return false;
+  if (approval.plan || approval.slackReply) return true;
+  const input = approval.input;
+  if (!input || typeof input !== 'object') return false;
+  return WORD_FIELDS.some((k) => {
+    const v = (input as Record<string, unknown>)[k];
+    return typeof v === 'string' && v.trim() !== '';
+  });
+}
+
 /**
  * An admin's batch: each card answered for the agent that asked, read live
  * from that agent's chat once it has loaded.
@@ -261,8 +279,9 @@ export function DecideCards({ message }: { message: AgentMessage }) {
               paused={false}
               // A card copied in as it was asked (no words of its own, `chief_copy`)
               // is the main place it gets answered: shown whole, as in the agent's
-              // own chat, so a long email or post is never allowed after two lines.
-              compact={message.text.trim() !== ''}
+              // own chat. In an admin's batch, a send, post or plan is shown whole
+              // too, so its words are never allowed after two lines (Chief, 25 Nov).
+              compact={message.text.trim() !== '' && !showsWords(card.approval)}
               onAnswer={async (requestId, allow, always, note, choice) => {
                 try {
                   await answerApproval(item.agentId, requestId, allow, always, note, choice);
