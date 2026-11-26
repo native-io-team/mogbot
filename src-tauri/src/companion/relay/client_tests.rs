@@ -2001,6 +2001,9 @@ async fn a_relayed_video_upload_up_to_200_mb_is_staged() {
     assert_eq!(blob["size"], MAX_VIDEO_BYTES, "{blob}");
     assert_eq!(blob["mime"], "video/quicktime");
     let n = n as u64;
-    let want: Vec<u64> = (1..=n / 8).map(|k| k * 8).chain((n % 8 != 0).then_some(n)).collect();
+    let want: Vec<u64> = (1..=n / 8)
+        .map(|k| k * 8)
+        .chain((n % 8 != 0).then_some(n))
+        .collect();
     assert_eq!(acks, want, "every 8 pieces, then the last");
 }

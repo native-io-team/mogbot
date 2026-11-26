@@ -1040,7 +1040,10 @@ async fn a_video_upload_without_a_length_is_refused() {
         .registry
         .add(&phone(), String::new(), 1, &[], None)
         .unwrap();
-    for (name, kind) in [("clip.mp4", "application/octet-stream"), ("clip", "video/mp4")] {
+    for (name, kind) in [
+        ("clip.mp4", "application/octet-stream"),
+        ("clip", "video/mp4"),
+    ] {
         let answer = answer_to_head(
             port,
             format!(

@@ -464,8 +464,8 @@ pub fn mp4_duration_ms<R: std::io::Read + std::io::Seek>(r: &mut R) -> Option<u6
     let mut head = [0u8; 32];
     let have = (mvhd_end - mvhd).min(32) as usize;
     r.read_exact(&mut head[..have]).ok()?;
-    let u32_at = |i: usize| u32::from_be_bytes(head[i..i + 4].try_into().unwrap());
-    let u64_at = |i: usize| u64::from_be_bytes(head[i..i + 8].try_into().unwrap());
+    let u32_at = |i: usize| u32::from_be_bytes([head[i], head[i + 1], head[i + 2], head[i + 3]]);
+    let u64_at = |i: usize| (u64::from(u32_at(i)) << 32) | u64::from(u32_at(i + 4));
     let (timescale, duration) = match head[0] {
         0 if have >= 20 => (u32_at(12), u64::from(u32_at(16))),
         1 if have >= 32 => (u32_at(20), u64_at(24)),
@@ -494,7 +494,7 @@ fn find_box<R: std::io::Read + std::io::Seek>(
         r.seek(SeekFrom::Start(at)).ok()?;
         let mut h = [0u8; 8];
         r.read_exact(&mut h).ok()?;
-        let small = u64::from(u32::from_be_bytes(h[..4].try_into().unwrap()));
+        let small = u64::from(u32::from_be_bytes([h[0], h[1], h[2], h[3]]));
         let (header, size) = match small {
             1 => {
                 let mut l = [0u8; 8];
