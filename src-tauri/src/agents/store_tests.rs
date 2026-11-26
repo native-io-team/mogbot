@@ -540,7 +540,7 @@ fn approvals_resolve_once_and_stale_ones_expire() {
     });
 }
 
-fn note(agent_id: &str, text: &str) -> AgentMessage {
+pub(super) fn note(agent_id: &str, text: &str) -> AgentMessage {
     AgentMessage {
         id: new_id(),
         agent_id: agent_id.into(),
