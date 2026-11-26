@@ -365,6 +365,20 @@ fn to_front(conn: &Conn, agent: &str, tab: &Owned) -> Result<(), String> {
     .map_err(line_of)
 }
 
+/// Show the tab the agent used last in the user's Chrome (where it hit a
+/// sign-in it can't pass): the click on a "Done in my Chrome" card's
+/// notification (#37). False when Chrome isn't connected or it has no tab.
+/// Blocking: call it off the main thread.
+pub fn show_agents_tab(agent_id: &str) -> bool {
+    let Ok(conn) = conn_for(agent_id) else {
+        return false;
+    };
+    let Ok(tab) = tab_for(agent_id, &conn, None) else {
+        return false;
+    };
+    to_front(&conn, agent_id, &tab).is_ok()
+}
+
 /// A click, made so it lands at once whether or not Chrome is painting the
 /// tab: the pointer moves first only where Chrome paints (a move waits for
 /// a frame; a press carries its own position).

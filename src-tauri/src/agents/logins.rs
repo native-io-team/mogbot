@@ -810,6 +810,19 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
     })
 }
 
+/// An open card's step is the person's, in the user's Chrome ("Done in my
+/// Chrome"): its notification brings that tab forward (#37).
+pub fn waits_in_chrome(cards: &[AgentMessage]) -> bool {
+    cards.iter().any(|m| {
+        m.approval.as_ref().is_some_and(|a| {
+            a.status == ApprovalStatus::Pending
+                && a.login
+                    .as_ref()
+                    .is_some_and(|l| l.options.iter().any(|o| o.in_chrome))
+        })
+    })
+}
+
 /// The card's own words: "Recruiter needs your Gmail".
 pub fn title(agent: &Agent, r: &LoginRequest) -> String {
     match &r.account_hint {
@@ -3010,6 +3023,12 @@ mod tests {
             let card = build(&a, &ask("Instagram", &[])).unwrap();
             assert_eq!(card.options.len(), 1);
             assert_eq!(card.options[0].label, "Done in my Chrome");
+            // Its notification brings that tab forward; a plain one doesn't (#37).
+            let plain = agent("Plain", Engine::Claude);
+            store_card(&plain, build(&plain, &ask("Instagram", &[])).unwrap()).unwrap();
+            assert!(!waits_in_chrome(&store::login_cards(&plain.id)));
+            store_card(&a, card).unwrap();
+            assert!(waits_in_chrome(&store::login_cards(&a.id)));
         });
     }
 
