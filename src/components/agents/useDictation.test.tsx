@@ -24,6 +24,9 @@ vi.mock('../../lib/dictation', async (importOriginal) => ({
 
 import { HELD_MAX_MS, useDictation } from './useDictation';
 
+const heldText = (hook: { result: { current: { held: { text: string }[] } } }) =>
+  hook.result.current.held.map((h) => h.text);
+
 function setup(initial = 'Hi', holdOnSend = false) {
   let draft = initial;
   const setDraft = vi.fn((text: string) => {
@@ -214,7 +217,7 @@ describe('useDictation', () => {
     });
     // Moved up: the field is empty, the message shows as held (no live words).
     expect(draft()).toBe('');
-    expect(hook.result.current.held).toBe('Hi');
+    expect(heldText(hook)).toEqual(['Hi']);
     act(() => emit({ kind: 'final', session: 7, text: 'tell mogbert' }));
     act(() => emit({ kind: 'improving', session: 7 }));
     act(() =>
@@ -226,7 +229,7 @@ describe('useDictation', () => {
         tidied: true,
       })
     );
-    expect(hook.result.current.held).toBe('Hi Tell Mogbot.');
+    expect(heldText(hook)).toEqual(['Hi Tell Mogbot.']);
     expect(draft()).toBe('');
     // Typed meanwhile: kept for the next message.
     type('next one');
@@ -234,7 +237,7 @@ describe('useDictation', () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.results[0].value).toBe('Hi Tell Mogbot.');
     expect(draft()).toBe('next one');
-    expect(hook.result.current.held).toBeNull();
+    expect(hook.result.current.held).toEqual([]);
   });
 
   it('held, and the written-out words never come: it goes with the live words after HELD_MAX_MS', async () => {
@@ -248,14 +251,14 @@ describe('useDictation', () => {
       act(() => emit({ kind: 'final', session: 7, text: 'ship it' }));
       const send = vi.fn(() => draft());
       act(() => hook.result.current.stopAndSend(send));
-      expect(hook.result.current.held).toBe('Hi');
+      expect(heldText(hook)).toEqual(['Hi']);
       act(() => emit({ kind: 'improving', session: 7 }));
       act(() => {
         vi.advanceTimersByTime(HELD_MAX_MS);
       });
       expect(send).toHaveBeenCalledTimes(1);
       expect(send.mock.results[0].value).toBe('Hi ship it');
-      expect(hook.result.current.held).toBeNull();
+      expect(hook.result.current.held).toEqual([]);
       expect(hook.result.current.phase).toBe('idle');
       expect(cancel).toHaveBeenCalledWith(7);
       // Anything it says later lands nowhere.
@@ -290,14 +293,127 @@ describe('useDictation', () => {
     });
     const send = vi.fn();
     act(() => hook.result.current.stopAndSend(send));
-    expect(hook.result.current.held).toBe('Hi');
+    expect(heldText(hook)).toEqual(['Hi']);
     act(() => emit({ kind: 'improving', session: 7 }));
     act(() => emit({ kind: 'unwritten', session: 7 }));
     act(() => emit({ kind: 'ended', session: 7, cancelled: false }));
     expect(send).not.toHaveBeenCalled();
-    expect(hook.result.current.held).toBeNull();
+    expect(hook.result.current.held).toEqual([]);
     expect(draft()).toBe('Hi');
     expect(hook.result.current.retry).not.toBeNull();
+  });
+
+  // #77: sent while it was still being written out ("Tidying…" under the
+  // message), the mic must record the next one at once, not after.
+  it('held and still tidying: the mic records the next message at once', async () => {
+    const { hook, draft } = setup('', true);
+    await act(async () => {
+      hook.result.current.toggle();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    act(() => emit({ kind: 'final', session: 7, text: 'ask finance' }));
+    const send = vi.fn(() => draft());
+    act(() => hook.result.current.stopAndSend(send));
+    act(() => emit({ kind: 'improving', session: 7 }));
+    expect(hook.result.current.phase).toBe('idle');
+
+    start.mockResolvedValueOnce({ status: 'listening', session: 8 });
+    await act(async () => {
+      hook.result.current.toggle();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.phase).toBe('listening');
+
+    // The first one's words arrive while the second is heard: it goes, alone.
+    act(() =>
+      emit({
+        kind: 'improved',
+        session: 7,
+        text: 'Ask Finance.',
+        raw: 'Ask finance.',
+        tidied: true,
+      })
+    );
+    act(() => emit({ kind: 'ended', session: 7, cancelled: false }));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.results[0].value).toBe('Ask Finance.');
+    expect(draft()).toBe('');
+    expect(hook.result.current.phase).toBe('listening');
+
+    // The second is its own message, after what was typed.
+    act(() => hook.result.current.toggle());
+    expect(stop).toHaveBeenLastCalledWith(8);
+    act(() => emit({ kind: 'improving', session: 8 }));
+    act(() =>
+      emit({ kind: 'improved', session: 8, text: 'And cc me.', raw: 'and cc me', tidied: true })
+    );
+    act(() => emit({ kind: 'ended', session: 8, cancelled: false }));
+    expect(draft()).toBe('And cc me.');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('typed while one is still tidying: it waits its turn and goes right after', async () => {
+    const { hook, draft, type } = setup('', true);
+    await act(async () => {
+      hook.result.current.toggle();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    const sent: string[] = [];
+    const send = () => sent.push(draft());
+    act(() => hook.result.current.stopAndSend(send));
+    act(() => emit({ kind: 'improving', session: 7 }));
+    type('and cc me');
+    let queued = false;
+    act(() => {
+      queued = hook.result.current.queueBehindHeld(send);
+    });
+    expect(queued).toBe(true);
+    expect(draft()).toBe('');
+    expect(hook.result.current.held.map(({ text, tidying }) => ({ text, tidying }))).toEqual([
+      { text: '', tidying: true },
+      { text: 'and cc me', tidying: false },
+    ]);
+    act(() =>
+      emit({
+        kind: 'improved',
+        session: 7,
+        text: 'Ask Finance.',
+        raw: 'Ask finance.',
+        tidied: true,
+      })
+    );
+    act(() => emit({ kind: 'ended', session: 7, cancelled: false }));
+    expect(sent).toEqual(['Ask Finance.', 'and cc me']);
+    expect(hook.result.current.held).toEqual([]);
+    // Nothing held: a typed message is the caller's to send.
+    type('later');
+    expect(hook.result.current.queueBehindHeld(send)).toBe(false);
+  });
+
+  it('the mic pressed while the last one is still finishing on the Mac starts once it is free', async () => {
+    const { hook, draft } = setup('', true);
+    await act(async () => {
+      hook.result.current.toggle();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    act(() => emit({ kind: 'final', session: 7, text: 'ship it' }));
+    const send = vi.fn(() => draft());
+    act(() => hook.result.current.stopAndSend(send));
+    start.mockResolvedValueOnce({ status: 'listening', session: 8 });
+    act(() => hook.result.current.toggle());
+    // Never in place of the one still on the Mac's mic.
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.phase).toBe('starting');
+    await act(async () => {
+      emit({ kind: 'improving', session: 7 });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.phase).toBe('listening');
+    // No model yet: the first goes with its live words.
+    act(() => emit({ kind: 'ended', session: 7, cancelled: false }));
+    expect(send.mock.results[0].value).toBe('ship it');
   });
 
   it('Esc while tidying throws the dictation away', async () => {

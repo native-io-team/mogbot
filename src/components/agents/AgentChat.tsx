@@ -644,11 +644,6 @@ export const AgentChat = memo(function AgentChat({
     holdOnSend: true,
   });
   const held = dictation.held;
-  // A held message is already in the chat: the field is an ordinary empty one again.
-  const composerDictation = useMemo(
-    () => (held === null ? dictation : { ...dictation, phase: 'idle' as const }),
-    [dictation, held]
-  );
   const dictating = dictation.phase !== 'idle';
   const blocked = dictation.blocked ? blockedCopy(dictation.blocked) : null;
   const sectionRef = useRef<HTMLElement>(null);
@@ -916,7 +911,7 @@ export const AgentChat = memo(function AgentChat({
   // A pending bubble gives way as soon as its message is in the store, which
   // can be before the send call returns (the backend's event can win). The
   // persisted message then renders under the pending bubble's key.
-  const { shown, aliases, failed, sending } = useMemo(() => {
+  const { shown, aliases, failed, sending, tidying } = useMemo(() => {
     const list = foldResultReplies(messages ?? []);
     const aliases = new Map<string, string>();
     const local: AgentMessage[] = [];
@@ -945,10 +940,16 @@ export const AgentChat = memo(function AgentChat({
       if (p.failed) failed.add(p.key);
       else if (p.files) sending.set(p.key, p.files);
     }
-    // Sent while dictation still tidies it: here at once, dimmed, until it goes.
-    if (held !== null)
-      local.push({ id: HELD_ID, agentId: agent.id, ts: Date.now(), kind: 'user', text: held });
-    return { shown: [...list, ...local], aliases, failed, sending };
+    // Sent while dictation still tidies it (or behind one that is): here at
+    // once, dimmed, in order, until it goes.
+    const tidying = new Set<string>();
+    for (const h of held) {
+      const id = `${HELD_ID}-${h.id}`;
+      local.push({ id, agentId: agent.id, ts: Date.now(), kind: 'user', text: h.text });
+      if (h.tidying) tidying.add(id);
+      else sending.set(id, []);
+    }
+    return { shown: [...list, ...local], aliases, failed, sending, tidying };
   }, [messages, pending, agent.id, held]);
 
   // What the rows read from the agent. A status or activity change re-renders
@@ -1810,7 +1811,12 @@ export const AgentChat = memo(function AgentChat({
     const now = asked || (agent.status.state === 'waiting' && !agent.takeover);
     const draft = getDraft();
     const canSend = draft.trim().length > 0 || staged.length > 0 || quotes.length > 0;
-    if (!canSend || dictating) return;
+    const releasing = dictation.releasing();
+    if (!canSend || (dictating && !releasing)) return;
+    // Behind a message still being written out: it waits its turn (#77).
+    // Words alone; files, quotes, a reply or an edit go as before.
+    const plain = !editing && !replying && !revising && staged.length === 0 && quotes.length === 0;
+    if (!releasing && plain && dictation.queueBehindHeld(() => send(asked))) return;
     const typed = draft.trim();
     dictation.noteSent(typed);
     // Edit and resend: back to just before the message, then this goes there.
@@ -1998,7 +2004,7 @@ export const AgentChat = memo(function AgentChat({
                 arrived={arrived}
                 failed={failed.has(m.id)}
                 sending={sending.get(m.id)}
-                tidying={m.id === HELD_ID}
+                tidying={tidying.has(m.id)}
                 onRetry={retry}
                 queued={m.id === queuedId}
                 handed={m.id === queuedId && isHanded(m, turn)}
@@ -2133,6 +2139,7 @@ export const AgentChat = memo(function AgentChat({
       rowAgent,
       failed,
       sending,
+      tidying,
       retry,
       queuedId,
       turn,
@@ -2571,7 +2578,7 @@ export const AgentChat = memo(function AgentChat({
                         agentName={agent.name}
                         inputRef={inputRef}
                         micRef={micRef}
-                        dictation={composerDictation}
+                        dictation={dictation}
                         mentionSet={mentionSet}
                         staged={staged}
                         onRemoveStaged={attachments.remove}

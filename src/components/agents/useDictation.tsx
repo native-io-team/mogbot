@@ -45,6 +45,7 @@ import {
   VOICE_LEVEL,
   stopDictation,
   type DictationBlock,
+  type DictationEvent,
 } from '../../lib/dictation';
 import { asCommandError, formatCommandError } from '../../lib/errors';
 import { isMac } from '../../lib/setup';
@@ -100,6 +101,37 @@ interface Options {
 /** Longest a message sent mid-dictation waits for the written-out words. */
 export const HELD_MAX_MS = 20_000;
 
+/** A message sent before it could go, as the chat shows it (dimmed, in order). */
+export interface HeldMessage {
+  id: number;
+  text: string;
+  /** Its words are still being written out ("Tidying…"); else it's only waiting its turn. */
+  tidying: boolean;
+}
+
+/**
+ * A message sent mid-dictation (`holdOnSend`), or typed while one was: it
+ * takes its own recording with it, so the mic is free for the next one at
+ * once (#77), and they go in the order they were sent.
+ */
+interface Held {
+  id: number;
+  /** Its dictation, while the Mac still has it; null once over (or typed). */
+  session: number | null;
+  /** The message as it stands. */
+  words: string;
+  /** The field before its dictation: the written-out words go after it. */
+  original: string;
+  base: string;
+  live: string;
+  gotWords: boolean;
+  unwritten: boolean;
+  /** finishing: the Mac's mic still has it; tidying: being written out; ready: can go. */
+  stage: 'finishing' | 'tidying' | 'ready';
+  send: () => void;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
 export function useDictation({
   getDraft: getField,
   setDraft: setField,
@@ -135,26 +167,152 @@ export function useDictation({
   /** Heard but not written out: the recording waits on the computer for Try again. */
   const [failed, setFailed] = useState<number | null>(null);
 
-  /** Sent while the words were still coming: they live here, not in the field, until they go. */
-  const heldRef = useRef<string | null>(null);
-  const [held, setHeld] = useState<string | null>(null);
-  const getDraft = useCallback(() => heldRef.current ?? getField(), [getField]);
-  const setDraft = useCallback(
-    (text: string) => {
-      if (heldRef.current === null) {
-        setField(text);
-        return;
-      }
-      heldRef.current = text;
-      setHeld(text);
-    },
-    [setField]
-  );
+  /** Sent but not gone yet, in order: they live here, not in the field, until they go. */
+  const jobsRef = useRef<Held[]>([]);
+  const nextJobRef = useRef(1);
+  const [held, setHeld] = useState<HeldMessage[]>([]);
+  /** Sent from the mic while the Mac still finished the last one: a start, when it's free. */
+  const startWhenFreeRef = useRef(false);
+  /** Sent while its dictation was starting: its session comes back to `begin`. */
+  const handoffRef = useRef<Held | null>(null);
+  /** A held message is going now: the chat's send lets it through, whatever dictation does. */
+  const releasingRef = useRef(false);
+  const getDraft = getField;
+  const setDraft = setField;
 
   const setPhase = useCallback((next: DictationPhase) => {
     phaseRef.current = next;
     setPhaseState(next);
   }, []);
+
+  const showHeld = useCallback(() => {
+    setHeld(
+      jobsRef.current.map((j) => ({ id: j.id, text: j.words, tidying: j.stage !== 'ready' }))
+    );
+  }, []);
+
+  /** Whatever is first and ready goes, in order; the field keeps what's being typed. */
+  const flush = useCallback(() => {
+    const jobs = jobsRef.current;
+    while (jobs.length > 0 && jobs[0].stage === 'ready') {
+      const job = jobs.shift()!;
+      if (job.timer) clearTimeout(job.timer);
+      if (!job.words.trim()) continue;
+      const typed = getField();
+      setField(job.words);
+      releasingRef.current = true;
+      try {
+        job.send();
+      } finally {
+        releasingRef.current = false;
+      }
+      setField(typed);
+    }
+    showHeld();
+  }, [getField, setField, showHeld]);
+
+  /** Nothing of it to send after all: it waits in the field for you, never lost. */
+  const backToField = useCallback(
+    (job: Held) => {
+      if (job.timer) clearTimeout(job.timer);
+      jobsRef.current = jobsRef.current.filter((j) => j !== job);
+      const typed = getField();
+      setField(typed.trim() ? joinDictation(job.words, typed) : job.words);
+      flush();
+    },
+    [getField, setField, flush]
+  );
+
+  const beginRef = useRef<() => Promise<void>>(async () => {});
+  /** The Mac's mic is free again: a start asked for meanwhile begins. */
+  const freeMic = useCallback(() => {
+    if (handoffRef.current || jobsRef.current.some((j) => j.stage === 'finishing')) return;
+    if (!startWhenFreeRef.current) return;
+    startWhenFreeRef.current = false;
+    void beginRef.current();
+  }, []);
+
+  /**
+   * A held message that can't wait any longer (the better words took too
+   * long, or the chat is closing): it goes with the words it has (the
+   * written-out ones if they came, else the live ones), and its dictation is
+   * let go, so nothing it says later lands anywhere.
+   */
+  const letGo = useCallback(
+    (job: Held) => {
+      if (job.stage === 'ready' || !jobsRef.current.includes(job)) return;
+      const session = job.session;
+      job.session = null;
+      if (session !== null) void cancelDictation(session);
+      if (handoffRef.current === job) handoffRef.current = null;
+      const live = job.live.trim();
+      if (!job.gotWords && !live) backToField(job);
+      else {
+        if (!job.gotWords) job.words = joinDictation(job.original, live);
+        job.stage = 'ready';
+        flush();
+      }
+      freeMic();
+    },
+    [backToField, flush, freeMic]
+  );
+  const letGoRef = useRef(letGo);
+  useEffect(() => {
+    letGoRef.current = letGo;
+  }, [letGo]);
+
+  /** What the Mac says about a held message's own dictation. */
+  const onJobEvent = useCallback(
+    (job: Held, event: DictationEvent) => {
+      switch (event.kind) {
+        case 'partial':
+          job.live = joinDictation(job.base, event.text);
+          break;
+        case 'final':
+          job.base = joinDictation(job.base, event.text);
+          job.live = job.base;
+          break;
+        case 'improving':
+          // Off the Mac's mic: the next dictation may start.
+          job.stage = 'tidying';
+          showHeld();
+          freeMic();
+          break;
+        case 'improved':
+          job.gotWords = true;
+          job.words = joinDictation(job.original, event.text);
+          showHeld();
+          break;
+        case 'unwritten':
+          job.unwritten = true;
+          break;
+        case 'error':
+          if (dictationOffError(event.message)) setBlocked('dictationOff');
+          else showToast(event.message, 'error');
+          break;
+        case 'ended': {
+          const session = job.session;
+          job.session = null;
+          if (event.cancelled) backToField(job);
+          else {
+            const live = job.live.trim();
+            if (!job.gotWords && live) job.words = joinDictation(job.original, live);
+            if (!job.gotWords && !live && job.unwritten) {
+              // Heard but not written out: back in the field, with Try again.
+              setFailed(session);
+              backToField(job);
+            } else {
+              job.stage = 'ready';
+              flush();
+            }
+          }
+          freeMic();
+          break;
+        }
+      }
+    },
+    [backToField, flush, freeMic, showHeld, showToast]
+  );
 
   const setLevel = useCallback(
     (level: number) => {
@@ -170,6 +328,11 @@ export function useDictation({
     let unlisten: (() => void) | undefined;
     let alive = true;
     void onDictationEvent((event) => {
+      const job = jobsRef.current.find((j) => j.session !== null && j.session === event.session);
+      if (job) {
+        onJobEvent(job, event);
+        return;
+      }
       if (event.session !== sessionRef.current) return;
       switch (event.kind) {
         // Live words are kept, not shown: you see them once they're written out.
@@ -204,9 +367,7 @@ export function useDictation({
           break;
         case 'ended':
           if (event.cancelled && phaseRef.current !== 'finishing') {
-            // Cancelled: nothing goes, and a held message's field is the field again.
-            heldRef.current = null;
-            setHeld(null);
+            // Cancelled: nothing goes.
             setField(originalRef.current);
             sendAfterRef.current = null;
           } else {
@@ -215,16 +376,7 @@ export function useDictation({
               // heard you, the recording waits for Try again.
               const live = liveRef.current.trim();
               if (live) setDraft(joinDictation(originalRef.current, live));
-              else if (unwrittenRef.current) {
-                setFailed(event.session);
-                if (heldRef.current !== null) {
-                  // Nothing to send after all: the field is the field again.
-                  setField(heldRef.current);
-                  heldRef.current = null;
-                  setHeld(null);
-                  sendAfterRef.current = null;
-                }
-              }
+              else if (unwrittenRef.current) setFailed(event.session);
             }
             dictatedRef.current = getDraft();
           }
@@ -243,77 +395,25 @@ export function useDictation({
       unlisten?.();
       if (sessionRef.current !== null) void cancelDictation(sessionRef.current);
     };
-  }, [getDraft, setDraft, setField, setLevel, setPhase, showToast]);
+  }, [getDraft, setDraft, setField, setLevel, setPhase, showToast, onJobEvent]);
 
-  /**
-   * A held message that can't wait any longer (the better words took too
-   * long, or the chat is closing): it goes now with the words it has (the
-   * written-out ones if they came, else the live ones), and this dictation
-   * is let go, so nothing it says later lands anywhere.
-   */
-  const letGoHeld = useCallback(() => {
-    const send = sendAfterRef.current;
-    if (heldRef.current === null || !send) return;
-    const live = liveRef.current.trim();
-    const held = heldRef.current;
-    // Nothing of what you said is here yet: it waits in the field for you, never half sent.
-    const said = gotWordsRef.current || live !== '';
-    const words = gotWordsRef.current ? held : joinDictation(originalRef.current, live);
-    sendAfterRef.current = null;
-    heldRef.current = null;
-    const session = sessionRef.current;
-    sessionRef.current = null;
-    if (session !== null) void cancelDictation(session);
-    holdingRef.current = false;
-    setLevel(0);
-    setPhase('idle');
-    const typed = getField();
-    if (!said) {
-      setField(typed.trim() ? joinDictation(held, typed) : held);
-    } else if (words.trim()) {
-      setField(words);
-      send();
-      setField(typed);
-    }
-    setHeld(null);
-  }, [getField, setField, setLevel, setPhase]);
-  const letGoHeldRef = useRef(letGoHeld);
-  useEffect(() => {
-    letGoHeldRef.current = letGoHeld;
-  }, [letGoHeld]);
+  // The chat closing (another agent opened) with messages held: they go now, in order, never lost.
+  useEffect(
+    () => () => {
+      for (const job of [...jobsRef.current]) letGoRef.current(job);
+    },
+    []
+  );
 
-  // Held, it never waits longer than HELD_MAX_MS for the better words.
-  useEffect(() => {
-    if (held === null) return;
-    const t = setTimeout(() => letGoHeldRef.current(), HELD_MAX_MS);
-    return () => clearTimeout(t);
-  }, [held === null]); // eslint-disable-line react-hooks/exhaustive-deps -- once per hold
-
-  // The chat closing (another agent opened) with a message held: it goes now, never lost.
-  useEffect(() => () => letGoHeldRef.current(), []);
-
-  // Enter or Send while listening: it goes once the words are in. After the
-  // phase is idle (an effect), so the chat's send sees dictation over.
+  // Enter or Send while listening, without holding (`holdOnSend` off): it
+  // goes once the words are in. After the phase is idle (an effect), so the
+  // chat's send sees dictation over.
   useEffect(() => {
     if (phase !== 'idle' || !sendAfterRef.current) return;
     const send = sendAfterRef.current;
     sendAfterRef.current = null;
-    const words = heldRef.current;
-    if (words === null) {
-      send();
-      return;
-    }
-    // Held: the words go from the field as any message does, and whatever
-    // was typed there meanwhile is left for the next one.
-    heldRef.current = null;
-    const typed = getField();
-    setField(words);
     send();
-    setField(typed);
-    // The held message gives way to the sent one in the same render.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setHeld(null);
-  }, [phase, getField, setField]);
+  }, [phase]);
 
   // Windows and Linux wait for the speech model the first time: say how far.
   useEffect(() => {
@@ -363,8 +463,18 @@ export function useDictation({
     [showToast]
   );
 
+  /** A start still waiting for the mic, stopped before it began: nothing was heard. */
+  const dropDeferred = useCallback(() => {
+    if (!startWhenFreeRef.current) return false;
+    startWhenFreeRef.current = false;
+    holdingRef.current = false;
+    setPhase('idle');
+    return true;
+  }, [setPhase]);
+
   const stop = useCallback(() => {
     holdingRef.current = false;
+    if (dropDeferred()) return;
     if (phaseRef.current === 'starting') pendingRef.current = 'stop';
     if (phaseRef.current !== 'listening' || sessionRef.current === null) return;
     setPhase('finishing');
@@ -380,11 +490,10 @@ export function useDictation({
       setPhase('idle');
       showToast(formatCommandError(asCommandError(error)), 'error');
     });
-  }, [setDraft, setLevel, setPhase, showToast]);
+  }, [setDraft, setLevel, setPhase, showToast, dropDeferred]);
 
   const cancel = useCallback(() => {
-    // Already sent (held for its better words): nothing to cancel.
-    if (heldRef.current !== null) return;
+    if (dropDeferred()) return;
     holdingRef.current = false;
     sendAfterRef.current = null;
     if (phaseRef.current === 'starting') pendingRef.current = 'cancel';
@@ -395,7 +504,56 @@ export function useDictation({
     setLevel(0);
     setPhase('idle');
     void cancelDictation(session);
-  }, [setDraft, setLevel, setPhase]);
+  }, [setDraft, setLevel, setPhase, dropDeferred]);
+
+  /** Ask the Mac to listen (the mic is free). */
+  const begin = useCallback(async () => {
+    try {
+      const vocabulary = await getVocabulary().catch(() => []);
+      const result = await startDictation(vocabulary, getContext?.());
+      const job = handoffRef.current;
+      if (job) {
+        // Sent while it was starting: the session is the held message's, stopped at once.
+        handoffRef.current = null;
+        if (result.status === 'blocked') {
+          setBlocked(result.reason);
+          backToField(job);
+        } else {
+          job.session = result.session;
+          const session = result.session;
+          stopDictation(session).catch(() => {
+            if (job.session === session) letGoRef.current(job);
+          });
+        }
+        freeMic();
+        return;
+      }
+      if (result.status === 'blocked') {
+        setBlocked(result.reason);
+        setPhase('idle');
+        return;
+      }
+      sessionRef.current = result.session;
+      meterRef2.current.mic = result.mic ?? null;
+      meterRef2.current.startedAt = Date.now();
+      setPhase('listening');
+      const pending = pendingRef.current;
+      pendingRef.current = null;
+      if (pending === 'stop') stop();
+      else if (pending === 'cancel') cancel();
+    } catch (error) {
+      const job = handoffRef.current;
+      if (job) {
+        handoffRef.current = null;
+        backToField(job);
+        freeMic();
+      } else setPhase('idle');
+      showToast(formatCommandError(asCommandError(error)), 'error');
+    }
+  }, [getVocabulary, getContext, setPhase, stop, cancel, showToast, backToField, freeMic]);
+  useEffect(() => {
+    beginRef.current = begin;
+  }, [begin]);
 
   const start = useCallback(async () => {
     if (!enabled || phaseRef.current !== 'idle') return;
@@ -413,42 +571,93 @@ export function useDictation({
     sendAfterRef.current = null;
     setBlocked(null);
     setPhase('starting');
-    try {
-      const vocabulary = await getVocabulary().catch(() => []);
-      const result = await startDictation(vocabulary, getContext?.());
-      if (result.status === 'blocked') {
-        setBlocked(result.reason);
-        setPhase('idle');
-        return;
-      }
-      sessionRef.current = result.session;
-      meterRef2.current.mic = result.mic ?? null;
-      meterRef2.current.startedAt = Date.now();
-      setPhase('listening');
-      const pending = pendingRef.current;
-      pendingRef.current = null;
-      if (pending === 'stop') stop();
-      else if (pending === 'cancel') cancel();
-    } catch (error) {
-      setPhase('idle');
-      showToast(formatCommandError(asCommandError(error)), 'error');
+    // The last message's recording is still finishing on the Mac (a moment):
+    // this one begins as soon as it's done, never in place of it.
+    if (handoffRef.current || jobsRef.current.some((j) => j.stage === 'finishing')) {
+      startWhenFreeRef.current = true;
+      return;
     }
-  }, [enabled, getDraft, getVocabulary, getContext, setPhase, stop, cancel, showToast]);
+    await begin();
+  }, [enabled, getDraft, setPhase, begin]);
 
   /** Stop listening and send once the words are in. */
   const stopAndSend = useCallback(
     (send: () => void) => {
-      if (phaseRef.current === 'idle') return send();
-      sendAfterRef.current = send;
-      if (holdOnSend && heldRef.current === null) {
-        const words = getField();
-        heldRef.current = words;
-        setHeld(words);
-        setField('');
+      dropDeferred();
+      const phase = phaseRef.current;
+      if (phase === 'idle') return send();
+      if (!holdOnSend) {
+        sendAfterRef.current = send;
+        if (phase === 'listening' || phase === 'starting') stop();
+        return;
       }
-      if (phaseRef.current === 'listening' || phaseRef.current === 'starting') stop();
+      // Held: the message leaves the field now and takes its dictation with
+      // it; the mic is free for the next one at once (#77).
+      const session = sessionRef.current;
+      const job: Held = {
+        id: nextJobRef.current++,
+        session,
+        words: getField(),
+        original: originalRef.current,
+        base: baseRef.current,
+        live: liveRef.current,
+        gotWords: gotWordsRef.current,
+        unwritten: unwrittenRef.current,
+        stage: phase === 'tidying' ? 'tidying' : 'finishing',
+        send,
+        timer: null,
+      };
+      // It never waits longer than HELD_MAX_MS for the better words.
+      job.timer = setTimeout(() => letGoRef.current(job), HELD_MAX_MS);
+      jobsRef.current.push(job);
+      sessionRef.current = null;
+      sendAfterRef.current = null;
+      pendingRef.current = null;
+      holdingRef.current = false;
+      setField('');
+      setLevel(0);
+      setPhase('idle');
+      if (phase === 'starting') handoffRef.current = job;
+      else if (phase === 'listening' && session !== null) {
+        stopDictation(session).catch((error) => {
+          if (job.session !== session) return;
+          letGoRef.current(job);
+          showToast(formatCommandError(asCommandError(error)), 'error');
+        });
+      }
+      showHeld();
     },
-    [stop, holdOnSend, getField, setField]
+    [dropDeferred, stop, holdOnSend, getField, setField, setLevel, setPhase, showHeld, showToast]
+  );
+
+  /**
+   * A message sent while held ones haven't gone (typed, say): it waits its
+   * turn behind them, so the agent reads them in the order you sent them.
+   * True if it was queued; the caller sends it as usual otherwise.
+   */
+  const queueBehindHeld = useCallback(
+    (send: () => void) => {
+      if (!holdOnSend || releasingRef.current || jobsRef.current.length === 0) return false;
+      const words = getField();
+      if (!words.trim()) return false;
+      jobsRef.current.push({
+        id: nextJobRef.current++,
+        session: null,
+        words,
+        original: '',
+        base: '',
+        live: '',
+        gotWords: true,
+        unwritten: false,
+        stage: 'ready',
+        send,
+        timer: null,
+      });
+      setField('');
+      showHeld();
+      return true;
+    },
+    [holdOnSend, getField, setField, showHeld]
   );
 
   /** Try again on a recording that couldn't be written out. */
@@ -559,8 +768,11 @@ export function useDictation({
     toggle,
     cancel,
     stopAndSend,
-    /** The words of a message sent before they were all in (`holdOnSend`): show it as on its way. */
+    /** Messages sent before they could go (`holdOnSend`), in order: show them as on their way. */
     held,
+    queueBehindHeld,
+    /** A held message is going now: let it through even while the next dictation runs. */
+    releasing: () => releasingRef.current,
     onComposerKeyDown,
     /** This dictation as it's heard: the wave, the time, "Can't hear you". */
     meter,

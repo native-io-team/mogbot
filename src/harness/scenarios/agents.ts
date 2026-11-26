@@ -1249,6 +1249,32 @@ const stopThenTidying = () => {
   return null;
 };
 
+/**
+ * #77: the first dictation is sent while listening (it stays "Tidying…"),
+ * then the mic is pressed again: a second session, heard while the first is
+ * still being written out.
+ */
+let againSession = 0;
+const startAgain = () => {
+  againSession += 1;
+  const session = againSession;
+  setTimeout(() => {
+    for (const level of VOICE) void emit('dictation://event', { kind: 'level', session, level });
+  }, 50);
+  return { status: 'listening', session, mic: 'MacBook Pro Microphone' };
+};
+const stopAgain = (args: Record<string, unknown>) => {
+  setTimeout(() => {
+    void emit('dictation://event', {
+      kind: 'final',
+      session: args.session,
+      text: 'Can you ask Finance to send the Northwind reminder',
+    });
+    void emit('dictation://event', { kind: 'improving', session: args.session });
+  }, 50);
+  return null;
+};
+
 /** Written out again: the better words replaced the live ones, Undo offered. */
 const startThenTidied = () => {
   setTimeout(() => {
@@ -3916,6 +3942,32 @@ export const agentsScenarios: Scenario[] = [
       agents_messages: messagesFor,
       start_dictation: startListening,
       stop_dictation: stopThenTidying,
+      cancel_dictation: null,
+    },
+  },
+  {
+    id: 'agents-dictation-again',
+    title: 'Agents — dictating again while the last message is still tidying (#77)',
+    looksRightWhen:
+      'Your first message is in the chat, dimmed, with its small wave and “Tidying…” under it. The composer under it is listening again: the field read-only, the live row with a moving wave, its time and Cancel, the mic pressed. Nothing reads as an error.',
+    openSelector: AGENTS_TAB,
+    requires:
+      'body:has(.agent-chat__row--user[data-sending]) .agent-composer[data-dictation="listening"]',
+    steps: [
+      { click: '.agent-composer__mic' },
+      { wait: 200 },
+      { focus: '.agent-composer__input' },
+      { key: 'Enter' },
+      { wait: 300 },
+      { click: '.agent-composer__mic' },
+      { wait: 300 },
+    ],
+    mockEvents: true,
+    commands: {
+      agents_overview: overview(),
+      agents_messages: messagesFor,
+      start_dictation: startAgain,
+      stop_dictation: stopAgain,
       cancel_dictation: null,
     },
   },
