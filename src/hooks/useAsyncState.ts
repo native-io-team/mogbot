@@ -32,6 +32,9 @@ interface Options<T> {
  * dependency arrays without triggering an infinite re-fetch loop when an
  * inline arrow function is passed as `fn`.
  */
+/** What an `onError` Error was made from: the rejected value itself (a CommandError keeps its `expected`). */
+export const causeOf = (e: Error): unknown => (e as Error & { cause?: unknown }).cause ?? e;
+
 export function useAsyncState<T, Args extends unknown[] = []>(
   fn: (...args: Args) => Promise<T>,
   options: Options<T> = {}
@@ -76,7 +79,12 @@ export function useAsyncState<T, Args extends unknown[] = []>(
       // A rejected Tauri command is a `CommandError` object, not an Error —
       // route it through the formatter so variants without a `message` field
       // (Process, Timeout, …) render properly instead of "[object Object]".
-      const err = e instanceof Error ? e : new Error(formatCommandError(asCommandError(e)));
+      // The original rides along as `cause`, so a caller can still read what the
+      // Error can't carry (a CommandError's `expected` flag).
+      const err =
+        e instanceof Error
+          ? e
+          : Object.assign(new Error(formatCommandError(asCommandError(e))), { cause: e });
       if (mountedRef.current) {
         setError(err);
         onErrorRef.current?.(err);

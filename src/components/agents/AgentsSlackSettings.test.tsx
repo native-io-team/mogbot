@@ -187,4 +187,50 @@ describe('the Slack words', () => {
     expect(viaLabel({ source: 'slack', place: '#launch' })).toBe('From Slack · #launch');
     expect(viaLabel(undefined)).toBeNull();
   });
+
+  // Issue #97: a wrong token type is refused on purpose; it was reported as a bug.
+  it('a token the app refuses on purpose is shown, not reported', async () => {
+    invoke.mockImplementation((cmd: string) =>
+      cmd === 'agents_slack_connect'
+        ? // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a rejected command is a plain CommandError object
+          Promise.reject({
+            type: 'Other',
+            message: "That isn't the token this needs.",
+            expected: true,
+          })
+        : Promise.resolve(status())
+    );
+    render(<AgentsSlackSettings />);
+    fireEvent.change(await screen.findByLabelText('User OAuth Token'), {
+      target: { value: 'xapp-1-wrong' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith(
+        "That isn't the token this needs.",
+        'error',
+        undefined,
+        { expected: true }
+      )
+    );
+  });
+
+  it('a failure the app did not expect is still reported', async () => {
+    invoke.mockImplementation((cmd: string) =>
+      cmd === 'agents_slack_connect'
+        ? // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a rejected command is a plain CommandError object
+          Promise.reject({ type: 'Other', message: 'Slack is down' })
+        : Promise.resolve(status())
+    );
+    render(<AgentsSlackSettings />);
+    fireEvent.change(await screen.findByLabelText('User OAuth Token'), {
+      target: { value: 'xoxp-1-2-abc' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith('Slack is down', 'error', undefined, {
+        expected: false,
+      })
+    );
+  });
 });
