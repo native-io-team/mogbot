@@ -91,6 +91,8 @@ export interface Scenario {
    * knows which control it is about.
    */
   openSelector?: string;
+  /** Extra query string appended to the harness URL (e.g. `&chatWidth=wide`). */
+  query?: string;
   /**
    * Further interaction after `openSelector`, in order, once the app has
    * settled.

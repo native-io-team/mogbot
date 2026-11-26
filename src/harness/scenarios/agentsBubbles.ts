@@ -81,3 +81,14 @@ export const agentsWideScenario: Scenario = {
     'The messages and the box share one 720px column, centred beside the sidebar. The header has no border or fill; its key (36px), name and the muted one-line description sit at the column’s left edge and the ⋯ at its right edge. Nothing runs to the window’s edges.',
   viewport: { width: 1700, height: 900 },
 };
+
+/** Settings → Appearance → Advanced → Chat width: the same wide window at the two wider columns. */
+export const agentsChatWidthScenarios: Scenario[] = (['medium', 'wide'] as const).map((w) => ({
+  ...agentsWideScenario,
+  id: `agents-chat-width-${w}`,
+  title: `Agents — chat width ${w} (1700px window)`,
+  looksRightWhen: `The same conversation as the wide window, with the column and the box ${
+    w === 'medium' ? '1060px' : '1400px'
+  } wide. Bubbles are exactly as at Narrow: the agent's and yours keep their fill, colour and corners.`,
+  query: `&chatWidth=${w}`,
+}));

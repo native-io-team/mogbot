@@ -20,7 +20,11 @@ import { agentsMessageMenuScenarios } from './agentsMessageMenu';
 import { agentsPathsScenarios } from './agentsPaths';
 import { agentsWorkingScenarios } from './agentsWorking';
 import { agentsApprovalScenarios } from './agentsApprovals';
-import { agentsBubbleScenarios, agentsWideScenario } from './agentsBubbles';
+import {
+  agentsBubbleScenarios,
+  agentsChatWidthScenarios,
+  agentsWideScenario,
+} from './agentsBubbles';
 import { agentsNewAgentScenarios } from './agentsNewAgent';
 import { agentsReplyScenarios } from './agentsReply';
 import { agentsTasksScenarios } from './agentsTasks';
@@ -107,6 +111,7 @@ export const scenarios: Scenario[] = [
   ...agentsApprovalScenarios,
   ...agentsBubbleScenarios,
   agentsWideScenario,
+  ...agentsChatWidthScenarios,
   ...agentsNewAgentScenarios,
   ...agentsReplyScenarios,
   ...agentsTasksScenarios,

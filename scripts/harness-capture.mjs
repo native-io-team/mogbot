@@ -763,7 +763,8 @@ async function main() {
       const r = await capture({
         url:
           `${HARNESS_ORIGIN}/harness.html?chrome=off${THEME_QS}&scenario=${s.id}` +
-          (s.command ? `&command=${encodeURIComponent(s.command)}` : ''),
+          (s.command ? `&command=${encodeURIComponent(s.command)}` : '') +
+          (s.query ?? ''),
         file: path.join(outDir, `${s.id}.png`),
         clipSelector: s.clipSelector,
         openSelector: s.openSelector,

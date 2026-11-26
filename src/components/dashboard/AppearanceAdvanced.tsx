@@ -14,6 +14,7 @@ export function AppearanceAdvanced() {
   return (
     <section className="settings-group" aria-label="Advanced appearance">
       <TextButton
+        className="settings-advanced-toggle"
         aria-expanded={open}
         aria-controls="appearance-advanced-body"
         onClick={() => setOpen((v) => !v)}

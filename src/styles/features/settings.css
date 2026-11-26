@@ -544,6 +544,11 @@
   margin-top: var(--spacing-xl);
 }
 
+.settings-advanced-toggle {
+  align-self: flex-start;
+  margin: 0 var(--settings-card-inset) var(--spacing-sm);
+}
+
 .settings-group__title {
   margin: 0 var(--settings-card-inset) var(--spacing-xs);
   font-size: var(--font-size-body-md);

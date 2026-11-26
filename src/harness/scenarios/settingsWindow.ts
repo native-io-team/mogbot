@@ -33,7 +33,7 @@ const WHAT_EACH_SHOWS: Record<SettingsPage, string> = {
   projects:
     'Three groups, a hairline between each: Where projects live (Projects folder with its path field, Shared libraries with Manage…), Commits (the commit-message and credit switches), Previews and terminals (keep dev servers running, thumbnails, terminal GPU). Rows at the agents’ pages’ rhythm.',
   appearance:
-    'Look (Theme, accent colour), then Project workspace (Compact toolbar, Element breadcrumb), a hairline between.',
+    'Look (Theme, accent colour), then Project workspace (Compact toolbar, Element breadcrumb), then a quiet Advanced link, folded: Chat width is not on the page until it is opened.',
   advanced:
     'Reports (Usage analytics & error reports), then Extras (Spotify controls), a hairline between.',
 };
@@ -51,9 +51,19 @@ const pageScenario = (page: (typeof SETTINGS_PAGES)[number]): Scenario => ({
   },
 });
 
+const appearanceAdvancedScenario: Scenario = {
+  ...pageScenario(SETTINGS_PAGES.find((p) => p.id === 'appearance')!),
+  id: 'settings-page-appearance-advanced',
+  title: 'Settings — Appearance, Advanced opened',
+  looksRightWhen:
+    'The Appearance page with Advanced opened: its link now reads Hide advanced, and one row, Chat width (Narrow, Medium, Wide, Narrow chosen), sits under it. No other row moved.',
+  afterCommand: [{ click: '[aria-controls="appearance-advanced-body"]' }],
+};
+
 export const settingsWindowScenarios: Scenario[] = [
   // No relay in this repo's brand: Account has scenarios of its own (account.ts).
   ...visibleSettingsPages(false).map(pageScenario),
+  appearanceAdvancedScenario,
   {
     id: 'settings-page-keyboard',
     title: 'Settings — moving down the section list with the keyboard',
