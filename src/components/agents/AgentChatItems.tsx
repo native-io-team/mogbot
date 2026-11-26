@@ -48,7 +48,8 @@ import { IconButton } from '../primitives/IconButton';
 import { TextButton } from '../primitives/TextButton';
 import { TextField } from '../primitives/TextField';
 import { Tooltip } from '../primitives/Tooltip';
-import { ComposerAttachments, MessageAttachments } from './AgentAttachments';
+import { ComposerAttachments, MessageAttachments, useAttachmentOpener } from './AgentAttachments';
+import { AgentVideoMessage } from './AgentVideoMessage';
 import { LocalLinks } from './AgentLocalLinks';
 import type { DraftAttachment } from './useComposerAttachments';
 import { MentionText } from './AgentMentions';
@@ -450,7 +451,11 @@ export const UserBubble = memo(function UserBubble({
   goBack,
   onGoBack,
 }: UserBubbleProps) {
-  const attachments = message.attachments ?? [];
+  // A video sent with words sits in the bubble above them, as drawn (#101);
+  // alone, it goes on the attachments line like any file.
+  const video = message.text ? message.attachments?.find((a) => a.role === 'video') : undefined;
+  const attachments = (message.attachments ?? []).filter((a) => a !== video && a.role !== 'frame');
+  const openFile = useAttachmentOpener(agent.id);
   const replies = useReply();
   const onReply =
     replies && !failed && !sending && !tidying && canReplyTo(message)
@@ -472,7 +477,10 @@ export const UserBubble = memo(function UserBubble({
   );
   const onKeyDown = useCopyOnKey(message.text, onReply);
   const bubble = (
-    <div className="agent-bubble agent-bubble--user">
+    <div className="agent-bubble agent-bubble--user" data-video={video ? '' : undefined}>
+      {video && (
+        <AgentVideoMessage agent={agent} video={video} onOpen={() => void openFile(video)} />
+      )}
       {message.revises && <RevisesBar revises={message.revises} />}
       {tidying && !message.text.trim() && (
         // Sent before its words were written out: your voice, until they are.

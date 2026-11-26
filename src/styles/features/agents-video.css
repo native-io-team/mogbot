@@ -12,6 +12,10 @@
   --agents-video-tag: rgba(var(--black-rgb), 0.7);
   --agents-video-veil: rgba(var(--black-rgb), 0.4);
   --agents-video-mark: rgb(var(--white-rgb));
+  --agents-video-ink: rgb(var(--black-rgb));
+  /* A sent video's width in the chat: about the mock's, never past the bubble. */
+  --agents-video-width: calc(var(--agents-video-tile) * 7);
+  --agents-video-play: calc(var(--agents-video-tile) * 0.7);
 }
 
 .agent-video-chip {
@@ -143,4 +147,91 @@
   .agent-video-chip .ss-progress * {
     transition: none;
   }
+}
+
+/* A sent video (state 4): its first frame, a play control and the length. */
+.agent-video-message {
+  position: relative;
+  width: var(--agents-video-width);
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-12);
+  background: var(--agents-video-tag);
+}
+
+/* In your bubble, above your words. */
+.agent-bubble[data-video] {
+  white-space: normal;
+}
+
+.agent-bubble[data-video] .agent-video-message {
+  margin-bottom: var(--spacing-sm);
+}
+
+.agent-video-message__poster {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.agent-video-message__poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.agent-video-message__poster:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+.agent-video-message__play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--agents-video-play);
+  height: var(--agents-video-play);
+  color: var(--agents-video-ink);
+  background: var(--agents-video-mark);
+  border-radius: var(--radius-pill);
+  transform: translate(-50%, -50%);
+}
+
+.agent-video-message__length {
+  position: absolute;
+  bottom: var(--spacing-sm);
+  left: var(--spacing-sm);
+  padding: 0 var(--spacing-xs);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--agents-video-mark);
+  background: var(--agents-video-tag);
+  border-radius: var(--radius-pill);
+}
+
+.agent-video-message__player {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--agents-video-ink);
+}
+
+.agent-video-message[data-failed] {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  aspect-ratio: auto;
+  padding: var(--spacing-sm) var(--spacing-md);
+  color: var(--text-secondary);
+  background: var(--surface-recessed);
 }

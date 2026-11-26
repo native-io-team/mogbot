@@ -57,6 +57,8 @@ export const videoWords = {
   looked: (frames: number, seconds: number) =>
     `Looked at ${frames} frames of a ${formatDuration(seconds)} video`,
   tryAgain: 'Try again',
+  cantPlay: "This video can't play here.",
+  open: 'Open',
 };
 
 /** "38 MB", "2.1 GB": a video's size (attachments elsewhere stop at MB). */

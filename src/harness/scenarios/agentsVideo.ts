@@ -9,7 +9,7 @@
  */
 
 import type { Scenario } from '../types';
-import { AGENTS_TAB, messagesFor, overview } from './agents';
+import { AGENTS_TAB, messagesFor, msg, overview } from './agents';
 import { VIDEO_MAC_FULL } from '../../lib/agents';
 
 const MB = 1024 * 1024;
@@ -37,6 +37,44 @@ const picked = (
     agents_inspect_files: () => [{ ...file, mime: 'video/quicktime' }],
   },
 });
+
+/** The sent message as the Mac stores it: the video, then its frames (role frame). */
+const DIR = 'attachments/m-video';
+const FRAMES = Array.from(
+  { length: 12 },
+  (_, i) => `${DIR}/frame-${String(i + 1).padStart(2, '0')}.jpg`
+);
+const SENT_VIDEO = {
+  name: 'launch-demo.mov',
+  path: `${DIR}/launch-demo.mp4`,
+  mime: 'video/mp4',
+  size: 38 * MB,
+  role: 'video',
+  durationMs: 42_000,
+  frames: FRAMES,
+};
+const SENT_FRAMES = FRAMES.map((path) => ({
+  name: path.split('/').pop(),
+  path,
+  mime: 'image/jpeg',
+  size: 4096,
+  role: 'frame',
+}));
+const sentChat = (args: Record<string, unknown>) =>
+  args.agentId === 'finance'
+    ? [
+        msg('user', 'Cut this to 30 seconds.', 3, {
+          agentId: 'finance',
+          attachments: [SENT_VIDEO, ...SENT_FRAMES],
+        }),
+        msg(
+          'agent',
+          'Looked at the clip: the sun crosses the sky over 42 seconds. I’ll keep the first 30, ending before it reaches the right edge.',
+          2,
+          { agentId: 'finance' }
+        ),
+      ]
+    : messagesFor(args);
 
 /** What the Mac sends when it has under 2 GB free: an Expected refusal, as it serializes. */
 const macFull = () =>
@@ -92,6 +130,36 @@ export const agentsVideoScenarios: Scenario[] = [
         },
       ],
       agents_send: macFull,
+    },
+  },
+  {
+    id: 'agents-video-sent',
+    title: 'Agents — a sent video',
+    looksRightWhen:
+      'Finance’s chat: your message is one bubble holding the video above your words: the clip’s first frame (blue sky, dark ground, a sun) in a rounded 16:9 frame, a white circle with a play mark in its middle, “0:42” on a dark tag at its lower left; under it “Cut this to 30 seconds.” No frame-01.jpg … frame-12.jpg anywhere, as files or pictures. Finance’s reply under it.',
+    requires: '.agent-bubble[data-video] .agent-video-message__poster img',
+    openSelector: AGENTS_TAB,
+    steps: [{ click: '[data-agent-id="finance"]' }],
+    commands: {
+      agents_overview: overview(),
+      agents_messages: sentChat,
+    },
+  },
+  {
+    id: 'agents-video-playing',
+    title: 'Agents — a sent video, playing',
+    looksRightWhen:
+      'As agents-video-sent, but the frame now holds the playing clip with the webview’s own controls along its foot; your words still under it.',
+    requires: '.agent-video-message__player',
+    openSelector: AGENTS_TAB,
+    steps: [
+      { click: '[data-agent-id="finance"]' },
+      { click: '.agent-video-message__poster' },
+      { wait: 1200 },
+    ],
+    commands: {
+      agents_overview: overview(),
+      agents_messages: sentChat,
     },
   },
 ];
