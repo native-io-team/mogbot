@@ -1384,19 +1384,21 @@ fn paused_is_kept_only_when_true() {
     assert!(!serde_json::from_value::<Agent>(v).unwrap().paused);
 }
 
-/// One registry change waits for the disk once, not twice: the `.bak` copy
-/// is written without an fsync. Two fsyncs of the whole registry under the
-/// lock held it for seconds on a busy disk ("agents list busy" on the phone).
+/// One registry change waits for the disk once, not twice, and the one it
+/// keeps is the main file's, before its rename: the `.bak` copy is written
+/// without an fsync. Two fsyncs of the whole registry under the lock held it
+/// for seconds on a busy disk ("agents list busy" on the phone).
 #[test]
 fn a_registry_write_waits_for_the_disk_once() {
     with_root(|| {
         let a = create(new("Scribe")).unwrap();
-        let before = SYNCS.with(|n| n.get());
+        SYNCED.with(|v| v.borrow_mut().clear());
         update(&a.id, |a| a.unread = 3).unwrap();
+        let synced = SYNCED.with(|v| v.borrow().clone());
         assert_eq!(
-            SYNCS.with(|n| n.get()) - before,
-            1,
-            "the registry and its backup each waited for the disk"
+            synced,
+            vec![registry_path().unwrap()],
+            "the one fsync is the main file's; the backup waits for none"
         );
         let bak = std::fs::read(registry_path().unwrap().with_extension("json.bak")).unwrap();
         let main = std::fs::read(registry_path().unwrap()).unwrap();

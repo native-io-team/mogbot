@@ -924,8 +924,8 @@ pub(crate) fn write_atomic_lazy(path: &Path, bytes: &[u8]) -> Result<(), Command
 
 #[cfg(test)]
 thread_local! {
-    /// How many times this thread waited for the disk (tests only).
-    pub(crate) static SYNCS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The files this thread waited for the disk on, in order (tests only).
+    pub(crate) static SYNCED: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn write_atomic_with(path: &Path, bytes: &[u8], durable: bool) -> Result<(), CommandError> {
@@ -950,7 +950,7 @@ fn write_atomic_with(path: &Path, bytes: &[u8], durable: bool) -> Result<(), Com
                 return Ok(());
             }
             #[cfg(test)]
-            SYNCS.with(|n| n.set(n.get() + 1));
+            SYNCED.with(|v| v.borrow_mut().push(path.to_path_buf()));
             std::fs::OpenOptions::new()
                 .write(true)
                 .open(&tmp)?
