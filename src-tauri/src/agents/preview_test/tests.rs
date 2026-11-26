@@ -414,6 +414,7 @@ fn a_live_copy_card_stays_a_change_card_so_keep_carries_over() {
         path: format!("attachments/{}/step-1.png", run.id),
         mime: "image/png".into(),
         size: 10,
+        ..Default::default()
     });
     let m = report_message(&source, &log, &run, r);
     assert_eq!(m.kind, MessageKind::Changes);

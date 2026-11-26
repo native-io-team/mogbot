@@ -16,10 +16,10 @@ use std::time::Duration;
 use super::server::{body, json_response, status_only, Body};
 use super::wire::{RouteKind, WireError};
 use super::{now_ms, Auth, Companion, DeviceRecord};
-use crate::agents::attachments::{mime_for, MAX_FILE_BYTES};
+use crate::agents::attachments::{self, mime_for, MAX_FILE_BYTES};
 
 /// An upload has this long to arrive in full: 25 MB over a slow cellular
-/// link, with room to spare.
+/// link with room to spare, and a 200 MB video at about 0.35 MB/s.
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// And no gap between pieces of it longer than this, so a body that stops
 /// arriving gives its connection back instead of holding it for ten minutes.
@@ -118,9 +118,6 @@ pub async fn upload(c: Arc<Companion>, req: Request<Incoming>) -> Response<Body>
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok());
-    if declared.is_some_and(|n| n > MAX_FILE_BYTES) {
-        return status_only(StatusCode::PAYLOAD_TOO_LARGE);
-    }
     let name = headers
         .get("x-name")
         .and_then(|v| v.to_str().ok())
@@ -132,18 +129,23 @@ pub async fn upload(c: Arc<Companion>, req: Request<Incoming>) -> Response<Body>
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
-    let reservation =
-        match c
-            .blobs
-            .reserve(&device.id, declared.unwrap_or(MAX_FILE_BYTES), now_ms())
-        {
-            Ok(r) => r,
-            // Over this phone's staging budget: the sentence says what to do.
-            Err(e) => {
-                tracing::info!(device = %device.id, "[Companion] upload: refused, staging full");
-                return refusal(StatusCode::TOO_MANY_REQUESTS, e);
-            }
-        };
+    // A video may be up to 200 MB (#101), every other file 25 MB.
+    let video = attachments::is_video(&name, mime.as_deref());
+    let limit = attachments::limit_for(&name, mime.as_deref());
+    if let Some(res) = refuse_up_front(video, declared, limit, crate::agents::disk::free_now()) {
+        return res;
+    }
+    let reservation = match c
+        .blobs
+        .reserve(&device.id, declared.unwrap_or(limit), now_ms())
+    {
+        Ok(r) => r,
+        // Over this phone's staging budget: the sentence says what to do.
+        Err(e) => {
+            tracing::info!(device = %device.id, "[Companion] upload: refused, staging full");
+            return refusal(StatusCode::TOO_MANY_REQUESTS, e);
+        }
+    };
     let read = tokio::time::timeout(
         UPLOAD_TIMEOUT,
         read_upload(
@@ -185,6 +187,41 @@ pub async fn upload(c: Arc<Companion>, req: Request<Incoming>) -> Response<Body>
         Err(_) if c.registry.get(&device.id).is_none() => status_only(StatusCode::UNAUTHORIZED),
         Err(e) => refusal(StatusCode::TOO_MANY_REQUESTS, e),
     }
+}
+
+/// What an upload is refused before a byte is read: over its cap by its
+/// declared length (old phones show their own words for a bare 413, and
+/// can't pick a video, so the sentence is for new ones), a video with no
+/// length (its room is held by what it declares, never by the 200 MB cap),
+/// or a video when the Mac is nearly full.
+fn refuse_up_front(
+    video: bool,
+    declared: Option<u64>,
+    limit: u64,
+    free: Option<u64>,
+) -> Option<Response<Body>> {
+    if declared.is_some_and(|n| n > limit) {
+        if !video {
+            return Some(status_only(StatusCode::PAYLOAD_TOO_LARGE));
+        }
+        return Some(refusal(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            crate::errors::CommandError::expected(attachments::VIDEO_TOO_BIG),
+        ));
+    }
+    if !video {
+        return None;
+    }
+    if declared.is_none() {
+        return Some(status_only(StatusCode::LENGTH_REQUIRED));
+    }
+    if !attachments::room_for_video(free) {
+        return Some(refusal(
+            StatusCode::INSUFFICIENT_STORAGE,
+            crate::errors::CommandError::expected(attachments::MAC_FULL),
+        ));
+    }
+    None
 }
 
 enum Upload {

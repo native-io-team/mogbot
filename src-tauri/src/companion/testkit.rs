@@ -1056,6 +1056,8 @@ impl Backend for Stub {
                     name: a.name,
                     path: Some(a.path.display().to_string()),
                     data: None,
+                    role: a.role,
+                    duration_ms: a.duration_ms,
                 })
                 .collect(),
         )?;

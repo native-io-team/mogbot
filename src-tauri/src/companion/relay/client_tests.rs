@@ -1924,3 +1924,83 @@ async fn a_photo_uploaded_over_the_relay_arrives_whole() {
     assert_eq!(blob["size"], photo.len() as u64, "{blob}");
     assert_eq!(blob["name"], "IMG_0001.jpg");
 }
+
+/// A 200 MB video over the relay (#101), declared up front as a video
+/// upload must be, comes back staged whole; and the Mac acks its body every
+/// 8 pieces and at the end, in order, which the phone paces on.
+#[tokio::test]
+async fn a_relayed_video_upload_up_to_200_mb_is_staged() {
+    use crate::agents::attachments::MAX_VIDEO_BYTES;
+    let (c, _stub) = Stub::companion();
+    let fingerprint = c.registry.identity().unwrap().fingerprint();
+    let (_record, token, _) = c
+        .registry
+        .add(
+            &device(),
+            String::new(),
+            now_ms() as i64,
+            &[],
+            Some("j@x.com".into()),
+        )
+        .unwrap();
+    let port = loopback(c.clone()).await;
+    let relay = fake_relay(json!({ "id": "user_1", "email": "j@x.com" })).await;
+    relay.shared.resume.store(true, Ordering::SeqCst);
+    let link = Arc::new(Link::default());
+    let (_stop_tx, stop_rx) = oneshot::channel();
+    let cfg = Config {
+        base: relay.base(),
+        port: Some(port),
+    };
+    tokio::spawn(run(c.clone(), cfg, link.clone(), stop_rx));
+    until("the link", || link.route().is_some()).await;
+    let url = link.route().unwrap().url;
+
+    // One 128 KiB piece sent over and over: 200 MiB on the wire, never
+    // 200 MiB in this test's memory.
+    let piece: Vec<u8> = (0..128 * 1024u32).map(|i| (i % 251) as u8).collect();
+    let n = (MAX_VIDEO_BYTES / piece.len() as u64) as usize;
+    let mut phone = Phone::connect(&url, &fingerprint).await;
+    let last = n - 1;
+    phone
+        .send(json!({
+            "t": "http", "id": 1, "method": "PUT", "path": "/v1/blobs",
+            "headers": {
+                "authorization": format!("Bearer {token}"),
+                "content-type": "video/quicktime",
+                "content-length": MAX_VIDEO_BYTES.to_string(),
+                "x-name": "launch-demo.mov",
+            },
+            "body": B64.encode(&piece),
+            "more": true,
+        }))
+        .await;
+    let body = B64.encode(&piece);
+    for i in 1..n {
+        phone
+            .send(json!({ "t": "httpBody", "id": 1, "body": body, "more": i < last }))
+            .await;
+    }
+    let mut acks = Vec::new();
+    let res = tokio::time::timeout(Duration::from_secs(120), async {
+        loop {
+            let f = phone.next().await;
+            assert_ne!(f["t"], "closed", "closed during the upload");
+            if f["t"] == "httpAck" && f["id"] == 1 {
+                acks.push(f["n"].as_u64().unwrap());
+            }
+            if f["t"] == "httpRes" {
+                break f;
+            }
+        }
+    })
+    .await
+    .expect("an answer to the upload");
+    assert_eq!(res["status"], 200, "{res}");
+    let blob = http_body(&res);
+    assert_eq!(blob["size"], MAX_VIDEO_BYTES, "{blob}");
+    assert_eq!(blob["mime"], "video/quicktime");
+    let n = n as u64;
+    let want: Vec<u64> = (1..=n / 8).map(|k| k * 8).chain((n % 8 != 0).then_some(n)).collect();
+    assert_eq!(acks, want, "every 8 pieces, then the last");
+}

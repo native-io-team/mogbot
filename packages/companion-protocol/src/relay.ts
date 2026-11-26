@@ -120,4 +120,16 @@ export interface RelayHttpBody {
   more: boolean;
 }
 
-export type RelayHttpFrame = RelayHttpRequest | RelayHttpResponse | RelayHttpBody;
+/**
+ * Mac -> phone, during an upload: the first `n` body pieces of request `id`
+ * (the head's counted as one) are with the Mac's server. Sent every 8 pieces
+ * and once at the end; the phone keeps about 2.5 MB unacked against it, and
+ * paces itself when a Mac never sends one (builds before 1.1.3).
+ */
+export interface RelayHttpAck {
+  t: 'httpAck';
+  id: number;
+  n: number;
+}
+
+export type RelayHttpFrame = RelayHttpRequest | RelayHttpResponse | RelayHttpBody | RelayHttpAck;

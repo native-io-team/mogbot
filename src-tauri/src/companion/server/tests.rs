@@ -977,6 +977,127 @@ async fn an_oversized_chunked_upload_is_read_out_and_answered_413() {
     assert!(line.starts_with("HTTP/1.1 413"), "{line}");
 }
 
+/// The response a bare request head gets, read until the server closes or
+/// sends its whole answer (no body follows the head).
+async fn answer_to_head(port: u16, head: String) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    s.write_all(head.as_bytes()).await.unwrap();
+    let mut got = Vec::new();
+    let mut buf = vec![0u8; 4096];
+    let _ = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match s.read(&mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => got.extend_from_slice(&buf[..n]),
+            }
+            let text = String::from_utf8_lossy(&got).to_ascii_lowercase();
+            if let Some(end) = text.find("\r\n\r\n") {
+                let length = text[..end]
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length: "))
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                if got.len() >= end + 4 + length {
+                    break;
+                }
+            }
+        }
+    })
+    .await;
+    String::from_utf8_lossy(&got).to_string()
+}
+
+#[tokio::test]
+async fn a_video_upload_declaring_over_200_mb_gets_413_before_a_byte() {
+    use crate::agents::attachments::{MAX_VIDEO_BYTES, VIDEO_TOO_BIG};
+    let (c, _stub) = Stub::companion();
+    let port = start(c.clone()).await;
+    let (_, token, _) = c
+        .registry
+        .add(&phone(), String::new(), 1, &[], None)
+        .unwrap();
+    // The head alone: no byte of the body is ever sent.
+    let answer = answer_to_head(
+        port,
+        format!(
+            "PUT /v1/blobs HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nX-Name: clip.mov\r\nContent-Type: video/quicktime\r\nContent-Length: {}\r\n\r\n",
+            MAX_VIDEO_BYTES + 1
+        ),
+    )
+    .await;
+    assert!(answer.starts_with("HTTP/1.1 413"), "{answer}");
+    assert!(answer.contains(VIDEO_TOO_BIG), "{answer}");
+    // Nothing was held for it.
+    assert!(c.blobs.reserve("x", 1, now_ms()).is_ok());
+}
+
+#[tokio::test]
+async fn a_video_upload_without_a_length_is_refused() {
+    let (c, _stub) = Stub::companion();
+    let port = start(c.clone()).await;
+    let (_, token, _) = c
+        .registry
+        .add(&phone(), String::new(), 1, &[], None)
+        .unwrap();
+    for (name, kind) in [("clip.mp4", "application/octet-stream"), ("clip", "video/mp4")] {
+        let answer = answer_to_head(
+            port,
+            format!(
+                "PUT /v1/blobs HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nX-Name: {name}\r\nContent-Type: {kind}\r\nTransfer-Encoding: chunked\r\n\r\n"
+            ),
+        )
+        .await;
+        assert!(answer.starts_with("HTTP/1.1 411"), "{name}: {answer}");
+    }
+}
+
+#[tokio::test]
+async fn agents_send_carries_the_video_role_and_length_from_the_phone() {
+    let (c, _stub) = Stub::companion();
+    let port = start(c.clone()).await;
+    let (_, token, _) = c
+        .registry
+        .add(&phone(), String::new(), 1, &[], None)
+        .unwrap();
+    let mp4 = crate::agents::attachments::sample_mp4(42_000);
+    let up = |name: &'static str, mime: &'static str, bytes: Vec<u8>| {
+        let token = token.clone();
+        async move {
+            let res = put_blob(port, Some(&token), name, mime, bytes).await;
+            assert_eq!(res.status(), 200, "{name}");
+            let v: Value = res.json().await.unwrap();
+            v["blobId"].as_str().unwrap().to_string()
+        }
+    };
+    let video = up("clip.mp4", "video/mp4", mp4).await;
+    let f1 = up("frame-01.jpg", "image/jpeg", b"j1".to_vec()).await;
+    let f2 = up("frame-02.jpg", "image/jpeg", b"j2".to_vec()).await;
+    let (mut ws, ..) = open(port, &token, None).await;
+    let (_events, res) = call(
+        &mut ws,
+        1,
+        "agents.send",
+        json!({
+            "agentId": AGENT, "text": "look", "clientId": "c-video",
+            "attachments": [
+                { "blobId": video, "role": "video", "durationMs": 90_000 },
+                { "blobId": f1, "role": "frame" },
+                { "blobId": f2, "role": "frame" },
+            ],
+        }),
+    )
+    .await;
+    assert_eq!(res["ok"], true, "{res}");
+    let sent = &res["result"]["attachments"];
+    assert_eq!(sent[0]["role"], "video");
+    // The Mac's own reading of the file, not the phone's 90 s.
+    assert_eq!(sent[0]["durationMs"], 42_000);
+    assert_eq!(sent[0]["frames"].as_array().map(Vec::len), Some(2));
+    assert_eq!(sent[1]["role"], "frame");
+    assert_eq!(sent[2]["role"], "frame");
+}
+
 #[tokio::test]
 async fn a_running_turns_steps_go_only_to_phones_that_show_them() {
     let (c, _) = Stub::companion();

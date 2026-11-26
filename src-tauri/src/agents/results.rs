@@ -515,6 +515,7 @@ pub fn save_files(
             name,
             path: Some(real.display().to_string()),
             data: None,
+            ..Default::default()
         });
     }
     attachments::save(home, message_id, outgoing).map_err(|e| e.to_string())

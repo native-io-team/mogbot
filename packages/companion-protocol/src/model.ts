@@ -1778,12 +1778,21 @@ export type KeptCopy =
    */
   | { outcome: 'otherBranch'; current: string; base?: string };
 
+/** What an attachment is to its message (#101). Frames show only in What it did. */
+export type AttachmentRole = 'video' | 'frame';
+
 export interface Attachment {
   name: string;
   /** Relative to the agent's home: `attachments/<message id>/<name>`. */
   path: string;
   mime: string;
   size: number;
+  /** `video` or one of its `frame`s (#101); absent for an ordinary file. */
+  role?: AttachmentRole;
+  /** A video's length in ms, the Mac's own reading where it has one. */
+  durationMs?: number;
+  /** A video's frames, paths relative to the home, in time order. */
+  frames?: string[];
 }
 
 export interface SharedFile extends Attachment {

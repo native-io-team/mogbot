@@ -29,6 +29,10 @@ Send something while it is working and it waits its turn. Under your message you
 
 An agent can keep a page for a conversation, like a tracker or a status board. It only sits above the chat if you asked for that. Otherwise it is kept, and the **Page** button in the chat header pins it.
 
+## Sending a video
+
+Attach an mp4, mov, m4v or webm and the agent gets the video and a set of still frames from it, so it can see what happens without playing it. A video can be up to 200 MB and 10 minutes long, one a message; other files stay up to 25 MB, and other kinds of video (.avi, .mkv) are sent as ordinary files. Your Mac needs at least 2 GB free to take one. If it says "Can't read this video", export it again as an mp4.
+
 ## Files it names
 
 Every path in a reply shows as a small monospace chip. When it names a file in the agent's folder or one of your projects, click the chip to open the file in its usual app (⌘-click shows it in Finder; folders and anything that runs are only ever shown in Finder). A screenshot or picture it names (PNG, JPG, GIF or WebP) also appears under the reply, like a picture it attached; click it to open it. A path that isn't on this Mac any more is the same chip, struck through and grey ("Not found on this Mac"), and a path anywhere else on your Mac is the same chip with nothing to click.

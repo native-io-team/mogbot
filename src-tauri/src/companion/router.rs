@@ -235,6 +235,10 @@ const MESSAGES_MAX: usize = 1_000;
 pub struct Staged {
     pub name: String,
     pub path: std::path::PathBuf,
+    /// `video` or `frame` as the phone said (#101); none for a file.
+    pub role: Option<crate::agents::attachments::Role>,
+    /// The video's length as the phone read it.
+    pub duration_ms: Option<u64>,
 }
 
 /// What `agents.send` carries besides the text.
@@ -1487,9 +1491,13 @@ struct WorkStepsParams {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct BlobParam {
-    #[serde(rename = "blobId")]
     blob_id: String,
+    #[serde(default)]
+    role: Option<crate::agents::attachments::Role>,
+    #[serde(default)]
+    duration_ms: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -2455,8 +2463,8 @@ async fn run(
             c.sends
                 .once(key, now_ms(), || async move {
                     let blob_ids: Vec<String> =
-                        p.attachments.into_iter().map(|a| a.blob_id).collect();
-                    let attachments = staged(c, &device, &blob_ids)?;
+                        p.attachments.iter().map(|a| a.blob_id.clone()).collect();
+                    let attachments = staged(c, &device, &p.attachments)?;
                     // Files alone are a message, as on the desk; any text
                     // still gets Remote Access's refusals.
                     let text = if attachments.is_empty() || !p.text.trim().is_empty() {
@@ -3580,21 +3588,26 @@ async fn run(
 
 /// The staged uploads a send names, as files `attachments::save` can copy.
 /// Every id must be this device's and still staged.
-fn staged(c: &Companion, device_id: &str, ids: &[String]) -> Result<Vec<Staged>, WireError> {
-    use crate::agents::attachments::MAX_FILES;
-    if ids.len() > MAX_FILES {
+fn staged(c: &Companion, device_id: &str, ids: &[BlobParam]) -> Result<Vec<Staged>, WireError> {
+    use crate::agents::attachments::{Role, MAX_FILES, MAX_FRAMES};
+    // Frames don't count toward the ten files; `attachments::save` checks
+    // the rest (one video, frames only with it).
+    let frames = ids.iter().filter(|a| a.role == Some(Role::Frame)).count();
+    if ids.len() - frames > MAX_FILES || frames > MAX_FRAMES {
         return Err(CommandError::expected(format!(
             "You can attach up to {MAX_FILES} files at a time."
         ))
         .into());
     }
     ids.iter()
-        .map(|id| {
+        .map(|a| {
             c.blobs
-                .get(device_id, id, now_ms())
+                .get(device_id, &a.blob_id, now_ms())
                 .map(|blob| Staged {
                     name: blob.name,
                     path: blob.path,
+                    role: a.role,
+                    duration_ms: a.duration_ms,
                 })
                 .ok_or_else(|| {
                     CommandError::expected(

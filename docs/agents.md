@@ -6711,6 +6711,18 @@ cards.
   to use the Read tool, which reads images and PDFs natively.
 - Limits: 10 files a message, 25 MB a file, refused before sending with a
   message that says which file and why. Folders are refused.
+- **Videos** (#101): an mp4, mov, m4v or webm sent as a video (`role: "video"`)
+  may be up to 200 MB and 10 minutes, one a message, and comes with up to 16
+  frames the sending device took (`role: "frame"`, jpeg or png, 2 MB each,
+  outside the 10-file count). The length is the Mac's own reading of an
+  mp4/mov's `moov/mvhd` box (bounded header reads, no ffmpeg), else the
+  device's `durationMs`; a webm with none is "Can't read this video". Refused
+  under 2 GB free on the Mac (an unknown reading is allowed). The stored video
+  carries `durationMs` and its frames' paths; the prompt names it on one line,
+  `[Video 0:42, 38 MB: <path>; frames: <path>, …]` (`frames: none` when the
+  device couldn't take any), and the agent reads the frames with Read. The
+  chat folds frames out of the chip row; they show only in What it did. Other
+  video types are ordinary files under the 25 MB rule.
 - On the user bubble images render as thumbnails (click: full size, with Open);
   other files as chips that open in their default app
   (`agents_open_attachment`, which only opens paths under `attachments/`).

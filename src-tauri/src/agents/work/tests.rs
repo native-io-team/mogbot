@@ -68,6 +68,7 @@ fn shot(id: &str, project: &str) -> AgentMessage {
         path: format!("attachments/{id}/{id}.jpg"),
         mime: "image/jpeg".into(),
         size: 10,
+        ..Default::default()
     }];
     m
 }

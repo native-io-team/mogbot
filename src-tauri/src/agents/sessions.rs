@@ -341,6 +341,7 @@ pub(super) fn keep_screenshot(
             name: format!("{}-{device}.jpg", shared::project_name(project)),
             path: None,
             data: Some(base64::engine::general_purpose::STANDARD.encode(jpeg)),
+            ..Default::default()
         }],
     )
     .ok()?;
