@@ -836,6 +836,8 @@ export interface AgentMessage {
   revises?: ResultRef;
   /** On a user message: the message it replies to (`agents/reply.rs`). */
   replyTo?: ReplyRef;
+  /** On a user message sent from a card: that card's message id. The card shows it; other cards open beside it don't. */
+  answers?: string;
   /** On a `note` (an `error` in older logs): a take-over's terminal closed by itself, its last lines after a blank line; not a turn's failure, so no Retry. */
   takeover?: boolean;
   /**
@@ -1475,7 +1477,9 @@ export const sendAgentMessage = (
   /** When the user wrote it (ms): a typed yes answers only a card open then. */
   writtenAt: number = Date.now(),
   /** Reply: the id of the message this one answers. */
-  replyTo?: string
+  replyTo?: string,
+  /** Sent from a card: that card's message id (`AgentMessage.answers`). */
+  answers?: string
 ) =>
   invoke<AgentMessage>('agents_send', {
     agentId,
@@ -1486,6 +1490,7 @@ export const sendAgentMessage = (
     conversation,
     writtenAt,
     replyTo,
+    answers,
   });
 /** "Pause this agent" / "Resume" in its ⋯ menu: its routines (only those this switches, on resume), and running work on pause. */
 export const setAgentPaused = (agentId: string, paused: boolean) =>

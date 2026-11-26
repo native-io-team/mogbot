@@ -168,6 +168,7 @@ fn pages_back_through_the_log() {
                 result: None,
                 revises: None,
                 reply_to: None,
+                answers: None,
                 takeover: false,
                 room: None,
                 decide: Vec::new(),
@@ -499,6 +500,7 @@ fn approvals_resolve_once_and_stale_ones_expire() {
             result: None,
             revises: None,
             reply_to: None,
+            answers: None,
             takeover: false,
             room: None,
             decide: Vec::new(),
@@ -560,6 +562,7 @@ fn note(agent_id: &str, text: &str) -> AgentMessage {
         result: None,
         revises: None,
         reply_to: None,
+        answers: None,
         takeover: false,
         room: None,
         decide: Vec::new(),
@@ -1384,6 +1387,7 @@ fn paused_is_kept_only_when_true() {
     assert!(!serde_json::from_value::<Agent>(v).unwrap().paused);
 }
 
+<<<<<<< HEAD
 /// One registry change waits for the disk once, not twice, and the one it
 /// keeps is the main file's, before its rename: the `.bak` copy is written
 /// without an fsync. Two fsyncs of the whole registry under the lock held it
@@ -1404,4 +1408,21 @@ fn a_registry_write_waits_for_the_disk_once() {
         let main = std::fs::read(registry_path().unwrap()).unwrap();
         assert_eq!(bak, main, "the backup is still the version just written");
     });
+=======
+#[test]
+fn a_card_id_is_kept_only_when_it_looks_like_one_of_ours() {
+    use super::card_id;
+    assert_eq!(
+        card_id(Some(" 3e9b44228cc3 ".into())),
+        Some("3e9b44228cc3".into())
+    );
+    assert_eq!(
+        card_id(Some("local-1a2b_c".into())),
+        Some("local-1a2b_c".into())
+    );
+    for bad in ["", "   ", "a b", "../x", &"x".repeat(65)] {
+        assert_eq!(card_id(Some(bad.to_string())), None, "{bad}");
+    }
+    assert_eq!(card_id(None), None);
+>>>>>>> d2fd4f865
 }
