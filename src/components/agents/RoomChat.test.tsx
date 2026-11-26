@@ -6,6 +6,23 @@ vi.mock('../../contexts/ToastContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../contexts/ToastContext')>()),
   useOptionalToast: () => ({ showToast: toast }),
 }));
+// Dictation as the Mac would run it, driven by the test (#77).
+const dict = vi.hoisted(() => ({
+  emit: (_event: unknown) => {},
+  start: vi.fn(() => Promise.resolve({ status: 'listening', session: 7 })),
+}));
+vi.mock('../../lib/dictation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/dictation')>()),
+  startDictation: () => dict.start(),
+  stopDictation: () => Promise.resolve(),
+  cancelDictation: () => Promise.resolve(),
+  retryDictation: () => Promise.resolve(),
+  learnFromDictation: () => Promise.resolve([]),
+  onDictationEvent: (handler: (event: unknown) => void) => {
+    dict.emit = handler;
+    return Promise.resolve(() => {});
+  },
+}));
 
 import { RoomChat } from './RoomChat';
 import { AgentProjectsProvider } from './AgentProject';
@@ -315,5 +332,66 @@ describe('the room’s draft', () => {
     await open(room());
     expect(box().value).toBe('');
     setComposerDraft('room:other', '');
+  });
+});
+
+describe('RoomChat dictation (#77)', () => {
+  const say = (event: Record<string, unknown>) => act(() => dict.emit(event));
+  const press = async (name: string) => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name }));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  };
+  const sendNow = () =>
+    act(() => {
+      fireEvent.submit(screen.getByLabelText('Message Month end').closest('form')!);
+    });
+  const improved = (session: number, text: string) => {
+    say({ kind: 'improved', session, text, raw: text, tidied: true });
+    say({ kind: 'ended', session, cancelled: false });
+  };
+
+  beforeEach(() => {
+    dict.start.mockReset();
+    dict.start.mockResolvedValue({ status: 'listening', session: 7 });
+  });
+
+  it('a message sent while its words are written out frees the mic for the next at once', async () => {
+    await open(room({ lead: 'fin' }));
+    await press('Dictate');
+    say({ kind: 'final', session: 7, text: 'ask finance' });
+    sendNow();
+    say({ kind: 'improving', session: 7 });
+    // On its way, dimmed with Tidying…; the field and the mic are free.
+    expect(screen.getByText('Tidying…')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Dictate' }).hasAttribute('disabled')).toBe(false);
+    dict.start.mockResolvedValueOnce({ status: 'listening', session: 8 });
+    await press('Dictate');
+    expect(dict.start).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Stop dictating' })).toBeTruthy();
+    // Its better words arrive while the next is heard: it goes, alone.
+    improved(7, 'Ask Finance.');
+    await waitFor(() => expect(sends).toHaveLength(1));
+    expect(sends[0]).toMatchObject({ roomId: 'r1', text: 'Ask Finance.' });
+    expect(screen.queryByText('Tidying…')).toBeNull();
+    expect(composerDraft('room:r1')).toBe('');
+  });
+
+  it('held and naming nobody, with no lead: its words come back to ask who answers', async () => {
+    await open(room());
+    await press('Dictate');
+    say({ kind: 'final', session: 7, text: 'anything overdue' });
+    sendNow();
+    say({ kind: 'improving', session: 7 });
+    improved(7, 'Anything overdue?');
+    expect(sends).toHaveLength(0);
+    expect(screen.getByRole('group', { name: 'Who should answer?' })).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByLabelText('Message Month end')).toHaveProperty(
+        'value',
+        'Anything overdue?'
+      )
+    );
   });
 });

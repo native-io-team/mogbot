@@ -120,7 +120,9 @@ still listening or tidying, on the Mac or the phone, and the message moves up in
 dimmed, with a little wave in it and **Tidying…** under it; it goes by itself once the words are in,
 and the box is free for your next message: type it, or press the mic and say it, straight away.
 Anything you send meanwhile waits its turn, dimmed, and goes right after, so your agent reads your
-messages in the order you sent them. If Claude Code isn't set up, you get Whisper's words alone.
+messages in the order you sent them. It works the same in a room; a message there that names
+nobody, in a room with no lead, comes back to the box when its words are in, to ask who should
+answer. If Claude Code isn't set up, you get Whisper's words alone.
 If the words can't be written out, the recording stays on your computer and the box says **Couldn't
 write that out · Try again**.
 
