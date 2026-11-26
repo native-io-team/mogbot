@@ -26,7 +26,10 @@ vi.mock('@xterm/addon-unicode11', () => ({
     dispose() {}
   },
 }));
-vi.mock('../../lib/terminalLinks', () => ({ createWebLinksAddon: () => ({ dispose() {} }) }));
+vi.mock('../../lib/terminalLinks', () => ({
+  createWebLinksAddon: () => ({ dispose() {} }),
+  oscLinkHandler: { activate() {} },
+}));
 vi.mock('../../lib/fonts', () => ({ loadNerdFonts: vi.fn(() => Promise.resolve()) }));
 vi.mock('@tauri-apps/api/path', () => ({ homeDir: vi.fn(() => Promise.resolve('/home')) }));
 vi.mock('@tauri-apps/plugin-fs', () => ({

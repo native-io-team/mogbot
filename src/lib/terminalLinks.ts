@@ -2,9 +2,11 @@
  * Clickable web links for xterm terminals.
  *
  * Makes plain-text URLs (e.g. a dev server printing http://localhost:3000)
- * clickable. OSC 8 explicit hyperlinks already work via xterm's built-in
- * support; this covers everything that isn't emitted as a hyperlink escape.
- * Links open in the system browser via the Tauri opener plugin.
+ * clickable, and gives OSC 8 hyperlinks (Claude Code prints many links that
+ * way) their handler: xterm's own default asks with `confirm()` and then
+ * calls `window.open()`, which opens nothing in this webview (issue #82).
+ * Both open in the system browser via the Tauri opener plugin, with no
+ * dialog. Every terminal gets the handler from `createTerminalOptions`.
  *
  * This is a custom link provider rather than `@xterm/addon-web-links`
  * because the stock addon only joins rows the terminal soft-wrapped
@@ -25,9 +27,26 @@
  * @module lib/terminalLinks
  */
 
-import type { ILink, ITerminalAddon, IDisposable, Terminal } from '@xterm/xterm';
+import type { ILink, ILinkHandler, ITerminalAddon, IDisposable, Terminal } from '@xterm/xterm';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { logger } from './logger';
+
+/** Open a terminal link in the system browser; only web addresses open. */
+export function openTerminalLink(uri: string): void {
+  if (!/^https?:\/\//i.test(uri)) {
+    logger.warn('[terminalLinks] Not a web link, not opened', { uri });
+    return;
+  }
+  openUrl(uri).catch((err: unknown) => {
+    logger.warn('[terminalLinks] Failed to open link', { uri, error: String(err) });
+  });
+}
+
+/** For OSC 8 hyperlinks: open in the browser, no confirm dialog (#82). */
+export const oscLinkHandler: ILinkHandler = {
+  activate: (_event, uri) => openTerminalLink(uri),
+  allowNonHttpProtocols: false,
+};
 
 // Matches http(s) URLs up to the first whitespace/quote, excluding trailing
 // interpunction and brackets. Copied from @xterm/addon-web-links (MIT).
@@ -299,14 +318,7 @@ class MultilineWebLinksAddon implements ITerminalAddon {
             (link): ILink => ({
               text: link.text,
               range: link.range,
-              activate: (_event, uri) => {
-                openUrl(uri).catch((err: unknown) => {
-                  logger.warn('[terminalLinks] Failed to open link', {
-                    uri,
-                    error: String(err),
-                  });
-                });
-              },
+              activate: (_event, uri) => openTerminalLink(uri),
             })
           )
         );
