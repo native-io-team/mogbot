@@ -191,6 +191,16 @@ pub fn windows_out_of_memory_in_message(
         .and_then(|code| windows_out_of_memory(&std::io::Error::from_raw_os_error(code), label))
 }
 
+/// Windows `ERROR_ACCESS_DENIED` (os error 5, "Access is denied."), which
+/// `classify_fs_error` calls expected where it has a path: a file held by
+/// antivirus, a sync client or another program for a moment. The blanket
+/// conversion has no path, so it said `Io` and every one reached telemetry
+/// (issue #64). `windows` is `cfg!(windows)`; a parameter so a test on any
+/// system can hold the rule.
+fn windows_access_denied(err: &std::io::Error, windows: bool) -> bool {
+    windows && err.raw_os_error() == Some(5)
+}
+
 impl From<std::io::Error> for CommandError {
     fn from(err: std::io::Error) -> Self {
         if let Some(oom) = windows_out_of_memory(&err, None) {
@@ -202,6 +212,13 @@ impl From<std::io::Error> for CommandError {
         // (issue #1017).
         if err.kind() == std::io::ErrorKind::NotFound {
             return CommandError::expected(format!("I/O error: {err}"));
+        }
+        if windows_access_denied(&err, cfg!(windows)) {
+            return CommandError::expected(format!(
+                "Windows denied access to a file ({err}). It may be briefly locked by \
+                 antivirus, another program, or cloud sync (e.g. OneDrive), or owned by \
+                 another user. Try again in a moment."
+            ));
         }
         CommandError::Io {
             message: err.to_string(),
@@ -379,5 +396,27 @@ mod tests {
         assert!(err.to_string().contains("paging file"), "got: {err}");
         assert!(windows_out_of_memory_in_message("failed (os error 80)", None).is_none());
         assert!(windows_out_of_memory_in_message("Access is denied. (os error 5)", None).is_none());
+    }
+}
+
+#[cfg(test)]
+mod windows_denied_tests {
+    use super::windows_access_denied;
+
+    /// Issue #64: "Access is denied. (os error 5)" on Windows is expected
+    /// environment friction, not a bug to report.
+    #[test]
+    fn windows_os_error_5_is_access_denied() {
+        let e = std::io::Error::from_raw_os_error(5);
+        assert!(windows_access_denied(&e, true));
+    }
+
+    /// On Unix os error 5 is EIO, a real I/O failure: never reclassified.
+    #[test]
+    fn the_same_number_elsewhere_is_not() {
+        let e = std::io::Error::from_raw_os_error(5);
+        assert!(!windows_access_denied(&e, false));
+        let other = std::io::Error::from_raw_os_error(2);
+        assert!(!windows_access_denied(&other, true));
     }
 }
