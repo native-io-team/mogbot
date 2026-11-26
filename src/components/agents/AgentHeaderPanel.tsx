@@ -10,6 +10,7 @@
  * @module components/agents/AgentHeaderPanel
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   CheckIcon,
@@ -44,7 +45,7 @@ import {
 } from '../../lib/agentsStore';
 import { formatAge } from '../../lib/formatAgo';
 import { useNow } from '../../hooks/useNow';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 import {
   INDEPENDENCE_LABEL,
@@ -164,10 +165,7 @@ export function AgentHeaderPanel({
     };
   }, [open, agent.id, hasTasks]);
 
-  const fail = useCallback(
-    (e: unknown) => showToast(formatCommandError(asCommandError(e)), 'error'),
-    [showToast]
-  );
+  const fail = useCallback((e: unknown) => toastFailure(showToast, e), [showToast]);
   const openChange = (next: boolean) => {
     if (!next) setModelView(false);
     onOpenChange(next);

@@ -12,6 +12,7 @@
  * @module components/agents/AgentDraftCard
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { Button } from '../primitives/Button';
@@ -27,7 +28,7 @@ import {
   gmailUrl,
 } from '../../lib/draftCard';
 import { answerApproval, type AgentMessage } from '../../lib/agents';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 
 interface DraftCardProps {
@@ -82,7 +83,7 @@ export const AgentDraftCard = memo(function AgentDraftCard({
     try {
       await answerApproval(message.agentId, approval.requestId, allow, false, note);
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
       if (allow) {
         REFUSED.add(approval.requestId);
         setFailed(true);

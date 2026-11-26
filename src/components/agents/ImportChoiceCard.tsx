@@ -11,6 +11,7 @@
  * @module components/agents/ImportChoiceCard
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useState } from 'react';
 import { Button } from '../primitives/Button';
 import { DownloadIcon } from '@/components/icons';
@@ -19,7 +20,7 @@ import { useImportGate } from './ImportConnectorPanel';
 import { useAgentsSelector, refreshAgents } from '../../lib/agentsStore';
 import { setImportChoice } from '../../lib/agents';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import {
   IMPORT_CHOICE_BRING,
   IMPORT_CHOICE_DECLINE,
@@ -39,7 +40,7 @@ export function ImportChoiceCard({ onImport }: { onImport: () => void }) {
     setSaving(true);
     setImportChoice('declined')
       .then(() => refreshAgents())
-      .catch((e: unknown) => showToast(formatCommandError(asCommandError(e)), 'error'))
+      .catch((e: unknown) => toastFailure(showToast, e))
       .finally(() => setSaving(false));
   };
 

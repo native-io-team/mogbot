@@ -20,6 +20,7 @@
  * meter's listeners, so the ~15 updates a second don't re-render the
  * conversation.
  */
+import { toastFailure } from '../../lib/toastFailure';
 import {
   useCallback,
   useEffect,
@@ -46,7 +47,7 @@ import {
   stopDictation,
   type DictationBlock,
 } from '../../lib/dictation';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { isMac } from '../../lib/setup';
 
 export type DictationPhase = 'idle' | 'starting' | 'listening' | 'finishing' | 'tidying';
@@ -378,7 +379,7 @@ export function useDictation({
       // What the live recogniser heard is better than nothing.
       if (liveRef.current.trim()) setDraft(joinDictation(originalRef.current, liveRef.current));
       setPhase('idle');
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     });
   }, [setDraft, setLevel, setPhase, showToast]);
 
@@ -431,7 +432,7 @@ export function useDictation({
       else if (pending === 'cancel') cancel();
     } catch (error) {
       setPhase('idle');
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   }, [enabled, getDraft, getVocabulary, getContext, setPhase, stop, cancel, showToast]);
 
@@ -466,7 +467,7 @@ export function useDictation({
       if (sessionRef.current !== session) return;
       sessionRef.current = null;
       setPhase('idle');
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     });
   }, [failed, getDraft, setPhase, showToast]);
 

@@ -14,6 +14,7 @@
  * @module components/agents/AgentChat
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { takeRoutineAsk } from '../../lib/routineHandoff';
 import { ChatAnnouncer } from './ChatAnnouncer';
 import {
@@ -208,7 +209,7 @@ import {
   useAgentsSelector,
   useLiveAgent,
 } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError } from '../../lib/errors';
 import { ImportTalkBar } from './ImportTalkBar';
 import { ImportGuideAsk, ImportGuideProvider, useImportGuide } from './ImportGuide';
 import { ChiefPhoneOffer, reachedFirstResult } from './ChiefPhoneOffer';
@@ -725,11 +726,7 @@ export const AgentChat = memo(function AgentChat({
             }
           }
           onClose={() => setRenamingConversation(false)}
-          onError={(e) =>
-            showToast(formatCommandError(asCommandError(e)), 'error', undefined, {
-              expected: isExpectedCommandError(e),
-            })
-          }
+          onError={(e) => toastFailure(showToast, e)}
         />
       )}
     </span>
@@ -1203,9 +1200,7 @@ export const AgentChat = memo(function AgentChat({
       else await rewindConversation(agent.id, where, goBackAsk.messageId, rewindCode.undo);
       setGoBackAsk(null);
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error', undefined, {
-        expected: isExpectedCommandError(error),
-      });
+      toastFailure(showToast, error);
     } finally {
       setGoingBack(false);
     }
@@ -1625,9 +1620,7 @@ export const AgentChat = memo(function AgentChat({
     try {
       await interruptAgent(agent.id);
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error', undefined, {
-        expected: isExpectedCommandError(error),
-      });
+      toastFailure(showToast, error);
     }
   };
 
@@ -1650,9 +1643,7 @@ export const AgentChat = memo(function AgentChat({
       if (now) await interrupt();
     } catch (error) {
       setPending((list) => list.map((p) => (p.key === entry.key ? { ...p, failed: true } : p)));
-      showToast(formatCommandError(asCommandError(error)), 'error', undefined, {
-        expected: isExpectedCommandError(error),
-      });
+      toastFailure(showToast, error);
     }
   };
 
@@ -1700,9 +1691,7 @@ export const AgentChat = memo(function AgentChat({
       setRevising(asked);
       setReplying(replied);
       attachments.setItems(files);
-      showToast(formatCommandError(asCommandError(error)), 'error', undefined, {
-        expected: isExpectedCommandError(error),
-      });
+      toastFailure(showToast, error);
     }
   };
 
@@ -1814,9 +1803,7 @@ export const AgentChat = memo(function AgentChat({
       await createCheckIn(agent.id, whenAt(at), retryNote(retrySource?.text ?? '', files));
       await refreshAgents();
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error', undefined, {
-        expected: isExpectedCommandError(error),
-      });
+      toastFailure(showToast, error);
     }
   };
 
@@ -1858,9 +1845,7 @@ export const AgentChat = memo(function AgentChat({
           setDraft(typed);
           setQuotes(quoted);
           if (files.length) attachments.setItems(files);
-          showToast(formatCommandError(asCommandError(error)), 'error', undefined, {
-            expected: isExpectedCommandError(error),
-          });
+          toastFailure(showToast, error);
         }
       );
       return;
@@ -1917,9 +1902,7 @@ export const AgentChat = memo(function AgentChat({
         await answerApproval(agent.id, requestId, allow, always, note, choice);
         return true;
       } catch (error) {
-        showToast(formatCommandError(asCommandError(error)), 'error', undefined, {
-          expected: isExpectedCommandError(error),
-        });
+        toastFailure(showToast, error);
         // A draft card keeps the person's words and says so.
         return false;
       }
@@ -1930,9 +1913,7 @@ export const AgentChat = memo(function AgentChat({
     try {
       await stopAgent(agent.id);
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error', undefined, {
-        expected: isExpectedCommandError(error),
-      });
+      toastFailure(showToast, error);
     }
   });
   const stopNow = useStableEvent(() => void onStop());

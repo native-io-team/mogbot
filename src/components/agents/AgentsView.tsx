@@ -19,6 +19,7 @@
  * @module components/agents/AgentsView
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { HomeSidebar } from '../workspace/HomeSidebar';
@@ -95,7 +96,7 @@ import {
   useAgentsShape,
   useRoomsList,
 } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { useOpenModal } from '../../contexts/ModalContext';
 import { ROLE_TEMPLATES } from '../../lib/agentTemplates';
@@ -344,7 +345,7 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
         await action();
         await refreshAgents();
       } catch (err) {
-        showToast(formatCommandError(asCommandError(err)), 'error');
+        toastFailure(showToast, err);
       }
     },
     [showToast]
@@ -635,7 +636,7 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
     (allow: boolean) => {
       if (!waitingOn || !topCard?.approval) return;
       answerApproval(waitingOn.id, topCard.approval.requestId, allow).catch((err: unknown) =>
-        showToast(formatCommandError(asCommandError(err)), 'error')
+        toastFailure(showToast, err)
       );
     },
     [waitingOn, topCard, showToast]
@@ -1040,7 +1041,7 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
     try {
       await stopAgent(agent.id);
     } catch (err) {
-      showToast(formatCommandError(asCommandError(err)), 'error');
+      toastFailure(showToast, err);
     }
   };
 

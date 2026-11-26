@@ -10,6 +10,7 @@
  * @module components/agents/AgentsSlackSettings
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Button } from '../primitives/Button';
@@ -40,7 +41,7 @@ import {
 } from '../../lib/slack';
 import type { Agent } from '../../lib/agents';
 import { THIS_COMPUTER } from '../../lib/computer';
-import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
+import { isExpectedCommandError } from '../../lib/errors';
 
 type Act =
   | { kind: 'read' }
@@ -149,11 +150,7 @@ function Setup({ status, run, busy }: { status: SlackStatus; run: Run; busy: boo
         <Button
           variant="secondary"
           onClick={() =>
-            void openSlackSetup(status).catch((e: unknown) =>
-              showToast(formatCommandError(asCommandError(e)), 'error', undefined, {
-                expected: isExpectedCommandError(e),
-              })
-            )
+            void openSlackSetup(status).catch((e: unknown) => toastFailure(showToast, e))
           }
         >
           Open Slack…

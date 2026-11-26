@@ -6,13 +6,14 @@
  * @module components/agents/AgentSecretHint
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useState } from 'react';
 import { LockedIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
 import { TextButton } from '../primitives/TextButton';
 import { ConversationBar } from './AgentCard';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { addSecret, findSecret, secretVars } from '../../lib/agentSecrets';
 
 interface AgentSecretHintProps {
@@ -36,7 +37,7 @@ export function AgentSecretHint({ agentId, agentName, draft, setDraft }: AgentSe
       setDraft(draft.split(match.value).join(secretVars(secret)));
       showToast(`Saved to your Keychain for ${agentName} as ${secretVars(secret)}`, 'success');
     } catch (err) {
-      showToast(formatCommandError(asCommandError(err)), 'error');
+      toastFailure(showToast, err);
     } finally {
       setBusy(false);
     }

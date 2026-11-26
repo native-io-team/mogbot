@@ -7,12 +7,13 @@
  *
  * @module components/agents/AgentLowPowerSetting
  */
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Row, Toggle } from './AgentSettingsRows';
 import { useInvoke } from '../../hooks/useInvoke';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { takeSettingsSectionRequest } from '../../lib/settings';
 import { APP_SETTINGS_EVENT, setLowPower } from '../../lib/settingsFromChat';
 
@@ -46,7 +47,7 @@ export function AgentLowPowerSetting() {
     setChosen(next);
     setLowPower(next).catch((e: unknown) => {
       setChosen(!next);
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     });
   };
   return (

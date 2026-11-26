@@ -6,6 +6,7 @@
  * @module components/agents/AgentIndependenceSettings
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useRef, useState } from 'react';
 import { IndependenceSlider } from './IndependenceSlider';
 import { useAgentsSelector, refreshAgents } from '../../lib/agentsStore';
@@ -18,7 +19,6 @@ import {
 } from '../../lib/agentIndependence';
 import { takeSettingsSectionRequest } from '../../lib/settings';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
 
 export function AgentIndependenceSettings() {
   const { showToast } = useOptionalToast();
@@ -50,7 +50,7 @@ export function AgentIndependenceSettings() {
       await setIndependence(level);
       if (mine === latest.current) await refreshAgents();
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     } finally {
       if (mine === latest.current) {
         setPicked(null);

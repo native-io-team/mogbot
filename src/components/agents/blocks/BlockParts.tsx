@@ -6,6 +6,7 @@
  * @module components/agents/blocks/BlockParts
  */
 
+import { toastFailure } from '../../../lib/toastFailure';
 import { useState } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
@@ -21,7 +22,7 @@ import {
 } from '@/components/icons';
 import { Button } from '../../primitives/Button';
 import { useOptionalToast } from '../../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../../lib/errors';
+
 import {
   chartModel,
   metricDelta,
@@ -346,7 +347,7 @@ export function BlockLinks({ block }: { block: LinksBlock }) {
   const open = (url: string) =>
     Promise.resolve()
       .then(() => openUrl(url))
-      .catch((error: unknown) => showToast(formatCommandError(asCommandError(error)), 'error'));
+      .catch((error: unknown) => toastFailure(showToast, error));
   return (
     <ul className="agent-block-links">
       {block.items.map((l, i) => (

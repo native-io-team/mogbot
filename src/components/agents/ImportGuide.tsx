@@ -15,6 +15,7 @@
  * @module components/agents/ImportGuide
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { Button } from '../primitives/Button';
@@ -26,7 +27,7 @@ import { MessageCard } from './ImportParts';
 import { useImportGate } from './ImportConnectorPanel';
 import { usePolling } from '../../hooks/usePolling';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { BRAND } from '../../lib/brand';
 import { useAgentsSelector, refreshAgents } from '../../lib/agentsStore';
 import {
@@ -161,7 +162,7 @@ export function ImportGuideAsk() {
     setBusy(true);
     work()
       .then(() => refreshAgents())
-      .catch((e: unknown) => showToast(formatCommandError(asCommandError(e)), 'error'))
+      .catch((e: unknown) => toastFailure(showToast, e))
       .finally(() => setBusy(false));
   };
 
@@ -241,7 +242,7 @@ function CurrentStep({
   const act = (work: () => Promise<unknown>) => {
     setBusy(true);
     work()
-      .catch((e: unknown) => showToast(formatCommandError(asCommandError(e)), 'error'))
+      .catch((e: unknown) => toastFailure(showToast, e))
       .finally(() => setBusy(false));
   };
   const name = assistantLabel(block.assistant);

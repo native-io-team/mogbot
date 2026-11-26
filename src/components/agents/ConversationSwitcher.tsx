@@ -12,6 +12,7 @@
  * @module components/agents/ConversationSwitcher
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckIcon, ChevronIcon, CommentIcon, PencilIcon, PlusIcon } from '@/components/icons';
 import { Dropdown, DropdownDivider, DropdownItem } from '../primitives/Dropdown';
@@ -37,7 +38,7 @@ import {
   useAgentsSelector,
 } from '../../lib/agentsStore';
 import { formatAgo } from '../../lib/formatAgo';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 
 /** At most this many in the menu before searching; search reaches every one. */
@@ -82,10 +83,7 @@ export function ConversationSwitcher({
   const working = agent.status.state !== 'idle' && !agent.status.room;
   const workingIn = working ? loadedConversation(agent) : null;
 
-  const fail = useCallback(
-    (error: unknown) => showToast(formatCommandError(asCommandError(error)), 'error'),
-    [showToast]
-  );
+  const fail = useCallback((error: unknown) => toastFailure(showToast, error), [showToast]);
   const items = useMemo(() => {
     const all = list?.items ?? [];
     const found = filterConversations(all, query);

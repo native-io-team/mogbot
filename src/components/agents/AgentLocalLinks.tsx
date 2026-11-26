@@ -8,12 +8,13 @@
  * @module components/agents/AgentLocalLinks
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { DesktopIcon, ExternalLinkIcon, GlobeIcon } from '@/components/icons';
 import { TextButton } from '../primitives/TextButton';
 import { useAgentPreview } from './AgentPreviewContext';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { folderName, type AgentMessage, type LocalLink } from '../../lib/agents';
 import { THIS_COMPUTER } from '../../lib/computer';
 
@@ -34,7 +35,7 @@ export function LocalLinks({ message }: { message: AgentMessage }) {
   const openHere = (url: string) =>
     Promise.resolve()
       .then(() => openUrl(url))
-      .catch((error: unknown) => showToast(formatCommandError(asCommandError(error)), 'error'));
+      .catch((error: unknown) => toastFailure(showToast, error));
   return (
     <ul className="agent-local-links" aria-label={`Running on ${THIS_COMPUTER}`}>
       {links.map((link, i) => {

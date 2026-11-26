@@ -22,6 +22,7 @@
  * @module components/agents/AgentsTeamView
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronRightIcon } from '@/components/icons';
 import { TextButton } from '../primitives/TextButton';
@@ -83,7 +84,7 @@ import {
 } from '../../lib/agents';
 import { refreshAgents, upsertMessage, useAgentsSelector } from '../../lib/agentsStore';
 import { getRoomMessages, roomKey, type Room } from '../../lib/agentRooms';
-import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { AgentsStayOnNote } from './AgentsStayOn';
 import { AgentsQuota } from './AgentsQuota';
@@ -472,10 +473,7 @@ export function AgentsTeamView({
   const timers = useRef<number[]>([]);
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
 
-  const toastError = (error: unknown) =>
-    showToast(formatCommandError(asCommandError(error)), 'error', undefined, {
-      expected: isExpectedCommandError(error),
-    });
+  const toastError = (error: unknown) => toastFailure(showToast, error);
 
   /** After answering, focus moves on to the next card's Allow, or the next row. */
   const focusNext = (from: HTMLElement | null) => {

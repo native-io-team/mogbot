@@ -22,6 +22,7 @@
  * @module components/agents/ConversationPage
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PanelResizeHandle } from '../primitives/PanelResizeHandle';
 import { Dropdown } from '../primitives/Dropdown';
@@ -49,7 +50,6 @@ import {
 import { AgentBlocks } from './blocks/AgentBlocks';
 import { useCommands } from '../../commands/useCommands';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
 
 const FOLD_KEY = 'agents.page.folded:';
 
@@ -124,9 +124,7 @@ function usePinning(agentId: string, conversation: string | null | undefined) {
   return useCallback(
     (pinned: boolean) => {
       if (!conversation) return;
-      setPagePinned(agentId, conversation, pinned).catch((e) =>
-        showToast(formatCommandError(asCommandError(e)), 'error')
-      );
+      setPagePinned(agentId, conversation, pinned).catch((e) => toastFailure(showToast, e));
     },
     [agentId, conversation, showToast]
   );
@@ -219,7 +217,7 @@ function PagePanel({ agent, page }: { agent: Agent; page: Page }) {
       if (v) setOlder(v);
       else toast.showToast('That version is no longer kept.', 'info');
     } catch (e) {
-      toast.showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(toast.showToast, e);
     }
   };
 

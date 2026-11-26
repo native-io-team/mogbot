@@ -13,7 +13,8 @@ const BARE =
   /showToast\(\s*(?:formatCommandError\(asCommandError\(\w+\)\)|errMsg\(\w+\)|\w+\.message)\s*,\s*'error'\s*\)/g;
 
 const bare = (path: string) => (readFileSync(path, 'utf8').match(BARE) ?? []).length;
-const marks = (path: string) => /isExpectedCommandError/.test(readFileSync(path, 'utf8'));
+const marks = (path: string) =>
+  /isExpectedCommandError|toastFailure\(/.test(readFileSync(path, 'utf8'));
 
 function holds(files: string[]) {
   for (const f of files) {

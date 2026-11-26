@@ -5,6 +5,7 @@
  * @module components/agents/AgentChatItems
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { AgentDraftCard } from './AgentDraftCard';
 import { planScope, plainApprovalTitle } from '../../lib/approvalTitle';
 import { draftOf } from '../../lib/draftCard';
@@ -102,7 +103,7 @@ import {
 import { NoteFixLine } from './AgentNoteFix';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { requestSwitcher, switcherMounted } from '../../lib/agentAccounts';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useHeightReveal } from './useAgentMotion';
 import { useCardGuard } from './useCardGuard';
 import { useProseLinks } from './useProseLinks';
@@ -916,7 +917,7 @@ function RememberedLine({ message, arrived }: { message: AgentMessage } & Arriva
     try {
       await revokePermission(message.agentId, rule.ruleId);
     } catch (err) {
-      showToast(formatCommandError(asCommandError(err)), 'error');
+      toastFailure(showToast, err);
     } finally {
       setBusy(false);
     }

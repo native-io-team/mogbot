@@ -12,6 +12,7 @@
  *
  * @module components/agents/MissionPage
  */
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useMemo, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Button } from '../primitives/Button';
@@ -19,7 +20,7 @@ import { TextButton } from '../primitives/TextButton';
 import { AgentKey } from './AgentKey';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { useAgentsShape } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import {
   AGENTS_SHOWN,
   CRITERIA_SHOWN,
@@ -278,7 +279,7 @@ export function MissionPage({
     try {
       await missionAct(mission.id, a.action, a.engine, 10);
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     } finally {
       setBusy(false);
     }

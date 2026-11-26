@@ -20,6 +20,7 @@
  * @module components/agents/AgentTakeover
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import {
   createContext,
   useCallback,
@@ -37,7 +38,7 @@ import { TextButton } from '../primitives/TextButton';
 import { AttachedTerminal } from '../terminal/lazyTerminals';
 import { ProjectActionConfirmModal } from '../dashboard/ProjectActionConfirmModal';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { openTakenOverSession } from '../../hooks/useRemoteAgentControl';
 import {
   canTakeOver,
@@ -90,10 +91,7 @@ export function TakeoverProvider({ children }: { children: ReactNode }) {
   // Take-overs being opened: a second click meanwhile is the same request.
   const opening = useRef(new Set<string>());
 
-  const fail = useCallback(
-    (err: unknown) => showToast(formatCommandError(asCommandError(err)), 'error'),
-    [showToast]
-  );
+  const fail = useCallback((err: unknown) => toastFailure(showToast, err), [showToast]);
 
   const begin = useCallback(
     async (agent: Agent, stopFirst: boolean) => {

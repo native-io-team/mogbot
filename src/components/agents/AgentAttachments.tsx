@@ -5,6 +5,7 @@
  * @module components/agents/AgentAttachments
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 import { CloseIcon, FileIcon, FileTextIcon, FolderOpenIcon, ImageIcon } from '@/components/icons';
 import { IconButton } from '../primitives/IconButton';
@@ -18,7 +19,7 @@ import {
   type Agent,
   type Attachment,
 } from '../../lib/agents';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 import type { DraftAttachment } from './useComposerAttachments';
 
@@ -180,7 +181,7 @@ export function useAttachmentOpener(agentId: string) {
         const done = await openAttachment(agentId, attachment.path, reveal);
         if (done === 'reveal' && !reveal) showToast(REVEALED_INSTEAD, 'info');
       } catch (error) {
-        showToast(formatCommandError(asCommandError(error)), 'error');
+        toastFailure(showToast, error);
       }
     },
     [agentId, showToast]

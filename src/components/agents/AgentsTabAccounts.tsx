@@ -8,10 +8,11 @@
  * @module components/agents/AgentsTabAccounts
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { SegmentedControl } from '../primitives/SegmentedControl';
 import { useAsyncState } from '../../hooks/useAsyncState';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { THIS_COMPUTER } from '../../lib/computer';
 import { getTabAccountMode, setTabAccountMode, type TabAccountMode } from '../../lib/tabAccounts';
 
@@ -45,7 +46,7 @@ export function AgentsTabAccounts({ claudeSignedIn }: { claudeSignedIn: number }
     try {
       setData(await setTabAccountMode(next));
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     }
   };
   return (

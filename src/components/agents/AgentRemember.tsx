@@ -6,6 +6,7 @@
  * @module components/agents/AgentRemember
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useRef, useState } from 'react';
 import { ErrorIcon } from '@/components/icons';
 import { ModalFrame } from '../primitives/ModalFrame';
@@ -58,7 +59,7 @@ export function RememberModal({ agent, message, onClose }: RememberModalProps) {
           const index = view.entries.map((e) => e.text).lastIndexOf(fact);
           if (index < 0) return;
           void changeAgentMemory(agent.id, { op: 'delete', index, original: fact }).catch(
-            (err: unknown) => showToast(formatCommandError(asCommandError(err)), 'error')
+            (err: unknown) => toastFailure(showToast, err)
           );
         },
       });

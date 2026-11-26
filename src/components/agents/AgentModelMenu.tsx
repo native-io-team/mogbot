@@ -14,6 +14,7 @@
  * @module components/agents/AgentModelMenu
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { CheckIcon, SettingsSlidersIcon } from '@/components/icons';
 import { Dropdown, DropdownDivider, DropdownItem } from '../primitives/Dropdown';
 import { MenuButton } from '../primitives/MenuButton';
@@ -31,7 +32,7 @@ import {
   type UpdateAgentInput,
 } from '../../lib/agents';
 import { refreshAgents, useAgentsSelector } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { accountsOf } from '../../lib/agentAccounts';
 import { useUsageAccounts } from './useUsageAccounts';
@@ -106,7 +107,7 @@ export function AgentModelItems({ agent }: { agent: Agent }) {
       await updateAgent(agent.id, change);
       await refreshAgents();
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   };
   return (

@@ -18,13 +18,14 @@
  * @module components/agents/AgentLiveStep
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { THIS_COMPUTER } from '../../lib/computer';
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronRightIcon } from '@/components/icons';
 import { TextButton } from '../primitives/TextButton';
 import { useNow } from '../../hooks/useNow';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import {
   checkOnAgent,
   stopAgent,
@@ -140,7 +141,7 @@ export function useLiveStep({ agent, work, activity, leaving }: LiveStepProps): 
       const text = await what();
       if (typeof text === 'string') setSaid({ at: work.startedAt, text });
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     } finally {
       setBusy(false);
     }

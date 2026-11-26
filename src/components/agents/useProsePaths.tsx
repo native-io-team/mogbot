@@ -12,6 +12,7 @@
  * @module components/agents/useProsePaths
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useState, type RefObject } from 'react';
 import {
   checkPaths,
@@ -21,7 +22,6 @@ import {
   type PathCheck,
 } from '../../lib/agents';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
 
 /** What a path that isn't there says on hover. */
 export const PATH_MISSING = 'Not found on this Mac';
@@ -128,7 +128,7 @@ export function ProseImages({ agentId, images }: { agentId: string; images: Path
               className="agent-attachments__image"
               onClick={(event) =>
                 void openLocalPath(agentId, image.path, event.metaKey).catch((error: unknown) =>
-                  showToast(formatCommandError(asCommandError(error)), 'error')
+                  toastFailure(showToast, error)
                 )
               }
               aria-label={`Open ${fileName(image.path)}`}

@@ -21,12 +21,13 @@
  * @module components/agents/TeamSetupCard
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CheckIcon, ChevronRightIcon, ListIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
 import { TextButton } from '../primitives/TextButton';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
+
 import { answerApproval, type AgentMessage } from '../../lib/agents';
 import { loadMessages, useAgentsSelector } from '../../lib/agentsStore';
 import {
@@ -70,9 +71,7 @@ export function TeamSetupCard({ view, chief, onOpenAgent }: TeamSetupCardProps) 
     try {
       await f();
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error', undefined, {
-        expected: isExpectedCommandError(e),
-      });
+      toastFailure(showToast, e);
     } finally {
       setBusy(null);
     }
@@ -449,9 +448,7 @@ function LoginCard({
             try {
               await answerApproval(login.agentId, requestId, allow, always, note, choice);
             } catch (e) {
-              showToast(formatCommandError(asCommandError(e)), 'error', undefined, {
-                expected: isExpectedCommandError(e),
-              });
+              toastFailure(showToast, e);
             }
           }}
         />

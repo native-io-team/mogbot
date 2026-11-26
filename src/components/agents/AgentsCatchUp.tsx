@@ -9,6 +9,7 @@
  * @module components/agents/AgentsCatchUp
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CheckIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
@@ -29,7 +30,7 @@ import {
   type AgentMessage,
 } from '../../lib/agents';
 import { useAgentsSelector } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { formatAge, formatAgo } from '../../lib/formatAgo';
 import { draftOf } from '../../lib/draftCard';
 import {
@@ -413,7 +414,7 @@ export function Decision({
       try {
         await answerApproval(agent.id, approval.requestId, allow);
       } catch (e) {
-        showToast(formatCommandError(asCommandError(e)), 'error');
+        toastFailure(showToast, e);
       } finally {
         setBusy(false);
       }

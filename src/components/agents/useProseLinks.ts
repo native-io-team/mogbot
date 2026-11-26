@@ -8,10 +8,11 @@
  * @module components/agents/useProseLinks
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, type MouseEvent } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
+
 import { localPathFromHref, openLocalPath } from '../../lib/agents';
 
 export function useProseLinks(agentId: string) {
@@ -33,10 +34,7 @@ export function useProseLinks(agentId: string) {
         (done) => {
           if (done === 'reveal' && !reveal) showToast('Shown in Finder', 'info');
         },
-        (error: unknown) =>
-          showToast(formatCommandError(asCommandError(error)), 'error', undefined, {
-            expected: isExpectedCommandError(error),
-          })
+        (error: unknown) => toastFailure(showToast, error)
       );
     },
     [agentId, showToast]
