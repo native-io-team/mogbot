@@ -638,7 +638,11 @@ pub(crate) async fn send_in(
     // The user messaged an imported agent themselves: they've met. The
     // Chief is told where setting up the team stands.
     if !recipient.is_main {
-        if let Ok(true) = agents::team_setup::mark_greeted(&agent_id) {
+        let of = agent_id.clone();
+        let greeted = tokio::task::spawn_blocking(move || agents::team_setup::mark_greeted(&of))
+            .await
+            .map_err(agents::err_other)?;
+        if let Ok(true) = greeted {
             agents::team_setup::emit(&app);
         }
     }
@@ -691,7 +695,17 @@ pub(crate) async fn send_in(
         // unrelated push or send, nor grant the last reply's plan.
         && message.reply_to.is_none()
         && agents::typed_answer::fresh(written, store::now_ms());
-    let message = runner::record(&app, message)?;
+    // On a blocking thread: `record` waits on the registry lock for its unread
+    // count and preview (up to the lock's wait), and waiting on the async
+    // runtime's own thread stalled every other request behind a slow write,
+    // the phone's deadline included. The line is stored before any wait, and
+    // a wait that runs out loses only the count, never the message.
+    let message = {
+        let app = app.clone();
+        tokio::task::spawn_blocking(move || runner::record(&app, message))
+            .await
+            .map_err(agents::err_other)??
+    };
     crate::timing::send_stored(&agent_id, &message.id, began.elapsed());
     // "Approve it", typed by the user into a chat with one open card: that
     // card is allowed as their answer (`typed_answer`). Only this, the user's
@@ -3523,6 +3537,28 @@ mod overview_bench;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A phone's send waits on locks (the registry's, the team setup's): on
+    /// the async runtime's own thread that stalled every other request, and
+    /// the send itself ran past the phone's 20 s. Those steps run on a
+    /// blocking thread (`a_sends_waits_fit_the_phones_deadline`, in the
+    /// registry's lock tests, bounds each wait).
+    #[test]
+    fn a_send_never_waits_on_a_lock_on_the_runtime_thread() {
+        let src = include_str!("agents.rs");
+        let from = src.find("pub(crate) async fn send_in(").unwrap();
+        let body = &src[from..src[from..].find("\n}\n").map(|e| from + e).unwrap()];
+        for call in ["runner::record(", "team_setup::mark_greeted("] {
+            // The first call is the send's own; a later one (the note after
+            // a typed yes) is rare and best-effort.
+            let (at, _) = body.match_indices(call).next().unwrap();
+            let before = &body[at.saturating_sub(120)..at];
+            assert!(
+                before.contains("spawn_blocking"),
+                "{call} is called on the runtime thread in send_in"
+            );
+        }
+    }
 
     /// Security review 2026-11-10: a button that sends words it didn't
     /// show isn't the user's typed yes, for any set since they last spoke.
