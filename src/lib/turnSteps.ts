@@ -10,6 +10,7 @@
 import { useEffect, useState } from 'react';
 import { getTurnWork, type TurnWork } from './agents';
 import { logger } from './logger';
+import { asCommandError, formatCommandError } from './errors';
 
 /** What a turn's steps read came to: the whole timeline, or null (not kept). */
 const read = new Map<string, TurnWork | null>();
@@ -66,7 +67,11 @@ export function useTurnSteps(
     readSteps(agentId, messageId, work)
       .then(() => live && setDone((n) => n + 1))
       .catch((error: unknown) => {
-        logger.error('[Agents] turn steps failed', { agentId, messageId, error: String(error) });
+        logger.error('[Agents] turn steps failed', {
+          agentId,
+          messageId,
+          error: formatCommandError(asCommandError(error)),
+        });
         if (live) setFailedKey(`${key}#${attempt}`);
       });
     return () => {
