@@ -42,9 +42,42 @@ export function openTerminalLink(uri: string): void {
   });
 }
 
+/**
+ * The address under an OSC 8 link, shown while the pointer is on it: its
+ * words can say anything, so where a click goes is shown before it goes
+ * there. The app's tooltip, placed under the pointer.
+ */
+let linkTip: HTMLElement | null = null;
+function hideLinkTip(): void {
+  linkTip?.remove();
+  linkTip = null;
+}
+function showLinkTip(event: MouseEvent, uri: string): void {
+  hideLinkTip();
+  const tip = document.createElement('div');
+  tip.className = 'ss-tooltip xterm-hover';
+  tip.setAttribute('role', 'tooltip');
+  tip.dataset.placement = 'below';
+  tip.dataset.terminalLink = '';
+  const value = document.createElement('span');
+  value.className = 'ss-tooltip__value';
+  value.textContent = uri;
+  tip.append(value);
+  tip.style.left = `${event.clientX}px`;
+  tip.style.top = `${event.clientY + 16}px`;
+  document.body.append(tip);
+  tip.dataset.shown = '';
+  linkTip = tip;
+}
+
 /** For OSC 8 hyperlinks: open in the browser, no confirm dialog (#82). */
 export const oscLinkHandler: ILinkHandler = {
-  activate: (_event, uri) => openTerminalLink(uri),
+  activate: (_event, uri) => {
+    hideLinkTip();
+    openTerminalLink(uri);
+  },
+  hover: (event, uri) => showLinkTip(event, uri),
+  leave: () => hideLinkTip(),
   allowNonHttpProtocols: false,
 };
 

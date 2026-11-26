@@ -44,6 +44,22 @@ describe('OSC 8 hyperlinks', () => {
     expect(oscLinkHandler.allowNonHttpProtocols).toBe(false);
   });
 
+  it('show where they go while the pointer is on them, and only then', () => {
+    const at = new MouseEvent('mousemove', { clientX: 40, clientY: 60 });
+    const tip = () => document.querySelectorAll('[data-terminal-link]');
+    oscLinkHandler.hover?.(at, 'https://example.com/real-place', range);
+    expect(tip()).toHaveLength(1);
+    expect(tip()[0].textContent).toBe('https://example.com/real-place');
+    expect(tip()[0].getAttribute('role')).toBe('tooltip');
+    oscLinkHandler.hover?.(at, 'https://example.com/other', range);
+    expect(tip()).toHaveLength(1);
+    oscLinkHandler.leave?.(at, 'https://example.com/other', range);
+    expect(tip()).toHaveLength(0);
+    oscLinkHandler.hover?.(at, 'https://example.com/a', range);
+    oscLinkHandler.activate(click, 'https://example.com/a', range);
+    expect(tip()).toHaveLength(0);
+  });
+
   it('are handled the same in every kind of terminal', () => {
     const variants: TerminalThemeVariant[] = [
       'normal',
