@@ -331,9 +331,7 @@ pub async fn capture_project_thumbnail(
     if !super::dev_server_listening_with_retry(&url).await {
         tracing::warn!("Dev server health check failed for {}", url);
         // A dev server that isn't up is a normal state, not a malfunction (issue #75).
-        return Err(CommandError::expected(
-            "Dev server not responding, skipping thumbnail capture",
-        ));
+        return Err(dev_server_down());
     }
 
     let shipstudio_dir = project.join(".shipstudio");
@@ -730,6 +728,11 @@ fn browser_timeout_expected<T>(result: Result<T, CommandError>) -> Result<T, Com
     }
 }
 
+/// A dev server that isn't up is a normal state, not a malfunction (issue #75).
+fn dev_server_down() -> CommandError {
+    CommandError::expected("Dev server not responding, skipping thumbnail capture")
+}
+
 #[cfg(test)]
 mod browser_stderr_tests {
     use super::*;
@@ -1031,5 +1034,10 @@ mod capture_claim_tests {
     fn claims_for_different_projects_are_independent() {
         let _a = CaptureClaim::try_new(Path::new("/tmp/shipstudio-claim-test-a")).unwrap();
         assert!(CaptureClaim::try_new(Path::new("/tmp/shipstudio-claim-test-b")).is_some());
+    }
+
+    #[test]
+    fn a_dev_server_that_is_down_is_an_expected_refusal() {
+        assert!(matches!(dev_server_down(), CommandError::Expected { .. }));
     }
 }

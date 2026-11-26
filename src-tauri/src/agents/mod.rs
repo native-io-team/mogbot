@@ -359,15 +359,24 @@ pub fn ensure_main() -> Result<store::Agent, CommandError> {
         // Two callers raced; the other one made it. When none did, the real
         // reason `store::create` failed is the error, not a generic line
         // that hides it (issue #62).
-        Err(e) => match store::list()?.into_iter().find(|a| a.is_main) {
-            Some(main) => Ok(main),
-            None => {
-                tracing::warn!("[Agents] Couldn't create the Chief of Staff: {e}");
-                Err(err_other(format!(
-                    "Couldn't create the Chief of Staff: {e}"
-                )))
-            }
-        },
+        Err(e) => create_race_outcome(store::list()?.into_iter().find(|a| a.is_main), &e),
+    }
+}
+
+/// What a failed `store::create` of the Chief means: another caller's Chief
+/// when one exists (they raced), else the real reason (issue #62).
+fn create_race_outcome<T>(
+    existing: Option<T>,
+    cause: &dyn std::fmt::Display,
+) -> Result<T, CommandError> {
+    match existing {
+        Some(main) => Ok(main),
+        None => {
+            tracing::warn!("[Agents] Couldn't create the Chief of Staff: {cause}");
+            Err(err_other(format!(
+                "Couldn't create the Chief of Staff: {cause}"
+            )))
+        }
     }
 }
 
@@ -559,3 +568,19 @@ mod team_record_tests;
 
 #[cfg(test)]
 mod unleashed_cards_tests;
+
+#[cfg(test)]
+mod create_race_tests {
+    use super::*;
+
+    #[test]
+    fn create_race_returns_the_other_callers_chief() {
+        assert_eq!(create_race_outcome(Some(7), &"disk full").unwrap(), 7);
+    }
+
+    #[test]
+    fn create_race_without_a_chief_says_why() {
+        let err = create_race_outcome::<i32>(None, &"disk full").unwrap_err();
+        assert!(err.to_string().contains("disk full"), "{err}");
+    }
+}
