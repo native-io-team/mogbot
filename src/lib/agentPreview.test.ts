@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import {
   paneState,
   portOf,
   pushLocation,
   runLine,
+  startPreviewTest,
   type PreviewRun,
   type PreviewTarget,
 } from './agentPreview';
@@ -113,5 +115,22 @@ describe('small rules', () => {
     );
     expect(runLine({ ...run, state: 'reported', outcome: 'passed' })).toBe('It works');
     expect(runLine({ ...run, state: 'stopped' })).toBe('The test stopped');
+  });
+});
+
+describe('Test it, from a link (#72)', () => {
+  it("asks the Mac for that link's folder, and for the card's own when there is none", async () => {
+    const calls: unknown[] = [];
+    mockIPC((cmd, args) => {
+      if (cmd === 'agents_preview_test_start') calls.push(args);
+      return { state: 'running', steps: [] };
+    });
+    await startPreviewTest('site', 'm1', 2);
+    await startPreviewTest('site', 'm1');
+    expect(calls).toEqual([
+      { agentId: 'site', messageId: 'm1', link: 2 },
+      { agentId: 'site', messageId: 'm1' },
+    ]);
+    clearMocks();
   });
 });

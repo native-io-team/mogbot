@@ -227,7 +227,7 @@ describe('Test it', () => {
     render(<AgentPreviewPane agent={agent} request={request} server={s} onClose={vi.fn()} />);
     await screen.findByTitle('Preview of harbor-bakery');
     fireEvent.click(screen.getByRole('button', { name: 'Test it' }));
-    await waitFor(() => expect(api.startPreviewTest).toHaveBeenCalledWith('site', 'm1'));
+    await waitFor(() => expect(api.startPreviewTest).toHaveBeenCalledWith('site', 'm1', undefined));
     act(() => {
       for (const h of api.handlers) {
         h(
@@ -246,6 +246,21 @@ describe('Test it', () => {
     });
     expect(screen.getByText('Found something broken')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Test again' })).toBeTruthy();
+  });
+
+  it("opened from one of a reply's links, tests that link's folder (#72)", async () => {
+    const s = server({ status: 'ready', address: 'localhost:4311' });
+    render(
+      <AgentPreviewPane
+        agent={agent}
+        request={{ ...request, link: 2 }}
+        server={s}
+        onClose={vi.fn()}
+      />
+    );
+    await screen.findByTitle('Preview of harbor-bakery');
+    fireEvent.click(screen.getByRole('button', { name: 'Test it' }));
+    await waitFor(() => expect(api.startPreviewTest).toHaveBeenCalledWith('site', 'm1', 2));
   });
 
   it('Test it pressed on the card starts once the site is up', async () => {

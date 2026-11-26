@@ -86,8 +86,19 @@ export function attachPreviewPane(path: string, attached: boolean): Promise<void
   return invoke('agents_preview_attach', { path, attached });
 }
 
-export function startPreviewTest(agentId: string, messageId: string): Promise<PreviewRun> {
-  return invoke<PreviewRun>('agents_preview_test_start', { agentId, messageId });
+/**
+ * Test it, in the pane open for this card, or for one of its message's local
+ * links (`link`, its index) when that's what the pane shows (#72).
+ */
+export function startPreviewTest(
+  agentId: string,
+  messageId: string,
+  link?: number
+): Promise<PreviewRun> {
+  return invoke<PreviewRun>(
+    'agents_preview_test_start',
+    link === undefined ? { agentId, messageId } : { agentId, messageId, link }
+  );
 }
 
 export function previewTestState(agentId: string): Promise<PreviewRun | null> {

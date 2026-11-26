@@ -88,8 +88,12 @@ pub async fn agents_preview_test_start(
     app: AppHandle,
     agent_id: String,
     message_id: String,
+    link: Option<usize>,
 ) -> Result<Run, CommandError> {
-    let target = target_for(&agent_id, &message_id, None).await?;
+    // The folder the pane shows: the card's, or one of the reply's local
+    // links when it was opened from one (#72: `None` here sent a link's test
+    // to a card with no project, "This card has no project to preview").
+    let target = target_for(&agent_id, &message_id, link).await?;
     if preview_test::pane_window(&target.path).is_none() {
         return Err(CommandError::expected(
             "Open the preview first: the test runs in it, where you can watch.",

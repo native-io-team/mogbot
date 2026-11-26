@@ -243,11 +243,11 @@ export function AgentPreviewPane({
   const testing = run?.state === 'running';
   const startTest = useCallback(async () => {
     try {
-      await startPreviewTest(request.agentId, request.messageId);
+      await startPreviewTest(request.agentId, request.messageId, request.link);
     } catch (e) {
       toastFailure(showToast, e);
     }
-  }, [request.agentId, request.messageId, showToast]);
+  }, [request.agentId, request.messageId, request.link, showToast]);
   const stopTest = useCallback(() => {
     void stopPreviewTest(agent.id).catch((e: unknown) => toastFailure(showToast, e));
   }, [agent.id, showToast]);
