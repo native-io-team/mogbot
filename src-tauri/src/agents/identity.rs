@@ -110,6 +110,12 @@ pub fn codex(raw: &str) -> Identity {
         ),
     ) {
         (Some(account), Some(user)) => Some(format!("chatgpt:{account}:{user}")),
+        // A sign-in whose token names the user but no workspace (some
+        // plans and flows): without a key, `same_as` never matched it, and
+        // signing in again to the same ChatGPT account sat in the list as a
+        // second account (issue #65). It matches only another sign-in that
+        // also names no workspace, never one that names one.
+        (None, Some(user)) if auth.is_some() => Some(format!("chatgpt:-:{user}")),
         _ => None,
     };
     Identity {
@@ -240,6 +246,23 @@ mod tests {
                 org_name: None,
             }
         );
+    }
+
+    /// Issue #65: a token naming the user but no ChatGPT workspace gave no
+    /// identity, so a second sign-in of the same account was never matched.
+    #[test]
+    fn codex_without_a_workspace_id_still_knows_the_user() {
+        let token = jwt(
+            r#"{"email":"sam@example.org","sub":"u-1","https://api.openai.com/auth":{"chatgpt_plan_type":"plus"}}"#,
+        );
+        let raw = format!(r#"{{"tokens":{{"id_token":"{token}"}}}}"#);
+        let who = codex(&raw);
+        assert_eq!(who.org.as_deref(), Some("chatgpt:-:u-1"));
+        // Never the same key as a sign-in that does name its workspace.
+        let named =
+            jwt(r#"{"sub":"u-1","https://api.openai.com/auth":{"chatgpt_account_id":"ws-1"}}"#);
+        let named = codex(&format!(r#"{{"tokens":{{"id_token":"{named}"}}}}"#));
+        assert_ne!(who.org, named.org);
     }
 
     #[test]
