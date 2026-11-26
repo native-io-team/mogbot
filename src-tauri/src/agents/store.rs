@@ -910,6 +910,25 @@ fn rebuild_registry(path: &Path, why: &str) -> Result<Registry, CommandError> {
 mod rebuild;
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CommandError> {
+    write_atomic_with(path, bytes, true)
+}
+
+/// [`write_atomic`] without waiting for the disk (no `fsync`): still whole or
+/// not at all against a crash of this app, but a power cut may leave the old
+/// copy. For a copy whose original is already durable, such as the registry's
+/// `.bak`: each `fsync` of a 400 KB file took seconds on a busy disk, inside
+/// the registry lock.
+pub(crate) fn write_atomic_lazy(path: &Path, bytes: &[u8]) -> Result<(), CommandError> {
+    write_atomic_with(path, bytes, false)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread waited for the disk (tests only).
+    pub(crate) static SYNCS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn write_atomic_with(path: &Path, bytes: &[u8], durable: bool) -> Result<(), CommandError> {
     if let Some(dir) = path.parent() {
         ensure_private_dir(dir).map_err(|e| super::err_io(e.to_string()))?;
     }
@@ -927,6 +946,11 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CommandError
     // Mark Thurman, 2026-11-16).
     let written = write_private(&tmp, bytes)
         .and_then(|()| {
+            if !durable {
+                return Ok(());
+            }
+            #[cfg(test)]
+            SYNCS.with(|n| n.set(n.get() + 1));
             std::fs::OpenOptions::new()
                 .write(true)
                 .open(&tmp)?
@@ -1038,7 +1062,7 @@ fn write_registry(registry: &Registry) -> Result<(), CommandError> {
                 Some((path.clone(), stamp, written));
         }
     }
-    if let Err(e) = write_atomic(&path.with_extension("json.bak"), &json) {
+    if let Err(e) = write_atomic_lazy(&path.with_extension("json.bak"), &json) {
         tracing::warn!("[Agents] registry backup not written: {e}");
     }
     // What the user took away, beside each agent, for a rebuild to restore.

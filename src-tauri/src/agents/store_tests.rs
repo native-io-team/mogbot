@@ -1383,3 +1383,23 @@ fn paused_is_kept_only_when_true() {
     v.as_object_mut().unwrap().remove("paused");
     assert!(!serde_json::from_value::<Agent>(v).unwrap().paused);
 }
+
+/// One registry change waits for the disk once, not twice: the `.bak` copy
+/// is written without an fsync. Two fsyncs of the whole registry under the
+/// lock held it for seconds on a busy disk ("agents list busy" on the phone).
+#[test]
+fn a_registry_write_waits_for_the_disk_once() {
+    with_root(|| {
+        let a = create(new("Scribe")).unwrap();
+        let before = SYNCS.with(|n| n.get());
+        update(&a.id, |a| a.unread = 3).unwrap();
+        assert_eq!(
+            SYNCS.with(|n| n.get()) - before,
+            1,
+            "the registry and its backup each waited for the disk"
+        );
+        let bak = std::fs::read(registry_path().unwrap().with_extension("json.bak")).unwrap();
+        let main = std::fs::read(registry_path().unwrap()).unwrap();
+        assert_eq!(bak, main, "the backup is still the version just written");
+    });
+}

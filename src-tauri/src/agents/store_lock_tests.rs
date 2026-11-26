@@ -321,3 +321,18 @@ fn the_trash_sweep_never_purges_an_agent_on_the_team() {
     assert!(get(&agent.id).is_ok());
     set_root_for_tests(None);
 }
+
+/// A phone's `agents.send` takes the lock up to four times in a row, each
+/// wait allowed [`lock::WAIT`]. Ten seconds each put a send behind a slow
+/// write over the phone's 20 s deadline: it was told "timed out" and sent
+/// again, though the message had been stored.
+#[test]
+fn a_sends_waits_fit_the_phones_deadline() {
+    use crate::companion::server::REQUEST_DEADLINE;
+    assert!(
+        lock::WAIT * 4 < REQUEST_DEADLINE,
+        "four waits of {:?} don't fit in the phone's {:?}",
+        lock::WAIT,
+        REQUEST_DEADLINE
+    );
+}

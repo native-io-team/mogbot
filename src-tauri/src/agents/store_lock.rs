@@ -40,7 +40,10 @@ thread_local! {
 }
 
 /// How long a writer waits before it gives up and says the agents list is busy.
-const WAIT: Duration = Duration::from_secs(10);
+/// A phone's send takes the lock several times one after another (the chat
+/// line, the unread count, the greeting), and the phone gives a request
+/// 20 s, so four waits in a row must fit in it (`a_sends_waits_fit_the_phones_deadline`).
+pub(super) const WAIT: Duration = Duration::from_secs(4);
 
 #[cfg(test)]
 static WAIT_OVERRIDE: Mutex<Option<Duration>> = Mutex::new(None);
