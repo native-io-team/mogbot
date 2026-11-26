@@ -6970,7 +6970,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 321
+      "consumerCount": 320
     },
     {
       "name": "--spacing-xs",
@@ -6994,7 +6994,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 706
+      "consumerCount": 705
     },
     {
       "name": "--spacing-lg",

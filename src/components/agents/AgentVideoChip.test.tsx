@@ -17,19 +17,27 @@ vi.mock('../../lib/videoAttachment', async (real) => ({
   takeFrames: vi.fn(),
 }));
 
-import { inspectFiles } from '../../lib/agents';
+import { inspectFiles, VIDEO_MAC_FULL } from '../../lib/agents';
 import {
   takeFrames,
   VideoReadError,
   MAX_VIDEO_BYTES,
   type VideoFrames,
+  videoWords,
 } from '../../lib/videoAttachment';
 import { AgentVideoChip, type VideoDraft } from './AgentVideoChip';
-import { useComposerAttachments, videoHoldsSend } from './useComposerAttachments';
+import {
+  markMacFull,
+  toOutgoing,
+  useComposerAttachments,
+  videoHoldsSend,
+  type DraftAttachment,
+} from './useComposerAttachments';
+import { isExpectedMessage } from '../../lib/errors';
 
 const MB = 1024 * 1024;
 const chip = (video: Omit<VideoDraft, 'url'>, size = 38 * MB, name = 'launch-demo.mov') => {
-  const on = { remove: vi.fn(), cancel: vi.fn(), retry: vi.fn() };
+  const on = { remove: vi.fn(), retry: vi.fn() };
   render(
     <ul>
       <AgentVideoChip
@@ -37,7 +45,6 @@ const chip = (video: Omit<VideoDraft, 'url'>, size = 38 * MB, name = 'launch-dem
         size={size}
         video={{ url: 'asset://x', ...video }}
         onRemove={on.remove}
-        onCancel={on.cancel}
         onRetry={on.retry}
       />
     </ul>
@@ -66,17 +73,6 @@ describe('the video tile', () => {
     expect(screen.queryAllByRole('progressbar')).toHaveLength(0);
   });
 
-  it('uploading: how much has gone, a bar, and Cancel', () => {
-    const on = chip({
-      duration: 42,
-      posterUrl: 'blob:p',
-      stage: { kind: 'uploading', sent: 23 * MB },
-    });
-    expect(screen.getByText('Uploading · 23 of 38 MB')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(on.cancel).toHaveBeenCalled();
-  });
-
   it('too big and unreadable: a file tile, the cause in red, and only remove', () => {
     chip({ stage: { kind: 'failed', why: 'tooBig' } }, 2100 * MB, 'huge-recording.mov');
     expect(screen.getByText('MOV')).toBeTruthy();
@@ -93,17 +89,6 @@ describe('the video tile', () => {
       "Can't read this video. Export it again as an mp4."
     );
     expect(screen.getByText('6.0 MB', { selector: '.agent-video-chip__meta' })).toBeTruthy();
-  });
-
-  it('cut off and Mac full: the cause and Try again, which re-sends this file only', () => {
-    const on = chip({
-      duration: 42,
-      posterUrl: 'blob:p',
-      stage: { kind: 'failed', why: 'cutOff', sent: 22 * MB },
-    });
-    expect(screen.getByRole('alert').textContent).toBe('Upload cut off at 22 of 38 MB.');
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(on.retry).toHaveBeenCalledTimes(1);
   });
 
   it('Mac full keeps Try again (space can be freed while it is picked)', () => {
@@ -191,7 +176,7 @@ describe('picking a video', () => {
     ]);
     await act(() => hook.result.current.addPaths(['/v/b.mp4']));
     expect(hook.result.current.items).toHaveLength(1);
-    expect(errors).toEqual(['One video at a time. Send this one first.']);
+    expect(errors).toEqual(['You can send one video at a time.']);
   });
 
   it('removing it stops its frames', async () => {
@@ -204,5 +189,62 @@ describe('picking a video', () => {
     act(() => hook.result.current.remove(hook.result.current.items[0].id));
     expect(signal?.aborted).toBe(true);
     expect(hook.result.current.items).toHaveLength(0);
+  });
+});
+
+describe('sending a video', () => {
+  const frame = (t: string) => new Blob([t], { type: 'image/jpeg' });
+  const staged = (over: Partial<VideoDraft> = {}): DraftAttachment => ({
+    id: 'v',
+    name: 'launch-demo.mov',
+    mime: 'video/quicktime',
+    size: 38 * MB,
+    path: '/v/launch-demo.mov',
+    video: {
+      url: 'asset://x',
+      duration: 42.04,
+      frames: [frame('a'), frame('b')],
+      stage: { kind: 'ready' },
+      ...over,
+    },
+  });
+
+  it('goes as the video with its length in ms, then its frames in time order, each a frame', async () => {
+    const out = await toOutgoing([
+      staged(),
+      { id: 'f', name: 'notes.md', mime: 'text/markdown', size: 1, path: '/n.md' },
+    ]);
+    expect(out).toEqual([
+      { name: 'launch-demo.mov', path: '/v/launch-demo.mov', role: 'video', durationMs: 42040 },
+      { name: 'frame-01.jpg', data: btoa('a'), role: 'frame' },
+      { name: 'frame-02.jpg', data: btoa('b'), role: 'frame' },
+      { name: 'notes.md', path: '/n.md' },
+    ]);
+  });
+
+  it('with no pictures from the decoder, goes as the file alone; never more than 16 frames', async () => {
+    expect(await toOutgoing([staged({ frames: [] })])).toHaveLength(1);
+    const many = await toOutgoing([
+      staged({ frames: Array.from({ length: 20 }, (_, i) => frame(String(i))) }),
+    ]);
+    expect(many.filter((a) => a.role === 'frame')).toHaveLength(16);
+  });
+
+  it('a webm with no length the webview could read goes without one (the Mac refuses it as unreadable)', async () => {
+    const [video] = await toOutgoing([staged({ duration: undefined })]);
+    expect(video).not.toHaveProperty('durationMs');
+  });
+
+  it('a full Mac marks the video so its tile says so, and Try again makes it ready', () => {
+    const [v] = markMacFull([staged()]);
+    expect(v.video?.stage).toEqual({ kind: 'failed', why: 'macFull' });
+    expect(videoHoldsSend([v])).toBe(true);
+    expect(videoHoldsSend([staged()])).toBe(false);
+    expect(videoHoldsSend([staged({ stage: { kind: 'frames', done: 3, of: 12 } })])).toBe(true);
+  });
+
+  it("the Mac's sentence is the one the tile shows, and it's never filed as a bug", () => {
+    expect(videoWords.macFull).toBe(VIDEO_MAC_FULL);
+    expect(isExpectedMessage(VIDEO_MAC_FULL)).toBe(true);
   });
 });

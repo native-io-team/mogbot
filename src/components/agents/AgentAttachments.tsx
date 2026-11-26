@@ -43,19 +43,12 @@ interface ComposerAttachmentsProps {
   items: DraftAttachment[];
   /** Absent once they're on their way (a message still sending shows them as they were). */
   onRemove?: (id: string) => void;
-  /** A video on its way: stop it (it stays picked). */
-  onCancel?: (id: string) => void;
-  /** A video stopped by a cut-off upload or a full Mac: send its file again. */
+  /** A video the Mac had no room for: send the message again. */
   onRetry?: (id: string) => void;
 }
 
 /** Staged files above the text, each removable until it's sent. */
-export function ComposerAttachments({
-  items,
-  onRemove,
-  onCancel,
-  onRetry,
-}: ComposerAttachmentsProps) {
+export function ComposerAttachments({ items, onRemove, onRetry }: ComposerAttachmentsProps) {
   if (items.length === 0) return null;
   return (
     <ul className="agent-composer__attachments" aria-label="Attached files">
@@ -67,7 +60,6 @@ export function ComposerAttachments({
             size={item.size}
             video={item.video}
             onRemove={onRemove && (() => onRemove(item.id))}
-            onCancel={onCancel && (() => onCancel(item.id))}
             onRetry={onRetry && (() => onRetry(item.id))}
           />
         ) : (

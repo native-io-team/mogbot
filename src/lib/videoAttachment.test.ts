@@ -80,12 +80,7 @@ describe('what a video may be', () => {
     expect(videoRefusal({ size: 1, duration: 600 })).toBeNull();
     expect(videoRefusal({ size: 1, duration: 601 })).toBe(videoWords.tooBig);
     expect(videoWords.tooBig).toBe('Too big. Videos can be up to 200 MB and 10 minutes.');
-    for (const w of [
-      videoWords.tooBig,
-      videoWords.cantRead,
-      videoWords.macFull,
-      videoWords.cutOff(22 << 20, 38 << 20),
-    ])
+    for (const w of [videoWords.tooBig, videoWords.cantRead, videoWords.macFull])
       expect(isExpectedMessage(w), w).toBe(true);
   });
 
@@ -94,8 +89,6 @@ describe('what a video may be', () => {
     expect(videoWords.meta(undefined, 6 * 1024 * 1024)).toBe('6.0 MB');
     expect(videoWords.meta(72, 2.1 * 1024 * 1024 * 1024)).toBe('1:12 · 2.1 GB');
     expect(videoWords.taking(4, 12)).toBe('Taking frames · 4 of 12');
-    expect(videoWords.uploading(23 << 20, 38 << 20)).toBe('Uploading · 23 of 38 MB');
-    expect(videoWords.cutOff(22 << 20, 38 << 20)).toBe('Upload cut off at 22 of 38 MB.');
     expect(videoWords.looked(12, 42)).toBe('Looked at 12 frames of a 0:42 video');
   });
 

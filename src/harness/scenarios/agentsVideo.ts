@@ -10,6 +10,7 @@
 
 import type { Scenario } from '../types';
 import { AGENTS_TAB, messagesFor, overview } from './agents';
+import { VIDEO_MAC_FULL } from '../../lib/agents';
 
 const MB = 1024 * 1024;
 const CLIP = '/harness/agents-demo/attachments/m-video/launch-demo.mp4';
@@ -37,6 +38,10 @@ const picked = (
   },
 });
 
+/** What the Mac sends when it has under 2 GB free: an Expected refusal, as it serializes. */
+const macFull = () =>
+  Promise.reject(Object.assign(new Error(VIDEO_MAC_FULL), { type: 'Other', expected: true }));
+
 export const agentsVideoScenarios: Scenario[] = [
   picked(
     'picked',
@@ -59,4 +64,34 @@ export const agentsVideoScenarios: Scenario[] = [
     { path: NOT_A_CLIP, name: 'clip-export.mov', size: 6 * MB },
     '.agent-video-chip[data-why="cantRead"]'
   ),
+  {
+    id: 'agents-video-mac-full',
+    title: 'Agents — video in the message box: the Mac had no room for it',
+    looksRightWhen:
+      'Finance’s message box after Send: the video tile is back with its poster dimmed under a circular-arrow mark; beside it “launch-demo.mov”, “0:42 · 38 MB”, in red “Not enough room on this Mac. Free up space, then try again.” and a Try again button. The typed words are back in the box. No toast.',
+    requires: '.agent-video-chip[data-why="macFull"]',
+    openSelector: AGENTS_TAB,
+    steps: [
+      { click: '[data-agent-id="finance"]' },
+      { click: '.agent-composer__attach' },
+      { wait: 1500 },
+      { fill: '.agent-composer__input', value: 'Cut this to 30 seconds.' },
+      { click: '.agent-composer__send' },
+    ],
+    commands: {
+      agents_overview: overview(),
+      agents_messages: messagesFor,
+      'plugin:dialog|open': [CLIP],
+      agents_inspect_files: () => [
+        {
+          path: CLIP,
+          name: 'launch-demo.mov',
+          mime: 'video/quicktime',
+          size: 38 * MB,
+          kind: 'video',
+        },
+      ],
+      agents_send: macFull,
+    },
+  },
 ];

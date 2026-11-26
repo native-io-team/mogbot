@@ -1010,6 +1010,12 @@ export interface Attachment {
   path: string;
   mime: string;
   size: number;
+  /** `video` or one of its `frame`s (#101); absent for an ordinary file. */
+  role?: 'video' | 'frame';
+  /** A video's length in ms, the Mac's own reading where it has one. */
+  durationMs?: number;
+  /** A video's frames, paths relative to the home, in time order. */
+  frames?: string[];
 }
 
 /** A file about to be sent: one on disk, or bytes the composer holds (a paste). */
@@ -1018,6 +1024,10 @@ export interface OutgoingAttachment {
   path?: string;
   /** Base64. */
   data?: string;
+  /** At most one `video`; its `frame`s follow in time order. None: a file. */
+  role?: 'video' | 'frame';
+  /** The video's length as this device read it. */
+  durationMs?: number;
 }
 
 /** What the backend reports for a file before it is attached. */
@@ -1026,11 +1036,19 @@ export interface FileInfo {
   name: string;
   mime: string;
   size: number;
+  /** `video` for an mp4/mov/m4v/webm it takes with frames. */
+  kind?: 'video' | 'file';
 }
 
 /** Must match `MAX_FILES` / `MAX_FILE_BYTES` in agents/attachments.rs. */
 export const MAX_ATTACHMENTS = 10;
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+/** Must match `MAX_VIDEO_BYTES` / `MAX_VIDEO_MS` / `MAX_FRAMES` there (#101). */
+export const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+export const MAX_VIDEO_MS = 10 * 60_000;
+export const MAX_VIDEO_FRAMES = 16;
+/** `attachments::MAC_FULL`, the one refusal `agents_send` gives when the Mac has under 2 GB free for a video. */
+export const VIDEO_MAC_FULL = 'Not enough room on this Mac. Free up space, then try again.';
 
 export const isImageMime = (mime: string) => /^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(mime);
 

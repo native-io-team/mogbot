@@ -22,6 +22,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import {
   formatBytes,
   inspectFiles,
+  MAX_VIDEO_FRAMES,
   isImageMime,
   localFileUrl,
   MAX_ATTACHMENT_BYTES,
@@ -88,11 +89,14 @@ function pastedName(file: File): string {
   return `Pasted image ${stamp}.${file.type.split('/')[1] || 'png'}`;
 }
 
-function toBase64(file: File): Promise<string> {
+function toBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve((reader.result as string).split(',', 2)[1] ?? '');
-    reader.onerror = () => reject(reader.error ?? new Error(`Couldn't read ${file.name}.`));
+    reader.onerror = () =>
+      reject(
+        reader.error ?? new Error(`Couldn't read ${file instanceof File ? file.name : 'a frame'}.`)
+      );
     reader.readAsDataURL(file);
   });
 }
@@ -225,7 +229,7 @@ export function useComposerAttachments(onError: (message: string) => void) {
         const infos = await inspectFiles(paths);
         add(
           infos.map((info) =>
-            isVideo(info)
+            info.kind === 'video' || isVideo(info)
               ? videoDraft({ id: draftId(), ...info }, localFileUrl(info.path))
               : {
                   id: draftId(),
@@ -268,17 +272,52 @@ export function useComposerAttachments(onError: (message: string) => void) {
     [addFiles]
   );
 
-  return { items, setItems, addFiles, addPaths, pick, remove, onPaste };
+  /** Try again after the Mac had no room: the video can go once more. */
+  const retryVideo = useCallback(
+    (id: string) => updateVideo(id, { stage: { kind: 'ready' } }),
+    [updateVideo]
+  );
+
+  return { items, setItems, addFiles, addPaths, pick, remove, onPaste, retryVideo };
 }
 
 /** What `agents_send` takes for the staged files. */
-export function toOutgoing(items: DraftAttachment[]): Promise<OutgoingAttachment[]> {
-  return Promise.all(
-    items.map(async (item) =>
-      item.path
+export async function toOutgoing(items: DraftAttachment[]): Promise<OutgoingAttachment[]> {
+  const sent = await Promise.all(
+    items.map(async (item): Promise<OutgoingAttachment[]> => {
+      const file: OutgoingAttachment = item.path
         ? { name: item.name, path: item.path }
-        : { name: item.name, data: await toBase64(item.file as File) }
-    )
+        : { name: item.name, data: await toBase64(item.file as File) };
+      if (!item.video) return [file];
+      // A video, its length in ms as read here (the Mac's own reading wins
+      // where it has one), then its frames in time order (#101).
+      const { duration, frames = [] } = item.video;
+      const video: OutgoingAttachment = {
+        ...file,
+        role: 'video',
+        ...(duration !== undefined ? { durationMs: Math.round(duration * 1000) } : {}),
+      };
+      const stills = await Promise.all(
+        frames.slice(0, MAX_VIDEO_FRAMES).map(
+          async (frame, i): Promise<OutgoingAttachment> => ({
+            name: `frame-${String(i + 1).padStart(2, '0')}.jpg`,
+            data: await toBase64(frame),
+            role: 'frame',
+          })
+        )
+      );
+      return [video, ...stills];
+    })
+  );
+  return sent.flat();
+}
+
+/** A staged video the Mac had no room for, after a send it refused. */
+export function markMacFull(items: DraftAttachment[]): DraftAttachment[] {
+  return items.map((item) =>
+    item.video
+      ? { ...item, video: { ...item.video, stage: { kind: 'failed', why: 'macFull' } } }
+      : item
   );
 }
 

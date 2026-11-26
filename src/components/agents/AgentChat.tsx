@@ -73,8 +73,10 @@ import {
 } from '../../lib/dictation';
 import { listProjects } from '../../lib/project';
 import {
+  markMacFull,
   toOutgoing,
   useComposerAttachments,
+  videoHoldsSend,
   useFileDrop,
   type DraftAttachment,
 } from './useComposerAttachments';
@@ -188,6 +190,7 @@ import {
   needsYou,
   ROUTINES_NEED_THE_COMPUTER,
   setAgentPaused,
+  VIDEO_MAC_FULL,
 } from '../../lib/agents';
 import { AgentStarters } from './AgentStarters';
 import { StatusPill } from '../primitives/StatusPill';
@@ -1685,6 +1688,14 @@ export const AgentChat = memo(function AgentChat({
       setQuotes(quoted);
       setRevising(asked);
       setReplying(replied);
+      // No room for a video: its tile says so, with Try again (#101).
+      if (
+        asCommandError(error).type === 'Other' &&
+        formatCommandError(asCommandError(error)) === VIDEO_MAC_FULL
+      ) {
+        attachments.setItems(markMacFull(files));
+        return;
+      }
       attachments.setItems(files);
       showToast(formatCommandError(asCommandError(error)), 'error');
     }
@@ -1803,7 +1814,7 @@ export const AgentChat = memo(function AgentChat({
   };
 
   /** `now`: rather than queue behind the turn in progress, interrupt it. */
-  const send = useStableEvent((asked: boolean = false) => {
+  const send = useStableEvent((asked: boolean = false, retrying: boolean = false) => {
     // Waiting on a card: a message is the answer. It goes now (the turn
     // waiting on the card is interrupted and the card closes as moved on),
     // rather than waiting behind a question nobody must answer.
@@ -1811,6 +1822,9 @@ export const AgentChat = memo(function AgentChat({
     const draft = getDraft();
     const canSend = draft.trim().length > 0 || staged.length > 0 || quotes.length > 0;
     if (!canSend || dictating) return;
+    // A video goes once its frames are in, and never while it can't; Try
+    // again after a full Mac is the one way past (#101).
+    if (!retrying && videoHoldsSend(staged)) return;
     const typed = draft.trim();
     dictation.noteSent(typed);
     // Edit and resend: back to just before the message, then this goes there.
@@ -2575,6 +2589,10 @@ export const AgentChat = memo(function AgentChat({
                         mentionSet={mentionSet}
                         staged={staged}
                         onRemoveStaged={attachments.remove}
+                        onRetryStaged={(id) => {
+                          attachments.retryVideo(id);
+                          send(false, true);
+                        }}
                         onPaste={attachments.onPaste}
                         quotes={quotes}
                         onRemoveQuote={removeQuote}

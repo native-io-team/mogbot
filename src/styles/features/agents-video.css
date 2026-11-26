@@ -75,7 +75,7 @@
   border-radius: var(--radius-pill);
 }
 
-/* Taking frames, uploading, or stopped with a retry: a veil over the poster. */
+/* Taking frames, or stopped with a retry: a veil over the poster. */
 .agent-video-chip__veil {
   position: absolute;
   inset: 0;
@@ -121,19 +121,9 @@
   color: var(--text-error);
 }
 
-.agent-video-chip__bar {
-  max-width: calc(var(--agents-video-tile) * 4.5);
-  margin-top: var(--spacing-2xs);
-}
-
 .agent-video-chip__retry {
   align-self: flex-start;
   margin-top: var(--spacing-xs);
-}
-
-.agent-video-chip__cancel {
-  align-self: center;
-  margin-inline-end: var(--spacing-md);
 }
 
 /* Remove on the tile's corner, as the photo chip's. */

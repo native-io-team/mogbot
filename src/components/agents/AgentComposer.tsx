@@ -72,6 +72,8 @@ interface AgentComposerProps {
   mentionSet: Agent[];
   staged: DraftAttachment[];
   onRemoveStaged: (id: string) => void;
+  /** A staged video the Mac had no room for: ready again, and the message sent again. */
+  onRetryStaged?: (id: string) => void;
   onPaste: (e: ClipboardEvent) => void;
   quotes: string[];
   onRemoveQuote: (index: number) => void;
@@ -182,6 +184,7 @@ export const AgentComposer = memo(function AgentComposer({
   mentionSet,
   staged,
   onRemoveStaged,
+  onRetryStaged,
   onPaste,
   quotes,
   onRemoveQuote,
@@ -339,7 +342,7 @@ export const AgentComposer = memo(function AgentComposer({
       <ComposerEditing text={editing} code={editingCode} onCancel={() => onCancelEditing?.()} />
       <ComposerRevising revising={revising} onRemove={onClearRevising} />
       <ComposerQuotes quotes={quotes} onRemove={onRemoveQuote} />
-      <ComposerAttachments items={staged} onRemove={onRemoveStaged} />
+      <ComposerAttachments items={staged} onRemove={onRemoveStaged} onRetry={onRetryStaged} />
       <TextArea
         ref={inputRef}
         className="agent-composer__input"

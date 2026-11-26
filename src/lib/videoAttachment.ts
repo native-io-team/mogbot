@@ -9,11 +9,11 @@
  */
 
 import { expectedMessage } from './errors';
-import { formatBytes } from './agents';
+import { formatBytes, MAX_VIDEO_BYTES, MAX_VIDEO_MS, VIDEO_MAC_FULL } from './agents';
 
-/** One video per message, up to 200 MB and ten minutes (the Mac holds the same). */
-export const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
-export const MAX_VIDEO_SECONDS = 10 * 60;
+/** One video per message, up to 200 MB and ten minutes: the Mac's own limits. */
+export { MAX_VIDEO_BYTES };
+export const MAX_VIDEO_SECONDS = MAX_VIDEO_MS / 1000;
 /** How many frames the agent gets. */
 export const VIDEO_FRAMES = 12;
 /** A frame's longer side. */
@@ -48,28 +48,21 @@ export const videoWords = {
   meta: (seconds: number | undefined, bytes: number) =>
     seconds === undefined ? videoBytes(bytes) : `${formatDuration(seconds)} · ${videoBytes(bytes)}`,
   taking: (done: number, of: number) => `Taking frames · ${done} of ${of}`,
-  uploading: (sent: number, of: number) => `Uploading · ${megabytes(sent)} of ${megabytes(of)} MB`,
   tooBig: expectedMessage('Too big. Videos can be up to 200 MB and 10 minutes.'),
   cantRead: expectedMessage("Can't read this video. Export it again as an mp4."),
   noFrames: expectedMessage("Couldn't read frames from this video. It goes as a file only."),
-  cutOff: (sent: number, of: number) =>
-    expectedMessage(`Upload cut off at ${megabytes(sent)} of ${megabytes(of)} MB.`),
-  macFull: expectedMessage('Not enough room on this Mac. Free up space, then try again.'),
-  oneVideo: expectedMessage('One video at a time. Send this one first.'),
+  /** The Mac's own words when it has under 2 GB free (agents_send refuses with them). */
+  macFull: expectedMessage(VIDEO_MAC_FULL),
+  oneVideo: expectedMessage('You can send one video at a time.'),
   looked: (frames: number, seconds: number) =>
     `Looked at ${frames} frames of a ${formatDuration(seconds)} video`,
   tryAgain: 'Try again',
-  cancel: 'Cancel',
 };
 
 /** "38 MB", "2.1 GB": a video's size (attachments elsewhere stop at MB). */
 export function videoBytes(bytes: number): string {
   const gb = bytes / (1024 * 1024 * 1024);
   return gb >= 1 ? `${gb.toFixed(1)} GB` : formatBytes(bytes);
-}
-
-function megabytes(bytes: number): number {
-  return Math.round(bytes / (1024 * 1024));
 }
 
 /** Whether a video is over the limits: the refusal to show, or null. */
