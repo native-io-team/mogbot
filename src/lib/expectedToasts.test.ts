@@ -40,3 +40,9 @@ describe('issue #98: the Session panel’s project lookup', () => {
     holds(['src/components/workspace/SessionAgentChat.tsx']);
   });
 });
+
+describe('issue #86: a link to a local path outside the agent’s folder', () => {
+  it('the refusal to open it is expected', () => {
+    holds(['src/components/agents/useProseLinks.ts']);
+  });
+});
