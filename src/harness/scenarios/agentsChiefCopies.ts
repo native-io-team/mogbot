@@ -32,13 +32,17 @@ const PLAN = {
   },
 };
 
+// Long on purpose: a send card in the Chief's chat shows its whole text, no
+// "Show all" (CTO, 25 Nov).
+const EMAIL_BODY =
+  'Hi Dana,\n\nThe new pricing page is live at northwind.example/pricing. Three plans now, with the yearly price shown first and the monthly one underneath.\n\nThe old /plans address sends people to the new page, so links in past emails still work.\n\nShout if anything reads wrong and I will fix it today.\n\nJulian';
 const EMAIL = {
   requestId: 'lg-email',
   title: 'Send an email · Gmail',
-  detail: 'To: dana@northwind.example\n\nHi Dana, the pricing page is live.',
+  detail: `To: dana@northwind.example\n\n${EMAIL_BODY}`,
   status: 'pending',
   tool: 'mcp__gmail__send',
-  input: { to: 'dana@northwind.example', body: 'Hi Dana, the pricing page is live.' },
+  input: { to: 'dana@northwind.example', body: EMAIL_BODY },
 };
 
 type Copy = { agentId: string; agentName: string; approval: Record<string, unknown> };
@@ -105,7 +109,7 @@ export const agentsChiefCopiesScenarios: Scenario[] = [
   scenario(
     'agents-chief-copies-open',
     'Agents — other agents’ cards, answerable in the Chief’s chat',
-    'The Chief’s chat, in the order asked: Lead Gen’s “Run a command” card headed by Lead Gen’s small key and name, no empty bubble above it; a quiet line “Finance needs a secret. Open its chat to enter it.” (no field); Acme Site’s plan card with its two steps; Lead Gen’s email card. Each has Deny and a neutral Allow. No “waiting on your OK” pointer lines.',
+    'The Chief’s chat, in the order asked: Lead Gen’s “Run a command” card headed by Lead Gen’s small key and name, no empty bubble above it; a quiet line “Finance needs a secret. Open its chat to enter it.” (no field); Acme Site’s plan card with its two steps; Lead Gen’s email card with its whole text (no Show all). Each has Deny and a neutral Allow. No “waiting on your OK” pointer lines.',
     'open'
   ),
   scenario(

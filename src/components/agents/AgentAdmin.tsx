@@ -259,7 +259,10 @@ export function DecideCards({ message }: { message: AgentMessage }) {
               message={card}
               agentName={item.agentName}
               paused={false}
-              compact
+              // A card copied in as it was asked (no words of its own, `chief_copy`)
+              // is the main place it gets answered: shown whole, as in the agent's
+              // own chat, so a long email or post is never allowed after two lines.
+              compact={message.text.trim() !== ''}
               onAnswer={async (requestId, allow, always, note, choice) => {
                 try {
                   await answerApproval(item.agentId, requestId, allow, always, note, choice);

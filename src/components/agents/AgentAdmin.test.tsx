@@ -165,4 +165,33 @@ describe('DecideCards', () => {
       undefined
     );
   });
+
+  // CTO, 25 Nov: compact clamps a long field to two lines behind "Show all",
+  // and Allow doesn't wait on it. A card copied into the Chief's chat is where
+  // it gets answered, so it shows whole; an admin's batch keeps the short form.
+  const body = 'Hi Dana,\n\nThe pricing page is live. ' + 'Here is everything that changed. '.repeat(8);
+  const email = {
+    requestId: 'lg-email',
+    title: 'Send an email · Gmail',
+    detail: body,
+    status: 'pending' as const,
+    tool: 'mcp__gmail__send',
+    input: { to: 'dana@northwind.example', body },
+  };
+  const asLine = (text: string) =>
+    ({
+      ...batch,
+      text,
+      decide: [{ agentId: 'ledger', agentName: 'Ledger', approval: email }],
+    }) as AgentMessage;
+
+  it('shows a copied card whole, with no Show all', () => {
+    render(<DecideCards message={asLine('')} />);
+    expect(screen.queryByRole('button', { name: /show all/i })).not.toBeInTheDocument();
+  });
+
+  it('keeps an admin batch short, behind Show all', () => {
+    render(<DecideCards message={asLine('1 thing only you can decide:')} />);
+    expect(screen.getByRole('button', { name: /show all/i })).toBeInTheDocument();
+  });
 });
