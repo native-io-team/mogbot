@@ -46,3 +46,9 @@ describe('issue #86: a link to a local path outside the agent’s folder', () =>
     holds(['src/components/agents/useProseLinks.ts']);
   });
 });
+
+describe('issue #78: Keep / Discard on a copy', () => {
+  it('a copy that left its own branch is an expected refusal', () => {
+    holds(['src/components/agents/AgentCopy.tsx']);
+  });
+});

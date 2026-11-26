@@ -20,7 +20,7 @@ import { Spinner } from '../primitives/Spinner';
 import { Dropdown, DropdownItem } from '../primitives/Dropdown';
 import { MenuButton } from '../primitives/MenuButton';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
 import { queueSubmitReview } from '../../lib/reviewHandoff';
 import { FOCUS_CLICK_NOTE, isFocusClick } from '../../lib/firstClick';
 import { useCopyCommands } from './useCopyCommands';
@@ -124,7 +124,10 @@ export function CopyActions({
   // the backend refuses Keep and Discard until it's handed back.
   const driven = Boolean(agent.takeover);
   const held = working || driven;
-  const fail = (e: unknown) => showToast(formatCommandError(asCommandError(e)), 'error');
+  const fail = (e: unknown) =>
+    showToast(formatCommandError(asCommandError(e)), 'error', undefined, {
+      expected: isExpectedCommandError(e),
+    });
 
   // Not the click that only brought the window forward (lib/firstClick), and
   // never silently: it says why, so the next click is the one that counts.
