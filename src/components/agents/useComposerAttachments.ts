@@ -28,7 +28,7 @@ import {
   MAX_ATTACHMENTS,
   type OutgoingAttachment,
 } from '../../lib/agents';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, expectedMessage, formatCommandError } from '../../lib/errors';
 import { dropPointToLogical, isPointInRect, type DropPoint } from '../../lib/dropTarget';
 import { isWindows } from '../../lib/setup';
 
@@ -48,9 +48,12 @@ export interface DraftAttachment {
 let nextId = 0;
 const draftId = () => `draft-${++nextId}`;
 
+// Refusals the composer means to show: never filed as bugs.
 const tooBig = (name: string, size: number) =>
-  `${name} is ${formatBytes(size)}. Files can be up to ${formatBytes(MAX_ATTACHMENT_BYTES)}.`;
-const tooMany = `You can attach up to ${MAX_ATTACHMENTS} files at a time.`;
+  expectedMessage(
+    `${name} is ${formatBytes(size)}. Files can be up to ${formatBytes(MAX_ATTACHMENT_BYTES)}.`
+  );
+const tooMany = expectedMessage(`You can attach up to ${MAX_ATTACHMENTS} files at a time.`);
 
 /** A pasted screenshot arrives as "image.png"; give it a name worth keeping. */
 function pastedName(file: File): string {

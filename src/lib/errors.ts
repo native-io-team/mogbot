@@ -62,8 +62,38 @@ export function asCommandError(value: unknown): CommandError {
   return { type: 'Other', message: String(value) };
 }
 
+/**
+ * The words of refusals the app meant to show, as they were turned into text.
+ * Most call sites format a caught error and hand only the words to a toast,
+ * so the Expected flag is gone by the time the toast decides whether to file
+ * a bug report; it looks the words up here instead (issues #97, #98, #99,
+ * #105). Kept small: only refusals shown lately can be on screen.
+ */
+const expectedWords = new Set<string>();
+const EXPECTED_WORDS_KEPT = 100;
+
+/** Remember `message` as a refusal the app meant to show, and give it back. */
+export function expectedMessage(message: string): string {
+  expectedWords.delete(message);
+  expectedWords.add(message);
+  if (expectedWords.size > EXPECTED_WORDS_KEPT) {
+    expectedWords.delete(expectedWords.values().next().value as string);
+  }
+  return message;
+}
+
+/** Whether `message` is the text of a refusal the app meant to show. */
+export function isExpectedMessage(message: string): boolean {
+  return expectedWords.has(message);
+}
+
 /** Render a `CommandError` to a user-facing string. */
 export function formatCommandError(err: CommandError): string {
+  const text = commandErrorText(err);
+  return err.type === 'Other' && err.expected === true ? expectedMessage(text) : text;
+}
+
+function commandErrorText(err: CommandError): string {
   switch (err.type) {
     case 'Timeout':
       return `\`${err.cmd}\` timed out after ${err.secs}s`;

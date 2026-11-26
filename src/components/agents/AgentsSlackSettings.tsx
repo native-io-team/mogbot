@@ -21,6 +21,7 @@ import { CheckIcon, ChevronIcon } from '@/components/icons';
 import { Row, Toggle } from './AgentSettingsRows';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { useAsyncState } from '../../hooks/useAsyncState';
+import { asCommandError, formatCommandError } from '../../lib/errors';
 import { useAgentsSelector } from '../../lib/agentsStore';
 import { takeSettingsSectionRequest } from '../../lib/settings';
 import {
@@ -145,7 +146,7 @@ function Setup({ status, run, busy }: { status: SlackStatus; run: Run; busy: boo
           variant="secondary"
           onClick={() =>
             void openSlackSetup(status).catch((e: unknown) =>
-              showToast(e instanceof Error ? e.message : String(e), 'error')
+              showToast(formatCommandError(asCommandError(e)), 'error')
             )
           }
         >
