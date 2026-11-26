@@ -323,6 +323,10 @@ describe('an alert', () => {
     for (let i = 0; i < 6; i++) say(line(`w${i}`, i));
     expect(ids().length).toBeLessThan(6);
     setAway(true);
+    // Each line is noticed the moment it's opened; the store waits for the beat.
+    for (let i = 0; i < 6; i++) expect(log).toContain(`notice w${i}`);
+    // As the session does when the app goes to the background.
+    incoming.flush();
     expect(ids()).toHaveLength(6);
     // And after.
     say(line('m1', 10));

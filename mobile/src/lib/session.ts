@@ -346,7 +346,7 @@ const events = createIncoming(
       noticeMessage,
       // A Mac that sends alerts decides which cards to post; an older one
       // leaves it to this phone.
-      (m) => (macSendsAlerts() ? liveAlerts.heard(m) : alertApproval(m)),
+      (m, known) => (macSendsAlerts() ? liveAlerts.heard(m) : alertApproval(m, known)),
     ],
     snapshot: () => timings.frame('snapshot'),
     passed: passedEvent,
@@ -508,7 +508,11 @@ export function watchLifecycle(): () => void {
     // Before anything else: frames waiting for a slice are opened, since no
     // timer may fire from here on (`setAway`).
     setAway(state === 'background');
-    if (fg) forgetDates();
+    // Back in front: what waited in the background (no timers there on Android) goes in.
+    if (fg) {
+      forgetDates();
+      events.flush();
+    }
     // Permission turned on in the OS Settings (or a Mac that was asleep) since the
     // last try: the token goes over now, not at the next reconnect (#66).
     if (fg && retryablePush(getApp().push) && canCall('devices.setPush')) void syncPush();
@@ -1758,12 +1762,12 @@ const PUSH_DEDUPE_MS = 4000;
  * never news; in front, the app shows it. Runs before the message is
  * stored, so "new" is knowable.
  */
-function alertApproval(m: AgentMessage) {
+function alertApproval(m: AgentMessage, known: AgentMessage | undefined) {
   if (!caughtUp || AppState.currentState === 'active') return;
   if (m.kind !== 'approval' || m.approval?.status !== 'pending') return;
   const s = getApp();
   if (isDemo(s.credentials)) return;
-  if (s.chats[m.agentId]?.messages.some((x) => x.id === m.id)) return;
+  if (known) return;
   const agent = s.overview?.agents.find((a) => a.id === m.agentId);
   const notice = agent && approvalNotice(agent, m);
   if (!notice) return;
@@ -1820,8 +1824,7 @@ export function answerFromNotification(
  * A message is about to be stored: take back the alert for an approval
  * that was just answered, and tell VoiceOver / TalkBack what's new.
  */
-function noticeMessage(m: AgentMessage) {
-  const known = getApp().chats[m.agentId]?.messages.find((x) => x.id === m.id);
+function noticeMessage(m: AgentMessage, known: AgentMessage | undefined) {
   // Answered or expired, here or anywhere: its notification is no longer
   // true. Taken back even when this chat was never loaded (the alert came
   // over the socket, or as a push), and on replay after a reconnect.

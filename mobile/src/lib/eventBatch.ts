@@ -15,17 +15,12 @@
  *   agents working is at most a dozen updates a second, not one per event.
  * - **Never behind an answer.** The Mac sends what a request caused before its
  *   answer, so whoever handles an answer calls `flush()` first.
- * - **Never on a timer that won't fire.** Put away (`away`), each live event is
- *   applied as it comes: Android runs no JavaScript timers then
- *   (`JavaTimerManager.onHostPause`). But not a whole backlog one by one: a
- *   socket that held its frames through a stall hands each over as a task of
- *   its own, and a store update per task is a React commit each. Past 50 of
- *   them back to back, with React's own work waiting behind the socket, React
- *   throws "Maximum update depth exceeded" from the store and the screens
- *   after the one that threw miss that update (#91). So at most `AWAY_BURST`
- *   go in one by one with no quiet between them; the rest wait for the next
- *   event after a beat's quiet, a `flush()` (an alert, a request's answer,
- *   leaving the front), or the timer once timers run again.
+ * - **The same beat in the background.** Android runs no JavaScript timers
+ *   there (`JavaTimerManager.onHostPause`), so what waits goes in with the next
+ *   event past the beat, an alert, an answer, or on coming back; never one
+ *   update per event, which a burst turns into React's "Maximum update depth"
+ *   (#91, `updateDepth.test.tsx`). Notifications don't wait for it
+ *   (`incoming.ts`).
  * - **Never a way out for an error.** It's applied from timers and from other
  *   requests' answers, so what `apply` throws goes to `onError`.
  *
@@ -34,8 +29,6 @@
 
 export const BEAT_MS = 90;
 export const HOLD_MS = 1500;
-/** Put away, how many updates may follow one another with no quiet between them. */
-export const AWAY_BURST = 8;
 
 export interface EventBatch<E> {
   add(event: E): void;
@@ -56,8 +49,6 @@ export interface EventBatchOptions {
   /** Lets one through at once when nothing was applied within the beat (off in tests that count). */
   beatMs?: number;
   holdMs?: number;
-  /** The app is in the background: nothing waits for the beat. */
-  away?: () => boolean;
   /** What `apply` threw. */
   onError?: (error: unknown) => void;
 }
@@ -75,8 +66,6 @@ export function createEventBatch<E>(
   let timer: unknown = null;
   let holding = false;
   let appliedAt = -Infinity;
-  /** Updates since the last quiet of a beat: put away, the cap's count. */
-  let burst = 0;
 
   function stop() {
     if (timer !== null) clearTimer(timer);
@@ -88,9 +77,6 @@ export function createEventBatch<E>(
     if (waiting.length === 0) return;
     const events = waiting;
     waiting = [];
-    // A beat's quiet since the last one starts a new run.
-    const quiet = now() - appliedAt;
-    burst = quiet >= beat || quiet < 0 ? 1 : burst + 1;
     try {
       apply(events);
     } catch (e) {
@@ -112,10 +98,6 @@ export function createEventBatch<E>(
       waiting.push(event);
       if (holding) return arm(longest);
       const since = now() - appliedAt;
-      if (opts.away?.()) {
-        if (burst < AWAY_BURST || since >= beat || since < 0) return flush();
-        return arm(beat);
-      }
       if (since >= beat || since < 0) return flush();
       arm(beat - since);
     },
@@ -132,7 +114,6 @@ export function createEventBatch<E>(
       stop();
       waiting = [];
       holding = false;
-      burst = 0;
     },
   };
 }

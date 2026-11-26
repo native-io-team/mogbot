@@ -1,14 +1,12 @@
-import { AWAY_BURST, BEAT_MS, HOLD_MS, createEventBatch } from '../src/lib/eventBatch';
+import { BEAT_MS, HOLD_MS, createEventBatch } from '../src/lib/eventBatch';
 
 function setup(apply?: (e: number[]) => void) {
   const errors: unknown[] = [];
-  const where = { away: false };
   let now = 0;
   let timers: { at: number; fn: () => void }[] = [];
   const applied: number[][] = [];
   const batch = createEventBatch<number>(apply ?? ((e) => applied.push(e)), {
     now: () => now,
-    away: () => where.away,
     onError: (x) => errors.push(x),
     setTimer: (fn, ms) => {
       const t = { at: now + ms, fn };
@@ -25,7 +23,7 @@ function setup(apply?: (e: number[]) => void) {
     timers = timers.filter((t) => t.at > now);
     due.forEach((t) => t.fn());
   };
-  return { batch, applied, pass, errors, where, timers: () => timers.length };
+  return { batch, applied, pass, errors, timers: () => timers.length };
 }
 
 describe('the event batch', () => {
@@ -114,44 +112,25 @@ describe('the event batch', () => {
     expect(errors).toHaveLength(5);
   });
 
-  it('put away, nothing waits for a timer', () => {
-    const { batch, applied, where, timers } = setup();
-    where.away = true;
-    batch.add(1);
-    batch.add(2);
-    batch.add(3);
-    expect(applied).toEqual([[1], [2], [3]]);
-    expect(timers()).toBe(0);
+  it('with no timers (Android in the background), what waits goes in with the next event past the beat', () => {
+    const applied: number[][] = [];
+    let now = 0;
+    const b = createEventBatch<number>((e) => applied.push(e), {
+      now: () => now,
+      setTimer: () => 'never fires',
+      clearTimer: () => {},
+    });
+    for (let i = 1; i <= 120; i++) b.add(i);
+    // One update for the first, the other 119 wait: never one per event.
+    expect(applied).toEqual([[1]]);
+    now += BEAT_MS;
+    b.add(121);
+    expect(applied).toHaveLength(2);
+    expect(applied[1]).toHaveLength(120);
   });
 
-  it('put away, a backlog goes one by one only up to AWAY_BURST, then together (#91)', () => {
-    const { batch, applied, where, pass, timers } = setup();
-    where.away = true;
-    for (let i = 0; i < 100; i++) batch.add(i);
-    expect(applied).toEqual([...Array(AWAY_BURST).keys()].map((i) => [i]));
-    expect(timers()).toBe(1);
-    // Timers running (iOS, or Android back in front): the rest in one go.
-    pass(BEAT_MS);
-    expect(applied).toHaveLength(AWAY_BURST + 1);
-    expect(applied.at(-1)).toEqual([...Array(100).keys()].slice(AWAY_BURST));
-  });
-
-  it('put away, after a beat of quiet the next event goes at once, with what waited', () => {
-    const { batch, applied, where, pass } = setup();
-    where.away = true;
-    for (let i = 0; i < AWAY_BURST; i++) batch.add(i);
-    pass(BEAT_MS);
-    batch.add(100);
-    expect(applied.at(-1)).toEqual([100]);
-    // And a flush (a request's answer, leaving the front) takes what waits.
-    for (let i = 0; i < AWAY_BURST + 3; i++) batch.add(200 + i);
-    batch.flush();
-    expect(applied.flat()).toHaveLength(AWAY_BURST + 1 + AWAY_BURST + 3);
-  });
-
-  it('put away while catching up, it is still one update', () => {
-    const { batch, applied, where } = setup();
-    where.away = true;
+  it('catching up is still one update', () => {
+    const { batch, applied } = setup();
     batch.hold();
     batch.add(1);
     batch.add(2);

@@ -13,6 +13,10 @@
  * have brought is read another way (`passed`): the Mac cuts a replay it isn't
  * acked for (docs/relay.md, "Sessions"), so a cursor kept before it for good
  * would start every one over at the same place and never be caught up.
+ *
+ * In the background (`away`) the store waits for the beat like anywhere else,
+ * but what a message sets off (a notification) doesn't: each one is noticed
+ * as it comes, against what the store has plus the copies still waiting.
  */
 
 import type { AgentMessage, CompanionEvent, Cursor } from '@shipstudio/companion-protocol';
@@ -24,8 +28,12 @@ import { asMessage } from './wellFormed';
 export interface IncomingDeps {
   get: () => SyncState;
   set: (s: SyncState) => void;
-  /** A message about to be stored (so "new" is knowable): told, alerted. Each runs whatever the others do. */
-  notices: ((m: AgentMessage) => void)[];
+  /**
+   * A message about to be stored: told, alerted. `known` is the copy the phone
+   * had before it (stored, or noticed and still waiting), so "new" is knowable.
+   * Each runs whatever the others do.
+   */
+  notices: ((m: AgentMessage, known: AgentMessage | undefined) => void)[];
   /** A snapshot is about to be stored. */
   snapshot: () => void;
   /** An event failed on its replay too, and the cursor went past it: read what it was about. */
@@ -44,7 +52,15 @@ export interface Incoming {
   clear: () => void;
 }
 
-export function createIncoming(deps: IncomingDeps, opts: EventBatchOptions = {}): Incoming {
+export interface IncomingOptions extends EventBatchOptions {
+  /** The app is in the background: notifications don't wait for the beat. */
+  away?: () => boolean;
+}
+
+export function createIncoming(deps: IncomingDeps, opts: IncomingOptions = {}): Incoming {
+  const { away, ...batchOpts } = opts;
+  /** Messages noticed as they came, in the background, and not stored yet: by id. */
+  const early = new Map<string, AgentMessage>();
   /** Where the cursor stays after an event that couldn't be applied. */
   let held: HeldCursor | null = null;
   /** How often each event of this epoch failed, by seq: kept over reconnects. */
@@ -67,6 +83,13 @@ export function createIncoming(deps: IncomingDeps, opts: EventBatchOptions = {})
     return n > 1;
   }
 
+  const stored = (m: AgentMessage) =>
+    deps.get().chats[m.agentId]?.messages.find((x) => x.id === m.id);
+
+  function notice(m: AgentMessage, known: AgentMessage | undefined) {
+    for (const n of deps.notices) guarded(() => n(m, known));
+  }
+
   function apply(arrived: Arrived[]) {
     // Of one line's copies only the newest is news: the ones it replaced within
     // this batch were never on screen.
@@ -79,10 +102,13 @@ export function createIncoming(deps: IncomingDeps, opts: EventBatchOptions = {})
       if (event.type === 'agents.message' && newest.get(event.message?.id) === one) {
         guarded(() => {
           const m = asMessage(event.message);
-          if (m) for (const notice of deps.notices) guarded(() => notice(m));
+          if (m && !early.has(m.id)) notice(m, stored(m));
         });
       }
       if (event.type === 'sync.snapshot') guarded(deps.snapshot);
+    }
+    for (const { event } of arrived) {
+      if (event.type === 'agents.message') early.delete(event.message?.id);
     }
     const passed: CompanionEvent[] = [];
     const applied = applySafely(deps.get(), arrived, held, (error, one) => {
@@ -104,24 +130,25 @@ export function createIncoming(deps: IncomingDeps, opts: EventBatchOptions = {})
     for (const { event } of arrived) guarded(() => deps.after(event));
   }
 
-  const batch = createEventBatch<Arrived>(apply, { onError: reportFault, ...opts });
+  const batch = createEventBatch<Arrived>(apply, { onError: reportFault, ...batchOpts });
 
   return {
     event(event, cursor) {
+      if (event.type === 'agents.message' && away?.()) {
+        guarded(() => {
+          const m = asMessage(event.message);
+          if (!m) return;
+          notice(m, early.get(m.id) ?? stored(m));
+          early.set(m.id, m);
+        });
+      }
       batch.add({ event, cursor });
       // A snapshot is the whole screen, and "caught up" ends the wait for it.
       // An alert is never replayed, so it doesn't wait: a phone put away in
       // the meantime would post it late, or never. It goes behind what came
-      // before it (its card, its agent). Put away, a card waiting for an OK
-      // doesn't wait either: a Mac that sends no alerts leaves posting it to
-      // this phone's notices, and a backlog's tail may wait (`AWAY_BURST`).
+      // before it (its card, its agent).
       if (event.type === 'sync.caughtUp') batch.release();
-      else if (
-        event.type === 'sync.snapshot' ||
-        event.type === 'alert' ||
-        (opts.away?.() && asksForOk(event))
-      )
-        batch.flush();
+      else if (event.type === 'sync.snapshot' || event.type === 'alert') batch.flush();
     },
     welcome() {
       batch.hold();
@@ -131,15 +158,9 @@ export function createIncoming(deps: IncomingDeps, opts: EventBatchOptions = {})
     flush: () => batch.flush(),
     clear() {
       batch.clear();
+      early.clear();
       held = null;
       tries = new Map();
     },
   };
-}
-
-/** A card waiting for the user's OK. */
-function asksForOk(event: CompanionEvent): boolean {
-  if (event.type !== 'agents.message') return false;
-  const m = event.message as Partial<AgentMessage> | undefined;
-  return m?.kind === 'approval' && m.approval?.status === 'pending';
 }

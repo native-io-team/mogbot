@@ -96,18 +96,7 @@ ended). The phone writes a download to `<cache>.part` as it arrives and moves it
 once whole (a failure leaves nothing), showing "4.2 MB of 20 MB" on the file. Over Tailscale
 that's one GET; over the relay it is a run of 1 MB `Range` requests on one socket, each written
 before the next is asked for, so the phone never holds more than 1 MB of it (a 20 MB video
-held whole and base64'd froze phone 1.0.1, 20 Nov). Uploads keep the 25 MB cap, except a
-video (issue 101): one per message, up to 200 MB and 10 minutes (mp4, mov, m4v, webm). Photo
-Library offers videos; the phone takes about 12 frames with `expo-video-thumbnails` (the first,
-the last and evenly between, at most 1024 px, `lib/videoFrames.ts`), uploads the video with its
-full `Content-Length` (over the relay read a piece at a time from disk with the file handle, never
-whole, `relayHttp.ts` `BodySource`), then the frames, and sends them as `role: 'video'` (with
-`durationMs`) and `role: 'frame'` in time order; frames don't count toward the 10 files. The
-composer shows one row for it (`components/video.tsx`): the frames being taken, the upload with
-Cancel where + was, and each failure in the Mac's words with only what fixes it (too big and
-can't read: ×; cut off and Mac full, a 507: Try again, which uploads again without taking the
-frames again, `lib/video.ts`). Sent, the bubble is the first frame, play (Quick Look) and the
-length; the frames show only in What it did:
+held whole and base64'd froze phone 1.0.1, 20 Nov). Uploads keep the 25 MB cap:
 
 | Route | |
 | --- | --- |
@@ -167,14 +156,8 @@ a retry answered from the `clientId` cache doesn't count); 4 sockets per
 device (a fifth from the same phone closes its oldest, since a phone that
 changes network leaves sockets the Mac can't yet tell are dead), 16 in all;
 1 MB frames; 25 MB a file and 10 files a message
-(`MAX_ATTACHMENT*`), a video 200 MB and 10 minutes with up to 16 frames
-outside the ten (`agents.send` attachments `{ blobId, role?, durationMs? }`;
-a video `PUT /v1/blobs` must send `Content-Length`, so one over 200 MB gets a
-413 with the video sentence before a byte is read, none gets 411, and under
-2 GB free on the Mac gets 507); 40 staged files or 500 MB per device (two
-videos with 16 frames each), held before an upload's first byte is read. An
-upload must finish within 10 minutes, so a 200 MB video needs about 0.35 MB/s
-sustained; slower shows "Upload cut off at N of M MB"; 3 uploads at once per device; a 10 s wait for
+(`MAX_ATTACHMENT*`); 30 staged files or 300 MB per device, held before an
+upload's first byte is read; 3 uploads at once per device; a 10 s wait for
 each of `challenge` and `hello`. Before any of that (`limits.rs`): at most
 64 connections open at once, so a flood can't take the desktop app's file
 descriptors. Of those, at most 48 may be **strangers** (anything that hasn't
@@ -314,14 +297,13 @@ snapshot. Failing on that replay too it is passed (the Mac cuts a long replay
 off, so a cursor kept there would never be caught up) and what it was about is
 read again: the message's chat, the overview, the projects. Nothing in that path throws: it runs from timers and other requests'
 answers. In the background Android fires no JavaScript timers
-(`JavaTimerManager.onHostPause`), so there frames are opened, acked and applied
-as they come, but at most 8 back to back (`AWAY_BURST`): a socket that held a
-backlog hands each frame over as a task of its own, and past 50 store updates in
-a row with React's own work waiting behind them React throws "Maximum update
-depth exceeded" from the store (#91, build 34). The rest go with the next event
-after 90 ms of quiet, a request's answer, an alert, or the timer once timers
-run again (in front). An alert is never kept for the batch, since it is
-never replayed, and neither is a card waiting for an OK while the app is away.
+(`JavaTimerManager.onHostPause`), so there frames are opened and acked as they
+come, and each message is noticed (its notification posted) as it comes, but
+the store still waits for the beat: what waits goes in with the next event past
+it, an alert, an answer, or on coming back. One update per event let a burst
+pass React's limit of 50 nested updates ("Maximum update depth", #91,
+`updateDepth.test.tsx`). An alert is never kept for the batch, since it is
+never replayed.
 
 Nothing is ever doubled: messages are upserts by id (an answered approval
 replaces its card), and `agents.send` requires a `clientId` that the Mac

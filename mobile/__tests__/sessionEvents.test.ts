@@ -210,14 +210,17 @@ describe('an event it can’t apply', () => {
 });
 
 describe('put away, with no timer firing', () => {
-  it('what waits for the beat is applied as it leaves, and what comes after at once', () => {
+  it('what waits for the beat is applied as it leaves, and what comes after on coming back (#91)', () => {
     caughtUp(0);
     mac.event(line('m1', 1), at(1));
     mac.event(line('m2', 2), at(2));
     go('background');
     expect(ids()).toEqual(['m1', 'm2']);
+    // Not one update each: a burst of them is React's "Maximum update depth".
     mac.event(line('m3', 3), at(3));
     mac.event(line('m4', 4), at(4));
+    expect(ids()).toEqual(['m1', 'm2']);
+    go('active');
     expect(ids()).toEqual(['m1', 'm2', 'm3', 'm4']);
   });
 
