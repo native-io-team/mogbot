@@ -25,6 +25,10 @@ On the desk the box is a softly rounded rectangle whose corners match its button
 
 Send something while it is working and it waits its turn. Under your message you see **Next**, and **Send now** if you'd rather it stop and read yours straight away. The agent's one working line sits below; that is all the chat says about it.
 
+## How wide the chat runs
+
+Settings → Appearance → **Advanced** (folded away until you open it) has **Chat width**: Narrow, Medium or Wide. Narrow is how the chat has always been and stays the default. Bubbles stay at every width. The choice applies to every open window at once.
+
 ## A page above the chat
 
 An agent can keep a page for a conversation, like a tracker or a status board. It only sits above the chat if you asked for that. Otherwise it is kept, and the **Page** button in the chat header pins it.

@@ -58,6 +58,9 @@
     (var(--control-height-standard) * 4) + (var(--button-gap) * 3) + (var(--spacing-sm) * 2)
   );
   --agents-chat-width: 720px;
+  /* The wider columns of Settings → Appearance → Advanced → Chat width. */
+  --agents-chat-width-medium: 1060px;
+  --agents-chat-width-wide: 1400px;
   /* A full page (Missions, Team, Usage) has its own, wider column, centred the same way. */
   --agents-page-width: 960px;
   --agents-page-inset: max(var(--agents-chat-gutter), (100% - var(--agents-page-width)) / 2);
@@ -81,14 +84,13 @@
 }
 
 /* Settings → Appearance → Chat width (lib/chatWidth.ts). Narrow is the 720px
-   column above; Medium and Wide widen it, and agents-chat.css takes the
-   reply's bubble away there. */
+   column above; Medium and Wide widen it. Bubbles stay at every width. */
 :root[data-chat-width='medium'] {
-  --agents-chat-width: 1060px;
+  --agents-chat-width: var(--agents-chat-width-medium);
 }
 
 :root[data-chat-width='wide'] {
-  --agents-chat-width: 1400px;
+  --agents-chat-width: var(--agents-chat-width-wide);
 }
 
 /* White is the strongest neutral of the theme: near-black on light, as the

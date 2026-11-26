@@ -1,5 +1,6 @@
 /**
- * Settings → Appearance → Chat width: Narrow / Medium / Wide.
+ * Settings → Appearance → Advanced → Chat width: Narrow / Medium / Wide.
+ * Narrow is today's column and the default; bubbles stay at every width.
  *
  * The choice applies at once (every open window follows, see lib/chatWidth.ts)
  * and is then saved to the app settings.
@@ -22,7 +23,7 @@ export function ChatWidthSetting() {
       <div className="settings-row-info">
         <span className="settings-row-label">Chat width</span>
         <span className="settings-row-description">
-          How wide conversations run in the window. Medium and Wide show replies without a bubble.
+          How wide conversations run in the window.
         </span>
       </div>
       <SegmentedControl
