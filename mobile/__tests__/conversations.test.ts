@@ -16,9 +16,11 @@ import {
   conversationOfKey,
   conversationsOffered,
   jumpStep,
+  turnPlace,
 } from '../src/lib/conversations';
+import { chatItems } from '../src/lib/timeline';
 import { applyEvent, emptySync, mergePage } from '../src/lib/sync';
-import { msg } from './helpers';
+import { agent, msg } from './helpers';
 
 // The Mac's own list, as `cargo test --lib companion::fixtures` serialized it.
 const list = real.agentsConversationRename as Conversations;
@@ -129,5 +131,33 @@ describe('a search hit in another conversation', () => {
 
   it("reads the agent's one chat on a Mac without conversations", () => {
     expect(jumpStep('a1', 'c2', undefined, false)).toEqual({ kind: 'load', key: 'a1' });
+  });
+});
+
+describe('a turn working somewhere else never shows as this chat’s work', () => {
+  const working = (extra = {}) =>
+    agent({
+      conversations: { loaded: 'c2' } as never,
+      status: { state: 'working', activity: 'Reading the Finance export', since: 1, ...extra },
+    });
+
+  it('says where the turn is: here, a room, or another conversation', () => {
+    expect(turnPlace(working(), 'c2', true)).toBe('here');
+    expect(turnPlace(working(), 'c1', true)).toBe('elsewhere');
+    expect(turnPlace(working({ room: 'r1' }), 'c2', true)).toBe('room');
+    // An older Mac keeps one chat: its turns are all this one's.
+    expect(turnPlace(working(), 'c1', false)).toBe('here');
+    // Idle is nowhere.
+    expect(turnPlace(agent(), 'c1', true)).toBe('here');
+  });
+
+  it('the working row keeps the turn’s own words out of a chat it isn’t in', () => {
+    const a = working({ room: 'r1' });
+    const here = chatItems(a, [], [], undefined, 1_000, 'here');
+    expect(here[0]).toMatchObject({ kind: 'working', label: 'Reading the Finance export' });
+    const room = chatItems(a, [], [], undefined, 1_000, turnPlace(a, 'c2', true));
+    expect(room[0]).toMatchObject({ kind: 'working', label: 'Answering in a room' });
+    const other = chatItems(working(), [], [], undefined, 1_000, 'elsewhere');
+    expect(other[0]).toMatchObject({ kind: 'working', label: 'Working in another conversation' });
   });
 });

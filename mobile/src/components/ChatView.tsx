@@ -99,7 +99,7 @@ import {
   setOpenChat,
 } from '../lib/session';
 import { useAccent } from '../lib/accent';
-import { chatKeyFor, conversationsOffered, jumpStep } from '../lib/conversations';
+import { chatKeyFor, conversationsOffered, jumpStep, turnPlace } from '../lib/conversations';
 import { useKeepPlace } from '../lib/keepPlace';
 import { getApp, useApp, useFeature, useServed } from '../lib/store';
 import { replyRefFor } from '../lib/reply';
@@ -271,8 +271,9 @@ export function ChatView({
   // A reply streaming in another of its conversations is that one's.
   const elsewhere =
     offered && !!viewing && (agent?.conversations?.loaded ?? FIRST_CONVERSATION) !== viewing;
+  const place = agent ? turnPlace(agent, viewing, offered) : 'here';
   const liveDraft = useApp((s) => s.drafts[id]);
-  const draft = elsewhere ? undefined : liveDraft;
+  const draft = elsewhere || place === 'room' ? undefined : liveDraft;
   const pending = useApp((s) => s.pending[id] ?? NONE);
   const connected = useApp((s) => s.link.kind === 'connected');
   // What the screen shows and enables: a short drop changes nothing here.
@@ -380,13 +381,14 @@ export function ChatView({
   }, []);
   const items = useMemo<Item[]>(() => {
     if (!agent) return [];
-    const rows = chatItems(agent, messages, pending, draft, undefined, marked);
+    const rows = chatItems(agent, messages, pending, draft, undefined, marked, place);
     const withSetup = setup && chat?.loaded ? withSetupCard(rows, setupAt, !!chat.more) : rows;
     return foldRewoundItems(withSetup, rewinds, openFolds);
   }, [
     agent,
     messages,
     draft,
+    place,
     pending,
     setup,
     setupAt,

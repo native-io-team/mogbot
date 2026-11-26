@@ -15,6 +15,8 @@
 
 import {
   conversationOf,
+  FIRST_CONVERSATION,
+  type Agent,
   type AgentMessage,
   type WelcomeFrame,
 } from '@shipstudio/companion-protocol';
@@ -81,4 +83,21 @@ export function jumpStep(
   if (conversation && conversation !== viewing) return { kind: 'switch', to: conversation };
   const key = chatKeyFor(agentId, viewing, offered);
   return key ? { kind: 'load', key } : { kind: 'wait' };
+}
+
+/** Where the agent's turn in progress is answering, as this chat sees it. */
+export type TurnPlace = 'here' | 'room' | 'elsewhere';
+
+/**
+ * Whether a turn in progress is for the chat on screen. A turn answering in
+ * a room, or in another of the agent's conversations, is that place's work:
+ * this chat's working row must not carry its words as if it were this
+ * chat's (the desk says "in a room" / "in another conversation" the same).
+ */
+export function turnPlace(agent: Agent, viewing: string | undefined, offered: boolean): TurnPlace {
+  if (agent.status.state === 'idle') return 'here';
+  if (agent.status.room) return 'room';
+  if (offered && viewing && (agent.conversations?.loaded ?? FIRST_CONVERSATION) !== viewing)
+    return 'elsewhere';
+  return 'here';
 }
