@@ -787,16 +787,22 @@ mod tests {
                     name: "spec.pdf".into(),
                     path: Some(src.display().to_string()),
                     data: None,
+                    role: None,
+                    duration_ms: None,
                 },
                 OutgoingAttachment {
                     name: "image.png".into(),
                     path: None,
                     data: Some(base64::engine::general_purpose::STANDARD.encode(b"png")),
+                    role: None,
+                    duration_ms: None,
                 },
                 OutgoingAttachment {
                     name: "image.png".into(),
                     path: None,
                     data: Some(base64::engine::general_purpose::STANDARD.encode(b"png2")),
+                    role: None,
+                    duration_ms: None,
                 },
             ],
         )
@@ -839,6 +845,8 @@ mod tests {
                 name: "dir".into(),
                 path: Some(folder.display().to_string()),
                 data: None,
+                role: None,
+                duration_ms: None,
             }],
         )
         .unwrap_err();

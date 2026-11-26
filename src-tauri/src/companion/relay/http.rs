@@ -729,6 +729,8 @@ mod tests {
                 acks.push(v["n"].as_u64().unwrap());
             }
         }
+        // Dropping `http` aborts its requests: let them answer first.
+        while http.work.join_next().await.is_some() {}
         acks
     }
 
