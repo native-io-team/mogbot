@@ -602,6 +602,11 @@ pub(crate) const REQUEST_DEADLINE: Duration = Duration::from_secs(20);
 /// a long dictation: its own deadline, still under the phone's 30 s.
 pub(crate) const DICTATION_DEADLINE: Duration = Duration::from_secs(27);
 
+/// Kept back from [`DICTATION_DEADLINE`] for everything after the names
+/// pass, and for the wait before the work began: the words are answered by
+/// then (`voice::names_pass_in_time`).
+pub(crate) const DICTATION_ANSWER_MARGIN: Duration = Duration::from_secs(3);
+
 /// `preview.screenshot` may wait for the dev server to settle and the
 /// preview to open (issue #30): its own deadline, still under the phone's
 /// 30 s, so a slow capture isn't cut off at 20 s and reported as busy.

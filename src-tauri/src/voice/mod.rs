@@ -25,6 +25,10 @@ pub mod tidy;
 pub mod transcribe;
 pub mod words;
 
+use std::future::Future;
+use std::time::Duration;
+use tokio::time::Instant;
+
 #[cfg(not(target_os = "macos"))]
 pub mod capture;
 
@@ -48,9 +52,10 @@ pub struct Improved {
     pub tidied: bool,
 }
 
-/// Write out 16 kHz mono audio again and tidy it. `None` when the model isn't
-/// here yet, there was too little sound, or Whisper failed: the caller keeps
-/// what it had.
+/// Under this long left before the answer is due, the names pass isn't
+/// started: the words as heard go back in time instead (issue #74).
+pub const NAMES_PASS_LEAST: Duration = Duration::from_secs(2);
+
 /// Load Whisper now, in the background, when the model is on this computer:
 /// someone has started talking, or opened a chat on the phone.
 pub fn warm_up() {
@@ -69,12 +74,46 @@ pub fn warm_up_for_chat() {
     }
 }
 
+/// Write out 16 kHz mono audio again and tidy it, answered by `due` when
+/// someone is waiting on it (the phone). `None` when the model isn't here
+/// yet, there was too little sound, or Whisper failed: the caller keeps what
+/// it had.
 pub async fn improve(
     samples_16k: Vec<f32>,
     vocabulary: Vec<String>,
     context: Option<String>,
+    due: Option<Instant>,
 ) -> Option<Improved> {
-    improve_rest(String::new(), samples_16k, vocabulary, context).await
+    improve_rest(String::new(), samples_16k, vocabulary, context, due).await
+}
+
+/// The names pass, within what is left before `due`: not started with under
+/// [`NAMES_PASS_LEAST`] to go, cut off at `due` otherwise. `None` (the words
+/// as Whisper heard them) either way, so the answer is in time with them
+/// rather than late with nothing: a phone told "busy" drops the whole
+/// dictation. Without a `due`, the pass takes its own time (12 s at most).
+pub async fn names_pass_in_time<F>(due: Option<Instant>, pass: impl FnOnce() -> F) -> Option<String>
+where
+    F: Future<Output = Option<String>>,
+{
+    let Some(due) = due else {
+        return pass().await;
+    };
+    let left = due.saturating_duration_since(Instant::now());
+    if left < NAMES_PASS_LEAST {
+        tracing::info!(
+            left_ms = left.as_millis() as u64,
+            "[Dictation] no time left for the names pass"
+        );
+        return None;
+    }
+    match tokio::time::timeout(left, pass()).await {
+        Ok(tidied) => tidied,
+        Err(_) => {
+            tracing::info!("[Dictation] the names pass ran out of time");
+            None
+        }
+    }
 }
 
 /// [`improve`] for a dictation partly written out already ([`ahead`]):
@@ -84,6 +123,7 @@ pub async fn improve_rest(
     rest: Vec<f32>,
     vocabulary: Vec<String>,
     context: Option<String>,
+    due: Option<Instant>,
 ) -> Option<Improved> {
     let rest_worth = pcm::worth_transcribing(&rest);
     if !rest_worth && said.trim().is_empty() {
@@ -113,7 +153,10 @@ pub async fn improve_rest(
     if raw.trim().is_empty() {
         return None;
     }
-    let tidied = tidy::tidy(&raw, &vocabulary, &fixes, context.as_deref()).await;
+    let tidied = names_pass_in_time(due, || {
+        tidy::tidy(&raw, &vocabulary, &fixes, context.as_deref())
+    })
+    .await;
     tracing::info!(
         heard_ms,
         total_ms = started.elapsed().as_millis() as u64,
@@ -132,6 +175,62 @@ pub async fn improve_rest(
             tidied: false,
         },
     })
+}
+
+#[cfg(test)]
+mod in_time_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// Issue #74: Whisper used the time up. With under two seconds to go the
+    /// pass isn't started, and the words as heard go back.
+    #[tokio::test]
+    async fn a_names_pass_with_no_time_left_isnt_started() {
+        let started = AtomicBool::new(false);
+        let due = Instant::now() + Duration::from_secs(1);
+        let tidied = names_pass_in_time(Some(due), || async {
+            started.store(true, Ordering::SeqCst);
+            Some("Tidied".to_string())
+        })
+        .await;
+        assert_eq!(tidied, None);
+        assert!(!started.load(Ordering::SeqCst), "started with 1 s to go");
+    }
+
+    /// A pass that would take its full 12 s is cut off when the answer is
+    /// due, not after it.
+    #[tokio::test]
+    async fn a_slow_names_pass_is_cut_off_when_the_answer_is_due() {
+        let begun = Instant::now();
+        let due = begun + NAMES_PASS_LEAST + Duration::from_millis(200);
+        let tidied = names_pass_in_time(Some(due), || async {
+            tokio::time::sleep(Duration::from_secs(12)).await;
+            Some("Tidied".to_string())
+        })
+        .await;
+        assert_eq!(tidied, None);
+        assert!(
+            begun.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            begun.elapsed()
+        );
+    }
+
+    /// In time, and with no one waiting (the desk), the pass's words count.
+    #[tokio::test]
+    async fn a_names_pass_in_time_or_unhurried_is_taken() {
+        let due = Instant::now() + Duration::from_secs(10);
+        let quick = names_pass_in_time(Some(due), || async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            Some("Tidied".to_string())
+        });
+        assert_eq!(quick.await.as_deref(), Some("Tidied"));
+        let unhurried = names_pass_in_time(None, || async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            Some("Tidied".to_string())
+        });
+        assert_eq!(unhurried.await.as_deref(), Some("Tidied"));
+    }
 }
 
 #[cfg(test)]
