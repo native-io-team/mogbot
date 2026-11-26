@@ -92,3 +92,15 @@ export const agentsChatWidthScenarios: Scenario[] = (['medium', 'wide'] as const
   } wide. Bubbles are exactly as at Narrow: the agent's and yours keep their fill, colour and corners.`,
   query: `&chatWidth=${w}`,
 }));
+
+/** Composer suggestions (Settings → Appearance → Advanced), on: the Tab hint beside the offered words. */
+export const agentsComposerSuggestionScenario: Scenario = {
+  ...agentsBubbleScenarios[4],
+  id: 'agents-composer-suggestion',
+  title: 'Agents — a suggestion in the empty message box',
+  looksRightWhen:
+    'The empty box shows “Yes, ship it” in the placeholder’s muted ink, and under the box, in the queue hint’s place, a line reading “Tab to use this suggestion · Esc to dismiss” with Tab and Esc as small keys. The setting is on; with it off (every other scenario) there is neither.',
+  requires: '.agent-composer__queue-hint',
+  query: `&suggest=${encodeURIComponent('bubbles-amber|Yes, ship it')}`,
+  commands: { ...agentsBubbleScenarios[4].commands, get_composer_suggestions: true },
+};

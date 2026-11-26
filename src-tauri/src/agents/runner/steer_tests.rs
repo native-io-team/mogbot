@@ -168,3 +168,46 @@ fn a_pause_keeps_what_the_engine_has_not_read_and_never_what_it_has() {
     forget(agent);
     store::set_root_for_tests(None);
 }
+
+#[test]
+fn only_what_the_open_process_cannot_answer_counts_as_waiting() {
+    // A turn that waits a moment for a suggestion (`turn::SUGGESTION_WAIT`)
+    // lets go the moment something else is queued: a teammate's message, a
+    // routine, another conversation's. The user's own next message, handed to
+    // the engine, is the process's to answer, so it is not "waiting".
+    let agent = "steer-others";
+    let _rx = turn(agent);
+    assert!(!others_waiting(agent), "nothing queued");
+    assert!(push_into(agent, typed("m2", "and the docs", "c1")));
+    assert!(!others_waiting(agent), "handed to the engine: its own");
+    let mut routine = user_inbound("r1", "weekly report".to_string(), None);
+    routine.routine = true;
+    assert!(!push_into(agent, routine));
+    assert!(others_waiting(agent), "a routine waits for the next turn");
+    assert!(heard(agent, "m2"));
+    forget(agent);
+    let _rx = turn(agent);
+    assert!(!push_into(agent, typed("m3", "other chat", "c2")));
+    assert!(others_waiting(agent), "another conversation's");
+    assert!(!others_waiting("steer-nobody"));
+    forget(agent);
+}
+
+#[test]
+fn the_suggestion_wait_is_gated_by_the_setting_and_by_what_is_queued() {
+    let turn_rs = include_str!("turn.rs");
+    let body = &turn_rs[turn_rs.find("let suggesting =").unwrap()..];
+    let decl = &body[..body.find(';').unwrap()];
+    assert!(
+        decl.contains("composer_suggestions_on()"),
+        "off by default: no flag, no wait, until the user turns it on"
+    );
+    assert!(
+        turn_rs.contains("suggesting && !super::steer::others_waiting(agent_id)"),
+        "queued work at the result: no wait at all"
+    );
+    assert!(
+        turn_rs.contains("suggestion_poll.tick(), if close_pending"),
+        "queued work arriving during the wait ends it"
+    );
+}

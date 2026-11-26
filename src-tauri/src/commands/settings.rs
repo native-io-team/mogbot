@@ -282,6 +282,28 @@ pub fn set_chat_width(width: String) -> Result<(), CommandError> {
     Ok(())
 }
 
+/// Whether composer suggestions are on. Off unless the user turned them on.
+pub fn composer_suggestions_on() -> bool {
+    read_app_state().composer_suggestions.unwrap_or(false)
+}
+
+/// Get whether the composer suggests what to say next (off by default).
+#[tauri::command]
+#[tracing::instrument]
+pub fn get_composer_suggestions() -> Result<bool, CommandError> {
+    Ok(composer_suggestions_on())
+}
+
+/// Turn composer suggestions on or off.
+#[tauri::command]
+#[tracing::instrument]
+pub fn set_composer_suggestions(enabled: bool) -> Result<(), CommandError> {
+    let mut state = read_app_state();
+    state.composer_suggestions = Some(enabled);
+    write_app_state(&state).map_err(CommandError::from)?;
+    Ok(())
+}
+
 /// Get whether the macOS Spotify widget is enabled.
 ///
 /// Opt-in: defaults to `false` so no existing install starts talking to

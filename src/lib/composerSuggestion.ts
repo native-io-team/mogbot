@@ -28,6 +28,13 @@ export function setComposerSuggestion(agentId: string, text: string | null) {
   for (const listener of listeners.get(agentId) ?? []) listener();
 }
 
+/** Take every offered suggestion away (the setting was turned off). */
+export function clearComposerSuggestions() {
+  const ids = [...suggestions.keys()];
+  suggestions.clear();
+  for (const id of ids) for (const listener of listeners.get(id) ?? []) listener();
+}
+
 function subscribe(agentId: string, listener: () => void) {
   let set = listeners.get(agentId);
   if (!set) listeners.set(agentId, (set = new Set()));

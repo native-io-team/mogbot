@@ -45,3 +45,21 @@ describe('chat width styles', () => {
     expect(agents.match(/1400px/g)).toHaveLength(1);
   });
 });
+
+describe('next-message suggestions setting', () => {
+  it('is off by default, sits in the Advanced fold, and saves when switched', async () => {
+    const calls: unknown[] = [];
+    mockIPC((cmd, args) => {
+      calls.push([cmd, args]);
+      return cmd === 'get_composer_suggestions' ? false : null;
+    });
+    render(<AppearanceAdvanced />);
+    expect(screen.queryByText('Suggest what to say next')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    const toggle = screen.getByRole('switch', { name: 'Suggest what to say next' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(toggle);
+    await Promise.resolve();
+    expect(calls).toContainEqual(['set_composer_suggestions', { enabled: true }]);
+  });
+});

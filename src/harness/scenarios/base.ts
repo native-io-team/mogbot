@@ -195,6 +195,8 @@ export const baseCommands: CommandMap = {
   set_app_theme: null,
   get_chat_width: 'narrow',
   set_chat_width: null,
+  get_composer_suggestions: false,
+  set_composer_suggestions: null,
   // `null` is the real third state here: never asked. The toggle then reflects
   // default-on, and the explainer runs before the first capture.
   get_thumbnails_enabled: null,

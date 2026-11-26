@@ -163,6 +163,24 @@ pub(super) fn close_if_idle(agent_id: &str) -> bool {
     }
 }
 
+/// Something is queued that the open process can't answer: a message from a
+/// teammate, a routine, another conversation's. (What was handed to the engine
+/// is the process's own business.) A turn that is waiting a moment for the
+/// user's likely next words (`turn::SUGGESTION_WAIT`) never holds these up: it
+/// lets go the moment one is here.
+pub(super) fn others_waiting(agent_id: &str) -> bool {
+    let runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(runtime) = runtimes.get(agent_id) else {
+        return false;
+    };
+    let ours = |id: &str| {
+        runtime.steer.as_ref().is_some_and(|slot| {
+            slot.handed.iter().any(|h| h.id == id) || slot.heard.iter().any(|h| h == id)
+        })
+    };
+    runtime.queue.iter().any(|m| !ours(&m.id))
+}
+
 /// The turn is over: close the way in, and take what the engine read out of
 /// the queue. What it never read stays queued for the next turn.
 pub(super) fn close(agent_id: &str) {

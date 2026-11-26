@@ -7,6 +7,9 @@ use super::*;
 /// second after the result (one small request on the cached conversation).
 const SUGGESTION_WAIT: Duration = Duration::from_secs(4);
 
+/// How often that wait looks for a message it must not hold up.
+const SUGGESTION_POLL: Duration = Duration::from_millis(250);
+
 /// Wait for `claude` to exit, at most [`EXIT_BOUND`] (a moment, once its
 /// result is in and only background work could be keeping it); then stop
 /// its tree.
@@ -529,6 +532,7 @@ pub(super) async fn run_turn(
         && !quiet
         && !routine
         && !outside
+        && crate::commands::settings::composer_suggestions_on()
         && super::now::answering_user(agent_id);
     let mut cmd = crate::utils::create_command(&binary);
     cmd.args(driver.args(&TurnSpec {
@@ -916,6 +920,8 @@ pub(super) async fn run_turn(
     let close_after = tokio::time::sleep(SUGGESTION_WAIT);
     tokio::pin!(close_after);
     let mut close_pending = false;
+    let mut suggestion_poll = tokio::time::interval(SUGGESTION_POLL);
+    suggestion_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
         tokio::select! {
@@ -1218,7 +1224,7 @@ pub(super) async fn run_turn(
                             // is still waiting: it answers that next (`steer`).
                             // A turn that's guessing the user's next words
                             // waits a moment for the guess first.
-                            if suggesting {
+                            if suggesting && !super::steer::others_waiting(agent_id) {
                                 close_pending = true;
                                 close_after.as_mut().reset(tokio::time::Instant::now() + SUGGESTION_WAIT);
                             } else if driver == Driver::ClaudePrint && super::steer::close_if_idle(agent_id) {
@@ -1253,6 +1259,15 @@ pub(super) async fn run_turn(
                     _ => super::steer::not_taken(agent_id, &handed.id),
                 }
                 refresh_status(app, agent_id);
+            }
+            _ = suggestion_poll.tick(), if close_pending => {
+                // Never hold up what is queued: let go as soon as one is here.
+                if super::steer::others_waiting(agent_id) {
+                    close_pending = false;
+                    if super::steer::close_if_idle(agent_id) {
+                        send(&writer, None);
+                    }
+                }
             }
             _ = &mut close_after, if close_pending => {
                 close_pending = false;

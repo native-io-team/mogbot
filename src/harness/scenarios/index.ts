@@ -23,6 +23,7 @@ import { agentsApprovalScenarios } from './agentsApprovals';
 import {
   agentsBubbleScenarios,
   agentsChatWidthScenarios,
+  agentsComposerSuggestionScenario,
   agentsWideScenario,
 } from './agentsBubbles';
 import { agentsNewAgentScenarios } from './agentsNewAgent';
@@ -112,6 +113,7 @@ export const scenarios: Scenario[] = [
   ...agentsBubbleScenarios,
   agentsWideScenario,
   ...agentsChatWidthScenarios,
+  agentsComposerSuggestionScenario,
   ...agentsNewAgentScenarios,
   ...agentsReplyScenarios,
   ...agentsTasksScenarios,

@@ -36,6 +36,7 @@ import {
 import { HarnessOverlay } from './HarnessOverlay';
 import { initTheme } from '../lib/theme';
 import { initChatWidth } from '../lib/chatWidth';
+import { setComposerSuggestion } from '../lib/composerSuggestion';
 import { holdCopiedFlag } from '../hooks/useCopyToClipboard';
 
 const params = new URLSearchParams(window.location.search);
@@ -53,6 +54,16 @@ const commandId = params.get('command');
  */
 if (params.get('freeze') !== 'off') {
   document.documentElement.setAttribute('data-harness-freeze', '');
+}
+
+/**
+ * `?suggest=<agent id>|<text>`: offer that suggestion in that agent's composer
+ * from the first frame (the event the Mac sends after a reply, played by hand).
+ */
+const suggestion = params.get('suggest');
+if (suggestion?.includes('|')) {
+  const [agentId, ...text] = suggestion.split('|');
+  setComposerSuggestion(agentId, text.join('|'));
 }
 
 // The IPC bridge must exist before any app module runs an effect.

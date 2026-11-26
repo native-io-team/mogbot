@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { AgentComposer, LiveSecretHint } from './AgentComposer';
@@ -7,7 +7,12 @@ import { composerDraft, setComposerDraft } from '../../lib/composerDraft';
 import { resetChatRestoreForTests, unsentDraft } from '../../lib/chatRestore';
 import { QUEUE_HINT_LEARNED_AFTER } from '../../lib/queueHint';
 import { act } from 'react';
+import { mockIPC } from '@tauri-apps/api/mocks';
 import { composerSuggestion, setComposerSuggestion } from '../../lib/composerSuggestion';
+import {
+  __resetComposerSuggestionsSettingForTests,
+  setComposerSuggestionsEnabled,
+} from '../../lib/composerSuggestionSetting';
 
 const dictation = {
   phase: 'idle' as const,
@@ -72,7 +77,43 @@ afterEach(() => {
 });
 
 describe('a suggestion of what to say next', () => {
-  afterEach(() => setComposerSuggestion('a1', null));
+  beforeEach(async () => {
+    mockIPC(() => null);
+    await setComposerSuggestionsEnabled(true);
+  });
+  afterEach(() => {
+    setComposerSuggestion('a1', null);
+    __resetComposerSuggestionsSettingForTests();
+  });
+
+  it('is off until the setting is turned on: the placeholder stays, no Tab hint', async () => {
+    await setComposerSuggestionsEnabled(false);
+    render(<Chat id="a1" onSend={() => {}} renders={() => {}} />);
+    const box = screen.getByRole('textbox', { name: 'Message Ops' });
+    act(() => setComposerSuggestion('a1', 'Yes, ship it'));
+    expect(box).toHaveAttribute('placeholder', 'Message Ops');
+    expect(screen.queryByText('Tab')).toBeNull();
+    fireEvent.keyDown(box, { key: 'Tab' });
+    expect(box).toHaveValue('');
+  });
+
+  it('says Tab out loud while a suggestion is on offer, so it is not taken for the placeholder', () => {
+    render(<Chat id="a1" onSend={() => {}} renders={() => {}} />);
+    expect(screen.queryByText('Tab')).toBeNull();
+    act(() => setComposerSuggestion('a1', 'Yes, ship it'));
+    expect(screen.getByText('Tab')).toBeTruthy();
+    expect(screen.getByText(/to use this suggestion/)).toBeTruthy();
+    act(() => setComposerSuggestion('a1', null));
+    expect(screen.queryByText('Tab')).toBeNull();
+  });
+
+  it('turning the setting off takes a suggestion already on offer away', async () => {
+    render(<Chat id="a1" onSend={() => {}} renders={() => {}} />);
+    act(() => setComposerSuggestion('a1', 'Yes, ship it'));
+    await act(() => setComposerSuggestionsEnabled(false));
+    expect(composerSuggestion('a1')).toBeNull();
+    expect(screen.queryByText('Tab')).toBeNull();
+  });
 
   it('shows in the empty box; Tab takes it in and Enter sends it', () => {
     const onSend = vi.fn();

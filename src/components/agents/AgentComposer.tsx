@@ -36,6 +36,7 @@ import { sortAgents, type Agent, type ResultRef } from '../../lib/agents';
 import { getAgentsSnapshot } from '../../lib/agentsStore';
 import { setComposerDraft, useComposerDraft } from '../../lib/composerDraft';
 import { setComposerSuggestion, useComposerSuggestion } from '../../lib/composerSuggestion';
+import { useComposerSuggestionsEnabled } from '../../lib/composerSuggestionSetting';
 import type { DictationMeter, DictationPhase } from './useDictation';
 import { DictationLive } from './DictationLive';
 import { noteQueueHintUse, queueHintLearned } from '../../lib/queueHint';
@@ -210,8 +211,10 @@ export const AgentComposer = memo(function AgentComposer({
   // What you might say next (lib/composerSuggestion), in place of the
   // placeholder while the box is empty and nothing waits above it: Tab takes
   // it in, Enter then sends it. Mid-turn it would answer a question not yet asked.
+  const suggestionsOn = useComposerSuggestionsEnabled();
   const suggestion = useComposerSuggestion(agentId);
   const suggested =
+    suggestionsOn &&
     suggestion !== null &&
     !busy &&
     !dictating &&
@@ -235,6 +238,7 @@ export const AgentComposer = memo(function AgentComposer({
   // quiet caption under the box until you've used both a few times
   // (lib/queueHint); the field's description says it for as long as it holds.
   const queueHintId = useId();
+  const suggestionHintId = useId();
   const [learned, setLearned] = useState(queueHintLearned);
   // Holding a card open (not working), a message goes now: nothing to queue for.
   const queueing = busy && working && canSend && !dictating && !blank;
@@ -428,7 +432,9 @@ export const AgentComposer = memo(function AgentComposer({
           }
         }}
         aria-label={`Message ${agentName}`}
-        aria-describedby={queueing ? queueHintId : undefined}
+        aria-describedby={
+          queueing ? queueHintId : suggested !== null ? suggestionHintId : undefined
+        }
       />
       <div className="agent-composer__bar">
         {/* The + (attach) stays while listening, so the text never moves. */}
@@ -459,6 +465,15 @@ export const AgentComposer = memo(function AgentComposer({
             Esc again to stop {agentName}
           </span>
         ) : null}
+        {suggested !== null && (
+          <p className="agent-composer__queue-hint" id={suggestionHintId}>
+            <span>
+              <kbd className="agent-composer__key">Tab</kbd> to use this suggestion
+              <span className="agent-composer__queue-dot">·</span>
+              <kbd className="agent-composer__key">Esc</kbd> to dismiss
+            </span>
+          </p>
+        )}
         {queueing && (
           <p
             id={queueHintId}

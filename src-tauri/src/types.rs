@@ -995,6 +995,10 @@ pub struct AppState {
     /// Defaults to `narrow`, the original 720px column.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chat_width: Option<String>,
+    /// Whether Claude Code guesses the user's next message for the composer
+    /// (a Tab hint under the box). Off until the user turns it on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub composer_suggestions: Option<bool>,
     /// Workspaces (org/client accounts) with isolated Claude/GitHub config and credentials
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accounts: Vec<Account>,

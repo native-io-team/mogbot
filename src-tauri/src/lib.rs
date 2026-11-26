@@ -1036,6 +1036,8 @@ pub fn run() {
             commands::settings::set_app_theme,
             commands::settings::get_chat_width,
             commands::settings::set_chat_width,
+            commands::settings::get_composer_suggestions,
+            commands::settings::set_composer_suggestions,
             // Accounts (Workspaces)
             commands::accounts::list_accounts,
             commands::accounts::create_account,
