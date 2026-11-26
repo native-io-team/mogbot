@@ -19,7 +19,7 @@ import { Spinner } from '../primitives/Spinner';
 import { TextField } from '../primitives/TextField';
 import { CopyIcon, ExternalLinkIcon, SuccessIcon, WarningIcon } from '@/components/icons';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
 import type { DashboardProject } from '../../lib/project';
 import {
   agoText,
@@ -170,7 +170,9 @@ function ProblemPanel({ ctl, problem }: { ctl: RemoteCtl; problem: RemoteProblem
             variant="secondary"
             leftIcon={<CopyIcon size={14} />}
             onClick={() => {
-              copyRemoteLink().catch((e: unknown) => showToast(errMsg(e), 'error'));
+              copyRemoteLink().catch((e: unknown) =>
+                showToast(errMsg(e), 'error', undefined, { expected: isExpectedCommandError(e) })
+              );
             }}
           >
             {a.label}
@@ -451,7 +453,7 @@ export function LinkRow({ ctl, allowReset = false }: { ctl: RemoteCtl; allowRese
         'success'
       );
     } catch (err) {
-      showToast(errMsg(err), 'error');
+      showToast(errMsg(err), 'error', undefined, { expected: isExpectedCommandError(err) });
     }
   };
 

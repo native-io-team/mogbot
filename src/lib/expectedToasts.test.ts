@@ -52,3 +52,9 @@ describe('issue #78: Keep / Discard on a copy', () => {
     holds(['src/components/agents/AgentCopy.tsx']);
   });
 });
+
+describe('issue #71: Remote access actions', () => {
+  it('a cancelled admin prompt (lid closed) is an expected refusal', () => {
+    holds(['src/components/remote/RemoteAccessModal.tsx', 'src/components/remote/parts.tsx']);
+  });
+});
