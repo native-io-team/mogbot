@@ -719,6 +719,26 @@ mod tests {
     }
 
     #[test]
+    fn composer_suggestions_survive_a_restart_and_start_off() {
+        use crate::types::AppState;
+        // A saved file from before the setting existed: off.
+        let old: AppState = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.composer_suggestions, None);
+        assert!(!old.composer_suggestions.unwrap_or(false));
+        // Turned on, written, read back by the next launch: still on.
+        let mut on = AppState::default();
+        on.composer_suggestions = Some(true);
+        let text = serde_json::to_string(&on).unwrap();
+        let back: AppState = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.composer_suggestions, Some(true));
+        // Turned back off: stays off, rather than falling to a default.
+        let mut off = AppState::default();
+        off.composer_suggestions = Some(false);
+        let back: AppState = serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
+        assert_eq!(back.composer_suggestions, Some(false));
+    }
+
+    #[test]
     fn accepts_the_three_supported_icons() {
         for icon in ["brand", "dark", "light"] {
             assert!(validate_app_icon(icon).is_ok());
