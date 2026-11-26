@@ -229,10 +229,9 @@ pub fn inspect(paths: &[String]) -> Result<Vec<FileInfo>, CommandError> {
                     "{name} is a folder. Attach the files inside it instead."
                 )));
             }
+            // A video of any size comes back (the desk draws its own "Too
+            // big" tile from `size`); sending one over 200 MB is refused.
             let video = is_video_name(&name);
-            if video && meta.len() > MAX_VIDEO_BYTES {
-                return Err(CommandError::expected(VIDEO_TOO_BIG));
-            }
             if !video && meta.len() > MAX_FILE_BYTES {
                 return Err(too_big(&name, meta.len()));
             }
@@ -1040,8 +1039,16 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.to_string(), VIDEO_TOO_BIG);
         assert!(!home.path().join("attachments/m2").exists());
-        // The desk refuses it before anything uploads, in the same words.
-        assert_eq!(inspect(&[path]).unwrap_err().to_string(), VIDEO_TOO_BIG);
+        // Inspect lets it through as a video with its real size, so the desk
+        // can draw its own refusal before sending.
+        let info = inspect(&[path]).unwrap();
+        assert_eq!((info[0].kind, info[0].size), ("video", MAX_VIDEO_BYTES + 1));
+    }
+
+    #[test]
+    fn the_desk_copy_of_the_mac_full_sentence_matches() {
+        let ts = include_str!("../../../src/lib/agents.ts");
+        assert!(ts.contains(&format!("VIDEO_MAC_FULL = '{MAC_FULL}'")));
     }
 
     #[test]

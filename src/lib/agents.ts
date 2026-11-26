@@ -1047,6 +1047,8 @@ export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
 export const MAX_VIDEO_MS = 10 * 60_000;
 export const MAX_VIDEO_FRAMES = 16;
+/** `attachments::MAC_FULL`, the one refusal `agents_send` gives when the Mac has under 2 GB free for a video. */
+export const VIDEO_MAC_FULL = 'Not enough room on this Mac. Free up space, then try again.';
 
 export const isImageMime = (mime: string) => /^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(mime);
 
