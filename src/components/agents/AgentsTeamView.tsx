@@ -83,7 +83,7 @@ import {
 } from '../../lib/agents';
 import { refreshAgents, upsertMessage, useAgentsSelector } from '../../lib/agentsStore';
 import { getRoomMessages, roomKey, type Room } from '../../lib/agentRooms';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { AgentsStayOnNote } from './AgentsStayOn';
 import { AgentsQuota } from './AgentsQuota';
@@ -473,7 +473,9 @@ export function AgentsTeamView({
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
 
   const toastError = (error: unknown) =>
-    showToast(formatCommandError(asCommandError(error)), 'error');
+    showToast(formatCommandError(asCommandError(error)), 'error', undefined, {
+      expected: isExpectedCommandError(error),
+    });
 
   /** After answering, focus moves on to the next card's Allow, or the next row. */
   const focusNext = (from: HTMLElement | null) => {

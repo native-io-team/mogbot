@@ -33,7 +33,7 @@ import {
 import { loadMessages, refreshAgents, useAgentsSelector } from '../../lib/agentsStore';
 import { takeSettingsSectionRequest } from '../../lib/settings';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
 import { clockFormat } from '../../../packages/companion-protocol/src/clock';
 
 const when = (ts: number) =>
@@ -49,7 +49,9 @@ function useAdminSwitch() {
         await setAdmin(agent.id, on);
         await refreshAgents();
       } catch (e) {
-        showToast(formatCommandError(asCommandError(e)), 'error');
+        showToast(formatCommandError(asCommandError(e)), 'error', undefined, {
+          expected: isExpectedCommandError(e),
+        });
       } finally {
         setSaving(null);
       }
@@ -115,7 +117,11 @@ export function AgentAdminSettings() {
         setActivity(a);
         setDeleted(d);
       })
-      .catch((e: unknown) => showToast(formatCommandError(asCommandError(e)), 'error'));
+      .catch((e: unknown) =>
+        showToast(formatCommandError(asCommandError(e)), 'error', undefined, {
+          expected: isExpectedCommandError(e),
+        })
+      );
     return () => {
       live = false;
     };
@@ -134,7 +140,9 @@ export function AgentAdminSettings() {
       // The team changes, so the lists above are read again.
       await refreshAgents();
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      showToast(formatCommandError(asCommandError(e)), 'error', undefined, {
+        expected: isExpectedCommandError(e),
+      });
     }
   };
 
@@ -254,7 +262,9 @@ export function DecideCards({ message }: { message: AgentMessage }) {
                   await answerApproval(item.agentId, requestId, allow, always, note, choice);
                   void loadMessages(item.agentId);
                 } catch (e) {
-                  showToast(formatCommandError(asCommandError(e)), 'error');
+                  showToast(formatCommandError(asCommandError(e)), 'error', undefined, {
+                    expected: isExpectedCommandError(e),
+                  });
                 }
               }}
             />
