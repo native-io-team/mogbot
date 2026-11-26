@@ -34,3 +34,9 @@ describe('issue #99: approval cards answered after their request ended', () => {
     ]);
   });
 });
+
+describe('issue #98: the Session panel’s project lookup', () => {
+  it('a project that is no longer in your projects is an expected refusal', () => {
+    holds(['src/components/workspace/SessionAgentChat.tsx']);
+  });
+});
