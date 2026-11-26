@@ -31,7 +31,15 @@ import {
   TerminalIcon,
 } from '@/components/icons';
 import { TextButton } from '../primitives/TextButton';
-import type { Agent, LiveCall, TurnWork, WorkStep } from '../../lib/agents';
+import {
+  attachmentUrl,
+  type Agent,
+  type LiveCall,
+  type TurnWork,
+  type WorkStep,
+} from '../../lib/agents';
+import { foldFrameReads, videoWords } from '../../lib/videoAttachment';
+import { useVideoSentBefore } from './videoSent';
 import {
   earlierSteps,
   liveSteps,
@@ -135,6 +143,50 @@ function StepRow({
   );
 }
 
+/**
+ * A video's frames the agent read in a row, as one line (#101, state 9):
+ * "Looked at 12 frames of a 0:42 video", and the frames as a strip when the
+ * video they came from is in this chat.
+ */
+function FramesRow({
+  frames,
+  agent,
+  startedAt,
+}: {
+  frames: WorkStep[];
+  agent: Agent;
+  startedAt: number;
+}) {
+  const video = useVideoSentBefore()(frames[0].at);
+  const seconds = video?.durationMs !== undefined ? video.durationMs / 1000 : undefined;
+  const label =
+    seconds !== undefined
+      ? videoWords.looked(frames.length, seconds)
+      : videoWords.lookedFrames(frames.length);
+  const strip = (video?.frames ?? []).slice(0, frames.length);
+  return (
+    <li className="agent-work__step" data-kind="read" data-frames="">
+      <StepIcon kind="read" />
+      <span className="agent-work__label" title={label}>
+        {label}
+      </span>
+      <StepTime step={frames[0]} startedAt={startedAt} />
+      {strip.length > 0 && (
+        <div className="agent-work__frames" aria-hidden>
+          {strip.map((path) => (
+            <img
+              key={path}
+              src={attachmentUrl(agent.home, { name: '', path, mime: 'image/jpeg', size: 0 })}
+              alt=""
+              decoding="async"
+            />
+          ))}
+        </div>
+      )}
+    </li>
+  );
+}
+
 function StepTime({ step, startedAt }: { step: WorkStep; startedAt: number }) {
   return (
     <time className="agent-work__time" dateTime={new Date(step.at).toISOString()}>
@@ -223,15 +275,24 @@ function StepList({ work, agent, live, kept, foot }: StepListProps) {
             {earlier === 1 ? '1 earlier step' : `${earlier} earlier steps`}
           </li>
         )}
-        {steps.map((step, i) => (
-          <StepRow
-            key={`${step.at}-${i}`}
-            step={step}
-            startedAt={work.startedAt}
-            agent={agent}
-            exact={kept && !live ? { ...kept, index: stepIndex(work, i) } : undefined}
-          />
-        ))}
+        {foldFrameReads(steps).map((run) =>
+          'frames' in run ? (
+            <FramesRow
+              key={`${run.frames[0].at}-${run.index}`}
+              frames={run.frames}
+              agent={agent}
+              startedAt={work.startedAt}
+            />
+          ) : (
+            <StepRow
+              key={`${run.step.at}-${run.index}`}
+              step={run.step}
+              startedAt={work.startedAt}
+              agent={agent}
+              exact={kept && !live ? { ...kept, index: stepIndex(work, run.index) } : undefined}
+            />
+          )
+        )}
         {live?.current && <CurrentRow current={live.current} />}
       </ol>
       {!live && (files.length > 0 || foot) && (

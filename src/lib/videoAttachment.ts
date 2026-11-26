@@ -54,6 +54,7 @@ export const videoWords = {
   /** The Mac's own words when it has under 2 GB free (agents_send refuses with them). */
   macFull: expectedMessage(VIDEO_MAC_FULL),
   oneVideo: expectedMessage('You can send one video at a time.'),
+  lookedFrames: (frames: number) => `Looked at ${frames} frames of a video`,
   looked: (frames: number, seconds: number) =>
     `Looked at ${frames} frames of a ${formatDuration(seconds)} video`,
   tryAgain: 'Try again',
@@ -211,4 +212,31 @@ function draw(
     return Promise.resolve(null);
   }
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.82));
+}
+
+/** A step's own words for reading one of a video's frames ("Read frame-01.jpg"). */
+const FRAME_READ = /^Read frame-\d{2}\.(?:jpe?g|png)$/;
+
+/** A run of the timeline: one step as it was, or the frames of a video read in a row. */
+export type FoldedStep<S> = { step: S; index: number } | { frames: S[]; index: number };
+
+/**
+ * What it did, with a video's frames read in a row folded into one line
+ * ("Looked at 12 frames of a 0:42 video", #101): each frame on its own was
+ * twelve lines saying the same thing. A single frame read stays a step.
+ */
+export function foldFrameReads<S extends { kind: string; label: string }>(
+  steps: readonly S[]
+): FoldedStep<S>[] {
+  const out: FoldedStep<S>[] = [];
+  for (let i = 0; i < steps.length; i++) {
+    let end = i;
+    while (end < steps.length && steps[end].kind === 'read' && FRAME_READ.test(steps[end].label))
+      end++;
+    if (end - i >= 2) {
+      out.push({ frames: steps.slice(i, end), index: i });
+      i = end - 1;
+    } else out.push({ step: steps[i], index: i });
+  }
+  return out;
 }

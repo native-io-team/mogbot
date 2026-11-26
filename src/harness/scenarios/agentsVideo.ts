@@ -60,6 +60,25 @@ const SENT_FRAMES = FRAMES.map((path) => ({
   size: 4096,
   role: 'frame',
 }));
+/** Finance's turn: it read the clip's twelve frames, then wrote the cut. */
+const START = Date.now() - 2.5 * 60_000;
+const LOOKED = {
+  startedAt: START,
+  endedAt: START + 70_000,
+  stepCount: 14,
+  fileCount: 1,
+  files: ['cut.sh'],
+  steps: [
+    ...FRAMES.map((path, i) => ({
+      at: START + 2_000 + i * 400,
+      kind: 'read',
+      label: `Read ${path.split('/').pop()}`,
+    })),
+    { at: START + 40_000, kind: 'edit', label: 'Edited cut.sh' },
+    { at: START + 60_000, kind: 'command', label: 'Ran bash cut.sh' },
+  ],
+};
+
 const sentChat = (args: Record<string, unknown>) =>
   args.agentId === 'finance'
     ? [
@@ -71,7 +90,7 @@ const sentChat = (args: Record<string, unknown>) =>
           'agent',
           'Looked at the clip: the sun crosses the sky over 42 seconds. I’ll keep the first 30, ending before it reaches the right edge.',
           2,
-          { agentId: 'finance' }
+          { agentId: 'finance', work: LOOKED }
         ),
       ]
     : messagesFor(args);
@@ -157,6 +176,19 @@ export const agentsVideoScenarios: Scenario[] = [
       { click: '.agent-video-message__poster' },
       { wait: 1200 },
     ],
+    commands: {
+      agents_overview: overview(),
+      agents_messages: sentChat,
+    },
+  },
+  {
+    id: 'agents-video-looked',
+    title: 'Agents — What it did, after looking at a video',
+    looksRightWhen:
+      'Finance’s reply with its timeline open: “Looked at 12 frames of a 0:42 video” as one step (the read icon, its time), with the clip’s twelve frames under it as a strip of equal cells, 28 px tall and 3 px apart, the sun moving left to right; then “Edited cut.sh” and “Ran bash cut.sh”. No “Read frame-01.jpg” lines.',
+    requires: '.agent-work__frames img',
+    openSelector: AGENTS_TAB,
+    steps: [{ click: '[data-agent-id="finance"]' }, { click: '.agent-work__head button' }],
     commands: {
       agents_overview: overview(),
       agents_messages: sentChat,

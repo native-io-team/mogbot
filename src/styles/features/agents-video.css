@@ -16,6 +16,9 @@
   /* A sent video's width in the chat: about the mock's, never past the bubble. */
   --agents-video-width: calc(var(--agents-video-tile) * 7);
   --agents-video-play: calc(var(--agents-video-tile) * 0.7);
+  /* The frame strip: 28 px cells, 3 px apart (the spec). */
+  --agents-video-strip: calc(var(--space-24) + var(--space-04));
+  --agents-video-strip-gap: calc(var(--stroke-1) * 3);
 }
 
 .agent-video-chip {
@@ -233,5 +236,23 @@
   aspect-ratio: auto;
   padding: var(--spacing-sm) var(--spacing-md);
   color: var(--text-secondary);
+  background: var(--surface-recessed);
+}
+
+/* What it did: a video's frames as a strip under "Looked at 12 frames" (state 9). */
+.agent-work__frames {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--agents-video-strip-gap);
+  margin-top: var(--spacing-xs);
+}
+
+.agent-work__frames img {
+  width: 100%;
+  height: var(--agents-video-strip);
+  object-fit: cover;
+  border-radius: var(--radius-sm);
   background: var(--surface-recessed);
 }
