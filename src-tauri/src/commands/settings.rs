@@ -300,7 +300,7 @@ pub fn get_composer_suggestions() -> Result<bool, CommandError> {
 pub fn set_composer_suggestions(enabled: bool) -> Result<(), CommandError> {
     let mut state = read_app_state();
     state.composer_suggestions = Some(enabled);
-    write_app_state(&state).map_err(CommandError::from)?;
+    write_app_state(&state)?;
     Ok(())
 }
 
