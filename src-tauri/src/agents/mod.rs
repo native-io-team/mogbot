@@ -356,11 +356,18 @@ pub fn ensure_main() -> Result<store::Agent, CommandError> {
             admin::mark_noted(&agent.id);
             Ok(agent)
         }
-        // Two callers raced; the other one made it.
-        Err(_) => store::list()?
-            .into_iter()
-            .find(|a| a.is_main)
-            .ok_or_else(|| err_other("Couldn't create the Chief of Staff.")),
+        // Two callers raced; the other one made it. When none did, the real
+        // reason `store::create` failed is the error, not a generic line
+        // that hides it (issue #62).
+        Err(e) => match store::list()?.into_iter().find(|a| a.is_main) {
+            Some(main) => Ok(main),
+            None => {
+                tracing::warn!("[Agents] Couldn't create the Chief of Staff: {e}");
+                Err(err_other(format!(
+                    "Couldn't create the Chief of Staff: {e}"
+                )))
+            }
+        },
     }
 }
 
