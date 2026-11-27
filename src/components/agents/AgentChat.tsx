@@ -1341,7 +1341,7 @@ export const AgentChat = memo(function AgentChat({
     messagesRef,
     atBottomRef
   );
-  useRowAnchoring(scrollRef, messagesRef, atBottomRef);
+  const settleRows = useRowAnchoring(scrollRef, messagesRef, atBottomRef);
   useNextLine(messagesRef);
   useMessageGaps(messagesRef);
 
@@ -1436,8 +1436,10 @@ export const AgentChat = memo(function AgentChat({
     if (!anchor || !el || messages?.[0]?.id === anchor.firstId) return;
     anchorRef.current = null;
     if (anchor.el.isConnected) el.scrollTop += anchor.el.offsetTop - anchor.offset;
+    // Kept here: the row hook (WebKit) mustn't keep it again.
+    settleRows();
     el.style.overflowAnchor = '';
-  }, [messages]);
+  }, [messages, settleRows]);
 
   // Lines already loaded but not yet mounted come in above the same way,
   // before anything is asked of the backend.
@@ -1457,8 +1459,9 @@ export const AgentChat = memo(function AgentChat({
     if (!anchor || !el) return;
     revealRef.current = null;
     if (anchor.el.isConnected) el.scrollTop += anchor.el.offsetTop - anchor.offset;
+    settleRows();
     el.style.overflowAnchor = '';
-  }, [startIndex]);
+  }, [startIndex, settleRows]);
 
   // Back at the newest line after reading far up: once the reader has stayed
   // there a moment, the lines mounted on the way up are let go again, as a

@@ -14,7 +14,7 @@
  * @module components/agents/useRowAnchoring
  */
 
-import { useEffect, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 
 export const browserAnchorsScroll = (): boolean =>
   typeof CSS !== 'undefined' &&
@@ -24,6 +24,10 @@ export const browserAnchorsScroll = (): boolean =>
 /**
  * Watch the rows of `contentRef` (its children, as they come and go) and, when
  * any changes height, keep the first row wholly on screen where it was.
+ *
+ * Returns `settle`: call it right after moving the scroll yourself to keep a
+ * place (older lines put in above), so that move isn't taken for the
+ * reader's and kept a second time.
  */
 export function useRowAnchoring(
   scrollRef: RefObject<HTMLElement | null>,
@@ -36,7 +40,8 @@ export function useRowAnchoring(
    */
   followingRef?: RefObject<boolean>,
   enabled = !browserAnchorsScroll()
-): void {
+): () => void {
+  const settleRef = useRef<() => void>(() => {});
   useEffect(() => {
     const scroller = scrollRef.current;
     const content = contentRef.current;
@@ -50,16 +55,40 @@ export function useRowAnchoring(
     // report, so a log or a position taken on the scroll event already had
     // the jump in it. Without this a chat jumped about 1,200 px per 6,000 px
     // scrolled up (measured in a WKWebView, the 5,000-line harness chat).
+    //
+    // Never a line still standing in at its estimate: a scroll of more than a
+    // line or two uncovers lines that WebKit draws a frame later, and the
+    // first of them is then the top line on screen. Held by it, the lines it
+    // turns out shorter or taller than moved what you were reading, unseen:
+    // 132-152 px per 300 px flick, measured as above. The first drawn line
+    // under them holds instead. WebKit's checkVisibility calls a skipped
+    // line visible, so the browser's own word on each line is kept as it
+    // comes (`contentvisibilityautostatechange`); a line it hasn't spoken of
+    // counts as drawn, as before.
+    const skipped = new WeakMap<Element, boolean>();
+    const onSkip = (event: Event) => {
+      const row = event.target;
+      if (row instanceof Element && row.parentElement === content) {
+        skipped.set(row, (event as Event & { skipped: boolean }).skipped);
+      }
+    };
+    content.addEventListener('contentvisibilityautostatechange', onSkip, true);
     let anchor: { el: Element; top: number; scrollTop: number } | null = null;
     const take = () => {
       const edge = scroller.getBoundingClientRect().top;
       anchor = null;
+      let first: Element | null = null;
       for (const row of content.children) {
         const top = row.getBoundingClientRect().top;
-        if (top >= edge) {
+        if (top < edge) continue;
+        first ??= row;
+        if (skipped.get(row) !== true) {
           anchor = { el: row, top, scrollTop: scroller.scrollTop };
           return;
         }
+      }
+      if (first) {
+        anchor = { el: first, top: first.getBoundingClientRect().top, scrollTop: scroller.scrollTop };
       }
     };
     /** Put the anchor back where the reader's scroll alone would have it. */
@@ -93,11 +122,15 @@ export function useRowAnchoring(
     };
     scroller.addEventListener('scroll', scrolled, { passive: true });
     take();
+    settleRef.current = take;
     return () => {
+      settleRef.current = () => {};
       cancelAnimationFrame(frame);
+      content.removeEventListener('contentvisibilityautostatechange', onSkip, true);
       scroller.removeEventListener('scroll', scrolled);
       rows.disconnect();
       resizes.disconnect();
     };
   }, [scrollRef, contentRef, followingRef, enabled]);
+  return useCallback(() => settleRef.current(), []);
 }

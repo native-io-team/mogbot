@@ -53,11 +53,18 @@ function chat(heights: number[], following = false) {
     content.append(el);
     return el;
   });
-  renderHook(() =>
+  const { result } = renderHook(() =>
     useRowAnchoring({ current: scroller }, { current: content }, { current: following }, true)
   );
   return {
     scroller,
+    settle: () => result.current(),
+    /** What the browser says of a line: skipped at its estimate, or drawn. */
+    skip(i: number, skipped = true) {
+      rows[i].dispatchEvent(
+        Object.assign(new Event('contentvisibilityautostatechange', { bubbles: true }), { skipped })
+      );
+    },
     onScreenTop: (i: number) => rows[i].getBoundingClientRect().top,
     /** The reader scrolls by `by`; lines are drawn (`draw`) before anything else sees it. */
     scroll(by: number, draw?: () => void) {
@@ -111,5 +118,35 @@ describe('keeping your place while lines above are drawn', () => {
     c.scroll(600);
     c.resize(1, 300);
     expect(c.scroller.scrollTop).toBe(600);
+  });
+
+  it('a flick that uncovers lines still at their estimate holds a drawn line, not one of them', () => {
+    // Ten lines at their 120 estimate; lines 0-4 are skipped, out of view.
+    const c = chat(Array<number>(10).fill(120));
+    c.scroll(600);
+    [0, 1, 2, 3, 4].forEach((i) => c.skip(i));
+    // A 300 px flick up: line 3 is now the top line on screen, still skipped.
+    c.scroll(-300);
+    const before = c.onScreenTop(5);
+    // A frame later WebKit draws lines 3 and 4, each 34 high, and says so.
+    c.skip(3, false);
+    c.skip(4, false);
+    c.resize(3, 34, false);
+    c.resize(4, 34);
+    expect(c.onScreenTop(5)).toBe(before);
+  });
+
+  it('a place the chat kept itself (older lines in above) is not kept a second time', () => {
+    const c = chat(Array<number>(10).fill(120));
+    c.scroll(600);
+    const before = c.onScreenTop(5);
+    // A page of older lines lands above (600 px), and the chat moves the
+    // scroll by as much to keep the place, then says so.
+    c.resize(0, 720, false);
+    c.scroller.scrollTop += 600;
+    c.settle();
+    c.scroller.dispatchEvent(new Event('scroll'));
+    expect(c.scroller.scrollTop).toBe(1200);
+    expect(c.onScreenTop(5)).toBe(before);
   });
 });
