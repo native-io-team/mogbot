@@ -15,6 +15,15 @@
 //!
 //! A server that isn't running (no port, or the port refuses) is not a hang
 //! and says nothing.
+//!
+//! Silence isn't always the server's. When macOS holds the whole app up (a
+//! hidden window put to App Nap, or a Mac with too little CPU to go round),
+//! this thread is held up with it and its checks run late, and the time it
+//! was late used to count as the server's silence (issue #21: 20 to 43 s,
+//! every thread idle in the sample). Each check now measures how late it
+//! ran. When at least half of a silence was the app itself held up, the
+//! error says so, from a line of its own, so it is reported apart from a
+//! server that hung.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -68,6 +77,10 @@ pub fn probe(port: u16, timeout: Duration) -> Probe {
 pub enum Verdict {
     /// Silent for `for_` now: report it.
     Stalled { for_: Duration },
+    /// Silent for `for_`, but this thread's own checks ran `held` late in
+    /// it (at least half): the app as a whole was held up, not only the
+    /// server.
+    HeldUp { for_: Duration, held: Duration },
     /// Answering again after a stall that was reported.
     Recovered { after: Duration },
 }
@@ -77,23 +90,46 @@ pub enum Verdict {
 pub struct Tracker {
     silent_since: Option<Instant>,
     reported: bool,
+    /// How late this thread's checks ran while the server was silent.
+    held: Duration,
 }
 
 impl Tracker {
     /// Take one probe's result at `now`; a verdict when one is due. A stall
     /// is reported once, however long it lasts.
     pub fn observe(&mut self, probe: Probe, now: Instant, stall: Duration) -> Option<Verdict> {
+        self.observe_late(probe, now, stall, Duration::ZERO)
+    }
+
+    /// [`Tracker::observe`] for a check that ran `late` after it was due.
+    pub fn observe_late(
+        &mut self,
+        probe: Probe,
+        now: Instant,
+        stall: Duration,
+        late: Duration,
+    ) -> Option<Verdict> {
         match probe {
             Probe::Silent => {
+                // How late the check that first finds it silent ran is from
+                // before the silence it starts counting.
+                if self.silent_since.is_some() {
+                    self.held += late;
+                }
                 let since = *self.silent_since.get_or_insert(now);
                 let for_ = now.saturating_duration_since(since);
                 if !self.reported && for_ >= stall {
                     self.reported = true;
+                    let held = self.held.min(for_);
+                    if held * 2 >= for_ {
+                        return Some(Verdict::HeldUp { for_, held });
+                    }
                     return Some(Verdict::Stalled { for_ });
                 }
                 None
             }
             Probe::Answered | Probe::NotRunning => {
+                self.held = Duration::ZERO;
                 let since = self.silent_since.take();
                 let was_reported = std::mem::take(&mut self.reported);
                 match (since, was_reported, probe) {
@@ -140,21 +176,39 @@ fn run() {
         },
     ];
     let mut last_sample: Option<Instant> = None;
+    let mut sample_now = || {
+        if last_sample.is_none_or(|t| t.elapsed() >= SAMPLE_EVERY) {
+            last_sample = Some(Instant::now());
+            sample_threads()
+        } else {
+            None
+        }
+    };
     loop {
+        // Measured from the sleep alone: a silent probe's own wait isn't late.
+        let due = Instant::now() + PERIOD;
         std::thread::sleep(PERIOD);
+        let late = Instant::now().saturating_duration_since(due);
         for w in watched.iter_mut() {
             let result = match (w.port)() {
                 Some(port) => probe(port, PROBE_TIMEOUT),
                 None => Probe::NotRunning,
             };
-            match w.tracker.observe(result, Instant::now(), STALL) {
+            match w.tracker.observe_late(result, Instant::now(), STALL, late) {
+                // Its own line, so it is reported apart from a server that hung.
+                Some(Verdict::HeldUp { for_, held }) => {
+                    let sample = sample_now();
+                    tracing::error!(
+                        "[Watchdog] the {} hasn't answered on this Mac for {}s, but this whole app was held up for {}s of it (macOS slowing or pausing it: App Nap while its window is hidden, or too little CPU to go round{}), not only that server. {}",
+                        w.name,
+                        for_.as_secs(),
+                        held.as_secs(),
+                        load_note(),
+                        summary(sample.as_deref())
+                    );
+                }
                 Some(Verdict::Stalled { for_ }) => {
-                    let sample = if last_sample.is_none_or(|t| t.elapsed() >= SAMPLE_EVERY) {
-                        last_sample = Some(Instant::now());
-                        sample_threads()
-                    } else {
-                        None
-                    };
+                    let sample = sample_now();
                     tracing::error!(
                         "[Watchdog] the {} hasn't answered on this Mac for {}s. {}",
                         w.name,
@@ -170,6 +224,15 @@ fn run() {
                 None => {}
             }
         }
+    }
+}
+
+/// ", load 12.3 on 10 cores", when it can be read.
+fn load_note() -> String {
+    let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
+    match crate::timing::load_1m() {
+        Some(load) if cores > 0 => format!(", load {load:.1} on {cores} cores"),
+        _ => String::new(),
     }
 }
 
@@ -302,5 +365,62 @@ mod tests {
         assert_eq!(t.observe(Probe::Silent, at(70), stall), None);
         assert!(t.observe(Probe::Silent, at(95), stall).is_some());
         assert_eq!(t.observe(Probe::NotRunning, at(100), stall), None);
+    }
+
+    /// Issue #21: one silent check, then the next ran 24 s late because the
+    /// app itself was held up. 34 s of "silence", 24 of it the watchdog's
+    /// own: said as the app held up, not as the server hung.
+    #[test]
+    fn a_silence_that_was_mostly_the_app_held_up_says_so() {
+        let stall = Duration::from_secs(20);
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut t = Tracker::default();
+        // The first silent check ran late too: that was before the silence.
+        assert_eq!(
+            t.observe_late(Probe::Silent, at(0), stall, Duration::from_secs(9)),
+            None
+        );
+        assert_eq!(
+            t.observe_late(Probe::Silent, at(34), stall, Duration::from_secs(24)),
+            Some(Verdict::HeldUp {
+                for_: Duration::from_secs(34),
+                held: Duration::from_secs(24)
+            })
+        );
+        // Answering again ends it, and the next silence starts from nothing.
+        assert_eq!(
+            t.observe(Probe::Answered, at(44), stall),
+            Some(Verdict::Recovered {
+                after: Duration::from_secs(44)
+            })
+        );
+        assert_eq!(t.observe(Probe::Silent, at(50), stall), None);
+        assert_eq!(t.observe(Probe::Silent, at(60), stall), None);
+        assert_eq!(
+            t.observe(Probe::Silent, at(70), stall),
+            Some(Verdict::Stalled {
+                for_: Duration::from_secs(20)
+            })
+        );
+    }
+
+    /// Checks a little late (a busy Mac) through a real silence are still
+    /// the server's: under half of it.
+    #[test]
+    fn a_silence_with_checks_a_little_late_is_still_the_servers() {
+        let stall = Duration::from_secs(20);
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut t = Tracker::default();
+        let late = Duration::from_secs(2);
+        assert_eq!(t.observe_late(Probe::Silent, at(0), stall, late), None);
+        assert_eq!(t.observe_late(Probe::Silent, at(12), stall, late), None);
+        assert_eq!(
+            t.observe_late(Probe::Silent, at(24), stall, late),
+            Some(Verdict::Stalled {
+                for_: Duration::from_secs(24)
+            })
+        );
     }
 }

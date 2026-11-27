@@ -222,14 +222,14 @@ fn swap_mb() -> Option<(u64, u64)> {
 }
 
 #[cfg(unix)]
-fn load_1m() -> Option<f64> {
+pub(crate) fn load_1m() -> Option<f64> {
     let mut load = [0f64; 1];
     // SAFETY: writes at most one sample into a one-element buffer.
     (unsafe { libc::getloadavg(load.as_mut_ptr(), 1) } == 1).then_some(load[0])
 }
 
 #[cfg(not(unix))]
-fn load_1m() -> Option<f64> {
+pub(crate) fn load_1m() -> Option<f64> {
     None
 }
 
