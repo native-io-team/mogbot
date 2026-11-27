@@ -7702,11 +7702,12 @@ A user message in the Chief's chat whose `answers` names a card with an owner (`
 the phone now sends `answers` on a block tap too) is recorded in the Chief's chat, then delivered to
 the owner through `send_in` as the user's own words (typed unless the button sent words it didn't
 show), with a quiet note "Sent to <owner>: “…”" (peer: the owner) in the Chief's chat. The Chief takes
-no turn for it. The item is marked answered and the next one shows. The answer shows once: desk
-and phone leave out the user's bubble when its "Sent to" line follows with the same words
-(`companion-protocol/src/sentOn.ts`, `sentOnAnswers`); the card's tick stays. No row of an open or
-parked card is filled in: the pick is only its "Chief's pick" tag. Pictures in a row share one
-frame shape (`--agent-block-picture-ratio`), each fitted inside, never cropped. **Not now** is
+no turn for it. The item is marked answered and the next one shows. A tap shows once: desk and
+phone leave out the user's bubble when it is one of the card's options and its "Sent to" line
+follows with the same words (`companion-protocol/src/sentOn.ts`, `sentOnAnswers`); typed words keep
+their bubble, and the card's tick stays. No row of an open or parked card is filled in: the pick
+is only its "Chief's pick" tag. Pictures in a row are all one height, one frame shape
+(`--agent-block-picture-ratio`), each cropped to fill it from the top. **Not now** is
 `agents_decision_later` (phone `agents.decisionLater`): the item is parked, still open on its card,
 nothing is sent and nothing is picked, whatever it is about; the next one shows. A parked card can
 still be answered later; an answered one never goes back. Cards copied from other agents

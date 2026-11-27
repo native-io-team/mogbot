@@ -78,7 +78,7 @@ const WHICH_FIRST = card(
   [
     picture('Pricing on mobile.jpg', 40_266, 'A · Pricing at Wide (#89)'),
     picture('Footer links.jpg', 36_471, 'B · Footer links (#94)'),
-    picture('Hero crop.jpg', 27_238, 'C · Hero crop (#101)'),
+    picture('Hero at phone width.jpg', 36_047, 'C · Hero crop (#101)'),
     choices(ACME, 'd2', 'Which fix first?', [
       {
         label: 'A · Pricing at Wide',
@@ -91,7 +91,7 @@ const WHICH_FIRST = card(
       { label: 'C · Hero crop', reply: 'Start with the hero crop.', description: 'Example: the photo keeps its faces at phone width.' },
     ]),
   ],
-  [shot('Pricing on mobile.jpg', 40_266), shot('Footer links.jpg', 36_471), shot('Hero crop.jpg', 27_238)]
+  [shot('Pricing on mobile.jpg', 40_266), shot('Footer links.jpg', 36_471), shot('Hero at phone width.jpg', 36_047)]
 );
 
 const FOLLOW_UP = card(
@@ -155,7 +155,7 @@ export const agentsChiefFlowScenarios: Scenario[] = [
   scenario(
     'agents-chief-flow',
     'Agents — the Chief’s decisions, one at a time',
-    'The Chief’s chat: a quiet “1 of 3”, the Chief’s words, then a card headed “CHIEF · FOR NATIVE APP”, its question, Vercel first with “Chief’s pick”, its example and “Why: Native App already runs there.”, shown answered (Vercel ticked), no “Vercel” bubble; a quiet line “Sent to Native App: “Vercel””. Then “2 of 3”, the words, three pictures with their captions, and an open card “CHIEF · FOR ACME SITE” with A first marked “Chief’s pick” and its why, B and C under it, Other, the line “Not now keeps this open. Nothing is sent, published or spent until you pick.” and a quiet Not now. Then “3 of 3” for Lead Gen, its card ticked with the user’s own words and “Sent to Lead Gen: …”. An answer shows once, as its Sent line: no user bubble repeating it. The three pictures sit in equal frames, their captions on one line. No accent fills; both themes legible.',
+    'The Chief’s chat: a quiet “1 of 3”, the Chief’s words, then a card headed “CHIEF · FOR NATIVE APP”, its question, Vercel first with “Chief’s pick”, its example and “Why: Native App already runs there.”, shown answered (Vercel ticked), no “Vercel” bubble; a quiet line “Sent to Native App: “Vercel””. Then “2 of 3”, the words, three pictures with their captions, and an open card “CHIEF · FOR ACME SITE” with A first marked “Chief’s pick” and its why, B and C under it, Other, the line “Not now keeps this open. Nothing is sent, published or spent until you pick.” and a quiet Not now. Then “3 of 3” for Lead Gen, its card ticked with the user’s own words, their bubble, and “Sent to Lead Gen: …”. The typed answer keeps the user’s bubble above its Sent line; a tapped one (Vercel) shows only the Sent line. The three pictures are the same height, each a real page, their captions on one line. No accent fills; both themes legible.',
     'flow',
     // Tall, so every item is in one picture, as in the mock.
     { viewport: { width: 1280, height: 2300 } }

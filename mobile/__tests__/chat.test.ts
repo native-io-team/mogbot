@@ -324,18 +324,34 @@ describe('timeline', () => {
     expect(dayLabel(now - day, now)).toBe('Yesterday');
   });
 
-  it('shows an answer the Chief sent on once, as its Sent line, not as a bubble too', () => {
+  it('shows a tap the Chief sent on once, as its Sent line; typed words keep their bubble', () => {
     const owner = { id: 'native', name: 'Native App' };
+    const blocks = {
+      v: 1,
+      items: [
+        {
+          kind: 'choices',
+          summary: 's',
+          question: 'Where should the staging site live?',
+          options: [
+            { label: 'Vercel', reply: 'Vercel' },
+            { label: 'Netlify', reply: 'Netlify' },
+          ],
+        },
+      ],
+    } as AgentMessage['blocks'];
     const list = [
-      msg('card1', now - 30_000, { text: 'Where should the staging site live?' }),
+      msg('card1', now - 30_000, { text: 'Where should the staging site live?', blocks }),
       msg('u1', now - 20_000, { kind: 'user', text: 'Vercel', answers: 'card1' }),
       msg('n1', now - 19_000, { kind: 'note', text: 'Sent to Native App: “Vercel”', peer: owner }),
+      // Typed: the user's own words keep their bubble.
+      msg('u2', now - 15_000, { kind: 'user', text: 'Lead with Globex', answers: 'card1' }),
+      msg('n2', now - 14_000, { kind: 'note', text: 'Sent to Native App: “Lead with Globex”', peer: owner }),
       // Not sent on: its bubble stays.
-      msg('u2', now - 10_000, { kind: 'user', text: 'Netlify', answers: 'card1' }),
+      msg('u3', now - 10_000, { kind: 'user', text: 'Netlify', answers: 'card1' }),
     ];
     const keys = chatItems(agent(), list, [], undefined, now).map((i) => i.key);
-    expect(keys).toContain('n1');
-    expect(keys).toContain('u2');
+    expect(keys).toEqual(expect.arrayContaining(['n1', 'u2', 'n2', 'u3']));
     expect(keys).not.toContain('u1');
   });
 
