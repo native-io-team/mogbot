@@ -2409,6 +2409,16 @@ export interface FileDiff {
 /** Must match `MAX_FILES` / `MAX_FILE_BYTES` in agents/attachments.rs. */
 export const MAX_ATTACHMENTS = 10;
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+/** Videos (#101), as the Mac has them (`agents/attachments.rs`). */
+export const VIDEO_EXTS = ['mp4', 'mov', 'm4v', 'webm'] as const;
+export const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+export const MAX_VIDEO_MS = 10 * 60_000;
+/** Frames a device sends with a video, at most (the Mac's `MAX_FRAMES`). */
+export const MAX_VIDEO_FRAMES = 16;
+export const VIDEO_TOO_BIG = 'Too big. Videos can be up to 200 MB and 10 minutes.';
+export const VIDEO_ONE = 'You can send one video at a time.';
+export const VIDEO_MAC_FULL = 'Not enough room on this Mac. Free up space, then try again.';
+export const VIDEO_CANT_READ = "Can't read this video. Export it again as an mp4.";
 
 // ============================================================================
 // Projects and sessions: structured forms of Remote Access's project tools

@@ -101,20 +101,63 @@ export function createDownloadResumable(
   };
 }
 
+/**
+ * An upload: a picture drawn here (a data: address) goes up as its bytes,
+ * anything else as nothing. `globalThis.__qaUpload = { size, ms, stopAt }`
+ * plays it out for the shots: progress over `ms` up to `size` bytes, held
+ * there when `stopAt` (0 to 1) is "hold", or broken off at that fraction.
+ * Cancel ends it with no answer, as the native task does.
+ */
 export function createUploadTask(
   url: string,
-  _file: string,
-  opts?: { httpMethod?: string; headers?: Record<string, string> }
+  file: string,
+  opts?: { httpMethod?: string; headers?: Record<string, string> },
+  callback?: (p: { totalBytesSent: number; totalBytesExpectedToSend: number }) => void
 ) {
+  let cancelled = false;
+  let stopCancel = () => {};
   return {
     uploadAsync: async () => {
-      const res = await fetch(url, {
-        method: opts?.httpMethod ?? 'PUT',
-        headers: opts?.headers,
-        body: '',
-      });
+      const qa = (
+        globalThis as unknown as {
+          __qaUpload?: { size: number; ms: number; stopAt?: number | 'hold' };
+        }
+      ).__qaUpload;
+      const name = decodeURIComponent(opts?.headers?.['X-Name'] ?? '');
+      const played = qa && /\.(mov|mp4|m4v|webm)$/i.test(name);
+      if (played) {
+        const steps = 20;
+        for (let i = 1; i <= steps; i++) {
+          const at = i / steps;
+          if (typeof qa.stopAt === 'number' && at > qa.stopAt)
+            throw new Error('Network request failed');
+          await new Promise<void>((r) => {
+            const t = setTimeout(r, qa.ms / steps);
+            stopCancel = () => {
+              clearTimeout(t);
+              r();
+            };
+          });
+          if (cancelled) return null;
+          callback?.({
+            totalBytesSent: Math.round(qa.size * at),
+            totalBytesExpectedToSend: qa.size,
+          });
+          if (qa.stopAt === 'hold' && at >= 0.6) {
+            await new Promise<void>((r) => (stopCancel = r));
+            return null;
+          }
+        }
+      }
+      const body = file.startsWith('data:') ? await (await fetch(file)).blob() : '';
+      // The size it played, for the mock to keep (a browser won't set Content-Length).
+      const headers = played ? { ...opts?.headers, 'X-QA-Size': String(qa.size) } : opts?.headers;
+      const res = await fetch(url, { method: opts?.httpMethod ?? 'PUT', headers, body });
       return { status: res.status, body: await res.text(), headers: {} };
     },
-    cancelAsync: async () => {},
+    cancelAsync: async () => {
+      cancelled = true;
+      stopCancel();
+    },
   };
 }

@@ -5199,6 +5199,163 @@ async function main() {
     }
   }
 
+  if (phase('video')) {
+    // Videos (#101, Designer's spec-video-attachments.md): each state through + → Photo Library.
+    const MB = 1024 * 1024;
+    const clip = (over = {}) => ({
+      uri: 'file:///qa/launch-demo.mov',
+      type: 'video',
+      fileName: 'launch-demo.mov',
+      mimeType: 'video/quicktime',
+      fileSize: 38 * MB,
+      width: 1920,
+      height: 1080,
+      duration: 42_000,
+      ...over,
+    });
+    const quick = { size: 38 * MB, ms: 400 };
+    const has = (t) => `document.body.innerText.includes(${JSON.stringify(t)})`;
+    const open = async () => {
+      await page.goto(`${WEB}/chat/design`);
+      await page.waitFor(has('Designer'), 20_000, 'Designer');
+      await sleep(1500);
+    };
+    const pick = async (asset, { video = { frameMs: 40 }, upload = quick } = {}) => {
+      await page.eval(
+        `globalThis.__qaVideo = ${JSON.stringify(video)}; globalThis.__qaUpload = ${JSON.stringify(upload)}; globalThis.__qaPick = [${JSON.stringify(asset)}]; true`
+      );
+      await page.clickLabel('Attach files');
+      await sleep(600);
+      await page.clickText('Photo Library');
+    };
+    const takeOff = async (name) => {
+      await page.clickLabel(`Remove ${name}`).catch(() => {});
+      await sleep(500);
+    };
+    const cases = [
+      {
+        name: 'video-1-picked',
+        asset: clip(),
+        wait: has('0:42 · 38 MB'),
+        check:
+          'The card: a 64 pt tile with the poster and ×, “launch-demo.mov” and “0:42 · 38 MB” beside it; + Message, mic, Send under it',
+        done: () => takeOff('launch-demo.mov'),
+      },
+      {
+        name: 'video-2-frames',
+        asset: clip(),
+        qa: { video: { frameMs: 1200 } },
+        wait: has('Taking frames · 4 of 12'),
+        check:
+          'Taking frames: the poster under a veil with a 4 pt track, “Taking frames · 4 of 12”; Send dimmed',
+        done: () => takeOff('launch-demo.mov'),
+      },
+      {
+        name: 'video-3-uploading',
+        asset: clip(),
+        qa: { upload: { size: 38 * MB, ms: 3000, stopAt: 'hold' } },
+        wait: has('Uploading · 23 of 38 MB'),
+        check:
+          'Uploading: the poster under a veil with its track, “Uploading · 23 of 38 MB”, a bar under it; Cancel where + was; Send dimmed',
+        // Cancel takes it off: the row goes and + is back.
+        done: async () => {
+          await page.clickText('Cancel');
+          await page.waitFor(
+            `!document.querySelector('[data-testid="video-row"]')`,
+            5000,
+            'cancelled'
+          );
+        },
+      },
+      {
+        name: 'video-4-sent',
+        asset: clip(),
+        wait: has('0:42 · 38 MB'),
+        then: async () => {
+          await page.type('Cut this to 30 seconds.');
+          await sleep(300);
+          await page.clickLabel('Send');
+          await page.waitFor(
+            `!!document.querySelector('[data-testid="video-bubble"]')`,
+            10_000,
+            'bubble'
+          );
+          await sleep(1500);
+        },
+        check:
+          'Sent: your bubble holds the 284 pt poster with a round play and “0:42” at its bottom left, “Cut this to 30 seconds.” under it; no frames shown',
+      },
+      {
+        name: 'video-5-too-big',
+        asset: clip({
+          fileName: 'huge-recording.mov',
+          fileSize: 2150 * MB,
+          uri: 'file:///qa/huge-recording.mov',
+        }),
+        wait: has('Too big. Videos can be up to 200 MB and 10 minutes.'),
+        check:
+          'Too big: a file tile “MOV / 2.1 GB” with ×, the name, and the red “Too big. Videos can be up to 200 MB and 10 minutes.”; no Try again',
+        done: () => takeOff('huge-recording.mov'),
+      },
+      {
+        name: 'video-6-cant-read',
+        asset: clip({
+          fileName: 'clip-export.mov',
+          fileSize: 6 * MB,
+          uri: 'file:///qa/cant-read.mov',
+        }),
+        wait: has("Can't read this video. Export it again as an mp4."),
+        check:
+          'Can’t read: a file tile “MOV / 6.0 MB” with ×, the name, the red “Can’t read this video. Export it again as an mp4.”; no Try again',
+        done: () => takeOff('clip-export.mov'),
+      },
+      {
+        name: 'video-7-cut-off',
+        asset: clip(),
+        qa: { upload: { size: 38 * MB, ms: 1500, stopAt: 0.59 } },
+        wait: has('Upload cut off at'),
+        check:
+          'Cut off: the poster with a retry mark, the red “Upload cut off at 21 of 38 MB.”, Try again under it',
+        done: () => takeOff('launch-demo.mov'),
+      },
+      {
+        name: 'video-8-mac-full',
+        asset: clip({ fileName: 'mac-full.mov', uri: 'file:///qa/mac-full.mov' }),
+        wait: has('Not enough room on this Mac. Free up space, then try again.'),
+        check:
+          'Mac full: the poster with a retry mark, the red “Not enough room on this Mac. Free up space, then try again.”, Try again',
+        done: () => takeOff('mac-full.mov'),
+      },
+    ];
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock();
+      await dropCaches(page);
+      for (const c of cases) {
+        await open();
+        await pick(c.asset, c.qa);
+        const reached = await page.waitFor(c.wait, 20_000, c.name).then(
+          () => true,
+          async () => {
+            // Shot as it is, with what the page says, and on to the next state.
+            const said = await page.eval(`document.body.innerText.slice(-600)`);
+            console.log(`[qa:web] ${c.name} not reached; the page says: ${JSON.stringify(said)}`);
+            return false;
+          }
+        );
+        if (!reached) {
+          await screen(page, theme, { name: `${c.name}-NOT-REACHED`, check: c.check });
+          await c.done?.().catch(() => {});
+          continue;
+        }
+        if (c.then) await c.then();
+        else await sleep(400);
+        await screen(page, theme, { name: c.name, check: c.check });
+        if (c.done) await c.done();
+      }
+    }
+  }
+
   if (phase('tasks')) {
     // The task line under the name, the ⋯ menu's Tasks row, and the list: full, then empty.
     for (const theme of THEMES) {

@@ -40,6 +40,7 @@ import {
   queuedRelayDownload,
   queuedRelayRequest,
   relayRequest,
+  type BodySource,
   type RelayHttpAnswer,
 } from './relayHttp';
 import { RELAY_NOT_YOUR_MAC, RelaySocket } from './relaySocket';
@@ -58,8 +59,19 @@ function each<A extends unknown[]>(listeners: Set<(...a: A) => void>, ...args: A
 
 /** A request that failed, carrying the Mac's (or our) structured error. */
 export class WireFailure extends Error {
-  constructor(readonly error: WireError) {
+  constructor(
+    readonly error: WireError,
+    /** The HTTP status, when a file route answered with one. */
+    readonly status?: number
+  ) {
     super('message' in error ? error.message : error.type);
+  }
+}
+
+/** Cancelled from here (Cancel on an upload): no sentence, it's what was asked. */
+export class Cancelled extends Error {
+  constructor() {
+    super('Cancelled');
   }
 }
 
@@ -73,10 +85,12 @@ const notConnected = () =>
 const MB = 1024 * 1024;
 
 /** An HTTP status from a file route, as the sentence the user sees. */
-function httpFailure(status: number, name?: string): WireFailure {
+function httpFailure(status: number, name?: string, said?: string): WireFailure {
   const comp = pairedComputer();
   const protocol = (code: 'too_large' | 'refused' | 'bad_params', message: string) =>
-    new WireFailure({ type: 'Protocol', code, message });
+    new WireFailure({ type: 'Protocol', code, message }, status);
+  // The Mac's own sentence, when it sent one (a video too big, a full disk).
+  if (said) return new WireFailure({ type: 'Other', message: said }, status);
   if (status === 413) {
     return protocol(
       'too_large',
@@ -86,7 +100,17 @@ function httpFailure(status: number, name?: string): WireFailure {
   if (status === 401)
     return protocol('refused', `${comp.yourCap} didn’t accept this phone. Pair again.`);
   if (status === 404) return protocol('bad_params', `That file isn’t on ${comp.your} any more.`);
-  return new WireFailure({ type: 'Other', message: `${comp.yourCap} answered ${status}.` });
+  return new WireFailure({ type: 'Other', message: `${comp.yourCap} answered ${status}.` }, status);
+}
+
+/** The sentence in a refusal's JSON body (`{ message }`), if there is one. */
+function saidIn(body: string): string | undefined {
+  try {
+    const parsed = JSON.parse(body) as { message?: unknown };
+    return typeof parsed?.message === 'string' && parsed.message ? parsed.message : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface DirectTransportOptions {
@@ -140,7 +164,9 @@ export interface HttpAdapter {
     url: string,
     uri: string,
     headers: Record<string, string>,
-    onProgress?: (fraction: number) => void
+    onProgress?: (fraction: number) => void,
+    /** Aborted: the request stops and rejects with `Cancelled`. */
+    signal?: AbortSignal
   ): Promise<{ status: number; body: string }>;
   /** GET into a local file kept under `key` (cached: attachments never change). */
   download(
@@ -173,6 +199,8 @@ export interface FileSink {
 export interface LocalFiles {
   /** A picked file's bytes. */
   read(uri: string): Promise<Uint8Array>;
+  /** A picked file to read a piece at a time (absent: `read` the whole). Close it when done. */
+  open?(uri: string): BodySource & { close(): void };
   /** The cached copy kept under `key` (`HttpAdapter.download`'s), or null. */
   cached(key: string): Promise<string | null>;
   /** Keep `bytes` under `key`; resolves its file URI. */
@@ -458,33 +486,49 @@ export class DirectTransport implements Transport {
   }
 
   async upload(
-    file: { uri: string; name: string; mime: string },
-    onProgress?: (fraction: number) => void
+    file: { uri: string; name: string; mime: string; size?: number },
+    onProgress?: (fraction: number) => void,
+    signal?: AbortSignal
   ): Promise<BlobRef> {
-    const headers = {
+    if (signal?.aborted) throw new Cancelled();
+    const headers: Record<string, string> = {
       ...this.authHeaders,
       'Content-Type': file.mime || 'application/octet-stream',
       'X-Name': encodeURIComponent(file.name),
     };
     if (this.route.kind === 'relay') {
       const files = this.files();
-      const body = await files.read(file.uri);
-      const res = await this.relayHttp({
-        method: 'PUT',
-        path: HTTP.uploadBlob,
-        headers,
-        body,
-        onProgress,
-      });
-      if (res.status === 200) return JSON.parse(new TextDecoder().decode(res.body)) as BlobRef;
-      throw httpFailure(res.status, file.name);
+      // Read a piece at a time as it goes, where the phone can: never the whole file in memory.
+      const opened = files.open?.(file.uri);
+      const body = opened ?? (await files.read(file.uri));
+      // The whole length up front: the Mac holds a video's room by it, and refuses one without (issue 101).
+      headers['Content-Length'] = String(
+        opened ? opened.size : body instanceof Uint8Array ? body.length : 0
+      );
+      try {
+        const res = await this.relayHttp({
+          method: 'PUT',
+          path: HTTP.uploadBlob,
+          headers,
+          body,
+          onProgress,
+          signal,
+        });
+        if (res.status === 200) return JSON.parse(new TextDecoder().decode(res.body)) as BlobRef;
+        throw httpFailure(res.status, file.name, saidIn(new TextDecoder().decode(res.body)));
+      } catch (e) {
+        if (signal?.aborted) throw new Cancelled();
+        throw e;
+      } finally {
+        opened?.close();
+      }
     }
     const http = this.http();
     const res = await http
-      .upload(this.baseUrl + HTTP.uploadBlob, file.uri, headers, onProgress)
-      .catch(() => Promise.reject(notConnected()));
+      .upload(this.baseUrl + HTTP.uploadBlob, file.uri, headers, onProgress, signal)
+      .catch(() => Promise.reject(signal?.aborted ? new Cancelled() : notConnected()));
     if (res.status === 200) return JSON.parse(res.body) as BlobRef;
-    throw httpFailure(res.status, file.name);
+    throw httpFailure(res.status, file.name, saidIn(res.body));
   }
 
   async download(

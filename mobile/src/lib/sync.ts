@@ -95,6 +95,12 @@ export interface PendingAttachment {
   name: string;
   mime: string;
   size: number;
+  /** A video (issue 101) or one of its frames; absent for a file. */
+  role?: 'video' | 'frame';
+  /** A video's length as the phone read it. */
+  durationMs?: number;
+  /** A video's first frame on this phone: its poster until the Mac's copy is there. */
+  poster?: string;
 }
 
 export interface Draft {

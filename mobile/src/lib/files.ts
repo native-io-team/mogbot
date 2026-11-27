@@ -28,6 +28,8 @@ export interface PickedFile {
   size?: number;
   width?: number;
   height?: number;
+  /** A video's length, when the picker said (issue 101). */
+  durationMs?: number;
 }
 
 const MB = 1024 * 1024;
@@ -74,6 +76,7 @@ export const isPreviewableImage = (mime: string) => /^image\/(png|jpe?g|gif|webp
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < MB) return `${Math.round(bytes / 1024)} KB`;
+  if (bytes >= 1024 * MB) return `${(bytes / (1024 * MB)).toFixed(1)} GB`;
   return `${(bytes / MB).toFixed(bytes < 10 * MB ? 1 : 0)} MB`;
 }
 
@@ -92,6 +95,7 @@ function fromAsset(a: ImagePicker.ImagePickerAsset): PickedFile {
     size: a.fileSize,
     width: a.width,
     height: a.height,
+    ...(a.type === 'video' && a.duration ? { durationMs: a.duration } : {}),
   };
 }
 
@@ -104,7 +108,7 @@ export async function takePhoto(): Promise<PickedFile[]> {
 }
 
 /**
- * Photos, at most `limit` of them: the picker itself stops at the limit
+ * Photos and videos, at most `limit` of them: the picker itself stops at the limit
  * (`selectionLimit`). Never opened with no room: a `selectionLimit` of 0
  * means "no limit" to the picker, so that would let you pick any number
  * and then add none.
@@ -113,7 +117,8 @@ export async function pickPhotos(limit: number): Promise<PickedFile[]> {
   const room = Math.floor(limit);
   if (!(room >= 1)) throw new Error(full());
   const r = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ['images'],
+    // Videos too (issue 101): one per message, the composer keeps the first.
+    mediaTypes: ['images', 'videos'],
     allowsMultipleSelection: room > 1,
     selectionLimit: room,
     quality: 0.9,
@@ -141,7 +146,7 @@ async function cachePath(key: string): Promise<string> {
 }
 
 export const http: HttpAdapter = {
-  async upload(url, uri, headers, onProgress) {
+  async upload(url, uri, headers, onProgress, signal) {
     const task = FileSystem.createUploadTask(
       url,
       uri,
@@ -149,7 +154,11 @@ export const http: HttpAdapter = {
       ({ totalBytesSent, totalBytesExpectedToSend }) =>
         onProgress?.(totalBytesExpectedToSend ? totalBytesSent / totalBytesExpectedToSend : 0)
     );
-    const res = await task.uploadAsync();
+    const cancel = () => void task.cancelAsync().catch(() => {});
+    signal?.addEventListener('abort', cancel);
+    const res = await task
+      .uploadAsync()
+      .finally(() => signal?.removeEventListener('abort', cancel));
     if (!res) throw new Error('Upload cancelled');
     return { status: res.status, body: res.body };
   },
@@ -208,6 +217,18 @@ const toBase64 = (bytes: Uint8Array) => {
  * fetched over one route is there on the other.
  */
 export const localFiles: LocalFiles = {
+  open(uri) {
+    const handle = new File(uri).open();
+    const size = handle.size ?? 0;
+    return {
+      size,
+      slice(from, to) {
+        handle.offset = from;
+        return handle.readBytesSync(to - from);
+      },
+      close: () => handle.close(),
+    };
+  },
   async read(uri) {
     const b64 = await FileSystem.readAsStringAsync(uri, {
       encoding: FileSystem.EncodingType.Base64,

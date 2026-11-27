@@ -20,6 +20,10 @@ const WEB_STANDINS = {
   'expo-file-system/legacy': 'expo-file-system-legacy.ts',
   'expo-speech-recognition': 'expo-speech-recognition.ts',
   'expo-speech': 'expo-speech.ts',
+  // Videos (#101): frames drawn on a canvas, and picks the QA script hands over.
+  'expo-video-thumbnails': 'expo-video-thumbnails.ts',
+  'expo-image-manipulator': 'expo-image-manipulator.ts',
+  'expo-image-picker': 'expo-image-picker.ts',
 };
 // Simulator QA only: `QA_SCRIPTED_DICTATION=1 expo start` gives a native
 // build the same scripted recognizer, so dictation's states can be looked at

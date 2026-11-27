@@ -29,9 +29,14 @@ import { makeStyles, useColors } from '../lib/appearance';
 import { Spinner } from './agent';
 import { choose } from './menu';
 import { Icon, T } from './ui';
+import { VideoBubble } from './video';
 
 /** Either a file on the Mac, or (before the Mac has it) the phone's own copy. */
-export type Shown = Attachment & { localUri?: string };
+export type Shown = Attachment & {
+  localUri?: string;
+  /** A video's first frame on this phone, before the Mac has it (issue 101). */
+  poster?: string;
+};
 
 const ONE_WIDE = 232;
 
@@ -54,11 +59,28 @@ export function Attachments({
   onError?: (text: string) => void;
 }) {
   const styles = useStyles();
-  const images = attachments.filter((a) => isPreviewableImage(a.mime));
-  const others = attachments.filter((a) => !isPreviewableImage(a.mime));
+  // A video is its poster and play; its frames are for the agent, shown only in What it did.
+  const video = attachments.find((a) => a.role === 'video');
+  const frames = attachments.filter((a) => a.role === 'frame');
+  const files = attachments.filter((a) => !a.role);
+  const images = files.filter((a) => isPreviewableImage(a.mime));
+  const others = files.filter((a) => !isPreviewableImage(a.mime));
   const end = align === 'right' ? 'flex-end' : 'flex-start';
   return (
     <View style={{ gap: space.tight, alignItems: end }}>
+      {video && (
+        <VideoBubble
+          agentId={agentId}
+          video={video}
+          poster={video.frames?.[0] ?? frames[0]?.path}
+          localUri={
+            video.localUri
+              ? { video: video.localUri, poster: video.poster ?? frames[0]?.localUri }
+              : undefined
+          }
+          onError={onError}
+        />
+      )}
       {images.length === 1 ? (
         <Thumb agentId={agentId} file={images[0]} width={width} />
       ) : images.length > 1 ? (

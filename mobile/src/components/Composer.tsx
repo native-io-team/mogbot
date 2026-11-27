@@ -57,6 +57,7 @@ import { ReplyLine } from './Reply';
 import {
   MAC_FEATURES,
   MAX_ATTACHMENTS,
+  VIDEO_ONE,
   VOICE_LEVEL,
   type Agent,
   type AgentRef,
@@ -187,8 +188,11 @@ import { makeStyles, useAppearance, useColors, useTextScale } from '../lib/appea
 import { AgentKey } from './AgentKey';
 import { Glass, hasLiquidGlass } from './Glass';
 import { StagedTile, type Staged } from './attachments';
+import { VideoRow } from './video';
+import { counted, isVideo, runVideo, type VideoRun, type VideoStage } from '../lib/video';
+import { takeFrames } from '../lib/videoFrames';
 import { choose } from './menu';
-import { DISABLED_OPACITY, SEND_OFF_OPACITY, Icon, useRipple, T } from './ui';
+import { Button, DISABLED_OPACITY, SEND_OFF_OPACITY, Icon, useRipple, T } from './ui';
 
 const NONE: Agent[] = [];
 
@@ -231,6 +235,14 @@ export function Composer({
   const { fontScale } = useWindowDimensions();
   const draft = useComposerDraft(agent.id);
   const [staged, setStaged] = useState<Staged[]>([]);
+  // One video at a time (issue 101), until it's uploaded: then it's in the draft like any file.
+  const [video, setVideo] = useState<{
+    key: string;
+    file: PickedFile;
+    stage: VideoStage;
+    poster?: string;
+  } | null>(null);
+  const videoRun = useRef<VideoRun | null>(null);
   // Between the picker closing and its files arriving (photos are converted
   // first, a few seconds for many): said, so it never looks like nothing.
   const [preparing, setPreparing] = useState(false);
@@ -435,8 +447,11 @@ export function Composer({
   };
 
   const ready = draft.files ?? [];
+  // The video and its frames show as one row; the frames go free of the 10-file limit.
+  const readyVideo = ready.find((f) => f.role === 'video');
+  const readyFiles = ready.filter((f) => !f.role);
   const uploading = staged.some((f) => !f.error);
-  const attached = ready.length + staged.length;
+  const attached = counted(ready) + staged.length + (video ? 1 : 0);
   const hasContent = draft.text.trim().length > 0 || draft.quotes.length > 0 || ready.length > 0;
 
   // A draft's files from over an hour ago are gone from the Mac: say so, once.
@@ -455,7 +470,8 @@ export function Composer({
     // Once per chat opened: the draft's files only shrink from here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent.id]);
-  const blocked = uploading || staged.some((f) => f.error);
+  // Send waits for the frames and the upload; a video that didn't go is taken off or tried again first.
+  const blocked = uploading || staged.some((f) => f.error) || video != null;
   const mode = sendMode(agent, hasContent);
   const hasText = draft.text.trim().length > 0;
   const controls = composerControls(agent, hasText);
@@ -509,8 +525,61 @@ export function Composer({
       })
       .catch((error: unknown) => patch(item.key, { error: describeError(error) }));
 
-  const add = (files: PickedFile[]) => {
-    const { kept, refused } = admit(files, MAX_ATTACHMENTS - attached);
+  /** A video's run to its end: uploaded, it moves into the draft with its frames. */
+  const runToEnd = (run: VideoRun, key: string) =>
+    void run.start().then((files) => {
+      if (!files) return;
+      const at = Date.now();
+      for (const f of files) addFile(agent.id, { ...f, stagedAt: at });
+      setVideo((v) => (v?.key === key ? null : v));
+      if (videoRun.current === run) videoRun.current = null;
+    });
+  /** A video: frames, then the upload, each stage on its row. */
+  const startVideo = (file: PickedFile) => {
+    const key = `v${seq.current++}`;
+    const run = runVideo(file, {
+      frames: takeFrames,
+      upload: (f, onProgress, signal) => upload(f, onProgress, signal),
+      onStage: (stage) =>
+        setVideo((v) =>
+          v?.key === key
+            ? { ...v, stage, poster: (stage.phase === 'frames' && stage.poster) || v.poster }
+            : v
+        ),
+    });
+    videoRun.current = run;
+    setVideo({ key, file, stage: { phase: 'frames', done: 0, of: 1 } });
+    runToEnd(run, key);
+  };
+  /** Try again: the same frames, the upload once more. */
+  const retryVideo = () => {
+    const run = videoRun.current;
+    if (!run || !video) return;
+    setVideo({ ...video, stage: { phase: 'uploading', sent: 0 } });
+    runToEnd(run, video.key);
+  };
+  const dropVideo = () => {
+    videoRun.current?.cancel();
+    videoRun.current = null;
+    setVideo(null);
+  };
+  const removeReadyVideo = () =>
+    removeFiles(
+      agent.id,
+      ready.filter((f) => f.role).map((f) => f.blobId)
+    );
+
+  const add = (picked: PickedFile[]) => {
+    // One video per message: the first picked, if none is attached yet.
+    const videos = picked.filter(isVideo);
+    const files = picked.filter((f) => !isVideo(f));
+    const takesVideo = videos.length > 0 && !video && !readyVideo;
+    if (videos.length > (takesVideo ? 1 : 0)) {
+      haptic.error();
+      onError(VIDEO_ONE);
+    }
+    if (takesVideo) startVideo(videos[0]);
+    const { kept, refused } = admit(files, MAX_ATTACHMENTS - attached - (takesVideo ? 1 : 0));
     if (refused) {
       haptic.error();
       onError(refused);
@@ -969,14 +1038,33 @@ export function Composer({
                     onCancel={() => setComposer(agent.id, { replying: undefined })}
                   />
                 )}
-                {attached > 0 && (
+                {video ? (
+                  <VideoRow
+                    name={video.file.name}
+                    size={video.file.size}
+                    durationMs={video.file.durationMs}
+                    poster={video.poster}
+                    stage={video.stage}
+                    onRemove={dropVideo}
+                    onRetry={retryVideo}
+                  />
+                ) : readyVideo ? (
+                  <VideoRow
+                    name={readyVideo.name}
+                    size={readyVideo.size}
+                    durationMs={readyVideo.durationMs}
+                    poster={readyVideo.poster}
+                    onRemove={removeReadyVideo}
+                  />
+                ) : null}
+                {readyFiles.length + staged.length > 0 && (
                   <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.tray}
                     keyboardShouldPersistTaps="handled"
                   >
-                    {ready.map((f) => (
+                    {readyFiles.map((f) => (
                       <Animated.View
                         key={f.blobId}
                         entering={ZoomIn.duration(160)}
@@ -1014,7 +1102,17 @@ export function Composer({
           }
           // The + inside the field at its left; listening, × has its place.
           leading={
-            canAttach && !listening ? (
+            video?.stage.phase === 'uploading' ? (
+              // The upload's own stop, where + was (the mock's state 3).
+              <Button
+                key="video-cancel"
+                title="Cancel"
+                variant="ghost"
+                size="compact"
+                onPress={dropVideo}
+                accessibilityHint="Stops the upload and takes the video off"
+              />
+            ) : canAttach && !listening ? (
               <RoundButton
                 key="attach"
                 label="Attach files"

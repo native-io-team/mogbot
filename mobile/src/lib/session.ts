@@ -90,6 +90,7 @@ import { createReads, isRead, type CallOptions } from './reads';
 import { createReadTimings } from './readTimings';
 import { roomIdOf, roomKey, roomsOffered } from './rooms';
 import { registerPush, retryablePush } from './push';
+import { sendItems } from './video';
 import { sendSecret } from './secrets';
 export { secretRouteProblem } from './secrets';
 import {
@@ -813,7 +814,7 @@ export async function send(
       text,
       clientId: id,
       ...(attachments.length
-        ? { attachments: attachments.map((a) => ({ blobId: a.blobId })) }
+        ? { attachments: sendItems(attachments) }
         : {}),
       ...(mentions.length ? { mentions } : {}),
       ...(revises ? { revises: revises.id } : {}),
@@ -1372,9 +1373,13 @@ export async function markUnread(agentId: string) {
 // ---- Files ------------------------------------------------------------------------
 
 /** Upload a picked file to the Mac's staging area (kept there an hour). */
-export function upload(file: PickedFile, onProgress?: (fraction: number) => void) {
+export function upload(
+  file: PickedFile,
+  onProgress?: (fraction: number) => void,
+  signal?: AbortSignal
+) {
   if (!transport) return Promise.reject(new Error('Not paired'));
-  return transport.upload(file, onProgress);
+  return transport.upload(file, onProgress, signal);
 }
 
 /**

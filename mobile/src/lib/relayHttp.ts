@@ -31,12 +31,23 @@ export class RelayClosed extends Error {
 
 export type RelayHttpDeps = RelaySocketOptions;
 
+/**
+ * A body read a piece at a time as its frames are made (a file on disk),
+ * never whole: a 200 MB video read in first was 200 MB of bytes plus
+ * ~270 MB of base64 in the JS heap (issue 101).
+ */
+export interface BodySource {
+  readonly size: number;
+  /** Bytes `from` up to `to`; `to` is never past `size`. */
+  slice(from: number, to: number): Uint8Array;
+}
+
 export interface RelayHttpInit {
   method: string;
   /** `/v1/…`, with any query. */
   path: string;
   headers?: Record<string, string>;
-  body?: Uint8Array | string;
+  body?: Uint8Array | string | BodySource;
   signal?: AbortSignal;
   /** Give up when nothing arrives for this long (none by default: pairing waits on the desk). */
   idleMs?: number;
@@ -83,9 +94,17 @@ export { UPLOAD_PACE, UPLOAD_WINDOW, pumpFrames } from './relayPump';
 
 /** How many frames a request makes: the head with the first piece, then one per piece. */
 export function frameCount(init: Pick<RelayHttpInit, 'body'>): number {
-  const length =
-    typeof init.body === 'string' ? enc.encode(init.body).length : (init.body?.length ?? 0);
-  return Math.max(1, Math.ceil(length / RELAY_HTTP_CHUNK));
+  return Math.max(1, Math.ceil((sourceOf(init.body)?.size ?? 0) / RELAY_HTTP_CHUNK));
+}
+
+/** Any body as pieces to read. */
+function sourceOf(body: RelayHttpInit['body']): BodySource | undefined {
+  if (body == null) return undefined;
+  if (typeof body === 'string' || body instanceof Uint8Array) {
+    const bytes = typeof body === 'string' ? enc.encode(body) : body;
+    return { size: bytes.length, slice: (from, to) => bytes.subarray(from, to) };
+  }
+  return body;
 }
 
 /**
@@ -97,7 +116,7 @@ export function* requestFrameIter(
   id: number,
   init: RelayHttpInit
 ): Generator<RelayHttpRequest | RelayHttpBody> {
-  const body = typeof init.body === 'string' ? enc.encode(init.body) : init.body;
+  const body = sourceOf(init.body);
   const head: RelayHttpRequest = {
     t: 'http',
     id,
@@ -105,12 +124,12 @@ export function* requestFrameIter(
     path: init.path,
     headers: init.headers ?? {},
   };
-  if (!body || !body.length) {
+  if (!body || !body.size) {
     yield head;
     return;
   }
-  const count = Math.ceil(body.length / RELAY_HTTP_CHUNK);
-  head.body = toBase64Url(body.subarray(0, RELAY_HTTP_CHUNK));
+  const count = Math.ceil(body.size / RELAY_HTTP_CHUNK);
+  head.body = toBase64Url(body.slice(0, Math.min(RELAY_HTTP_CHUNK, body.size)));
   if (count > 1) head.more = true;
   yield head;
   for (let i = 1; i < count; i++) {
@@ -118,7 +137,7 @@ export function* requestFrameIter(
     yield {
       t: 'httpBody',
       id,
-      body: toBase64Url(body.subarray(at, at + RELAY_HTTP_CHUNK)),
+      body: toBase64Url(body.slice(at, Math.min(at + RELAY_HTTP_CHUNK, body.size))),
       more: i < count - 1,
     };
   }

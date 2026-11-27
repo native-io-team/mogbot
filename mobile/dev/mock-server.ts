@@ -27,6 +27,7 @@ import {
   HTTP,
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
+  VIDEO_MAC_FULL,
   SUPPORTED,
   type Agent,
   type Quota,
@@ -1107,6 +1108,29 @@ export function createMockServer(opts: MockOptions = {}) {
     const path = `attachments/${messageId}/${name}`;
     files.set(`${agentId}:${path}`, { bytes, mime });
     return { name, path, mime, size: bytes.length } satisfies Attachment;
+  }
+
+  /** As the Mac stores a sent video (#101): its role and length, and the paths of its frames. */
+  function attachedWithRoles(
+    agentId: string,
+    messageId: string,
+    staged: {
+      name: string;
+      mime: string;
+      bytes: Buffer;
+      size: number;
+      role?: 'video' | 'frame';
+      durationMs?: number;
+    }[]
+  ): Attachment[] {
+    const out = staged.map((b) => ({
+      ...attach(agentId, messageId, b.name, b.mime, b.bytes),
+      ...(b.role === 'video' ? { size: b.size } : {}),
+      ...(b.role ? { role: b.role } : {}),
+      ...(b.role === 'video' && b.durationMs ? { durationMs: b.durationMs } : {}),
+    }));
+    const frames = out.filter((a) => a.role === 'frame').map((a) => a.path);
+    return out.map((a) => (a.role === 'video' && frames.length ? { ...a, frames } : a));
   }
 
   // Every block kind an agent can `show` (dev/mock-blocks.ts), under one agent.
@@ -3535,14 +3559,18 @@ export function createMockServer(opts: MockOptions = {}) {
       }
       const known = clientIds.get(clientId);
       if (known) return known; // a retried send: the original, not a second copy
-      const wanted = (p.attachments as { blobId: string }[] | undefined) ?? [];
-      if (wanted.length > MAX_ATTACHMENTS) {
+      const wanted =
+        (p.attachments as
+          | { blobId: string; role?: 'video' | 'frame'; durationMs?: number }[]
+          | undefined) ?? [];
+      // A video's frames go free of the limit (#101), as on the Mac.
+      if (wanted.filter((w) => w.role !== 'frame').length > MAX_ATTACHMENTS) {
         fail({
           type: 'Other',
           message: `You can attach up to ${MAX_ATTACHMENTS} files at a time.`,
         });
       }
-      const staged = wanted.map(({ blobId }) => {
+      const staged = wanted.map(({ blobId, role, durationMs }) => {
         const b = blobs.get(blobId);
         if (!b || b.deviceId !== c.deviceId || b.expiresAt < Date.now()) {
           return fail({
@@ -3551,7 +3579,7 @@ export function createMockServer(opts: MockOptions = {}) {
             message: 'A file expired before it was sent. Attach it again.',
           });
         }
-        return b;
+        return { ...b, role, durationMs };
       });
       if (!text.trim() && !staged.length) {
         fail({ type: 'Validation', field: 'text', reason: 'Type a message first.' });
@@ -3572,9 +3600,7 @@ export function createMockServer(opts: MockOptions = {}) {
         clientId,
         ...(replyTo ? { replyTo } : {}),
         ...(typeof p.conversation === 'string' ? { conversation: p.conversation } : {}),
-        ...(staged.length
-          ? { attachments: staged.map((b) => attach(agentId, id, b.name, b.mime, b.bytes)) }
-          : {}),
+        ...(staged.length ? { attachments: attachedWithRoles(agentId, id, staged) } : {}),
       };
       staged.forEach((b) => blobs.delete(b.blobId));
       clientIds.set(clientId, m);
@@ -5514,7 +5540,7 @@ export function createMockServer(opts: MockOptions = {}) {
       // The web build (`pnpm qa:web`) is another origin; the real Mac never needs this.
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Name');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Name, X-QA-Size');
       res.setHeader('Access-Control-Max-Age', '600');
       if (req.method === 'OPTIONS') {
         res.writeHead(204).end();
@@ -5728,11 +5754,19 @@ export function createMockServer(opts: MockOptions = {}) {
         return true;
       }
       const name = decodeURIComponent(String(req.headers['x-name'] ?? 'file')) || 'file';
+      // A video when the Mac is nearly full (#101): its own sentence, as the Mac says it.
+      if (/mac-full/.test(name)) {
+        res
+          .writeHead(507, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ type: 'Other', message: VIDEO_MAC_FULL }));
+        return true;
+      }
       const ref: BlobRef = {
         blobId: `blob_${randomUUID().slice(0, 12)}`,
         name,
         mime: String(req.headers['content-type'] ?? 'application/octet-stream'),
-        size: bytes.length,
+        // qa:web's played video has no bytes: the size it played (dev/web/expo-file-system-legacy.ts).
+        size: bytes.length || Number(req.headers['x-qa-size'] ?? 0),
       };
       blobs.set(ref.blobId, { ...ref, bytes, deviceId, expiresAt: Date.now() + BLOB_TTL_MS });
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(ref));

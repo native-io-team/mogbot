@@ -96,7 +96,18 @@ ended). The phone writes a download to `<cache>.part` as it arrives and moves it
 once whole (a failure leaves nothing), showing "4.2 MB of 20 MB" on the file. Over Tailscale
 that's one GET; over the relay it is a run of 1 MB `Range` requests on one socket, each written
 before the next is asked for, so the phone never holds more than 1 MB of it (a 20 MB video
-held whole and base64'd froze phone 1.0.1, 20 Nov). Uploads keep the 25 MB cap:
+held whole and base64'd froze phone 1.0.1, 20 Nov). Uploads keep the 25 MB cap, except a
+video (issue 101): one per message, up to 200 MB and 10 minutes (mp4, mov, m4v, webm). Photo
+Library offers videos; the phone takes about 12 frames with `expo-video-thumbnails` (the first,
+the last and evenly between, at most 1024 px, `lib/videoFrames.ts`), uploads the video with its
+full `Content-Length` (over the relay read a piece at a time from disk with the file handle, never
+whole, `relayHttp.ts` `BodySource`), then the frames, and sends them as `role: 'video'` (with
+`durationMs`) and `role: 'frame'` in time order; frames don't count toward the 10 files. The
+composer shows one row for it (`components/video.tsx`): the frames being taken, the upload with
+Cancel where + was, and each failure in the Mac's words with only what fixes it (too big and
+can't read: ×; cut off and Mac full, a 507: Try again, which uploads again without taking the
+frames again, `lib/video.ts`). Sent, the bubble is the first frame, play (Quick Look) and the
+length; the frames show only in What it did:
 
 | Route | |
 | --- | --- |
