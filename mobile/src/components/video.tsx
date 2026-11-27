@@ -241,7 +241,8 @@ const useStyles = makeStyles((colors) => ({
     borderWidth: 2,
     borderColor: colors.surfaceApp,
   },
-  words: { flex: 1, gap: space['2xs'], paddingTop: space['2xs'] },
+  // Clear of the card's right edge, as the field's words are.
+  words: { flex: 1, gap: space['2xs'], paddingTop: space['2xs'], paddingRight: space.md },
   name: { fontWeight: '600' },
   bar: {
     width: '70%',

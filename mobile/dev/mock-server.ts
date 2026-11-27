@@ -27,6 +27,7 @@ import {
   HTTP,
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
+  MAX_VIDEO_BYTES,
   VIDEO_MAC_FULL,
   SUPPORTED,
   type Agent,
@@ -5748,7 +5749,10 @@ export function createMockServer(opts: MockOptions = {}) {
     if (req.method === 'PUT' && url.pathname === HTTP.uploadBlob) {
       // Read to the end even when it's too big, so the phone hears 413
       // rather than a connection reset halfway through its upload.
-      const bytes = await readBytes(req, MAX_ATTACHMENT_BYTES);
+      // A video may be up to 200 MB (issue 101), as on the Mac; anything else 25 MB.
+      const named = decodeURIComponent(String(req.headers['x-name'] ?? ''));
+      const video = /\.(mp4|mov|m4v|webm)$/i.test(named);
+      const bytes = await readBytes(req, video ? MAX_VIDEO_BYTES : MAX_ATTACHMENT_BYTES);
       if (!bytes) {
         res.writeHead(413, { Connection: 'close' }).end();
         return true;
