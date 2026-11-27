@@ -1367,7 +1367,7 @@ const PROBE = [
     ready: 'Chief of Staff',
     act: scrollToIncludes('Which fix first?'),
     check:
-      'The Chief’s 2 of 3: its words, three pictures in a row with captions, then “CHIEF · FOR ACME SITE”, “Which fix first?”, A first with “Chief’s pick”, its example and “Why: …”, B and C, the Other field, the Not now line and a quiet Not now',
+      'The Chief’s 2 of 3: its words, three pictures in a row with captions, no radio filled in, then “CHIEF · FOR ACME SITE”, “Which fix first?”, A first with “Chief’s pick”, its example and “Why: …”, B and C, the Other field, the Not now line and a quiet Not now',
   },
   {
     name: 'probe-chief-decision-later',
@@ -1383,7 +1383,7 @@ const PROBE = [
     ready: 'Chief of Staff',
     act: scrollToIncludes('Sent to Lead Gen'),
     check:
-      'The Chief’s 3 of 3: “CHIEF · FOR LEAD GEN”, the user’s own words ticked on the card, their bubble, then the quiet “Sent to Lead Gen: “Lead with Globex, mention their June launch””',
+      'The Chief’s 3 of 3: “CHIEF · FOR LEAD GEN”, the user’s own words ticked on the card, no bubble repeating them, then the quiet “Sent to Lead Gen: “Lead with Globex, mention their June launch””',
   },
   {
     name: 'probe-chief-decision-parked',
@@ -1395,7 +1395,7 @@ const PROBE = [
       await sleep(800);
     },
     check:
-      'The open 2 of 3 after Not now: still open, the Not now line, and a quiet “Parked” where the button was; nothing sent',
+      'The open 2 of 3 after Not now: still open with no row filled in (only the “Chief’s pick” tag on A), the Not now line, and a quiet “Parked” where the button was; nothing sent',
   },
   {
     name: 'probe-chief-decision-sent',
@@ -1403,7 +1403,7 @@ const PROBE = [
     ready: 'Chief of Staff',
     act: scrollToIncludes('Sent to Native App'),
     check:
-      'The Chief’s 1 of 3: “CHIEF · FOR NATIVE APP”, Vercel ticked as the answer, the user’s “Vercel”, then the quiet “Sent to Native App: “Vercel”” and “2 of 3”',
+      'The Chief’s 1 of 3: “CHIEF · FOR NATIVE APP”, Vercel ticked as the answer, no “Vercel” bubble, then the quiet “Sent to Native App: “Vercel”” and “2 of 3”',
   },
   {
     name: 'probe-chief-copies',

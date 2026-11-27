@@ -72,8 +72,9 @@ Chief's pick first, marked "Chief's pick", and a line on why. The card says who 
 for Lead Gen").
 
 Tap an option, or type or dictate your own answer on the card, and it goes straight to that agent as
-your own words. The Chief's chat shows a quiet "Sent to Lead Gen: …" line, and the next question
-appears. **Not now** keeps a question open and moves on: nothing is sent, published or spent until
+your own words. The Chief's chat shows it once, as a quiet "Sent to Lead Gen: …" line, and the
+next question appears. Until you answer, nothing on the card is filled in; the Chief's pick is only
+marked. **Not now** keeps a question open and moves on: nothing is sent, published or spent until
 you pick. Cards other agents ask (a send, a push) also show in the Chief's chat, labelled "for" that
 agent, and are answered there for it.
 

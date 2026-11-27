@@ -324,6 +324,21 @@ describe('timeline', () => {
     expect(dayLabel(now - day, now)).toBe('Yesterday');
   });
 
+  it('shows an answer the Chief sent on once, as its Sent line, not as a bubble too', () => {
+    const owner = { id: 'native', name: 'Native App' };
+    const list = [
+      msg('card1', now - 30_000, { text: 'Where should the staging site live?' }),
+      msg('u1', now - 20_000, { kind: 'user', text: 'Vercel', answers: 'card1' }),
+      msg('n1', now - 19_000, { kind: 'note', text: 'Sent to Native App: “Vercel”', peer: owner }),
+      // Not sent on: its bubble stays.
+      msg('u2', now - 10_000, { kind: 'user', text: 'Netlify', answers: 'card1' }),
+    ];
+    const keys = chatItems(agent(), list, [], undefined, now).map((i) => i.key);
+    expect(keys).toContain('n1');
+    expect(keys).toContain('u2');
+    expect(keys).not.toContain('u1');
+  });
+
   it('marks the days of a 5,000-line chat once each, at their first line', () => {
     const now = new Date(2026, 10, 9, 12).getTime();
     // Twenty minutes apart: 72 a day, so about 70 days back.

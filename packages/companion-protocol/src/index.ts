@@ -23,6 +23,7 @@ export * from './quotes';
 export * from './quota';
 export * from './results';
 export * from './blocks';
+export * from './sentOn';
 export * from './accounts';
 export * from './usage';
 export * from './usageSheet';

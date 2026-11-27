@@ -107,6 +107,15 @@ describe('the Chief’s question for another agent', () => {
     expect(reply).not.toHaveBeenCalled();
   });
 
+  it('an open or parked card has nothing filled in, so it never looks answered', async () => {
+    await draw();
+    expect(screen.queryAllByTestId('block-choice-dot')).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId('block-not-now'));
+    await waitFor(() => expect(screen.getByText('Parked')).toBeTruthy());
+    expect(screen.queryAllByTestId('block-choice-dot')).toHaveLength(0);
+    expect(screen.getByText('Chief’s pick')).toBeTruthy();
+  });
+
   it('a plain choice has no Not now and no owner line', async () => {
     await draw({ ...DECISION, owner: undefined, ownerName: undefined, decision: undefined } as Block);
     expect(screen.queryByText(/Chief · for/)).toBeNull();

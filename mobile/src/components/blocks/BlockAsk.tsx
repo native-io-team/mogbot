@@ -144,7 +144,9 @@ function ForAgent({ block, answering }: { block: ChoicesBlock; answering: Answer
       <View style={styles.choices} accessibilityRole="radiogroup">
         {block.options.map((o, i) => {
           const on = i === picked;
-          const marked = on || (picked < 0 && typed == null && !!o.recommended);
+          // Only an answer fills a row: the Chief's pick is its tag, never a
+          // filled radio, so an open or parked card never looks answered.
+          const marked = on;
           return (
             <Pressable
               key={o.label + i}
@@ -162,7 +164,7 @@ function ForAgent({ block, answering }: { block: ChoicesBlock; answering: Answer
               testID="block-choice"
             >
               <View style={[styles.radio, marked && styles.radioOn]}>
-                {marked && <View style={styles.radioDot} />}
+                {marked && <View style={styles.radioDot} testID="block-choice-dot" />}
               </View>
               <View style={styles.flex}>
                 <View style={styles.optionHead}>
