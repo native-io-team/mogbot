@@ -513,7 +513,12 @@ export function mergePage(
  * so no event reached its cached copy): close every copy here, so Catch up
  * and the badges stop counting it. The next page read brings the real answer.
  */
-export function closeCard(s: SyncState, requestId: string): SyncState {
+export function closeCard(
+  s: SyncState,
+  requestId: string,
+  /** What the Mac says it closed as, when known; else it shows closed. */
+  status: 'allowed' | 'denied' | 'expired' = 'expired'
+): SyncState {
   let changed = false;
   const chats: SyncState['chats'] = {};
   for (const [key, chat] of Object.entries(s.chats)) {
@@ -525,7 +530,7 @@ export function closeCard(s: SyncState, requestId: string): SyncState {
     const messages = chat.messages.map((m) => {
       if (m.approval?.requestId !== requestId || m.approval.status !== 'pending') return m;
       hit = true;
-      return { ...m, approval: { ...m.approval, status: 'expired' as const } };
+      return { ...m, approval: { ...m.approval, status } };
     });
     chats[key] = hit ? { ...chat, messages } : chat;
     changed ||= hit;

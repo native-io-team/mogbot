@@ -1087,7 +1087,7 @@ export const stop = (agentId: string) => call('agents.stop', { agentId });
 /** "Send now" on a message already queued: stop what it's doing so it reads that next. */
 export const interruptNow = (agentId: string) => call('agents.interrupt', { agentId });
 
-export const answerApproval = (
+export async function answerApproval(
   agentId: string,
   requestId: string,
   allow: boolean,
@@ -1097,26 +1097,50 @@ export const answerApproval = (
   choice?: number,
   /** `lockScreen` when tapped on a notification's button. */
   from?: 'lockScreen'
-) =>
-  call('agents.answerApproval', {
-    agentId,
-    requestId,
-    allow,
-    ...(always ? { always } : {}),
-    ...(note ? { note } : {}),
-    ...(choice !== undefined ? { choice } : {}),
-    ...(from ? { from } : {}),
-  }).catch((e: unknown) => {
-    // Closed on the Mac while this copy sat in the cache: drop it here too.
-    if (ALREADY_ANSWERED.test(describeError(e))) {
-      update((s) => closeCard(s, requestId));
-      void loadLatest(agentId).catch(() => {});
-    }
-    throw e;
-  });
+): Promise<void> {
+  const send = () =>
+    call('agents.answerApproval', {
+      agentId,
+      requestId,
+      allow,
+      ...(always ? { always } : {}),
+      ...(note ? { note } : {}),
+      ...(choice !== undefined ? { choice } : {}),
+      ...(from ? { from } : {}),
+    });
+  try {
+    await send().catch(async (e: unknown) => {
+      // The link dropped with the answer on its way (issue 112): the Mac may
+      // have taken it and the reply was lost. Asking again is safe, since the
+      // Mac acts on one answer per card and tells a second "Already answered".
+      if (!outcomeUnknown(e)) throw e;
+      await send();
+    });
+  } catch (e) {
+    const word = ALREADY_ANSWERED.exec(describeError(e))?.[1];
+    if (word === undefined) throw e;
+    void loadLatest(agentId).catch(() => {});
+    // This answer is the one the Mac took (a reply lost in a drop, or a second
+    // tap on a card that still looked open): it went through.
+    const mine = choice === undefined && isAnswer(word, allow, always);
+    update((s) => closeCard(s, requestId, mine ? (allow ? 'allowed' : 'denied') : 'expired'));
+    if (!mine) throw e;
+  }
+}
+
+/** A request whose reply never came: it may or may not have reached the Mac. */
+function outcomeUnknown(e: unknown): boolean {
+  if (!(e instanceof WireFailure)) return false;
+  const w = e.error;
+  return w.type === 'Timeout' || (w.type === 'Protocol' && w.code === 'not_connected');
+}
+
+/** Whether the Mac's word for the answer it took (`answer_gate::answered_word`) is this one. */
+const isAnswer = (word: string, allow: boolean, always?: boolean) =>
+  allow ? word === (always ? 'Always allowed' : 'Allowed') : /^Denied\b/.test(word);
 
 /** The Mac's word for a card someone (or expiry) already answered (`answer_gate::already`). */
-const ALREADY_ANSWERED = /^Already answered\b/;
+const ALREADY_ANSWERED = /^Already answered: (.+?)\.?$/;
 
 /** A secure input card's values, straight to the Mac's Keychain (see `secrets.ts`). */
 export function saveSecret(agentId: string, requestId: string, values: string[]) {
