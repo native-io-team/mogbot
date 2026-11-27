@@ -18,11 +18,38 @@
  * before this guard existed. Context loss drops the addon immediately rather
  * than riding out the addon's restore attempt, whose re-initialization can
  * throw uncaught from a native event listener (issue #716).
+ *
+ * The glyph cache can also fail to read back its own small canvas
+ * (`getImageData` → `InvalidStateError`, #81) with the addon loaded and the
+ * pane laid out, so it isn't only the zero-size case. That throw comes from
+ * xterm's animation-frame render, where nothing of ours can catch it, and
+ * the error doesn't say which terminal it was. So one window listener
+ * answers it for every terminal: WebGL off for good, the plain renderer
+ * draws what was there. `main.tsx` logs it rather than filing it.
  */
 
 import type { Terminal } from '@xterm/xterm';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { logger } from './logger';
+import { isGlyphCacheReadFailure } from './globalErrorFilters';
+
+/** Each attached terminal's way down to the plain renderer, while attached. */
+const fallBacks = new Set<() => void>();
+
+function onWindowError(event: ErrorEvent) {
+  if (!isGlyphCacheReadFailure(event.error)) return;
+  logger.warn('[Terminal] WebGL glyph cache read failed, using canvas renderer');
+  for (const fallBack of [...fallBacks]) fallBack();
+}
+
+function track(fallBack: () => void): () => void {
+  if (fallBacks.size === 0) window.addEventListener('error', onWindowError);
+  fallBacks.add(fallBack);
+  return () => {
+    fallBacks.delete(fallBack);
+    if (fallBacks.size === 0) window.removeEventListener('error', onWindowError);
+  };
+}
 
 /**
  * Keep a WebGL renderer attached to `term` only while `container` has
@@ -102,11 +129,26 @@ export function attachWebglRenderer(term: Terminal, container: HTMLElement): () 
   };
   container.addEventListener('webglcontextlost', onContextLost, true);
 
+  // The glyph cache's read failed (#81): the frame it was drawing was cut
+  // short, so drop WebGL for good and have the plain renderer draw it all.
+  const untrack = track(() => {
+    if (unavailable) return;
+    unavailable = true;
+    observer.disconnect();
+    disposeAddon();
+    try {
+      term.refresh(0, term.rows - 1);
+    } catch {
+      /* terminal torn down */
+    }
+  });
+
   observer.observe(container);
   sync();
 
   return () => {
     disposed = true;
+    untrack();
     container.removeEventListener('webglcontextlost', onContextLost, true);
     observer.disconnect();
     disposeAddon();

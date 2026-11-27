@@ -98,3 +98,23 @@ export function classifyRejection(reason: unknown): RejectionDisposition {
 
   return 'report';
 }
+
+/**
+ * The WebGL terminal renderer's glyph cache failing to read back the canvas
+ * it just drew a glyph on (#81): WebKit's `getImageData` throws
+ * `InvalidStateError` ("Unable to get image data from canvas") when it can't
+ * hand the pixels back, from inside xterm's animation-frame render, where no
+ * code of ours is on the stack to catch it.
+ *
+ * `terminalWebgl` answers it by moving every terminal to the plain renderer
+ * and redrawing, so the window's error handler logs it instead of filing it.
+ * Matched on the addon's own method name, which minifiers keep (it's a
+ * property), so nothing else that throws `InvalidStateError` is swallowed.
+ */
+export function isGlyphCacheReadFailure(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const { name, stack } = error as { name?: unknown; stack?: unknown };
+  return (
+    name === 'InvalidStateError' && typeof stack === 'string' && stack.includes('_drawToCache')
+  );
+}

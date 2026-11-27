@@ -26,7 +26,11 @@ import App from './App';
 import { QuickEntry } from './components/agents/QuickEntry';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { reportError } from './lib/errorReporting';
-import { classifyRejection, describeRejectionReason } from './lib/globalErrorFilters';
+import {
+  classifyRejection,
+  describeRejectionReason,
+  isGlyphCacheReadFailure,
+} from './lib/globalErrorFilters';
 import { createScrollbarScanner, rootsFromMutations } from './lib/scrollbarScan';
 import { isExpectedCommandError } from './lib/errors';
 import { OverlayScrollbars } from 'overlayscrollbars';
@@ -50,6 +54,12 @@ window.addEventListener('error', (event) => {
   // non-bug it is on the rejection path (issue #916) — never file it.
   if (isExpectedCommandError(event.error)) {
     console.warn('Uncaught Expected backend error — not reported:', msg);
+    return;
+  }
+  // The WebGL glyph cache couldn't read its canvas back; terminalWebgl has
+  // already moved the terminals to the plain renderer and redrawn (#81).
+  if (isGlyphCacheReadFailure(event.error)) {
+    console.warn('Terminal glyph cache read failed — using the plain renderer, not reported:', msg);
     return;
   }
   reportError({

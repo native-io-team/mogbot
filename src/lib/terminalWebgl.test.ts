@@ -55,7 +55,7 @@ function makeFixture(width: number, height: number) {
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   };
-  const term = { loadAddon: vi.fn() };
+  const term = { loadAddon: vi.fn(), refresh: vi.fn(), rows: 24 };
   const dispose = attachWebglRenderer(
     term as unknown as Terminal,
     container as unknown as HTMLElement
@@ -157,5 +157,62 @@ describe('attachWebglRenderer', () => {
     // Post-cleanup resize events are inert.
     fireResize();
     expect(addonInstances).toHaveLength(1);
+  });
+
+  // #81: the stack from the report, WebKit's getImageData failing inside the
+  // addon's glyph cache while it drew a row.
+  const glyphCacheReadFailure = () =>
+    Object.assign(new Error('The object is in an invalid state.'), {
+      name: 'InvalidStateError',
+      stack: [
+        'getImageData@[native code]',
+        '_drawToCache@tauri://localhost/assets/AttachedTerminal-D7nN2-IK.js:7:15038',
+        '_getFromCacheMap@tauri://localhost/assets/AttachedTerminal-D7nN2-IK.js:7:6650',
+        '_updateCell@tauri://localhost/assets/AttachedTerminal-D7nN2-IK.js:41:3418',
+        'renderRows@tauri://localhost/assets/AttachedTerminal-D7nN2-IK.js:64:25864',
+        '_renderRows@tauri://localhost/assets/xterm-V0q1qnha.js:11:44636',
+      ].join('\n'),
+    });
+  const throwFromRender = (error: Error) =>
+    window.dispatchEvent(new ErrorEvent('error', { error, message: error.message }));
+
+  it('moves every terminal to the plain renderer when the glyph cache read fails (#81)', () => {
+    const a = makeFixture(800, 600);
+    const b = makeFixture(800, 600);
+    expect(addonInstances).toHaveLength(2);
+
+    throwFromRender(glyphCacheReadFailure());
+    expect(addonInstances[0].dispose).toHaveBeenCalledTimes(1);
+    expect(addonInstances[1].dispose).toHaveBeenCalledTimes(1);
+    // The cut-short frame is drawn again, all of it, by the plain renderer.
+    expect(a.term.refresh).toHaveBeenCalledWith(0, 23);
+    expect(b.term.refresh).toHaveBeenCalledWith(0, 23);
+
+    // For good: layout coming and going never brings WebGL back.
+    a.container.offsetWidth = 0;
+    fireResize();
+    a.container.offsetWidth = 900;
+    fireResize();
+    expect(addonInstances).toHaveLength(2);
+    a.dispose();
+    b.dispose();
+  });
+
+  it('leaves WebGL alone for any other error', () => {
+    const { term, dispose } = makeFixture(800, 600);
+    throwFromRender(
+      Object.assign(new Error('x'), { name: 'InvalidStateError', stack: 'at somethingElse' })
+    );
+    throwFromRender(new TypeError('read of undefined'));
+    expect(addonInstances[0].dispose).not.toHaveBeenCalled();
+    expect(term.refresh).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('a terminal already cleaned up is not touched by a later failure', () => {
+    const { term, dispose } = makeFixture(800, 600);
+    dispose();
+    throwFromRender(glyphCacheReadFailure());
+    expect(term.refresh).not.toHaveBeenCalled();
   });
 });

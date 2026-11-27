@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { classifyRejection, describeRejectionReason } from './globalErrorFilters';
+import {
+  classifyRejection,
+  describeRejectionReason,
+  isGlyphCacheReadFailure,
+} from './globalErrorFilters';
 
 describe('classifyRejection', () => {
   it('reports a genuine unhandled rejection from app code', () => {
@@ -81,5 +85,29 @@ describe('describeRejectionReason', () => {
 
   it('keeps a genuinely empty plain object as "{}"', () => {
     expect(describeRejectionReason({})).toBe('{}');
+  });
+});
+
+// #81: the window handler logs this one instead of filing it, because
+// terminalWebgl has already moved the terminals off WebGL.
+describe('isGlyphCacheReadFailure', () => {
+  const fail = (name: string, stack: string) => Object.assign(new Error('x'), { name, stack });
+  it("is WebKit's getImageData failure inside the WebGL glyph cache", () => {
+    expect(
+      isGlyphCacheReadFailure(
+        fail(
+          'InvalidStateError',
+          'getImageData@[native code]\n_drawToCache@AttachedTerminal.js:7:15038'
+        )
+      )
+    ).toBe(true);
+  });
+  it('is nothing else', () => {
+    expect(
+      isGlyphCacheReadFailure(fail('InvalidStateError', 'getImageData@[native code]\nmine@app.js'))
+    ).toBe(false);
+    expect(isGlyphCacheReadFailure(fail('TypeError', '_drawToCache@x.js'))).toBe(false);
+    expect(isGlyphCacheReadFailure(undefined)).toBe(false);
+    expect(isGlyphCacheReadFailure('InvalidStateError _drawToCache')).toBe(false);
   });
 });
