@@ -98,7 +98,16 @@ impl Tried {
 pub fn users_chrome_first(service: &str) -> bool {
     matches!(
         service,
-        "gmail" | "google_calendar" | "google_drive" | "slack" | "x" | "linkedin" | "grok"
+        "gmail"
+            | "google_calendar"
+            | "google_drive"
+            | "slack"
+            | "x"
+            | "linkedin"
+            | "grok"
+            | "instagram"
+            | "facebook"
+            | "tiktok"
     ) || logins::service(service)
         .and_then(|s| s.site)
         .is_some_and(|site| site == "google.com" || site.ends_with(".google.com"))

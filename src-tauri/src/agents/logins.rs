@@ -134,6 +134,41 @@ pub const SERVICES: &[Service] = &[
         why_not: Some("LinkedIn has no connector agents can sign in to."),
         key: None,
     },
+    // Websites signed in to only in the user's own Chrome: no connector and
+    // no key a person can make (issue #109: "Instagram" went to a key card).
+    Service {
+        id: "instagram",
+        title: "Instagram",
+        aliases: &["instagram", "insta"],
+        connector: Connector::None,
+        site: Some("www.instagram.com"),
+        read: "Read your feed, profile and messages",
+        write: "Post, comment and send messages",
+        why_not: Some("Instagram has no connector agents can sign in to."),
+        key: None,
+    },
+    Service {
+        id: "facebook",
+        title: "Facebook",
+        aliases: &["facebook"],
+        connector: Connector::None,
+        site: Some("www.facebook.com"),
+        read: "Read your feed, pages and messages",
+        write: "Post, comment and send messages",
+        why_not: Some("Facebook has no connector agents can sign in to."),
+        key: None,
+    },
+    Service {
+        id: "tiktok",
+        title: "TikTok",
+        aliases: &["tiktok", "tik tok"],
+        connector: Connector::None,
+        site: Some("www.tiktok.com"),
+        read: "Read your feed, profile and messages",
+        write: "Post, comment and send messages",
+        why_not: Some("TikTok has no connector agents can sign in to."),
+        key: None,
+    },
     Service {
         id: "x",
         title: "X",
@@ -310,6 +345,11 @@ pub struct LoginOption {
     pub detail: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection_id: Option<String>,
+    /// "Done in my Chrome": the step is the person's, in the tab already open
+    /// in their Chrome on the Mac (signed out there, a code, a CAPTCHA). The
+    /// phone says to sign in there first; tapping it finishes nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_chrome: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -587,6 +627,7 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
                 label: format!("Use {}", c.account),
                 detail: format!("Already connected. {}. {name} gets its own permission, which you can take back.", c.kept()),
                 connection_id: Some(c.id.clone()),
+                in_chrome: false,
             });
         }
     }
@@ -598,6 +639,7 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
             label: format!("Connect {title}"),
             detail: format!("Opens {title}'s own sign-in in this Mac's browser. The token stays in {store}; {name} never sees a password, and you can disconnect it any time.", store = crate::keychain::THIS_STORE),
             connection_id: None,
+            in_chrome: false,
         }),
         // An extra, after the browser: never the default, never the only way.
         Connector::ClaudeAi(on) if claude => options.push(LoginOption {
@@ -606,6 +648,7 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
             label: format!("Connect {title}"),
             detail: format!("Connect {on} in Claude: it opens Claude's connectors page; turn on {on}, then come back. The sign-in stays with your Claude account and {name} never sees a password."),
             connection_id: None,
+            in_chrome: false,
         }),
         Connector::ClaudeAi(_) => {
             no_connector = Some(format!("{title} comes through a claude.ai connector, which only agents on Claude Code can use. {name} runs on Codex."));
@@ -616,6 +659,7 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
             label: "Use GitHub on this Mac".into(),
             detail: format!("Uses the GitHub CLI's sign-in on this Mac. {name} works through `gh` commands; anything that changes GitHub asks you first."),
             connection_id: None,
+            in_chrome: false,
         }),
         Connector::None => {}
     }
@@ -631,8 +675,16 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
             });
     }
     // The site to sign in on: a known service's, or the ask itself when it
-    // names a website nothing here knows ("walmart.com", issue #38).
-    let unknown_site = known.is_none().then(|| website(&ask.service)).flatten();
+    // names a website nothing here knows ("walmart.com", issue #38), or a
+    // bare name ("Etsy") of a site the agent has open in the user's Chrome
+    // (issue #109: a bare name with no site got only a key).
+    let unknown_site = known
+        .is_none()
+        .then(|| {
+            website(&ask.service)
+                .or_else(|| super::browser_gate::users_chrome_site_named(&agent.id, &ask.service))
+        })
+        .flatten();
     let site_of = known.and_then(|s| s.site).or(unknown_site.as_deref());
     // The agents' own browser first: either engine, and the person signs in
     // from the phone or here, never with a per-site Allow at the Mac.
@@ -654,6 +706,7 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
             label: "Done in my Chrome".into(),
             detail: format!("{name} was working on {site} in your own Chrome on this Mac. Finish the step there (its tab is open), then tap this and it carries on in that same Chrome."),
             connection_id: None,
+            in_chrome: true,
         });
     }
     if let Some(site) = site_of.filter(|_| agents_browser) {
@@ -663,6 +716,7 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
             label: "Sign in here".into(),
             detail: format!("Opens {site}'s sign-in in the agents' own Chrome on this Mac (a profile of its own, not your personal Chrome). You sign in yourself, from your phone or here; {name} then works there signed in. It never sees your password, and anything that sends, posts or pays asks you first."),
             connection_id: None,
+            in_chrome: false,
         });
     }
     if let Some(site) = site_of.filter(|_| !in_users_chrome && !agent.reach.browser_off) {
@@ -679,6 +733,7 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
             label: "Use my browser".into(),
             detail: format!("{name} works in your own Chrome on this Mac, where you're already signed in to {site}. Anything that sends, posts or pays asks you here first; it never sees your password.{helper}"),
             connection_id: None,
+            in_chrome: false,
         });
     }
     // Beside the user's own signed-in Chrome (sorted first below), claude.ai's
@@ -723,6 +778,7 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
                 label: "Enter an API key".into(),
                 detail: format!("Only for a key made for apps, never a password. It goes into {store}; {name} gets ${}, never the value.", r.fields[0].env, store = crate::keychain::THIS_STORE),
                 connection_id: None,
+                in_chrome: false,
             });
             Some(r)
         }
@@ -751,6 +807,19 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
         replaces: None,
         flow: None,
         also_for: Vec::new(),
+    })
+}
+
+/// An open card's step is the person's, in the user's Chrome ("Done in my
+/// Chrome"): its notification brings that tab forward (#37).
+pub fn waits_in_chrome(cards: &[AgentMessage]) -> bool {
+    cards.iter().any(|m| {
+        m.approval.as_ref().is_some_and(|a| {
+            a.status == ApprovalStatus::Pending
+                && a.login
+                    .as_ref()
+                    .is_some_and(|l| l.options.iter().any(|o| o.in_chrome))
+        })
     })
 }
 
@@ -2933,6 +3002,57 @@ mod tests {
         }
     }
 
+    /// Issue #109: request_login for "Instagram" (signed out, in the user's
+    /// Chrome) drew only "Enter an API key". A website with no key offers the
+    /// user's Chrome and never a key.
+    #[test]
+    fn instagram_is_a_website_signed_in_to_in_the_users_chrome_never_a_key() {
+        with_root(|| {
+            let a = agent("Social", Engine::Claude);
+            for name in ["Instagram", "instagram", "Facebook", "TikTok"] {
+                let card = build(&a, &ask(name, &[])).unwrap();
+                let methods: Vec<_> = card.options.iter().map(|o| o.method).collect();
+                assert_eq!(methods, vec![Method::Browser], "{name}");
+                assert!(card.key.is_none(), "{name}");
+            }
+            // Working on Instagram in the user's Chrome: finish it there.
+            let mut p = super::super::browser_gate::Page::default();
+            p.tabs
+                .insert(1, "https://www.instagram.com/accounts/login/".into());
+            super::super::browser_gate::note_user_chrome_page(&a.id, |page| *page = p);
+            let card = build(&a, &ask("Instagram", &[])).unwrap();
+            assert_eq!(card.options.len(), 1);
+            assert_eq!(card.options[0].label, "Done in my Chrome");
+            // Its notification brings that tab forward; a plain one doesn't (#37).
+            let plain = agent("Plain", Engine::Claude);
+            store_card(&plain, build(&plain, &ask("Instagram", &[])).unwrap()).unwrap();
+            assert!(!waits_in_chrome(&store::login_cards(&plain.id)));
+            store_card(&a, card).unwrap();
+            assert!(waits_in_chrome(&store::login_cards(&a.id)));
+        });
+    }
+
+    /// Issue #109's other half: a bare name nothing here knows, for a site the
+    /// agent has open in the user's Chrome, is that site; without the tab it
+    /// stays a key card (nothing on screen says which site it is).
+    #[test]
+    fn a_bare_name_of_a_site_open_in_the_users_chrome_is_that_site() {
+        with_root(|| {
+            let a = agent("Shop", Engine::Claude);
+            let before = build(&a, &ask("Etsy", &[])).unwrap();
+            assert!(before.key.is_some());
+            let mut p = super::super::browser_gate::Page::default();
+            p.tabs.insert(7, "https://www.etsy.com/signin".into());
+            super::super::browser_gate::note_user_chrome_page(&a.id, |page| *page = p);
+            let card = build(&a, &ask("Etsy", &[])).unwrap();
+            assert!(card.key.is_none());
+            assert_eq!(card.options.len(), 1);
+            assert_eq!(card.options[0].label, "Done in my Chrome");
+            assert!(card.options[0].in_chrome);
+            assert!(card.options[0].detail.contains("etsy.com"));
+        });
+    }
+
     /// Julian, 2026-11-16: working on X in his own Chrome, the agent hit
     /// X's chat passcode and the card offered the agents' browser, where X
     /// isn't signed in. Working there, the card says to finish in his Chrome.
@@ -2954,6 +3074,8 @@ mod tests {
                 .find(|o| o.method == Method::Browser)
                 .unwrap();
             assert_eq!(mine.label, "Done in my Chrome");
+            // The phone and desk say "sign in there first" from this, not words.
+            assert!(mine.in_chrome);
             assert_eq!(
                 card.options
                     .iter()

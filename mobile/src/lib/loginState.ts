@@ -146,6 +146,8 @@ export function phoneLine(option: LoginOption, way: PhoneWay, title: string): st
     case 'mac':
       return `Finish on ${comp.your}.`;
     case 'tap':
+      if (option.method === 'browser' && option.inChrome)
+        return `Sign in in its tab in Chrome on ${comp.your}, then tap Done.`;
       return option.method === 'browser'
         ? `Uses your Chrome on ${comp.your}. It asks before anything it sends.`
         : `Uses the ${title} you already connected.`;
@@ -205,7 +207,7 @@ export function reachRows(
       key: 'browser',
       label: 'Your browser',
       detail: reach.browser.on
-        ? `Your own Chrome on ${comp.your}, through Claude in Chrome. It asks before every click, post or send.${sites}${reach.browser.helperInstalled ? '' : ` The extension isn’t set up on ${comp.your} yet.`}`
+        ? `Your own Chrome on ${comp.your}, through the app’s Chrome extension. It asks before anything it sends.${sites}${reach.browser.helperInstalled ? '' : ` The extension isn’t set up on ${comp.your} yet.`}`
         : 'Off for this agent',
     });
   }

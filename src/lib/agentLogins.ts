@@ -41,6 +41,8 @@ export interface LoginOption {
   /** What it means: where it signs in, where the sign-in is kept. */
   detail: string;
   connectionId?: string;
+  /** "Done in my Chrome": the person's step, in the tab open in their Chrome on the Mac (`LoginOption::in_chrome`). */
+  inChrome?: boolean;
 }
 
 export type LoginFlowState = 'starting' | 'waiting' | 'failed' | 'cancelled';
@@ -390,7 +392,9 @@ export function flowLine(flow: LoginFlow, title: string): string {
 export function wayLine(option: LoginOption, title: string): string {
   switch (option.method) {
     case 'browser':
-      return `Uses your Chrome on ${THIS_COMPUTER}. It asks before anything it sends.`;
+      return option.inChrome
+        ? 'Sign in in its tab in Chrome, then click Done.'
+        : `Uses your Chrome on ${THIS_COMPUTER}. It asks before anything it sends.`;
     case 'agent_browser':
       return `You sign in to ${title} in the agents’ own Chrome here. It never sees your password.`;
     case 'oauth':

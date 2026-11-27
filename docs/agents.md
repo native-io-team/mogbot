@@ -2523,6 +2523,14 @@ no connector agents can sign in to."), instead of a password field. A Codex
 agent is told plainly what it can't use (claude.ai connectors and the
 browser are Claude Code's).
 
+A website is never a key card. A name nothing here knows is a website when
+it reads like one ("walmart.com") or when it is the name of a site the agent
+has open in the user's Chrome ("Etsy" with an etsy.com tab open:
+`browser_gate::users_chrome_site_named`, from what's on screen, never a
+guessed address); either way the card offers the user's Chrome and no key.
+Only a bare name with neither stays "Enter an API key" (issue #109: an
+Instagram sign-in drew a key card before Instagram was in the catalogue).
+
 ### Connecting before anyone asks: "Apps your agents can use" (`agents/app_connect.rs`)
 
 The apps dialog (agent editor, a chat's "Connect an app…", ⌘K → "Connect an
@@ -2899,6 +2907,7 @@ registered or signed in to while checking.
 | Slack | claude.ai connector, else browser | **claude.ai on the phone**; held by claude.ai | `mcp.slack.com` has OAuth but no registration: it signs in only apps registered with Slack |
 | GitHub | the `gh` sign-in | **GitHub's device code** (c), through `gh` on the Mac | `api.githubcopilot.com/mcp` has no registration; agents already use `gh` |
 | LinkedIn | browser only | a tap (uses the Mac's Chrome, already signed in) | no connector |
+| Instagram, Facebook, TikTok | browser only | a tap (uses the Mac's Chrome, already signed in) | no connector, and no key a person can make (#109) |
 | X | browser, or an X API token | a tap, or the key typed into the card | no connector; its API needs a developer account |
 
 The UI says when there's no connector (`no_connector` on the card), and a
@@ -3041,10 +3050,14 @@ their own, and the person signs in to it from the phone.
   kept for the whole task (agents hopped from the agents' browser to the
   user's Chrome mid-task, opening two windows for one job); a site the agent
   already has open in the user's Chrome stays there (`in_users_chrome_on`),
-  sign-in cards included ("Done in my Chrome"). Otherwise the agents' browser
+  sign-in cards included ("Done in my Chrome": `LoginOption::in_chrome`, so
+  desk and phone say "Sign in in its tab in Chrome, then click/tap Done", and
+  clicking its Mac notification opens the chat and brings that agent's tab
+  and Chrome to the front, `notify::init` → `user_chrome::tools::show_agents_tab`;
+  #37). Otherwise the agents' browser
   for most sites; the user's
-  own Chrome (Claude in Chrome) for Gmail, Google Calendar, Drive, Slack, X,
-  LinkedIn and Grok (`users_chrome_first`: Google refuses a sign-in in a
+  own Chrome (Mogbot for Chrome) for Gmail, Google Calendar, Drive, Slack, X,
+  LinkedIn, Grok, Instagram, Facebook and TikTok (`users_chrome_first`: Google refuses a sign-in in a
   driven browser, and signed out, mail.google.com lands on Google's product
   page; X, LinkedIn and Grok are signed in only in the user's own Chrome, and
   an agent once said it "couldn't search X because the agents' browser isn't
