@@ -187,7 +187,7 @@ pub fn parse(args: &Value, team: &[Agent], mut new_id: impl FnMut() -> String) -
         }
         // The same checks as a choice the user sees anywhere.
         let set = blocks::parse(&json!({ "blocks": [{ "kind": "choices", "question": question, "options": options }] }))
-            .map_err(|e| at(e))?;
+            .map_err(&at)?;
         let Some(Body::Choices(choices)) = set.items.into_iter().next().map(|b| b.body) else {
             return Err(at("`options` didn't read as a choice.".into()));
         };
