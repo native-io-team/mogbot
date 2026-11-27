@@ -50,6 +50,10 @@ describe('why a phone has no token', () => {
     expect(pushLine('no_entitlement', true)?.footer).toMatch(/TestFlight/);
     expect(pushLine('no_token', true)?.value).toMatch(/No token/);
     expect(pushLine('denied', true, 'android')?.footer).toMatch(/Android Settings/);
+    expect(pushLine('no_reply', true)?.value).toBe('Your computer didn’t take it');
+    expect(pushLine('no_service', true, 'android')?.footer).toMatch(
+      /Google’s notification service/
+    );
   });
 });
 

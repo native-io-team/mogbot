@@ -2528,6 +2528,12 @@ export interface Device {
   connected: boolean;
   /** Free-Apple-ID builds stop opening at this time; reinstall before. Epoch ms. */
   expiresAt?: number;
+  /**
+   * Where this phone's push token stands on the Mac (issue #66): `no_token`
+   * (never handed one over), `waiting` (saved, the relay hasn't taken it),
+   * `registered`. Absent for a self-built app.
+   */
+  push?: 'no_token' | 'waiting' | 'registered';
 }
 
 /** Which APNs a token belongs to. TestFlight and the App Store are production. */

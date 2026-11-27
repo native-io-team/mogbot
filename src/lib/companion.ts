@@ -268,6 +268,23 @@ export function presenceLine(d: Device, now: number): string {
   return `Last seen ${ago(d.lastSeenAt, now)}${route}`;
 }
 
+/**
+ * One plain line on whether a phone can be woken with its app closed, and if
+ * not, why (issue #66). Null: nothing to say (notifications off here, or a
+ * self-built app, which the section already explains).
+ */
+export function devicePushLine(d: Pick<Device, 'name' | 'push'>, pushOn: boolean): string | null {
+  if (!pushOn || !d.push) return null;
+  switch (d.push) {
+    case 'registered':
+      return `${d.name} will be notified with its app closed.`;
+    case 'waiting':
+      return `${d.name} sent its token, but the notification service hasn’t taken it yet. It tries again with the next alert.`;
+    case 'no_token':
+      return `${d.name} hasn’t given this Mac a notification token. Turn notifications on for the app in the phone’s Settings, then open it.`;
+  }
+}
+
 /** "4:32" until a code expires; null once it has. */
 export function expiresIn(expiresAt: number, now: number): string | null {
   const left = Math.ceil((expiresAt - now) / 1000);

@@ -161,6 +161,32 @@ pub struct Device {
     pub connected: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<i64>,
+    /// Where this phone's push token stands on this Mac (issue #66); absent
+    /// for a self-built app, which can't have one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub push: Option<DevicePush>,
+}
+
+/// Why a phone does or doesn't get pushes, from what the Mac holds.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DevicePush {
+    /// The phone never handed over a token (permission off, no entitlement, or it hasn't tried).
+    NoToken,
+    /// A token is saved but the relay hasn't taken it yet.
+    Waiting,
+    /// The relay has it.
+    Registered,
+}
+
+impl DevicePush {
+    pub fn of(token: Option<&crate::companion::push::PushToken>) -> Self {
+        match token {
+            None => DevicePush::NoToken,
+            Some(t) if t.registered => DevicePush::Registered,
+            Some(_) => DevicePush::Waiting,
+        }
+    }
 }
 
 // ---- Pairing ----------------------------------------------------------------
@@ -1013,5 +1039,26 @@ mod tests {
             serde_json::from_str::<ClientFrame>(r#"{"t":"ping"}"#),
             Ok(ClientFrame::Ping)
         ));
+    }
+}
+
+#[cfg(test)]
+mod device_push_tests {
+    use super::*;
+    use crate::companion::push::{PushEnvironment, PushToken};
+
+    fn token(registered: bool) -> PushToken {
+        PushToken {
+            token: "a".repeat(64),
+            environment: PushEnvironment::Production,
+            registered,
+        }
+    }
+
+    #[test]
+    fn a_phone_says_where_its_token_stands() {
+        assert_eq!(DevicePush::of(None), DevicePush::NoToken);
+        assert_eq!(DevicePush::of(Some(&token(false))), DevicePush::Waiting);
+        assert_eq!(DevicePush::of(Some(&token(true))), DevicePush::Registered);
     }
 }

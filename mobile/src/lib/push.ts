@@ -52,7 +52,15 @@ export type PhonePush =
   /** The build has no push entitlement with Apple (it can't say which Apple service its tokens are for). */
   | 'no_entitlement'
   /** Apple (or Google) wouldn't hand this phone a token. */
-  | 'no_token';
+  | 'no_token'
+  /** An official Android build compiled without Firebase: nothing can wake it. */
+  | 'no_service'
+  /** The Mac didn't take the token (it errored or didn't answer). */
+  | 'no_reply';
+
+/** Reasons a later try can change: permission turned on, a network back, a Mac that answers. */
+export const retryablePush = (p: PhonePush | null | undefined) =>
+  p === 'denied' || p === 'no_token' || p === 'no_reply';
 
 export function pushLine(
   status: PhonePush | null,
@@ -100,6 +108,16 @@ export function pushLine(
         value: 'No token from Apple',
         footer: `${os === 'android' ? 'Google' : 'Apple'} didn’t give this phone a notification token. Check the network and that notifications are on, then reopen the app.`,
       };
+    case 'no_service':
+      return {
+        value: 'This build can’t register',
+        footer: `This copy of the app was built without Google’s notification service, so it can’t be woken with the app closed. Notifications arrive while this app is open.`,
+      };
+    case 'no_reply':
+      return {
+        value: `${comp.yourCap} didn’t take it`,
+        footer: `This phone has a notification token, but ${comp.your} didn’t accept it (it was busy, asleep or out of reach). It tries again when you open the app.`,
+      };
     case 'mac_outdated':
       return {
         value: `Update ${comp.your}`,
@@ -139,7 +157,7 @@ export async function registerPush(
 ): Promise<void> {
   if (!isOfficialBuild()) return setApp({ push: 'self_build' });
   // An official Android build without Firebase has no token to give.
-  if (!canReceivePush()) return;
+  if (!canReceivePush()) return noteWhy('no_service');
   // iOS simulators have no APNs token; Android emulators with Google Play do get FCM ones.
   if (Platform.OS === 'ios' && !Device.isDevice) return;
   const { granted } = await Notifications.getPermissionsAsync();
@@ -150,6 +168,7 @@ export async function registerPush(
     .then((t): unknown => t.data)
     .catch(() => null);
   if (typeof token !== 'string') return noteWhy('no_token');
-  const { status } = await call(token, env);
-  if (getApp().push !== status) setApp({ push: status });
+  const answered = await call(token, env).catch(() => null);
+  if (!answered) return noteWhy('no_reply');
+  if (getApp().push !== answered.status) setApp({ push: answered.status });
 }

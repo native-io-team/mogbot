@@ -9,6 +9,7 @@ import {
   phoneStep,
   phoneTailscaleText,
   presenceLine,
+  devicePushLine,
   requestPairOnOpen,
   takePairOnOpen,
   type Device,
@@ -219,5 +220,20 @@ describe('phoneTailnetCheck', () => {
     expect(steps[0]).toContain('sam@example.com');
     expect(steps.join(' ')).toContain('same Wi-Fi isn’t needed');
     expect(phoneTailnetTroubleSteps(null)[0]).not.toContain('undefined');
+  });
+});
+
+describe('devicePushLine (#66)', () => {
+  it('says why a phone can’t be woken, in words', () => {
+    expect(devicePushLine(device({ push: 'no_token' }), true)).toMatch(
+      /hasn’t given this Mac a notification token/
+    );
+    expect(devicePushLine(device({ push: 'waiting' }), true)).toMatch(/hasn’t taken it yet/);
+    expect(devicePushLine(device({ push: 'registered' }), true)).toMatch(/with its app closed/);
+  });
+
+  it('says nothing when notifications are off here or the phone is self-built', () => {
+    expect(devicePushLine(device({ push: 'no_token' }), false)).toBeNull();
+    expect(devicePushLine(device(), true)).toBeNull();
   });
 });

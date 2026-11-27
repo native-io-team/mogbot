@@ -199,6 +199,8 @@ impl DeviceRecord {
             last_route: self.last_route,
             connected,
             expires_at: self.expires_at,
+            push: (self.build != BuildKind::SelfBuilt)
+                .then(|| wire::DevicePush::of(self.push.as_ref())),
         }
     }
 
@@ -1030,6 +1032,24 @@ mod tests {
             .add(d, String::new(), 1, &[], None)
             .unwrap()
             .0
+    }
+
+    #[test]
+    fn a_devices_view_says_where_its_push_token_stands() {
+        let mut rec = r_with(&phone("A"));
+        assert_eq!(rec.view(false).push, Some(wire::DevicePush::NoToken));
+        rec.push = Some(push::PushToken {
+            token: "a".repeat(64),
+            environment: push::PushEnvironment::Production,
+            registered: true,
+        });
+        assert_eq!(rec.view(false).push, Some(wire::DevicePush::Registered));
+        rec.build = BuildKind::SelfBuilt;
+        assert_eq!(
+            rec.view(false).push,
+            None,
+            "a self-built app can't have one"
+        );
     }
 
     #[test]
