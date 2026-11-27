@@ -185,6 +185,16 @@ describe('RoomChat', () => {
     expect(screen.getByText('To Finance')).toBeTruthy();
   });
 
+  it('a right-click on your message offers Copy, the way in when the ⋯ is hidden', async () => {
+    // Under 480px the ⋯ is hidden and right-click stands in; a room has no
+    // going back, so before this it had no menu at all there.
+    await open(room());
+    fireEvent.contextMenu(screen.getByText('Is Northwind paid?'));
+    const items = screen.getAllByRole('menuitem').map((i) => i.textContent?.trim());
+    expect(items).toContain('Copy');
+    expect(items).not.toContain('Rewind to here');
+  });
+
   it('asks who should answer when nobody is named and there is no lead', async () => {
     await open(room());
     const input = screen.getByLabelText('Message Month end');

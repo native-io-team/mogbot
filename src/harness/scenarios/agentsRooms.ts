@@ -190,6 +190,14 @@ const ACME_OWN = [
   ...THREAD.filter((m) => (m as { agentId: string }).agentId === 'acme'),
 ];
 
+/** A long message of yours at the thread's end, for the hover scenes. */
+const ROOM_LONG = msg(
+  'user',
+  'One more thing before Thursday: the annual plan needs the new tax line on the invoice, the pricing page has to say "billed yearly" under every price, and the launch post should go out only after Acme says the table is live on production, not staging.',
+  1,
+  inRoom('', { id: 'room-long' })
+);
+
 const openRoom = (id: string) => ({ click: `[data-agent-id="room:${id}"]` });
 const openRoomMenu = { click: '.agent-room .agent-chat__menu button' };
 
@@ -347,7 +355,7 @@ const DICTATE_SEND_AGAIN = [
   { wait: 300 },
 ];
 
-export const agentsRoomsScenarios: Scenario[] = [
+const WIDE: Scenario[] = [
   {
     id: 'agents-room-dictation-again',
     title: 'Rooms — dictating again while the last message is still tidying (#77)',
@@ -432,6 +440,32 @@ export const agentsRoomsScenarios: Scenario[] = [
     openSelector: AGENTS_TAB,
     steps: [openRoom(LAUNCH)],
     commands: roomCommands(THREAD),
+  },
+  {
+    id: 'agents-room-hover',
+    title: 'Rooms — your message hovered: its ⋯ and time beside it',
+    looksRightWhen:
+      'The pointer is on your long last message, its row the column’s width (#77): the bubble keeps the 1:1 chat’s width and wraps as there, never squeezed. A quiet ⋯ sits left of the bubble, level with its first line, and the time sits under it at the right, muted; no other message shows either. Under 480px wide the ⋯ is hidden (right-click reaches it) and only the time shows.',
+    requires: '[data-message-ids="room-long"]',
+    openSelector: AGENTS_TAB,
+    steps: [openRoom(LAUNCH)],
+    pointAt: '[data-message-ids="room-long"]',
+    commands: roomCommands([...THREAD, ROOM_LONG]),
+  },
+  {
+    id: 'agents-room-hover-menu',
+    title: 'Rooms — your message’s ⋯ open: Copy first',
+    looksRightWhen:
+      'Your long last message’s ⋯ is open, full ink, no circle or box: the menu beside it in words, Copy first, inside the chat and never over the sidebar or off the window. The time under the bubble shows.',
+    requires: '.agent-message__menu',
+    openSelector: AGENTS_TAB,
+    steps: [
+      openRoom(LAUNCH),
+      { wait: 400 },
+      { click: '[data-message-ids="room-long"] .agent-message__more' },
+    ],
+    pointAt: '[data-message-ids="room-long"]',
+    commands: roomCommands([...THREAD, ROOM_LONG]),
   },
   {
     id: 'agents-room-working',
@@ -696,4 +730,58 @@ export const agentsRoomsScenarios: Scenario[] = [
     steps: [{ click: '[data-agent-id="acme"]' }],
     commands: roomCommands(THREAD),
   },
+];
+
+/**
+ * Every room scene again in the narrowest window (400 px), where the
+ * sidebar is folded away: the chat a scene clicks open is the one the window
+ * reopens on (the saved selection), New room comes from ⌘K, and What's in
+ * flight's bell from its command. Scenes about the sidebar itself have no
+ * narrow form.
+ */
+const SELECTED_KEY = 'shipstudio.agents.selected';
+const SIDEBAR_ONLY = new Set(['agents-rooms-many', 'agents-rooms-folded']);
+
+const narrow = (s: Scenario): Scenario => {
+  const steps = [...(s.steps ?? [])];
+  const more: Partial<Scenario> = {};
+  const first = steps[0] as { click?: string } | undefined;
+  const opened = first?.click?.match(/^\[data-agent-id="(.+)"\]$/);
+  if (opened) {
+    steps.shift();
+    more.storage = { ...s.storage, [SELECTED_KEY]: opened[1] };
+  } else if (first?.click === '.agents-list__new-room') {
+    steps.shift();
+    more.command = 'rooms.new';
+  } else if (first?.click === '.agents-inflight button') {
+    steps.shift();
+    more.command = 'agents.catchUp';
+  }
+  // Under 480px the ⋯ is hidden; a right-click on the message opens its rows.
+  const more_ = steps.findIndex((st) =>
+    (st as { click?: string }).click?.endsWith(' .agent-message__more')
+  );
+  if (more_ !== -1) {
+    const row = (steps[more_] as { click: string }).click.replace(' .agent-message__more', '');
+    steps[more_] = { rightClick: `${row} .agent-chat__line > *:last-child` };
+    more.requires = '.agent-go-back__context';
+  }
+  // A command opens the surface, so the scene's own steps run after it.
+  if (more.command) {
+    more.afterCommand = steps.splice(0);
+  }
+  return {
+    ...s,
+    ...more,
+    id: `${s.id}-narrow`,
+    title: `${s.title} (400 px window)`,
+    looksRightWhen: `In a 400 px window, the sidebar folded away: ${s.looksRightWhen} Nothing is cut off or runs past the window; your bubbles wrap within the column.`,
+    viewport: { width: 400, height: 800 },
+    steps,
+  };
+};
+
+export const agentsRoomsScenarios: Scenario[] = [
+  ...WIDE,
+  ...WIDE.filter((s) => !SIDEBAR_ONLY.has(s.id)).map(narrow),
 ];

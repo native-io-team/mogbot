@@ -527,12 +527,14 @@ export const UserBubble = memo(function UserBubble({
         <div className="agent-chat__line">
           {actions}
           {tools}
-          {goBack && onGoBack && !failed && !sending && !tidying ? (
+          {/* Right-click: the ⋯'s rows, the one way to them in a window under
+              480px; in a room (no going back) Copy and Reply only. */}
+          {message.text && !failed && !sending && !tidying ? (
             <GoBackContextMenu
-              state={goBack}
+              state={onGoBack ? goBack : undefined}
               text={message.text}
               onReply={onReply}
-              onPick={(action) => onGoBack(action, message)}
+              onPick={onGoBack && ((action) => onGoBack(action, message))}
               onRemember={onRemember && (() => onRemember(message))}
             >
               {bubble}
