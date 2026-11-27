@@ -130,6 +130,7 @@ impl H {
             conversation.map(String::from),
             None,
             None,
+            None,
         )
         .await
         .map_err(|e| format!("send failed: {e}"))
@@ -2058,6 +2059,7 @@ async fn revise(h: &H) -> Check {
         None,
         None,
         Some(first.id.clone()),
+        None,
         None,
         None,
         None,

@@ -177,7 +177,8 @@ impl H {
             None,
             // Where the user is (`conversations::current`).
             None,
-            // When it was written, and the message it replies to.
+            // When it was written, the message it replies to, and the card it answers.
+            None,
             None,
             None,
         )
