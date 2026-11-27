@@ -10,6 +10,7 @@
  * Built on the Agents team fixture (`./agents`).
  */
 
+import { emit } from '@tauri-apps/api/event';
 import type { Scenario } from '../types';
 import { AGENTS_TAB, MIN, TEAM, messagesFor, msg, now, overview, status } from './agents';
 
@@ -297,7 +298,131 @@ const APPROVAL_TEAM = () =>
     },
   });
 
+/**
+ * Dictation in a room (#77): each press of the mic is its own session. A
+ * message sent while its words are written out is held; `wordsAfter` (ms)
+ * says when its better words arrive, never if null.
+ */
+const ROOM_VOICE = Array.from({ length: 60 }, (_, i) => 0.35 + 0.3 * Math.sin(i / 3));
+const roomDictation = (said: string, written: string, wordsAfter: number | null) => {
+  let session = 0;
+  return {
+    start_dictation: () => {
+      session += 1;
+      const mine = session;
+      setTimeout(() => {
+        for (const level of ROOM_VOICE)
+          void emit('dictation://event', { kind: 'level', session: mine, level });
+      }, 50);
+      return { status: 'listening', session: mine, mic: 'MacBook Pro Microphone' };
+    },
+    stop_dictation: (args: Record<string, unknown>) => {
+      const mine = args.session;
+      setTimeout(() => {
+        void emit('dictation://event', { kind: 'final', session: mine, text: said });
+        void emit('dictation://event', { kind: 'improving', session: mine });
+      }, 50);
+      if (wordsAfter !== null)
+        setTimeout(() => {
+          void emit('dictation://event', {
+            kind: 'improved',
+            session: mine,
+            text: written,
+            raw: said,
+            tidied: true,
+          });
+          void emit('dictation://event', { kind: 'ended', session: mine, cancelled: false });
+        }, wordsAfter);
+      return null;
+    },
+    cancel_dictation: null,
+  };
+};
+/** Mic, say it, Enter (sent mid-dictation), and the mic again for the next. */
+const DICTATE_SEND_AGAIN = [
+  { click: '.agent-composer__mic' },
+  { wait: 200 },
+  { focus: '.agent-composer__input' },
+  { key: 'Enter' },
+  { wait: 300 },
+];
+
 export const agentsRoomsScenarios: Scenario[] = [
+  {
+    id: 'agents-room-dictation-again',
+    title: 'Rooms — dictating again while the last message is still tidying (#77)',
+    looksRightWhen:
+      'Pricing launch. Your message is at the foot of the thread, right-aligned, dimmed, with its small wave and “Tidying…” under it. The composer is listening again: the field read-only, the live row with a moving wave, its time and Cancel, the mic pressed. Nothing reads as an error.',
+    openSelector: AGENTS_TAB,
+    requires:
+      'body:has(.agent-room .agent-chat__row--user[data-sending]) .agent-composer[data-dictation="listening"]',
+    steps: [
+      openRoom(LAUNCH),
+      ...DICTATE_SEND_AGAIN,
+      { click: '.agent-composer__mic' },
+      { wait: 300 },
+    ],
+    mockEvents: true,
+    commands: {
+      ...roomCommands(THREAD),
+      ...roomDictation(
+        'can you ask finance to send the northwind reminder',
+        'Can you ask Finance to send the Northwind reminder?',
+        null
+      ),
+    },
+  },
+  {
+    id: 'agents-room-dictation-in',
+    title: 'Rooms — the held message’s words are in, the next still being said (#77)',
+    looksRightWhen:
+      'Pricing launch. Your message reads “Can you ask Finance to send the Northwind reminder?” (the better words), no longer dimmed, no “Tidying…”, with a muted “To Chief of Staff” under it (the lead: Finance is said, not @-mentioned). The composer is still listening for the next one: live row, wave, time, Cancel, mic pressed.',
+    openSelector: AGENTS_TAB,
+    requires:
+      'body:not(:has(.agent-room [data-sending])) .agent-room .agent-composer[data-dictation="listening"]',
+    steps: [
+      openRoom(LAUNCH),
+      ...DICTATE_SEND_AGAIN,
+      { click: '.agent-composer__mic' },
+      { wait: 1_800 },
+    ],
+    mockEvents: true,
+    commands: {
+      ...roomCommands(THREAD),
+      ...roomDictation(
+        'can you ask finance to send the northwind reminder',
+        'Can you ask Finance to send the Northwind reminder?',
+        900
+      ),
+      // As the Mac stores it: who it went to (the lead), `rooms.rs` send.
+      agents_room_send: (args: Record<string, unknown>) => {
+        const asked = [{ id: 'chief', name: 'Chief of Staff' }];
+        return {
+          message: msg('user', String(args.text), 0, {
+            agentId: '',
+            room: args.roomId,
+            ts: Date.now(),
+            mentions: asked,
+          }),
+          asked,
+        };
+      },
+    },
+  },
+  {
+    id: 'agents-room-dictation-who',
+    title: 'Rooms — a held message naming nobody, no lead: back in the box to ask who (#77)',
+    looksRightWhen:
+      'Month end (no lead). Nothing new in the thread and nothing dimmed. The field holds “Anything still overdue?” (the written-out words), editable, and the quiet box above it asks “Who should answer?” with Finance, Lead Gen, Everyone and Cancel. The composer is idle: mic not pressed.',
+    openSelector: AGENTS_TAB,
+    requires: '.agent-room__ask',
+    steps: [openRoom(OPS), ...DICTATE_SEND_AGAIN, { wait: 1_500 }],
+    mockEvents: true,
+    commands: {
+      ...roomCommands(THREAD),
+      ...roomDictation('anything still overdue', 'Anything still overdue?', 600),
+    },
+  },
   {
     id: 'agents-room-thread',
     title: 'Rooms — four agents in one thread, @everyone and a hand-off',

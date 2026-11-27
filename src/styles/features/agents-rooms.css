@@ -145,6 +145,13 @@
   margin-top: var(--spacing-xl);
 }
 
+/* The row spans the column, as in a 1:1 chat: shrunk to its bubble, the
+   bubble's cap (100% less the room for Copy and the time) squeezed it by
+   that much, wrapping text early and crushing a held message's wave. */
+.agent-room__user > .agent-chat__row--user {
+  align-self: stretch;
+}
+
 .agent-room__user:first-child,
 .agent-chat__messages > .agent-room__speaker:first-child {
   margin-top: 0;
