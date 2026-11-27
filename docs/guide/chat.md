@@ -7,6 +7,8 @@ Every message is a bubble. Yours takes your agent's colour (with writing in near
 
 A reply appears all at once, not word by word: while your agent writes it, the one working line stays at the end of the chat, and when the reply is ready it takes that line's place. The same goes in a room.
 
+The chat keeps your place. At the newest line, it follows what arrives. When something there gets shorter, like a card folding to "Allowed" once you answer it, nothing you're reading moves: the space stays for a moment, the agent's next line fills it, and otherwise it closes gently. Read back up and the line you're on stays put while lines above it are drawn.
+
 ## The header on your phone
 
 The top of a chat on your phone shows only who you're talking to: the agent's key, its name on one line, a small ⌄, and **⋯** at the right. A small dot after the ⌄ says if something needs a look: amber when something waits on you (a request or a task), red when its last turn didn't finish, blue while it works, and no dot when it's idle or paused for the refill.

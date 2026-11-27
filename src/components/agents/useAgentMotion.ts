@@ -121,6 +121,16 @@ export function useRecently(value: boolean, ms: number): boolean {
 /** How long a glide to a new line is given before it counts as over. */
 const GLIDE_MS = 500;
 
+/**
+ * How long the room left by something shrinking at the bottom is held before
+ * it eases away. An Allow folds the card's buttons into one line, and the
+ * agent's next line usually lands within this and fills the room instead.
+ */
+const HOLD_MS = 700;
+
+/** The custom property on the content that holds that room (agents-chat.css). */
+const HOLD_VAR = '--agent-chat-hold';
+
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
 /** A key that scrolls the chat: a scrolling key, not typed into a field or pressed on a button. */
@@ -232,7 +242,68 @@ export function useFollowBottom(
     const landed = () => {
       if (el.scrollHeight - el.clientHeight - el.scrollTop < 1) glideUntil.current = 0;
     };
-    const observer = new ResizeObserver(() => {
+    // Something shrinking at the bottom (a card's buttons folding into
+    // "Allowed" on Allow, your bubble settling after a send) made the
+    // browser clamp the scroll, so every line on screen dropped at once.
+    // Instead the room it leaves is held under the content (its bottom
+    // padding, which the content box doesn't count), so nothing on screen
+    // moves; a line that arrives fills it, and what's left eases away.
+    let lastHeight: number | null = null;
+    let hold = 0;
+    let release: ReturnType<typeof setTimeout> | null = null;
+    /** Set the held room at once: no easing while it is being added to. */
+    const setHold = (px: number) => {
+      delete content.dataset.holdEasing;
+      hold = px;
+      if (px > 0) content.style.setProperty(HOLD_VAR, `${px}px`);
+      else content.style.removeProperty(HOLD_VAR);
+    };
+    /** The room still held, wherever an easing has got to. */
+    const heldNow = () => {
+      if (content.dataset.holdEasing === undefined) return hold;
+      const padding = parseFloat(getComputedStyle(content).paddingBottom) || 0;
+      content.style.removeProperty(HOLD_VAR);
+      delete content.dataset.holdEasing;
+      const base = parseFloat(getComputedStyle(content).paddingBottom) || 0;
+      return Math.max(0, Math.round(padding - base));
+    };
+    // The room eases away with the padding's CSS transition
+    // (agents-chat.css, none under reduced motion). The browser keeps a chat
+    // at the bottom there as the content gets shorter, so nothing has to
+    // follow it frame by frame.
+    const easeAway = () => {
+      release = null;
+      hold = 0;
+      content.dataset.holdEasing = '';
+      content.style.removeProperty(HOLD_VAR);
+    };
+    const observer = new ResizeObserver((entries) => {
+      const mine = entries.find((e) => e.target === content);
+      if (mine) {
+        const height = mine.contentRect.height;
+        const delta = lastHeight === null ? 0 : height - lastHeight;
+        lastHeight = height;
+        if (delta !== 0 && atBottomRef.current && !readerScrolled()) {
+          const held = heldNow();
+          // Never more than half the view: a conversation swapped for a
+          // shorter one is a new page, not a card folding.
+          if (delta < 0 && held - delta <= el.clientHeight / 2) {
+            setHold(held - delta);
+            // The browser clamped the scroll when the content shrank: back to
+            // where it was, which the held room makes the bottom again.
+            el.scrollTop = el.scrollHeight;
+            if (release) clearTimeout(release);
+            release = setTimeout(easeAway, HOLD_MS);
+            return;
+          }
+          // A line arriving fills the room first; what's left eases away now.
+          if (held > 0) {
+            setHold(delta > 0 ? Math.max(0, held - delta) : held);
+            if (release) clearTimeout(release);
+            release = hold > 0 ? setTimeout(easeAway, 0) : null;
+          }
+        }
+      }
       if (atBottomRef.current) follow(false);
     });
     observer.observe(content);
@@ -248,13 +319,15 @@ export function useFollowBottom(
     el.addEventListener('pointerdown', press, { passive: true });
     return () => {
       observer.disconnect();
+      if (release) clearTimeout(release);
+      setHold(0);
       el.removeEventListener('scroll', landed);
       el.removeEventListener('wheel', stop);
       el.removeEventListener('touchstart', stop);
       el.removeEventListener('keydown', key);
       el.removeEventListener('pointerdown', press);
     };
-  }, [scrollRef, contentRef, atBottomRef, follow]);
+  }, [scrollRef, contentRef, atBottomRef, follow, readerScrolled]);
 
   return { follow, isGliding, readerScrolled };
 }

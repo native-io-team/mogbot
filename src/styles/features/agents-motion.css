@@ -115,6 +115,13 @@
   animation: agents-motion-fade-in var(--transition-interaction) backwards;
 }
 
+/* The room held under the lines when something at the bottom shrank (an
+   Allow folding a card) eases away; the chat stays on the bottom as it goes
+   (useFollowBottom). */
+.agent-chat__messages[data-hold-easing] {
+  transition: padding-bottom var(--motion-screen);
+}
+
 /* The transcript fades out under the header and above the composer instead
    of hard-cutting. The band sits inside the messages' own padding, so at
    rest nothing is faded. */
@@ -334,6 +341,7 @@
   }
 
   .agent-peer__thread,
+  .agent-chat__messages[data-hold-easing],
   .agent-chat__messages > .agent-chat__row--agent[data-arrived],
   .agent-composer .agent-composer__input,
   .agent-composer__mic::before {

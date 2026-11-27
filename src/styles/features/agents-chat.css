@@ -447,11 +447,15 @@
 }
 
 .agent-chat__messages {
+  /* Room left by something shrinking at the bottom, held for a moment so the
+     lines on screen don't drop (useFollowBottom sets it, then eases it away). */
+  --agent-chat-hold: 0px; /* css-ok: a length the hook sets, none at rest */
   display: flex;
   flex-direction: column;
   width: 100%;
   min-height: 100%;
-  padding: var(--spacing-xl) var(--agents-column-inset);
+  padding: var(--spacing-xl) var(--agents-column-inset)
+    calc(var(--spacing-xl) + var(--agent-chat-hold));
 }
 
 .agent-chat__messages > :first-child {

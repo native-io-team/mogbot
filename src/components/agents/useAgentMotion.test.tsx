@@ -93,6 +93,98 @@ describe('useFollowBottom', () => {
   });
 });
 
+// #2: an Allow folds the card's buttons into "Allowed" at the bottom of the
+// chat. The browser clamped the scroll and every line on screen dropped.
+describe('useFollowBottom: something shrinking at the bottom', () => {
+  let resize: (entries: unknown[]) => void = () => {};
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: (entries: unknown[]) => void) {
+          resize = cb;
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+  });
+
+  /** Content `contentH` tall plus whatever room the hook holds, in a 400px view. */
+  function chat(contentH = 2000) {
+    const el = document.createElement('div');
+    const content = document.createElement('div');
+    el.append(content);
+    document.body.append(el);
+    let h = contentH;
+    let top = 0;
+    const held = () => parseFloat(content.style.getPropertyValue('--agent-chat-hold')) || 0;
+    const total = () => h + held();
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: total });
+    Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => 400 });
+    Object.defineProperty(el, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (v: number) => {
+        top = Math.max(0, Math.min(v, total() - 400));
+      },
+    });
+    el.scrollTo = vi.fn() as unknown as typeof el.scrollTo;
+    top = total() - 400;
+    /** The content becomes `next` tall: the browser clamps, then the observer reports. */
+    const setHeight = (next: number) => {
+      h = next;
+      top = Math.min(top, total() - 400);
+      resize([{ target: content, contentRect: { height: next } }]);
+    };
+    resize([{ target: content, contentRect: { height: h } }]);
+    return { el, content, setHeight, top: () => top, held };
+  }
+
+  it('keeps every line on screen where it was, then lets the room go', () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockReturnValue(5000);
+    const s = chat();
+    const atBottom = { current: true };
+    renderHook(() => useFollowBottom({ current: s.el }, { current: s.content }, atBottom));
+    resize([{ target: s.content, contentRect: { height: 2000 } }]);
+    const before = s.top();
+    s.setHeight(1931); // the buttons folded into "Allowed": 69px shorter
+    expect(s.top()).toBe(before);
+    expect(s.held()).toBe(69);
+    expect(s.content.dataset.holdEasing).toBeUndefined();
+    vi.advanceTimersByTime(800);
+    expect(s.held()).toBe(0);
+    expect(s.content.dataset.holdEasing).toBe('');
+  });
+
+  it('lets a line that arrives fill the room instead', () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockReturnValue(5000);
+    const s = chat();
+    renderHook(() => useFollowBottom({ current: s.el }, { current: s.content }, { current: true }));
+    resize([{ target: s.content, contentRect: { height: 2000 } }]);
+    s.setHeight(1931);
+    const before = s.top();
+    s.setHeight(1981); // a 50px line lands
+    expect(s.held()).toBe(19);
+    expect(s.top()).toBe(before);
+  });
+
+  it('holds nothing when the reader is up the chat, or for a new page', () => {
+    vi.spyOn(performance, 'now').mockReturnValue(5000);
+    const s = chat();
+    const atBottom = { current: false };
+    renderHook(() => useFollowBottom({ current: s.el }, { current: s.content }, atBottom));
+    resize([{ target: s.content, contentRect: { height: 2000 } }]);
+    s.setHeight(1931);
+    expect(s.held()).toBe(0);
+    atBottom.current = true;
+    s.setHeight(1000); // a shorter conversation: more than half the view
+    expect(s.held()).toBe(0);
+  });
+});
+
 describe('scrollsTheChat', () => {
   const on = (tag: string) => document.createElement(tag);
   it('is a scrolling key outside a field or button', () => {
