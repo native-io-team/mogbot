@@ -58,7 +58,8 @@ export const deviceMinimal = {
   "appVersion": "1.0.0",
   "build": "official",
   "pairedAt": 1762200000000,
-  "connected": false
+  "connected": false,
+  "push": "no_token"
 } satisfies Device;
 export const devicesSetPush = {
   "status": "unavailable"
