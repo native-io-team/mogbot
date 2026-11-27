@@ -5805,7 +5805,8 @@ export const frames = [
       "routines.steps",
       "import.export",
       "alerts",
-      "dictation.transcribe"
+      "dictation.transcribe",
+      "chat.answers"
     ]
   },
   {

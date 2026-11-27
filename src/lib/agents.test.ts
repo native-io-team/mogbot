@@ -61,6 +61,7 @@ import {
   engineUnavailable,
   type EngineInfo,
   peerGroupLabel,
+  newestPeerGroups,
   sortAgents,
   splitQuotes,
   withQuotes,
@@ -136,6 +137,52 @@ describe('buildChatItems', () => {
     // Across midnight, however short the gap.
     const lateNight = new Date(2026, 10, 3, 23, 50).getTime();
     expect(days([msg('a', 'user', lateNight), msg('b', 'agent', lateNight + hour / 3)])).toBe(2);
+  });
+});
+
+describe('a reply to an agent (agent traffic)', () => {
+  const reply = (id: string, ts: number, peer: string): AgentMessage => ({
+    ...msg(id, 'sent_to_agent', ts, peer),
+    answer: true,
+  });
+
+  it('folds under the agent’s message as a row of its own, never into it', () => {
+    const items = buildChatItems([
+      msg('u', 'user', 1000),
+      msg('in', 'from_agent', 1001, 'lead'),
+      reply('r1', 1002, 'lead'),
+      reply('r2', 1003, 'lead'),
+      msg('handoff', 'sent_to_agent', 1004, 'lead'),
+    ]);
+    const rows = items.flatMap((i) =>
+      i.type === 'peer-group' ? [`${peerGroupLabel(i.messages)}:${i.messages.length}`] : []
+    );
+    expect(rows).toEqual(['Message from:1', 'Replied to:2', 'Messaged:1']);
+    // Nothing of it is a bubble to the user.
+    expect(items.some((i) => i.type === 'message' && i.message.id.startsWith('r'))).toBe(false);
+  });
+
+  it('never shows a turn that said only [nothing new]', () => {
+    const empty = { ...msg('n', 'agent', 1001), text: '[nothing new]' };
+    const kept = {
+      ...msg('k', 'agent', 1002),
+      text: 'The invoice bounced; [nothing new] otherwise.',
+    };
+    const ids = buildChatItems([msg('u', 'user', 1000), empty, kept]).flatMap((i) =>
+      i.type === 'message' ? [i.message.id] : []
+    );
+    expect(ids).toEqual(['u', 'k']);
+  });
+
+  it('is no hand-off of work: the peer’s live state stays on the line that handed it some', () => {
+    const items = buildChatItems([msg('in', 'from_agent', 1000, 'lead'), reply('r', 1001, 'lead')]);
+    expect(newestPeerGroups(items).size).toBe(0);
+    const handed = buildChatItems([
+      msg('h', 'sent_to_agent', 1000, 'lead'),
+      msg('u', 'user', 1001),
+      reply('r', 1002, 'lead'),
+    ]);
+    expect([...newestPeerGroups(handed)]).toEqual(['h']);
   });
 });
 

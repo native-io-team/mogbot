@@ -5250,7 +5250,7 @@
       "layer": "core",
       "owner": "global/core",
       "status": "canonical",
-      "consumerCount": 2
+      "consumerCount": 3
     },
     {
       "name": "--font-family-geist",
@@ -5842,7 +5842,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 281
+      "consumerCount": 282
     },
     {
       "name": "--surface-control",
@@ -6026,7 +6026,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 430
+      "consumerCount": 431
     },
     {
       "name": "--border-subtle",
@@ -6034,7 +6034,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 228
+      "consumerCount": 229
     },
     {
       "name": "--border-strong",
@@ -6066,7 +6066,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 399
+      "consumerCount": 400
     },
     {
       "name": "--border-width-emphasis",
@@ -6074,7 +6074,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 57
+      "consumerCount": 58
     },
     {
       "name": "--accent-selected",
@@ -6458,7 +6458,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 571
+      "consumerCount": 573
     },
     {
       "name": "--font-size-control",
@@ -6978,7 +6978,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 867
+      "consumerCount": 868
     },
     {
       "name": "--spacing-sm",
@@ -6994,7 +6994,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 708
+      "consumerCount": 710
     },
     {
       "name": "--spacing-lg",
@@ -7498,7 +7498,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 281
+      "consumerCount": 282
     },
     {
       "name": "--surface-control",
@@ -7682,7 +7682,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 430
+      "consumerCount": 431
     },
     {
       "name": "--border-subtle",
@@ -7690,7 +7690,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 228
+      "consumerCount": 229
     },
     {
       "name": "--border-strong",

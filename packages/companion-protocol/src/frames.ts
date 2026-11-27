@@ -260,6 +260,12 @@ export const MAC_FEATURES = {
    * audio until that answers.
    */
   dictation: 'dictation.transcribe',
+  /**
+   * A turn that answered only other agents keeps its reply as a
+   * `sent_to_agent` line with `answer`: fold exactly those as "Replied to".
+   * An older Mac's replies are plain `agent` lines.
+   */
+  answers: 'chat.answers',
 } as const;
 export type MacFeature = (typeof MAC_FEATURES)[keyof typeof MAC_FEATURES];
 

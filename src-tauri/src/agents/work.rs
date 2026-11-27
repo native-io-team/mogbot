@@ -2084,6 +2084,10 @@ impl Live {
             MessageKind::Agent | MessageKind::Error => {
                 self.anchor = Some(message.clone());
             }
+            // Its reply to the agents it answered (`runner::as_answer`).
+            MessageKind::SentToAgent if message.answer => {
+                self.anchor = Some(message.clone());
+            }
             // A change card carrying the turn's result card is the result:
             // the turn ends on it, so its timeline hangs under it.
             MessageKind::Changes if message.result.is_some() => {

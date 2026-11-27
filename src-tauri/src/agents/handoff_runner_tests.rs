@@ -307,3 +307,75 @@ fn a_three_level_chain_reports_all_the_way_up() {
         }
     });
 }
+
+/// A turn that answers only another agent keeps its reply as a line to that
+/// agent ("Replied to Lead Gen" in the user's chat), never as a reply to the
+/// user. With the user's own words in the batch, or owing nobody (an answer
+/// to this agent's own request), or for a routine, it stays the user's.
+#[test]
+fn a_reply_to_an_agent_alone_is_kept_as_a_line_to_that_agent() {
+    scratch(|| {
+        let chief = chief();
+        let lead = agent("Lead Gen");
+        let said = |text: &str| as_answer(new_message(&chief.id, MessageKind::Agent, text));
+
+        // Lead Gen asks; the Chief's turn answers only it.
+        queue(
+            &chief.id,
+            says(
+                "Globex and Initech are in a thread. Skip them?",
+                &lead,
+                false,
+            ),
+        );
+        take_batch(&chief.id).unwrap();
+        let reply = said("Yes, skip them.");
+        assert_eq!(reply.kind, MessageKind::SentToAgent);
+        assert_eq!(
+            reply.peer.as_ref().map(|p| p.id.as_str()),
+            Some(lead.id.as_str())
+        );
+        assert!(reply.answer);
+        assert!(reply.is_reply(), "it is what goes back to Lead Gen");
+        assert!(!reply.kind.wants_user(), "no notification, no unread");
+        take_owed(&chief.id);
+        finish(&chief.id);
+
+        // The user and Lead Gen in one prompt: the reply is the user's, and
+        // the Chief is told to answer Lead Gen on its own.
+        queue(&chief.id, user("Draft intros for the 12 leads."));
+        queue(&chief.id, says("Skip Globex?", &lead, false));
+        let batch = take_batch(&chief.id).unwrap();
+        assert!(batch.prompt.contains("Answer Lead Gen with message_agent"));
+        let reply = said("Drafting them now.");
+        assert_eq!(reply.kind, MessageKind::Agent);
+        assert!(reply.peer.is_none() && !reply.answer);
+        take_owed(&chief.id);
+        finish(&chief.id);
+
+        // An answer to the Chief's own request, owing nobody: the user's.
+        queue(&chief.id, says("Done: 10 drafted.", &lead, true));
+        take_batch(&chief.id).unwrap();
+        assert_eq!(said("Lead Gen drafted 10.").kind, MessageKind::Agent);
+        finish(&chief.id);
+
+        // A routine: the user's.
+        let mut fired = user("[Scheduled check-in you set: sweep]");
+        fired.routine = true;
+        fired.ticket = Some("t-sweep".into());
+        queue(&chief.id, fired);
+        take_batch(&chief.id).unwrap();
+        assert_eq!(said("Swept.").kind, MessageKind::Agent);
+        finish(&chief.id);
+        take_tickets(&chief.id);
+
+        // Lines that aren't replies are never touched.
+        queue(&chief.id, says("Skip Initech too?", &lead, false));
+        take_batch(&chief.id).unwrap();
+        let note = as_answer(new_message(&chief.id, MessageKind::Note, "Interrupted"));
+        assert_eq!(note.kind, MessageKind::Note);
+        for a in [&chief, &lead] {
+            RUNTIMES.lock().unwrap().remove(&a.id);
+        }
+    });
+}

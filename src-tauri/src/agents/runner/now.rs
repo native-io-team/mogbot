@@ -44,12 +44,48 @@ pub(super) fn quiet_answer(agent_id: &str) -> bool {
         })
 }
 
+/// Who the turn in progress is answering when it answers only other agents:
+/// no line of the user's or the app's, no routine, no room. Its reply goes
+/// back to them (`return_results`), so the chat keeps it as a line sent to
+/// them ("Replied to <agent>"), never a reply to the user. The first agent
+/// it owes; `None` when it owes nobody (an answer to this agent's own
+/// request, which the turn tells the user about).
+pub(super) fn answering_agent(agent_id: &str) -> Option<AgentRef> {
+    RUNTIMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .filter(|r| {
+            r.running
+                && r.origin.is_some()
+                && !r.user_asked
+                && !r.noted
+                && r.tickets.is_empty()
+                && r.room.is_none()
+        })
+        .and_then(|r| r.owed.first().cloned())
+}
+
+/// A reply as the turn in progress keeps it: to the agent it answers when it
+/// answers only agents ([`answering_agent`]), else to the user.
+pub(super) fn as_answer(mut message: AgentMessage) -> AgentMessage {
+    if message.kind == MessageKind::Agent {
+        if let Some(peer) = answering_agent(&message.agent_id) {
+            message.kind = MessageKind::SentToAgent;
+            message.peer = Some(peer);
+            message.answer = true;
+        }
+    }
+    message
+}
+
 /// The quiet line an answer with nothing new for the user leaves.
 pub const ANSWER_READ_LINE: &str = "Read the answer · nothing new for you";
 
 /// A check-in answered [`super::schedule::NOTHING_NEW`]: no reply, no
-/// notification, and the unread its firing line added taken back. One quiet
-/// line says it ran.
+/// notification, and the unread its firing line added taken back. Nothing
+/// goes in the chat (an empty turn there is noise); the routine's history
+/// says it ran with nothing new ([`NOTHING_NEW_LINE`], `runs::turn_ended`).
 pub(super) fn nothing_new(app: &AppHandle, agent_id: &str) {
     notify::replace_held(agent_id, None);
     // Off screen, the firing line counted as unread (`announce`).
@@ -57,15 +93,12 @@ pub(super) fn nothing_new(app: &AppHandle, agent_id: &str) {
         store::update(agent_id, |a| a.unread = a.unread.saturating_sub(1))
             .or_log("an agent's unread count");
     }
-    let _ = record_in_turn(
-        app,
-        new_message(agent_id, MessageKind::Note, NOTHING_NEW_LINE),
-    );
+    super::runs::mark_nothing_new(agent_id);
     let _ = app.emit(EVENT_REGISTRY, ());
 }
 
-/// The quiet line a check-in with nothing new leaves.
-pub const NOTHING_NEW_LINE: &str = "Checked · nothing new";
+/// What a routine's history says of a run that had nothing new.
+pub const NOTHING_NEW_LINE: &str = "Nothing new";
 
 /// Whether the turn in progress answers the user's own message (and no
 /// outside text): what it hands on is the user asking.

@@ -2026,6 +2026,7 @@ export const AgentChat = memo(function AgentChat({
               reveal={Boolean(jumpTo && item.messages.some((p) => p.id === jumpTo))}
               live={livePeerLines.has(item.messages[0].id)}
               driving={item.messages[0].id === drivingId}
+              agent={rowAgent}
             />
           );
         }

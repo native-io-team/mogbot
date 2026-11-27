@@ -747,6 +747,7 @@ mod tests {
             revises: None,
             reply_to: None,
             answers: None,
+            answer: false,
             takeover: false,
             room: None,
             decide: Vec::new(),

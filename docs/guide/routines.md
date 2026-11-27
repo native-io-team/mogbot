@@ -31,8 +31,8 @@ To see every agent's routines in one list, open the **gear** at the foot of the 
 routines…** and **Resume all routines…** are there too.
 
 If a run fails for a temporary reason (a usage limit, the network), it's tried again a few times
-and you're told once. A run that finds nothing new posts nothing, just a quiet "Checked · nothing
-new" line.
+and you're told once. A run that finds nothing new posts nothing in the chat; it stays in that routine's own
+history.
 
 ## In steps, with your OK in the middle
 

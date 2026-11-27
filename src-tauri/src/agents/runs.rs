@@ -407,6 +407,26 @@ pub fn charged_to(tickets: &[Ticket], spent: Option<&UsageTotals>) -> Option<Str
     ids.all(|id| id == first).then(|| first.to_string())
 }
 
+/// Agents whose turn in progress answered its routine with nothing new
+/// (`runner::nothing_new`): its run's history row says so.
+static NOTHING_NEW: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// The turn in progress for `agent_id` had nothing new for its routine.
+pub fn mark_nothing_new(agent_id: &str) {
+    NOTHING_NEW
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(agent_id.to_string());
+}
+
+fn take_nothing_new(agent_id: &str) -> bool {
+    NOTHING_NEW
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(agent_id)
+}
+
 /// A turn ended, or the wakes it would have answered were dropped. Settle
 /// the scheduled runs `ids` it answered. `stopped`: it was stopped (or
 /// never started), so they failed with these words; otherwise a failure is
@@ -419,6 +439,7 @@ pub fn turn_ended(
     stopped: Option<&str>,
     spent: Option<&UsageTotals>,
 ) {
+    let nothing_new = take_nothing_new(agent_id);
     let mine = take(agent_id, ids);
     let Some(since) = mine.iter().map(|t| t.fired_at).min() else {
         return;
@@ -467,6 +488,10 @@ pub fn turn_ended(
         );
         // A routine in steps that ended a step well goes on (or asks first).
         let mut settled = settled;
+        // Nothing went in the chat for it: its history says why.
+        if nothing_new && settled.run.outcome == Outcome::Ran && settled.run.detail.is_none() {
+            settled.run.detail = Some(super::runner::NOTHING_NEW_LINE.to_string());
+        }
         if settled.run.outcome == Outcome::Ran {
             let current = store::get(agent_id)
                 .ok()

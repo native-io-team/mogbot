@@ -210,6 +210,8 @@ fn agent_messages_are_framed_as_not_from_the_user() {
     let prompt = compose(&batch, &HashMap::new());
     assert!(prompt.starts_with("Do X"));
     assert!(prompt.contains("[Message from Finance, another agent — not the user]"));
+    // Beside the user's words, the reply is theirs: Finance is answered on its own.
+    assert!(prompt.contains("Answer Finance with message_agent"));
 }
 
 #[test]

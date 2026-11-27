@@ -1034,6 +1034,8 @@ interface PeerGroupProps extends Arrival {
   live?: boolean;
   /** The brief this agent is working on right now: open until the turn ends. */
   driving?: boolean;
+  /** This chat's agent: what a reply to the peer did ("What it did") hangs under it. */
+  agent?: Agent;
 }
 
 /**
@@ -1049,6 +1051,7 @@ export const PeerGroup = memo(function PeerGroup({
   reveal,
   live,
   driving,
+  agent,
 }: PeerGroupProps) {
   // The peer as it exists now; absent if it was deleted. Read here, not passed
   // down, so the history isn't rebuilt whenever any agent changes. Only the
@@ -1080,9 +1083,17 @@ export const PeerGroup = memo(function PeerGroup({
     event.preventDefault();
     next.focus();
   };
-  return (
+  // "Replied to": the turn answered only this peer. Its timeline is the
+  // turn's, so it shows here, under the row, like a reply's.
+  const answer = Boolean(messages[0].answer);
+  const work = answer ? messages[messages.length - 1].work : undefined;
+  // A long reply opens to its first two lines, then "Show more".
+  const [whole, setWhole] = useState(false);
+  const long = answer && messages.some((m) => isLongReply(m.text));
+  const row = (
     <div
       className="agent-peer"
+      data-answer={answer || undefined}
       data-arrived={arrived || undefined}
       data-message-ids={messages.map((m) => m.id).join(' ')}
     >
@@ -1120,16 +1131,42 @@ export const PeerGroup = memo(function PeerGroup({
                   {m.kind === 'sent_to_agent' ? `To ${peer.name}` : peer.name}
                 </span>
               )}
-              <div className="agent-peer__text agent-markdown">
+              <div
+                className="agent-peer__text agent-markdown"
+                data-clamped={(long && !whole) || undefined}
+              >
                 <Prose text={m.text} />
               </div>
             </div>
           ))}
+          {long && (
+            <TextButton className="agent-peer__more" onClick={() => setWhole((v) => !v)}>
+              {whole ? 'Show less' : 'Show more'}
+            </TextButton>
+          )}
         </div>
       )}
     </div>
   );
+  if (!work || !agent) return row;
+  return (
+    <>
+      {row}
+      <div className="agent-chat__row agent-chat__row--agent" data-work>
+        <WorkTimeline
+          work={work}
+          agent={agent}
+          messageId={messages[messages.length - 1].id}
+          ownerId={messages[messages.length - 1].agentId}
+        />
+      </div>
+    </>
+  );
 });
+
+/** Longer than this, or more than two lines: a reply to an agent opens to two lines first. */
+const LONG_REPLY = 160;
+const isLongReply = (text: string) => text.length > LONG_REPLY || text.split('\n').length > 2;
 
 /** A request the app closed for the user (`Approval.setAside`); the why is its note. */
 export const SET_ASIDE_OUTCOME = 'Set aside · nothing ran';
