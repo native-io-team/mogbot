@@ -3562,8 +3562,7 @@ export function createMockServer(opts: MockOptions = {}) {
       if (known) return known; // a retried send: the original, not a second copy
       const wanted =
         (p.attachments as
-          | { blobId: string; role?: 'video' | 'frame'; durationMs?: number }[]
-          | undefined) ?? [];
+          { blobId: string; role?: 'video' | 'frame'; durationMs?: number }[] | undefined) ?? [];
       // A video's frames go free of the limit (#101), as on the Mac.
       if (wanted.filter((w) => w.role !== 'frame').length > MAX_ATTACHMENTS) {
         fail({
@@ -5541,7 +5540,10 @@ export function createMockServer(opts: MockOptions = {}) {
       // The web build (`pnpm qa:web`) is another origin; the real Mac never needs this.
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Name, X-QA-Size');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Authorization, Content-Type, X-Name, X-QA-Size'
+      );
       res.setHeader('Access-Control-Max-Age', '600');
       if (req.method === 'OPTIONS') {
         res.writeHead(204).end();
