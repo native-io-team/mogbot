@@ -381,27 +381,33 @@ fn agents_are_kept_out_of_the_browser_while_it_runs() {
 /* -------------------------------------------- the agents' browser way */
 
 #[test]
-fn the_agents_browser_comes_first_decided_when_the_phone_asks() {
-    // Here: the agents' browser, whatever the card offered when it was
-    // raised (a Vercel card from an older build offered only OAuth and
-    // "Use my browser", and went to the user's Chrome).
-    assert_eq!(choose(None, true, true), Ok(Via::AgentsBrowser));
-    assert_eq!(choose(None, true, false), Ok(Via::AgentsBrowser));
-    // Switched off or no Chrome: the user's own Chrome, when the card has it.
-    assert_eq!(choose(None, false, true), Ok(Via::Chrome));
-    assert!(choose(None, false, false).is_err());
-    // The phone asked for a way ("Try the agents' browser").
+fn an_older_phone_never_signs_in_through_the_agents_browser_while_turns_cant_use_it() {
+    // #69: Chrome is on this Mac (the agents' browser could open), but no
+    // turn gets the agents' browser, so a sign-in there is one no agent can
+    // use. An older phone's "Sign in from here" on a card that offers the
+    // user's Chrome goes to the user's Chrome instead.
+    assert!(!crate::agents::connections::AGENTS_BROWSER_FOR_TURNS);
+    assert_eq!(choose(None, true, true), Ok(Via::Chrome));
     assert_eq!(
         choose(Some(Via::AgentsBrowser), true, true),
-        Ok(Via::AgentsBrowser)
-    );
-    assert_eq!(
-        choose(Some(Via::AgentsBrowser), false, true),
         Err(NO_AGENTS_BROWSER)
     );
     assert_eq!(
-        choose(Some(Via::MacWindow), true, false),
-        Ok(Via::AgentsBrowser)
+        choose(Some(Via::MacWindow), true, true),
+        Err(NO_AGENTS_BROWSER)
+    );
+    // A card with no way in from here says so, never opens a window.
+    assert!(choose(None, true, false).is_err());
+}
+
+#[test]
+fn the_way_is_decided_when_the_phone_asks() {
+    // No Chrome: the user's own Chrome, when the card has it.
+    assert_eq!(choose(None, false, true), Ok(Via::Chrome));
+    assert!(choose(None, false, false).is_err());
+    assert_eq!(
+        choose(Some(Via::AgentsBrowser), false, true),
+        Err(NO_AGENTS_BROWSER)
     );
     assert_eq!(choose(Some(Via::Chrome), true, true), Ok(Via::Chrome));
     assert!(choose(Some(Via::Chrome), true, false).is_err());

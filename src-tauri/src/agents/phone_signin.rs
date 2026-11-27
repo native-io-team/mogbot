@@ -828,11 +828,18 @@ pub fn frame_gap(via: Via) -> Duration {
 /// an older build or while the switch was off still gets it; else the
 /// user's own Chrome when the card has that way. `asked`: the phone named
 /// a way. Pure.
+///
+/// While turns never get the agents' browser
+/// (`connections::AGENTS_BROWSER_FOR_TURNS`), it is never the way either: a
+/// sign-in there is one no agent can use, and it looked lost the next time
+/// (#69). An older phone still asks for it on a card that offers only the
+/// user's Chrome; that card goes to the user's Chrome.
 pub fn choose(
     asked: Option<Via>,
     agents_available: bool,
     chrome_offered: bool,
 ) -> Result<Via, &'static str> {
+    let agents_available = agents_available && super::connections::AGENTS_BROWSER_FOR_TURNS;
     match asked {
         Some(Via::AgentsBrowser | Via::MacWindow) if agents_available => Ok(Via::AgentsBrowser),
         Some(Via::AgentsBrowser | Via::MacWindow) => Err(NO_AGENTS_BROWSER),
