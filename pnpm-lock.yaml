@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@xterm/xterm@6.0.0':
+    hash: eduvbqkktfiy4eluus7hrx6e2i
+    path: patches/@xterm__xterm@6.0.0.patch
+
 importers:
 
   .:
@@ -73,7 +78,7 @@ importers:
         version: 0.19.0
       '@xterm/xterm':
         specifier: ^6.0.0
-        version: 6.0.0
+        version: 6.0.0(patch_hash=eduvbqkktfiy4eluus7hrx6e2i)
       culori:
         specifier: ^4.0.2
         version: 4.0.2
@@ -3663,7 +3668,7 @@ snapshots:
 
   '@xterm/addon-webgl@0.19.0': {}
 
-  '@xterm/xterm@6.0.0': {}
+  '@xterm/xterm@6.0.0(patch_hash=eduvbqkktfiy4eluus7hrx6e2i)': {}
 
   acorn-jsx@5.3.2(acorn@8.19.0):
     dependencies:

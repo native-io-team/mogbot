@@ -124,5 +124,10 @@
     "vite": "^7.3.7",
     "vite-plugin-svgr": "^4.5.0",
     "vitest": "^4.1.12"
+  },
+  "pnpm": {
+    "patchedDependencies": {
+      "@xterm/xterm@6.0.0": "patches/@xterm__xterm@6.0.0.patch"
+    }
   }
 }
