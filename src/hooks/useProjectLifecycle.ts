@@ -34,6 +34,7 @@
  * @module hooks/useProjectLifecycle
  */
 
+import { toastFailure } from '../lib/toastFailure';
 import { useState, useRef, useCallback, type RefObject } from 'react';
 import type { CreateProjectTab } from '../components/dashboard/CreateProject';
 import type { Project, WorkspaceInfo } from '../lib/project';
@@ -840,10 +841,7 @@ export function useProjectLifecycle({
       logger.error('[OpenProject] Failed to save workspace subpath', {
         error: formatCommandError(asCommandError(err)),
       });
-      showToast(
-        `Couldn't save workspace pick: ${formatCommandError(asCommandError(err))}`,
-        'error'
-      );
+      toastFailure(showToast, err, "Couldn't save workspace pick: ");
       return; // leave modal open so user can retry / cancel explicitly
     }
     setPendingMonorepoPick(null);
@@ -877,10 +875,7 @@ export function useProjectLifecycle({
         });
         setInstallTerminalExited(false);
       } catch (err) {
-        showToast(
-          `Couldn't start the install: ${formatCommandError(asCommandError(err))}`,
-          'error'
-        );
+        toastFailure(showToast, err, "Couldn't start the install: ");
       }
     })();
   };

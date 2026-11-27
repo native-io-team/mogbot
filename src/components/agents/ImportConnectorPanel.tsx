@@ -13,6 +13,7 @@
  * @module components/agents/ImportConnectorPanel
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Button } from '../primitives/Button';
@@ -20,7 +21,7 @@ import { TextButton } from '../primitives/TextButton';
 import { TypingDots } from '../primitives/TypingDots';
 import { useOpenModal } from '../../contexts/ModalContext';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import {
   AGENT_EVENTS,
   armImportTalk,
@@ -127,13 +128,11 @@ export function ImportConnectorPanel({
         setCopied(false);
         set(g);
       })
-      .catch((e: unknown) => showToast(formatCommandError(asCommandError(e)), 'error'))
+      .catch((e: unknown) => toastFailure(showToast, e))
       .finally(() => setStarting(false));
   };
   const cancel = () => {
-    stopImportTalk().catch((e: unknown) =>
-      showToast(formatCommandError(asCommandError(e)), 'error')
-    );
+    stopImportTalk().catch((e: unknown) => toastFailure(showToast, e));
   };
 
   const sent = live || (armed && copied);

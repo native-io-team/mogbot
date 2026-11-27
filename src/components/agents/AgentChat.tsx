@@ -14,6 +14,7 @@
  * @module components/agents/AgentChat
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { takeRoutineAsk } from '../../lib/routineHandoff';
 import { ChatAnnouncer } from './ChatAnnouncer';
 import {
@@ -212,7 +213,7 @@ import {
   useAgentsSelector,
   useLiveAgent,
 } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
 import { ImportTalkBar } from './ImportTalkBar';
 import { ImportGuideAsk, ImportGuideProvider, useImportGuide } from './ImportGuide';
 import { ChiefPhoneOffer, reachedFirstResult } from './ChiefPhoneOffer';
@@ -726,7 +727,7 @@ export const AgentChat = memo(function AgentChat({
             }
           }
           onClose={() => setRenamingConversation(false)}
-          onError={(e) => showToast(formatCommandError(asCommandError(e)), 'error')}
+          onError={(e) => toastFailure(showToast, e)}
         />
       )}
     </span>
@@ -845,7 +846,11 @@ export const AgentChat = memo(function AgentChat({
     [agent.name, engineReady, viewing]
   );
 
-  const toastError = useCallback((message: string) => showToast(message, 'error'), [showToast]);
+  const toastError = useCallback(
+    (message: string, expected?: boolean) =>
+      showToast(message, 'error', undefined, { expected: !!expected }),
+    [showToast]
+  );
   const attachments = useComposerAttachments(toastError);
   // A recipe file isn't an attachment: the window's drop puts it up for review.
   const { over: dropping, dom: dropHandlers } = useFileDrop(
@@ -1203,7 +1208,7 @@ export const AgentChat = memo(function AgentChat({
       else await rewindConversation(agent.id, where, goBackAsk.messageId, rewindCode.undo);
       setGoBackAsk(null);
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     } finally {
       setGoingBack(false);
     }
@@ -1623,7 +1628,7 @@ export const AgentChat = memo(function AgentChat({
     try {
       await interruptAgent(agent.id);
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   };
 
@@ -1647,7 +1652,7 @@ export const AgentChat = memo(function AgentChat({
       if (now) await interrupt();
     } catch (error) {
       setPending((list) => list.map((p) => (p.key === entry.key ? { ...p, failed: true } : p)));
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   };
 
@@ -1703,7 +1708,7 @@ export const AgentChat = memo(function AgentChat({
         return;
       }
       attachments.setItems(files);
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   };
 
@@ -1819,7 +1824,7 @@ export const AgentChat = memo(function AgentChat({
       await createCheckIn(agent.id, whenAt(at), retryNote(retrySource?.text ?? '', files));
       await refreshAgents();
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   };
 
@@ -1869,7 +1874,7 @@ export const AgentChat = memo(function AgentChat({
           setDraft(typed);
           setQuotes(quoted);
           if (files.length) attachments.setItems(files);
-          showToast(formatCommandError(asCommandError(error)), 'error');
+          toastFailure(showToast, error);
         }
       );
       return;
@@ -1881,7 +1886,15 @@ export const AgentChat = memo(function AgentChat({
       void reviewTextImport(typed).catch((error: unknown) => {
         setDraft(typed);
         const err = asCommandError(error);
-        showToast(err.type === 'Validation' ? err.reason : formatCommandError(err), 'error');
+        // toast-ok: a refused recipe says its reason; Validation is by design
+        showToast(
+          err.type === 'Validation' ? err.reason : formatCommandError(err),
+          'error',
+          undefined,
+          {
+            expected: err.type === 'Validation' || isExpectedCommandError(err),
+          }
+        );
       });
       return;
     }
@@ -1926,7 +1939,7 @@ export const AgentChat = memo(function AgentChat({
         await answerApproval(agent.id, requestId, allow, always, note, choice);
         return true;
       } catch (error) {
-        showToast(formatCommandError(asCommandError(error)), 'error');
+        toastFailure(showToast, error);
         // A draft card keeps the person's words and says so.
         return false;
       }
@@ -1937,7 +1950,7 @@ export const AgentChat = memo(function AgentChat({
     try {
       await stopAgent(agent.id);
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   });
   const stopNow = useStableEvent(() => void onStop());

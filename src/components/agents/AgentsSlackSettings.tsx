@@ -10,6 +10,7 @@
  * @module components/agents/AgentsSlackSettings
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Button } from '../primitives/Button';
@@ -20,8 +21,7 @@ import { TextField } from '../primitives/TextField';
 import { CheckIcon, ChevronIcon } from '@/components/icons';
 import { Row, Toggle } from './AgentSettingsRows';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { useAsyncState } from '../../hooks/useAsyncState';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { causeOf, useAsyncState } from '../../hooks/useAsyncState';
 import { useAgentsSelector } from '../../lib/agentsStore';
 import { takeSettingsSectionRequest } from '../../lib/settings';
 import {
@@ -41,6 +41,7 @@ import {
 } from '../../lib/slack';
 import type { Agent } from '../../lib/agents';
 import { THIS_COMPUTER } from '../../lib/computer';
+import { isExpectedCommandError } from '../../lib/errors';
 
 type Act =
   | { kind: 'read' }
@@ -65,7 +66,11 @@ const selectAgents = (s: { agents: Agent[] }) => s.agents;
 
 export function AgentsSlackSettings() {
   const { showToast } = useOptionalToast();
-  const onError = useCallback((e: Error) => showToast(e.message, 'error'), [showToast]);
+  const onError = useCallback(
+    (e: Error) =>
+      showToast(e.message, 'error', undefined, { expected: isExpectedCommandError(causeOf(e)) }),
+    [showToast]
+  );
   // One call at a time, in the order asked: a read that started before a
   // change never answers after it.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -145,9 +150,7 @@ function Setup({ status, run, busy }: { status: SlackStatus; run: Run; busy: boo
         <Button
           variant="secondary"
           onClick={() =>
-            void openSlackSetup(status).catch((e: unknown) =>
-              showToast(formatCommandError(asCommandError(e)), 'error')
-            )
+            void openSlackSetup(status).catch((e: unknown) => toastFailure(showToast, e))
           }
         >
           Open Slack…
@@ -336,7 +339,8 @@ function ConversationPicker({
 }) {
   const { showToast } = useOptionalToast();
   const { data: all, execute } = useAsyncState<SlackConversation[], []>(listSlackConversations, {
-    onError: (e) => showToast(e.message, 'error'),
+    onError: (e) =>
+      showToast(e.message, 'error', undefined, { expected: isExpectedCommandError(causeOf(e)) }),
   });
   useEffect(() => void execute().catch(() => {}), [execute]);
   const picked = new Set(chosen.map((c) => c.id));

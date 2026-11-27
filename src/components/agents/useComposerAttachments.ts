@@ -29,7 +29,12 @@ import {
   MAX_ATTACHMENTS,
   type OutgoingAttachment,
 } from '../../lib/agents';
-import { asCommandError, expectedMessage, formatCommandError } from '../../lib/errors';
+import {
+  asCommandError,
+  expectedMessage,
+  formatCommandError,
+  isExpectedCommandError,
+} from '../../lib/errors';
 import { dropPointToLogical, isPointInRect, type DropPoint } from '../../lib/dropTarget';
 import { isWindows } from '../../lib/setup';
 import {
@@ -101,7 +106,11 @@ function toBase64(file: Blob): Promise<string> {
   });
 }
 
-export function useComposerAttachments(onError: (message: string) => void) {
+/**
+ * `onError(message, expected)`: `expected` is true for a refusal the app meant
+ * to make (a folder, too many, too big), which is not a malfunction.
+ */
+export function useComposerAttachments(onError: (message: string, expected?: boolean) => void) {
   const [items, setItems] = useState<DraftAttachment[]>([]);
   const itemsRef = useRef(items);
   useLayoutEffect(() => {
@@ -169,14 +178,14 @@ export function useComposerAttachments(onError: (message: string) => void) {
     (incoming: DraftAttachment[]) => {
       if (incoming.length === 0) return;
       const room = MAX_ATTACHMENTS - itemsRef.current.length;
-      if (incoming.length > room) onError(tooMany);
+      if (incoming.length > room) onError(tooMany, true);
       let accepted = incoming.slice(0, Math.max(room, 0));
       // One video per message: a second waits until the first has gone.
       let videos = itemsRef.current.filter((item) => item.video).length;
       accepted = accepted.filter((item) => {
         if (!item.video) return true;
         if (videos++ === 0) return true;
-        onError(videoWords.oneVideo);
+        onError(videoWords.oneVideo, true);
         return false;
       });
       if (accepted.length) setItems((current) => [...current, ...accepted]);
@@ -191,7 +200,7 @@ export function useComposerAttachments(onError: (message: string) => void) {
       const fitting = files.filter((file) => {
         if (isVideo({ mime: file.type, name: file.name })) return true;
         if (file.size <= MAX_ATTACHMENT_BYTES) return true;
-        onError(tooBig(file.name || 'That file', file.size));
+        onError(tooBig(file.name || 'That file', file.size), true);
         return false;
       });
       add(
@@ -222,7 +231,7 @@ export function useComposerAttachments(onError: (message: string) => void) {
     async (paths: string[]) => {
       if (paths.length === 0) return;
       if (itemsRef.current.length + paths.length > MAX_ATTACHMENTS) {
-        onError(tooMany);
+        onError(tooMany, true);
         paths = paths.slice(0, Math.max(MAX_ATTACHMENTS - itemsRef.current.length, 0));
       }
       try {
@@ -239,7 +248,7 @@ export function useComposerAttachments(onError: (message: string) => void) {
           )
         );
       } catch (error) {
-        onError(formatCommandError(asCommandError(error)));
+        onError(formatCommandError(asCommandError(error)), isExpectedCommandError(error));
       }
     },
     [add, onError]

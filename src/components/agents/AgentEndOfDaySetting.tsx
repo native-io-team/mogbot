@@ -6,13 +6,14 @@
  *
  * @module components/agents/AgentEndOfDaySetting
  */
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Row, Toggle } from './AgentSettingsRows';
 import { TextField } from '../primitives/TextField';
 import { useInvoke } from '../../hooks/useInvoke';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { clockLabel, parseClock } from '../../lib/settingsFromChat';
 import { sendAgentMessage, setEndOfDayOnMac } from '../../lib/agents';
 import { useAgentsSelector } from '../../lib/agentsStore';
@@ -57,7 +58,7 @@ export function AgentEndOfDaySetting() {
       .then((saved) => setChosen(saved))
       .catch((e: unknown) => {
         setChosen(before);
-        showToast(formatCommandError(asCommandError(e)), 'error');
+        toastFailure(showToast, e);
       });
   };
 

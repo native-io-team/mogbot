@@ -7,6 +7,7 @@
  *
  * @module components/agents/AgentMorningBriefSetting
  */
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Row, Toggle } from './AgentSettingsRows';
@@ -15,7 +16,7 @@ import { TextButton } from '../primitives/TextButton';
 import { useInvoke } from '../../hooks/useInvoke';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { takeSettingsSectionRequest } from '../../lib/settings';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import {
   BRIEF_ALWAYS,
   BRIEF_DETAIL,
@@ -62,7 +63,7 @@ export function AgentMorningBriefSetting() {
       .then((saved) => setChosen(saved))
       .catch((e: unknown) => {
         setChosen(before);
-        showToast(formatCommandError(asCommandError(e)), 'error');
+        toastFailure(showToast, e);
       });
   };
   const time = (value: string) => {

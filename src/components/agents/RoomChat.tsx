@@ -17,6 +17,7 @@
  */
 
 import { answersCard } from '../../../packages/companion-protocol/src/blocks';
+import { toastFailure } from '../../lib/toastFailure';
 import { useNextLine } from './useNextLine';
 import { useMessageGaps } from './messageGaps';
 import {
@@ -117,7 +118,7 @@ import {
   useAgentsList,
   useAgentsSelector,
 } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { composerDraft, setComposerDraft, useComposerDraft } from '../../lib/composerDraft';
 import { accentScopeProps, useAccentScope } from '../../lib/accent';
@@ -209,7 +210,11 @@ export function RoomChat({
       ? s.engines.some((e) => engineIsReady(e.id, s.engines, s.engineReady))
       : s.engineReady
   );
-  const toastError = useCallback((message: string) => showToast(message, 'error'), [showToast]);
+  const toastError = useCallback(
+    (message: string, expected?: boolean) =>
+      showToast(message, 'error', undefined, { expected: !!expected }),
+    [showToast]
+  );
   const attachments = useComposerAttachments(toastError);
   const staged = attachments.items;
   const { over: dropping, dom: dropHandlers } = useFileDrop(
@@ -358,7 +363,7 @@ export function RoomChat({
         try {
           await answerApproval(agentId, requestId, allow, always, note, choice);
         } catch (error) {
-          showToast(formatCommandError(asCommandError(error)), 'error');
+          toastFailure(showToast, error);
         }
       },
     [showToast]
@@ -380,7 +385,7 @@ export function RoomChat({
       upsertMessage(sent.message);
     } catch (error) {
       setPending((list) => list.map((p) => (p.key === entry.key ? { ...p, failed: true } : p)));
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   };
 
@@ -402,7 +407,7 @@ export function RoomChat({
       setPending((list) => list.filter((p) => p.key !== entry.key));
       setDraft(entry.text);
       attachments.setItems(files);
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   };
 
@@ -485,9 +490,7 @@ export function RoomChat({
   );
 
   const stop = () =>
-    void stopRoom(room.id).catch((error: unknown) =>
-      showToast(formatCommandError(asCommandError(error)), 'error')
-    );
+    void stopRoom(room.id).catch((error: unknown) => toastFailure(showToast, error));
 
   const retry = (key: string) => {
     const entry = pending.find((p) => p.key === key);

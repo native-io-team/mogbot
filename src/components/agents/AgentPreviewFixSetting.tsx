@@ -6,6 +6,7 @@
  *
  * @module components/agents/AgentPreviewFixSetting
  */
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Row, Toggle } from './AgentSettingsRows';
@@ -13,7 +14,6 @@ import { useInvoke } from '../../hooks/useInvoke';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { setFixPreviews } from '../../lib/agentPreviewFix';
 import { POLICY_EVENT } from '../../lib/agentPolicy';
-import { asCommandError, formatCommandError } from '../../lib/errors';
 
 export function AgentPreviewFixSetting() {
   const { showToast } = useOptionalToast();
@@ -35,7 +35,7 @@ export function AgentPreviewFixSetting() {
     setChosen(next);
     setFixPreviews(next).catch((e: unknown) => {
       setChosen(!next);
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     });
   };
   return (

@@ -8,13 +8,14 @@
  * @module components/agents/AgentRoutineCap
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useState } from 'react';
 import { Group, Row } from './AgentSettingsRows';
 import { MenuRow } from './AgentEditorParts';
 import { getAgentUsage, updateAgent, type Agent, type RoutineCapStatus } from '../../lib/agents';
 import { refreshAgents } from '../../lib/agentsStore';
 import { ROUTINE_CAP_NOTE, routineCapChoices, routineCapLine } from '../../lib/routineCap';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 
 export function AgentRoutineCap({
@@ -41,7 +42,7 @@ export function AgentRoutineCap({
       await refreshAgents();
     } catch (error) {
       setCap(before);
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   };
   const shown = cap > 0 ? status : undefined;

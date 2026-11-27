@@ -52,14 +52,41 @@ export function asCommandError(value: unknown): CommandError {
   // back to String() for values JSON can't represent (undefined, symbols,
   // functions) or refuses to walk (circular refs, throwing getters).
   try {
-    const serialized = JSON.stringify(value);
+    // Only a true cycle (an object inside itself) is cut; the same object
+    // shown twice side by side is kept.
+    const path: unknown[] = [];
+    const serialized = JSON.stringify(value, function (this: unknown, _key, v: unknown) {
+      if (typeof v === 'bigint') return v.toString();
+      if (typeof v === 'object' && v !== null) {
+        while (path.length > 0 && path[path.length - 1] !== this) path.pop();
+        if (path.includes(v)) return '[circular]';
+        path.push(v);
+      }
+      return v;
+    });
     if (typeof serialized === 'string') {
       return { type: 'Other', message: serialized };
     }
   } catch {
-    // fall through to String()
+    // fall through to a description of what it is (issue #87)
   }
-  return { type: 'Other', message: String(value) };
+  return { type: 'Other', message: describeUnserializable(value) };
+}
+
+/**
+ * What a rejection that can't be printed is, for a toast and a report:
+ * its kind and the names of its keys, never the literal "[object Object]".
+ */
+function describeUnserializable(value: unknown): string {
+  const kind = Object.prototype.toString.call(value);
+  if (typeof value !== 'object' || value === null) return String(value);
+  let keys = '';
+  try {
+    keys = Object.keys(value).join(', ');
+  } catch {
+    // a proxy that throws on its keys: the kind alone
+  }
+  return keys ? `${kind} (keys: ${keys})` : kind;
 }
 
 /**

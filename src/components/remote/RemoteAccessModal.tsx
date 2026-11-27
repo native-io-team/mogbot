@@ -31,6 +31,7 @@ import {
   type RemoteAccessStatus,
   type SetupChoices,
 } from '../../lib/remoteAccess';
+import { isExpectedCommandError } from '../../lib/errors';
 import { errMsg, RemoteOnBar, type RemoteCtl } from './parts';
 import { RemoteSetup } from './RemoteSetup';
 import { RemoteLive } from './RemoteLive';
@@ -151,7 +152,7 @@ function RemoteAccessPanel({
         void loadAudit();
         return true;
       } catch (err) {
-        showToast(errMsg(err), 'error');
+        showToast(errMsg(err), 'error', undefined, { expected: isExpectedCommandError(err) });
         return false;
       } finally {
         setBusy(null);
@@ -173,7 +174,9 @@ function RemoteAccessPanel({
     if (!s) return;
     void setRemoteProject(path, shared)
       .then((next) => setStatus({ ...s, projects: next }))
-      .catch((err: unknown) => showToast(errMsg(err), 'error'));
+      .catch((err: unknown) =>
+        showToast(errMsg(err), 'error', undefined, { expected: isExpectedCommandError(err) })
+      );
   };
 
   const ctl: RemoteCtl | null = s ? { status: s, busy, act, now } : null;

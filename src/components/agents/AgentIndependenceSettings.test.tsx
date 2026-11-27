@@ -115,7 +115,12 @@ describe('AgentIndependenceSettings', () => {
       fireEvent.click(stop('go_hard'));
       await Promise.resolve();
     });
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('Disk full'), 'error');
+    expect(showToast).toHaveBeenCalledWith(
+      expect.stringContaining('Disk full'),
+      'error',
+      undefined,
+      { expected: false }
+    );
     expect(slider()).toHaveAttribute('aria-valuenow', '1');
   });
 

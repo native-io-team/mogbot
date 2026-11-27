@@ -8,10 +8,11 @@
  * @module hooks/useStayOn
  */
 
+import { toastFailure } from '../lib/toastFailure';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { getStayOn, setStayOn, type StayOn, type StayOnChange } from '../lib/remoteAccess';
-import { asCommandError, formatCommandError } from '../lib/errors';
+
 import { useOptionalToast } from '../contexts/ToastContext';
 
 let current: StayOn | null = null;
@@ -61,7 +62,7 @@ export function useStayOn(): {
       try {
         publish(await setStayOn(next));
       } catch (error) {
-        showToast(formatCommandError(asCommandError(error)), 'error');
+        toastFailure(showToast, error);
       }
     },
     [showToast]

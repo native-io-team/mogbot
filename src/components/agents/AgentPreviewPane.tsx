@@ -21,6 +21,7 @@
  * @module components/agents/AgentPreviewPane
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftIcon,
@@ -227,7 +228,7 @@ export function AgentPreviewPane({
     try {
       setFix(await askToFixPreview(fixOwner, targetPath));
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     }
   }, [fixOwner, targetPath, setFix, showToast]);
 
@@ -244,13 +245,11 @@ export function AgentPreviewPane({
     try {
       await startPreviewTest(request.agentId, request.messageId);
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     }
   }, [request.agentId, request.messageId, showToast]);
   const stopTest = useCallback(() => {
-    void stopPreviewTest(agent.id).catch((e: unknown) =>
-      showToast(formatCommandError(asCommandError(e)), 'error')
-    );
+    void stopPreviewTest(agent.id).catch((e: unknown) => toastFailure(showToast, e));
   }, [agent.id, showToast]);
 
   // "Test it" pressed on the card: once, when the site is up.

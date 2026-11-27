@@ -12,10 +12,11 @@
  * @module components/agents/ImportTalkBar
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { Button } from '../primitives/Button';
 import { TypingDots } from '../primitives/TypingDots';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { importQuietMinutes, stopImportTalk, talkIsLive, type ImportTalk } from '../../lib/agents';
 import { useNow } from '../../hooks/useNow';
 import { ConversationBar } from './AgentCard';
@@ -120,9 +121,7 @@ export function ImportTalkBar() {
           variant="secondary"
           size="compact"
           onClick={() => {
-            stopImportTalk().catch((e: unknown) =>
-              showToast(formatCommandError(asCommandError(e)), 'error')
-            );
+            stopImportTalk().catch((e: unknown) => toastFailure(showToast, e));
           }}
         >
           Stop

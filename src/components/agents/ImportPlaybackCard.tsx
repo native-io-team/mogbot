@@ -15,12 +15,13 @@
  * @module components/agents/ImportPlaybackCard
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { memo, useState } from 'react';
 import { CheckIcon, DownloadIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
 import { TextArea } from '../primitives/TextField';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import {
   answerImportPlayback,
   type AgentMessage,
@@ -82,7 +83,7 @@ export const ImportPlaybackCard = memo(function ImportPlaybackCard({
       await answerImportPlayback(message.agentId, approval.requestId, text);
       setAddition('');
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     } finally {
       setBusy(false);
     }

@@ -8,12 +8,13 @@
  * crosses back into the webview. Works for any workspace, including Default.
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useState } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { ModalFrame } from '../primitives/ModalFrame';
 import { Button } from '../primitives/Button';
 import { setAccountCredential } from '../../lib/accounts';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 
 const VERCEL_TOKENS_URL = 'https://vercel.com/account/tokens';
@@ -41,7 +42,7 @@ export function VercelTokenModal({
       await setAccountCredential(accountId, 'vercel_token', trimmed);
       onSaved();
     } catch (err) {
-      showToast(`Couldn't save Vercel token: ${formatCommandError(asCommandError(err))}`, 'error');
+      toastFailure(showToast, err, "Couldn't save Vercel token: ");
     } finally {
       setSaving(false);
     }

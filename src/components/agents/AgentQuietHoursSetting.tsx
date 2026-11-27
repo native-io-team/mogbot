@@ -8,6 +8,7 @@
  *
  * @module components/agents/AgentQuietHoursSetting
  */
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Row, Toggle } from './AgentSettingsRows';
@@ -15,7 +16,7 @@ import { TextField } from '../primitives/TextField';
 import { useInvoke } from '../../hooks/useInvoke';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { takeSettingsSectionRequest } from '../../lib/settings';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import {
   QUIET_DETAIL,
   QUIET_EVENT,
@@ -64,7 +65,7 @@ export function AgentQuietHoursSetting() {
     setChosen(next);
     setQuietHours(next).catch((e: unknown) => {
       setChosen(before);
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     });
   };
   const time = (which: 'start' | 'end', value: string) => {

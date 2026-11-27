@@ -13,6 +13,7 @@
  * @module components/agents/SignInHelp
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useState } from 'react';
 import { TextButton } from '../primitives/TextButton';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
@@ -71,9 +72,7 @@ export function useNotNeeded() {
       showToast(receipt.line, 'info', {
         label: 'Undo',
         onClick: () =>
-          void undeclineLogins(receipt.keys).catch((err) =>
-            showToast(formatCommandError(asCommandError(err)), 'error')
-          ),
+          void undeclineLogins(receipt.keys).catch((err) => toastFailure(showToast, err)),
       });
       return receipt;
     },

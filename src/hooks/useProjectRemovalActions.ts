@@ -11,12 +11,19 @@ import { deleteProject, removeProjectFromApp } from '../lib/project';
 import { asCommandError, formatCommandError, isProjectFolderGoneError } from '../lib/errors';
 import { logger } from '../lib/logger';
 import { trackError, trackEvent } from '../lib/analytics';
+import type { ToastOptions } from './useToasts';
+import { toastFailure } from '../lib/toastFailure';
 
 interface UseProjectRemovalActionsParams {
   pinnedSet?: ReadonlySet<string>;
   onTogglePin?: (projectPath: string, pinned: boolean) => void | Promise<void>;
   loadAll: () => Promise<void>;
-  showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
+  showToast: (
+    message: string,
+    type?: 'success' | 'error' | 'info',
+    action?: undefined,
+    options?: ToastOptions
+  ) => void;
   /** Drop the project from the list-view bulk selection after it's gone. */
   removeProjectFromSelection: (projectPath: string) => void;
 }
@@ -114,7 +121,8 @@ export function useProjectRemovalActions({
           error: formatCommandError(asCommandError(error)),
         });
       }
-      showToast(`Failed to remove project: ${formatCommandError(asCommandError(error))}`, 'error');
+      // A folder that's already gone is by design, not a malfunction (issue #110).
+      toastFailure(showToast, error, 'Failed to remove project: ');
     } finally {
       setRemoving(false);
     }

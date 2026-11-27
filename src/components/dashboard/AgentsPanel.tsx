@@ -9,6 +9,7 @@
  *  - Set as default      — radio pill, only when installed + authed
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   setDefaultAgentId,
@@ -41,7 +42,7 @@ import { Spinner } from '../primitives/Spinner';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { useWorkspaceConnect } from '../../hooks/useWorkspaceConnect';
 import { logger } from '../../lib/logger';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { extractTerminalError } from '../../lib/terminalDiagnostics';
 import {
   ClaudeIcon,
@@ -253,7 +254,7 @@ export function AgentsPanel() {
       setAgents(data);
     } catch (err) {
       logger.warn('Failed to load agent status');
-      showToast(`Failed to load agents: ${formatCommandError(asCommandError(err))}`, 'error');
+      toastFailure(showToast, err, 'Failed to load agents: ');
     } finally {
       setLoading(false);
     }
@@ -360,7 +361,7 @@ export function AgentsPanel() {
         // the new default without intermediate states.
         setAgents((current) => current.map((a) => ({ ...a, isDefault: a.id === agentId })));
       } catch (err) {
-        showToast(`Failed to set default: ${formatCommandError(asCommandError(err))}`, 'error');
+        toastFailure(showToast, err, 'Failed to set default: ');
       } finally {
         setBusy(null);
       }
@@ -384,7 +385,7 @@ export function AgentsPanel() {
         showToast(`Signed out of ${agent.displayName}`, 'success');
         await refresh();
       } catch (err) {
-        showToast(`Sign out failed: ${formatCommandError(asCommandError(err))}`, 'error');
+        toastFailure(showToast, err, 'Sign out failed: ');
       } finally {
         setBusy(null);
       }
@@ -425,7 +426,7 @@ export function AgentsPanel() {
         showToast(`Uninstalled ${displayName}`, 'success');
         await refresh();
       } catch (err) {
-        showToast(`Uninstall failed: ${formatCommandError(asCommandError(err))}`, 'error');
+        toastFailure(showToast, err, 'Uninstall failed: ');
       } finally {
         setBusy(null);
       }

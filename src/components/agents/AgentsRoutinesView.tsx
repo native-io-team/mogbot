@@ -13,6 +13,7 @@
  * @module components/agents/AgentsRoutinesView
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useState } from 'react';
 import { Button } from '../primitives/Button';
 import { TextButton } from '../primitives/TextButton';
@@ -21,7 +22,7 @@ import { AgentKey } from './AgentKey';
 import { AgentsPageHeader, type AgentsPageCompact } from './AgentsPageHeader';
 import { Toggle } from './AgentSettingsRows';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useAgentsSelector } from '../../lib/agentsStore';
 import { pauseCheckIn, type Agent } from '../../lib/agents';
 import { askToChangeRoutine } from '../../lib/routineHandoff';
@@ -64,7 +65,7 @@ export function AgentsRoutinesView({
   }, [ask, onAsked]);
   const rows = routineRows(agents);
   const counts = routineCounts(agents);
-  const fail = (e: unknown) => showToast(formatCommandError(asCommandError(e)), 'error');
+  const fail = (e: unknown) => toastFailure(showToast, e);
 
   const bulk = async (which: BulkAsk) => {
     setBusy(which);

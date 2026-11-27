@@ -189,6 +189,15 @@ else
 fi
 echo
 
+# 3b. A caught error toasted raw: its expected flag is lost and a refusal is filed as a bug
+echo "Checking for raw formatCommandError toasts in components…"
+if node scripts/check-error-toasts.mjs; then
+  rule "caught errors are toasted with toastFailure" 0
+else
+  rule "caught errors are toasted with toastFailure" 1
+fi
+echo
+
 # 4. New onToast?: prop interface introductions (the prop-drilling pattern we killed in Block 5.6)
 echo "Checking for new onToast?: prop interfaces…"
 TOAST_PROPS=$(grep -rn 'onToast?:' src/components/ 2>/dev/null || true)

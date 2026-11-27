@@ -10,6 +10,7 @@
  * @module components/agents/AgentLevelPicker
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useState } from 'react';
 import { TextButton } from '../primitives/TextButton';
 import { IndependenceSlider } from './IndependenceSlider';
@@ -24,7 +25,7 @@ import {
 } from '../../lib/agentIndependence';
 import { refreshAgents, useAgentsSelector } from '../../lib/agentsStore';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import type { Agent } from '../../lib/agents';
 
 export function AgentLevelPicker({ agent }: { agent: Agent }) {
@@ -43,7 +44,7 @@ export function AgentLevelPicker({ agent }: { agent: Agent }) {
       await setAgentIndependence(live.id, level);
       await refreshAgents();
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     } finally {
       setPicked(null);
     }

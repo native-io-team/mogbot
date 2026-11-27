@@ -10,6 +10,7 @@
  * @module components/phone/PhoneInstall
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { Button } from '../primitives/Button';
@@ -317,7 +318,7 @@ function BuildOnMac({ platform, tailscale, reinstall, onBack, onPair }: BuildPro
     try {
       await launchIosApp(target.id, s.status.signing.teamId);
     } catch (err) {
-      showToast(formatCommandError(asCommandError(err)), 'error');
+      toastFailure(showToast, err);
     } finally {
       setOpening(false);
     }

@@ -6,6 +6,7 @@
  *
  * @module components/agents/AgentDictationWords
  */
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CloseIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
@@ -18,7 +19,7 @@ import {
   removeDictationWord,
   type DictationWords,
 } from '../../lib/dictation';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { Group, Row } from './AgentSettingsRows';
 
 /** What a learned word was heard as, from the fixes behind it. */
@@ -42,7 +43,7 @@ export function AgentDictationWords() {
   }, []);
 
   const run = (p: Promise<DictationWords>) =>
-    p.then(setWords).catch((e) => showToast(formatCommandError(asCommandError(e)), 'error'));
+    p.then(setWords).catch((e) => toastFailure(showToast, e));
 
   const add = (e: FormEvent) => {
     e.preventDefault();

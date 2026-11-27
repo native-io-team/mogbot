@@ -20,6 +20,7 @@
  * @module components/agents/ImportReviewCard
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { isFocusClick } from '../../lib/firstClick';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { CheckIcon, DownloadIcon } from '@/components/icons';
@@ -31,7 +32,7 @@ import { useOptionalToast } from '../../contexts/ToastContext';
 import { requestAgentsIntent } from '../../commands/useAgentsCommands';
 import { useAsyncState } from '../../hooks/useAsyncState';
 import { useAgentsList } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import {
   applyImportReview,
   copyName,
@@ -549,7 +550,7 @@ export const ImportReviewCard = memo(function ImportReviewCard({
       if (picks) await applyImportReview(message.agentId, approval.requestId, picks);
       else await onAnswer(approval.requestId, false);
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
       // A Replace refused because the agent changed: show it as it is now.
       void refresh();
     } finally {

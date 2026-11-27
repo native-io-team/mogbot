@@ -7,6 +7,7 @@
  * @module components/agents/AgentGroupParts
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useState, type PointerEvent, type ReactNode } from 'react';
 import { ChevronRightIcon, FolderPlusIcon, PencilIcon, TrashIcon } from '@/components/icons';
 import {
@@ -18,7 +19,7 @@ import {
 } from '../primitives/ContextMenu';
 import { TextField } from '../primitives/TextField';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import {
   addGroup,
   moveGroup,
@@ -223,7 +224,7 @@ function useFolderPointerDrag(groupId: string | undefined) {
 function useMacChange() {
   const { showToast } = useOptionalToast();
   return (change: Promise<unknown>) => {
-    change.catch((error) => showToast(formatCommandError(asCommandError(error)), 'error'));
+    change.catch((error) => toastFailure(showToast, error));
   };
 }
 

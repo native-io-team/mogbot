@@ -21,6 +21,7 @@
  * @module App
  */
 
+import { toastFailure } from './lib/toastFailure';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useTerminalManagement } from './hooks/useTerminalManagement';
@@ -69,7 +70,7 @@ import { useWorkspaceNumberShortcuts } from './hooks/useWorkspaceNumberShortcuts
 import { TooltipProvider } from './components/primitives/Tooltip';
 import { DevDesignSystemTools } from './components/design-system/DevDesignSystemTools';
 import { logger } from './lib/logger';
-import { asCommandError, formatCommandError } from './lib/errors';
+
 import { trackEvent, trackPageview } from './lib/analytics';
 import { useCompactWorkspaceToolbar } from './hooks/useCompactWorkspaceToolbar';
 import { useKeepDevServersRunning } from './hooks/useKeepDevServersRunning';
@@ -511,10 +512,7 @@ function AppContents({ initialProjectPath }: AppProps) {
         await restartDevServer(currentProject.path, newPort);
         showToast('Port updated and server restarted', 'success');
       } catch (err) {
-        showToast(
-          `Couldn't set dev server to port ${newPort}: ${formatCommandError(asCommandError(err))}`,
-          'error'
-        );
+        toastFailure(showToast, err, `Couldn't set dev server to port ${newPort}: `);
       }
     },
     [currentProject, restartDevServer, showToast, setDevServerPort]
@@ -549,10 +547,7 @@ function AppContents({ initialProjectPath }: AppProps) {
         await stopServer(projectPath);
         showToast('Dev server stopped', 'success');
       } catch (error) {
-        showToast(
-          `Couldn't stop the dev server: ${formatCommandError(asCommandError(error))}`,
-          'error'
-        );
+        toastFailure(showToast, error, "Couldn't stop the dev server: ");
       }
     },
     [showToast, stopServer]
@@ -575,10 +570,7 @@ function AppContents({ initialProjectPath }: AppProps) {
         await setActiveAccountId(account.id);
         handleBackToProjects();
       } catch (error) {
-        showToast(
-          `Failed to switch workspace: ${formatCommandError(asCommandError(error))}`,
-          'error'
-        );
+        toastFailure(showToast, error, 'Failed to switch workspace: ');
       }
     },
     [activeAccount?.id, handleBackToProjects, showToast]

@@ -34,6 +34,7 @@
  * @module components/agents/AgentRequests
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import {
   useCallback,
   useEffect,
@@ -73,7 +74,7 @@ import { loadMessages, useAgentsSelector } from '../../lib/agentsStore';
 import { useTeamSetup } from '../../lib/teamSetup';
 import { needsYouCount as countNeedsYou } from '../../../packages/companion-protocol/src/attention';
 import { useClickOutside } from '../../hooks/useClickOutside';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { useOpenModal } from '../../contexts/ModalContext';
 
@@ -273,7 +274,7 @@ export function AgentRequestsBar({
     try {
       await answerApproval(asker.id, approval.requestId, allow, always, note, choice);
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
       return;
     }
     markAnswered(m, allow, always, note, choice);

@@ -6,11 +6,12 @@
  * @module components/agents/PhoneSigninBar
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Button } from '../primitives/Button';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import {
   getPhoneSignin,
   PHONE_SIGNIN_EVENT,
@@ -55,7 +56,7 @@ export function PhoneSigninBar() {
             setStopping(true);
             stopPhoneSignin()
               .then(() => setLive(null))
-              .catch((e) => showToast(formatCommandError(asCommandError(e)), 'error'))
+              .catch((e) => toastFailure(showToast, e))
               .finally(() => setStopping(false));
           }}
         >

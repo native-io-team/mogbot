@@ -6,6 +6,7 @@
  * (`agents_schedule_model`), as the Chief's `set_routine_model` does.
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { CheckIcon, ChevronIcon } from '@/components/icons';
 import { Dropdown, DropdownItem } from '../primitives/Dropdown';
 import { MenuButton } from '../primitives/MenuButton';
@@ -18,7 +19,7 @@ import {
   type CheckIn,
 } from '../../lib/agents';
 import { refreshAgents, useAgentsSelector } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 
 /** The choices for one routine: like its others, its agent's own, or a model. */
@@ -49,7 +50,7 @@ export function AgentRoutineModel({ agent, routine }: { agent: Agent; routine: C
       await setRoutineModel(agent.id, routine.id, model);
       await refreshAgents();
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   };
   return (

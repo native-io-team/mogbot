@@ -20,6 +20,7 @@
  * meter's listeners, so the ~15 updates a second don't re-render the
  * conversation.
  */
+import { toastFailure } from '../../lib/toastFailure';
 import {
   useCallback,
   useEffect,
@@ -488,7 +489,7 @@ export function useDictation({
       // What the live recogniser heard is better than nothing.
       if (liveRef.current.trim()) setDraft(joinDictation(originalRef.current, liveRef.current));
       setPhase('idle');
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     });
   }, [setDraft, setLevel, setPhase, showToast, dropDeferred]);
 
@@ -675,7 +676,7 @@ export function useDictation({
       if (sessionRef.current !== session) return;
       sessionRef.current = null;
       setPhase('idle');
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     });
   }, [failed, getDraft, setPhase, showToast]);
 

@@ -14,6 +14,7 @@
  * `docs/design/hosting-provider-matrix.md`.
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useState } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { ModalFrame } from '../primitives/ModalFrame';
@@ -22,7 +23,7 @@ import { Spinner } from '../primitives/Spinner';
 import { TextField } from '../primitives/TextField';
 import { ExternalLinkIcon } from '@/components/icons';
 import { setAccountCredential, type CredentialKey } from '../../lib/accounts';
-import { asCommandError, formatCommandError, isExpectedCommandError } from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { PROVIDER_LABELS, type HostingProvider } from '../../lib/hosting';
 
@@ -93,12 +94,7 @@ export function HostingTokenModal({
     } catch (err) {
       // A by-design refusal (e.g. no credential vault on this platform yet)
       // is shown, not filed as a bug (issue #942).
-      showToast(
-        `Couldn't save the ${name} token: ${formatCommandError(asCommandError(err))}`,
-        'error',
-        undefined,
-        { expected: isExpectedCommandError(err) }
-      );
+      toastFailure(showToast, err, `Couldn't save the ${name} token: `);
     } finally {
       setSaving(false);
     }

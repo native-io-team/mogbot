@@ -1,3 +1,4 @@
+import { toastFailure } from '../../lib/toastFailure';
 import {
   memo,
   useCallback,
@@ -82,12 +83,7 @@ import { useActiveAccount } from '../../hooks/useActiveAccount';
 import { useCommands } from '../../commands/useCommands';
 import { kbd } from '../../lib/shortcuts';
 import { basename } from '../../lib/paths';
-import {
-  asCommandError,
-  formatCommandError,
-  isExpectedCommandError,
-  isProjectFolderGoneError,
-} from '../../lib/errors';
+
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { accountDotStyle, setActiveAccountId, type Account } from '../../lib/accounts';
 import { DragSortHandle, DragSortItem, DragSortScope } from '../primitives/DragSort';
@@ -555,12 +551,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
       } catch (error) {
         // A folder moved/deleted outside Ship Studio is Expected — still shown,
         // not filed as a bug (issue #951).
-        showToast(
-          `Couldn't load settings for ${row.fallbackName}: ${formatCommandError(asCommandError(error))}`,
-          'error',
-          undefined,
-          { expected: isProjectFolderGoneError(error) || isExpectedCommandError(error) }
-        );
+        toastFailure(showToast, error, `Couldn't load settings for ${row.fallbackName}: `);
       }
     },
     [sidebarProjectSettingsModal, showToast]
@@ -573,9 +564,10 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
         await setDevServerPort(projectSettingsTarget.projectPath, port);
         showToast('Project settings saved', 'success');
       } catch (error) {
-        showToast(
-          `Couldn't save settings for ${projectSettingsTarget.fallbackName}: ${formatCommandError(asCommandError(error))}`,
-          'error'
+        toastFailure(
+          showToast,
+          error,
+          `Couldn't save settings for ${projectSettingsTarget.fallbackName}: `
         );
       }
     },
@@ -651,10 +643,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
         // the dashboard can load the correct project set.
         onGoHome();
       } catch (error) {
-        showToast(
-          `Failed to switch workspace: ${formatCommandError(asCommandError(error))}`,
-          'error'
-        );
+        toastFailure(showToast, error, 'Failed to switch workspace: ');
       } finally {
         setSwitchingWorkspaceId(null);
       }

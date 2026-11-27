@@ -10,11 +10,12 @@
  * @module components/agents/AgentsCrossover
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect } from 'react';
 import { SegmentedControl } from '../primitives/SegmentedControl';
 import { useAsyncState } from '../../hooks/useAsyncState';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import type { AgentEngine } from '../../lib/agents';
 import { getCrossover, onUsagePlanChanged, setCrossover } from '../../lib/agentsUsage';
 import {
@@ -58,7 +59,7 @@ export function AgentsCrossover({
     try {
       setData(await setCrossover(engine, mode));
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     }
   };
   return (

@@ -4,6 +4,7 @@
  * @module components/accounts/NewAccountModal
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useState } from 'react';
 import { ModalFrame } from '../primitives/ModalFrame';
 import { Button } from '../primitives/Button';
@@ -11,7 +12,6 @@ import { Spinner } from '../primitives/Spinner';
 import { AccountColorPicker } from './AccountColorPicker';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { createAccount, ACCOUNT_COLORS, type Account } from '../../lib/accounts';
-import { asCommandError, formatCommandError } from '../../lib/errors';
 
 interface NewAccountModalProps {
   isOpen: boolean;
@@ -39,7 +39,7 @@ export function NewAccountModal({ isOpen, onClose, onCreated }: NewAccountModalP
       onCreated(created);
       handleClose();
     } catch (e) {
-      showToast(`Failed to create workspace: ${formatCommandError(asCommandError(e))}`, 'error');
+      toastFailure(showToast, e, 'Failed to create workspace: ');
     } finally {
       setIsSaving(false);
     }

@@ -13,13 +13,14 @@
  * @module components/agents/TeamSetupReach
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useState } from 'react';
 import { CheckIcon, GlobeIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
 import { TextButton } from '../primitives/TextButton';
 import { Spinner } from '../primitives/Spinner';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import {
   checkLine,
   chatAboutLine,
@@ -65,7 +66,7 @@ export function SetupReach({
     try {
       await f();
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     } finally {
       setBusy(null);
     }
@@ -276,7 +277,7 @@ export function BrowserSetupCard({
     try {
       setStatus(await getBrowserStatus());
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     } finally {
       setChecking(false);
     }
@@ -291,7 +292,7 @@ export function BrowserSetupCard({
       setStatus(await enableBrowser());
       onDone?.();
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
       void refresh();
     } finally {
       setBusy(false);

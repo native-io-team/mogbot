@@ -5,6 +5,7 @@
  * @module components/accounts/AccountSettingsModal
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useState, useCallback } from 'react';
 import { ModalFrame } from '../primitives/ModalFrame';
 import { Button } from '../primitives/Button';
@@ -29,7 +30,7 @@ import {
   type AccountCredentialStatus,
   type CredentialKey,
 } from '../../lib/accounts';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import '../../styles/features/account-select.css';
 
 interface EditingCred {
@@ -108,7 +109,7 @@ export function AccountSettingsModal({
       onUpdated(updated);
       showToast('Workspace updated', 'success');
     } catch (e) {
-      showToast(`Failed to update: ${formatCommandError(asCommandError(e))}`, 'error');
+      toastFailure(showToast, e, 'Failed to update: ');
     } finally {
       setIsSaving(false);
     }
@@ -124,7 +125,7 @@ export function AccountSettingsModal({
       onDeleted(account.id);
       showToast('Workspace deleted', 'success');
     } catch (e) {
-      showToast(`Failed to delete: ${formatCommandError(asCommandError(e))}`, 'error');
+      toastFailure(showToast, e, 'Failed to delete: ');
       setIsDeleting(false);
     }
   };
@@ -138,7 +139,7 @@ export function AccountSettingsModal({
       await loadCredStatus(account.id);
       showToast('Credential saved', 'success');
     } catch (e) {
-      showToast(`Failed to save: ${formatCommandError(asCommandError(e))}`, 'error');
+      toastFailure(showToast, e, 'Failed to save: ');
     } finally {
       setIsSavingCred(false);
     }
@@ -150,7 +151,7 @@ export function AccountSettingsModal({
       await loadCredStatus(account.id);
       showToast('Credential removed', 'success');
     } catch (e) {
-      showToast(`Failed to clear: ${formatCommandError(asCommandError(e))}`, 'error');
+      toastFailure(showToast, e, 'Failed to clear: ');
     }
   };
 

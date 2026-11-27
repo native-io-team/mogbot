@@ -27,6 +27,7 @@
  * @module components/agents/AgentResult
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import {
   createContext,
   memo,
@@ -70,7 +71,7 @@ import { ResultCompare, ResultGallery } from './AgentCompare';
 import { useImageViewer } from './AgentGallery';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { readResultCard } from '../../lib/cardShapes';
 import { repeatsName } from '../../lib/resultItems';
 import {
@@ -148,7 +149,7 @@ function useLinkOpener() {
   return (url: string) =>
     Promise.resolve()
       .then(() => openUrl(url))
-      .catch((error: unknown) => showToast(formatCommandError(asCommandError(error)), 'error'));
+      .catch((error: unknown) => toastFailure(showToast, error));
 }
 
 const LINK_GLYPH: Record<LinkKind, ReactNode> = {

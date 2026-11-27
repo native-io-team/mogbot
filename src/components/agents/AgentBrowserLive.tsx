@@ -17,6 +17,7 @@
  * @module components/agents/AgentBrowserLive
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useRef, useState } from 'react';
 import {
   CloseIcon,
@@ -31,7 +32,7 @@ import { Spinner } from '../primitives/Spinner';
 import { useLiveBrowser } from '../../hooks/useLiveBrowser';
 import { useCommands } from '../../commands/useCommands';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import type { Agent, TurnWork } from '../../lib/agents';
 import {
   lastFrameOf,
@@ -178,7 +179,7 @@ export function AgentBrowserPane({ agent, turnStartedAt, onClose }: PaneProps) {
     try {
       await showAgentBrowser(agent.id, true);
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     } finally {
       setOpening(false);
     }

@@ -27,12 +27,13 @@
  * @module components/team/TeamSelfCoverageNote
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useState } from 'react';
 import { InfoIcon, PlusIcon } from '@/components/icons';
 import { Spinner } from '../primitives/Spinner';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { installCommitGuidance } from '../../lib/teamApi';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { actorKey, type TeamActor, type TeamUpdate } from '../../lib/team';
 
 /**
@@ -88,7 +89,7 @@ export function TeamSelfCoverageNote({
       showToast(`Added a commit-message section to ${name}`, 'success');
       onInstalled();
     } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     } finally {
       setIsWriting(false);
     }

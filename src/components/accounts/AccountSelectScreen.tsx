@@ -12,6 +12,7 @@
  * @module components/accounts/AccountSelectScreen
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useEffect, useState, useCallback } from 'react';
 import { Spinner } from '../primitives/Spinner';
 import { Button } from '../primitives/Button';
@@ -26,7 +27,7 @@ import {
   setActiveAccountId,
   type Account,
 } from '../../lib/accounts';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import '../../styles/features/account-select.css';
 
 interface AccountSelectScreenProps {
@@ -53,7 +54,7 @@ export function AccountSelectScreen({ onContinue, onBack }: AccountSelectScreenP
       setAccounts(list);
       setActiveId(active);
     } catch (e) {
-      showToast(`Failed to load workspaces: ${formatCommandError(asCommandError(e))}`, 'error');
+      toastFailure(showToast, e, 'Failed to load workspaces: ');
     } finally {
       setIsLoading(false);
     }
@@ -80,7 +81,7 @@ export function AccountSelectScreen({ onContinue, onBack }: AccountSelectScreenP
       await setActiveAccountId(account.id);
       onContinue();
     } catch (e) {
-      showToast(`Failed to switch workspace: ${formatCommandError(asCommandError(e))}`, 'error');
+      toastFailure(showToast, e, 'Failed to switch workspace: ');
     } finally {
       setIsSwitching(false);
     }

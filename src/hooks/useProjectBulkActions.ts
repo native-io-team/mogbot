@@ -1,3 +1,4 @@
+import { toastFailure } from '../lib/toastFailure';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DashboardProject } from '../lib/project';
 import { deleteProject, removeProjectFromApp } from '../lib/project';
@@ -261,7 +262,7 @@ export function useProjectBulkActions<T extends DashboardProject>({
         );
       }
     },
-    { onError: (error) => showToast(formatCommandError(asCommandError(error)), 'error') }
+    { onError: (error) => toastFailure(showToast, error) }
   );
 
   const handleBulkProjectAction = useCallback(

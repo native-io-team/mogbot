@@ -14,6 +14,7 @@
  * @module components/agents/AgentAdmin
  */
 
+import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../primitives/Button';
 import { ApprovalCard } from './AgentChatItems';
@@ -33,7 +34,7 @@ import {
 import { loadMessages, refreshAgents, useAgentsSelector } from '../../lib/agentsStore';
 import { takeSettingsSectionRequest } from '../../lib/settings';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+
 import { clockFormat } from '../../../packages/companion-protocol/src/clock';
 
 const when = (ts: number) =>
@@ -49,7 +50,7 @@ function useAdminSwitch() {
         await setAdmin(agent.id, on);
         await refreshAgents();
       } catch (e) {
-        showToast(formatCommandError(asCommandError(e)), 'error');
+        toastFailure(showToast, e);
       } finally {
         setSaving(null);
       }
@@ -115,7 +116,7 @@ export function AgentAdminSettings() {
         setActivity(a);
         setDeleted(d);
       })
-      .catch((e: unknown) => showToast(formatCommandError(asCommandError(e)), 'error'));
+      .catch((e: unknown) => toastFailure(showToast, e));
     return () => {
       live = false;
     };
@@ -134,7 +135,7 @@ export function AgentAdminSettings() {
       // The team changes, so the lists above are read again.
       await refreshAgents();
     } catch (e) {
-      showToast(formatCommandError(asCommandError(e)), 'error');
+      toastFailure(showToast, e);
     }
   };
 
@@ -254,7 +255,7 @@ export function DecideCards({ message }: { message: AgentMessage }) {
                   await answerApproval(item.agentId, requestId, allow, always, note, choice);
                   void loadMessages(item.agentId);
                 } catch (e) {
-                  showToast(formatCommandError(asCommandError(e)), 'error');
+                  toastFailure(showToast, e);
                 }
               }}
             />
