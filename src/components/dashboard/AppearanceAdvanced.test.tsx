@@ -13,9 +13,7 @@ describe('Appearance → More', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(toggle);
     expect(screen.getByText('Chat width')).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'Hide' }).getAttribute('aria-expanded')
-    ).toBe('true');
+    expect(screen.getByRole('button', { name: 'Hide' }).getAttribute('aria-expanded')).toBe('true');
   });
 
   it('is under More in the settings page, not up front in Look', () => {

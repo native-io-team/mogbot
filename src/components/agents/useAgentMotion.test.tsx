@@ -106,4 +106,3 @@ describe('scrollsTheChat', () => {
 });
 
 // useRowAnchoring has its own tests, against a laid-out list (useRowAnchoring.test.ts).
-

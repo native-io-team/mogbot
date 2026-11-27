@@ -48,7 +48,6 @@ import {
   type DictationBlock,
   type DictationEvent,
 } from '../../lib/dictation';
-import { asCommandError, formatCommandError } from '../../lib/errors';
 import { isMac } from '../../lib/setup';
 
 export type DictationPhase = 'idle' | 'starting' | 'listening' | 'finishing' | 'tidying';
@@ -549,7 +548,7 @@ export function useDictation({
         backToField(job);
         freeMic();
       } else setPhase('idle');
-      showToast(formatCommandError(asCommandError(error)), 'error');
+      toastFailure(showToast, error);
     }
   }, [getVocabulary, getContext, setPhase, stop, cancel, showToast, backToField, freeMic]);
   useEffect(() => {
@@ -623,7 +622,7 @@ export function useDictation({
         stopDictation(session).catch((error) => {
           if (job.session !== session) return;
           letGoRef.current(job);
-          showToast(formatCommandError(asCommandError(error)), 'error');
+          toastFailure(showToast, error);
         });
       }
       showHeld();

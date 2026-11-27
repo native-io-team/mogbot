@@ -22,9 +22,7 @@ export function ChatWidthSetting() {
     <div className="settings-row">
       <div className="settings-row-info">
         <span className="settings-row-label">Chat width</span>
-        <span className="settings-row-description">
-          How wide conversations run in the window.
-        </span>
+        <span className="settings-row-description">How wide conversations run in the window.</span>
       </div>
       <SegmentedControl
         aria-label="Chat width"
