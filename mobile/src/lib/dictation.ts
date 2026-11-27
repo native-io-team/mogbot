@@ -732,7 +732,24 @@ export function useDictation({
   const [tidy, setTidy] = useState<TidyState>(TIDY_IDLE);
   const tidyRef = useRef(tidy);
   /** Send once the words are in: Send was pressed while it listened or tidied. */
-  const pendingSend = useRef<(() => void) | null>(null);
+  const pendingSend = useRef<((words?: string) => void) | null>(null);
+  /**
+   * Sent messages still waiting for their better words after the mic was
+   * pressed again (issue 77): each keeps its own wait, by tidy id, and gets
+   * its words handed over (`then(words)`), never written to the field the
+   * new dictation now owns.
+   */
+  const parked = useRef(
+    new Map<
+      number,
+      {
+        original: string;
+        shown: string;
+        then: (words?: string) => void;
+        timer: ReturnType<typeof setTimeout>;
+      }
+    >()
+  );
   const waitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alive = useRef(true);
   /** The kept audio's file, once the recognizer has finished writing it. */
@@ -755,9 +772,13 @@ export function useDictation({
   }, [setDraft, getDraft, onLevel, now, improve, discard]);
   useEffect(() => {
     alive.current = true;
+    const waiting = parked.current;
     return () => {
       alive.current = false;
       if (waitTimer.current) clearTimeout(waitTimer.current);
+      // Gone with the screen: the app lets the held messages go itself (`letGoHeld`).
+      for (const p of waiting.values()) clearTimeout(p.timer);
+      waiting.clear();
     };
   }, []);
 
@@ -800,6 +821,16 @@ export function useDictation({
     [fireSend]
   );
 
+  /** A parked message's wait is over: its better words (or none: what it had), then its send. */
+  const unpark = useCallback((id: number, answer: TidyAnswer | null) => {
+    const p = parked.current.get(id);
+    if (!p) return;
+    parked.current.delete(id);
+    clearTimeout(p.timer);
+    const better = answer ? tidiedDraft(p, p.shown, answer) : null;
+    p.then(better?.draft);
+  }, []);
+
   /**
    * A session is over: hand its audio to the computer when it heard you
    * (`improve`), else let the audio go and send anything waiting to be sent.
@@ -828,10 +859,12 @@ export function useDictation({
         .then((answer) => {
           if (!keep) drop?.(uri);
           if (!alive.current) return;
+          // A sent message moved aside for the next dictation: its words are its own.
+          if (parked.current.has(id)) return unpark(id, answer);
           stepTidy({ type: 'answer', id, answer, draft: latest.current.getDraft() });
         });
     },
-    [fireSend, stepTidy]
+    [fireSend, stepTidy, unpark]
   );
 
   /** Start the recognizer, on the phone or through the platform's service. */
@@ -977,6 +1010,23 @@ export function useDictation({
       if (!r || active(stateRef.current)) return false;
       const can = dictationSupport(r);
       if (can === 'no-module' || can === 'unavailable') return false;
+      // A message already sent while it tidies isn't given up or sent early
+      // (issue 77, as the desk): it moves aside and keeps waiting for its own
+      // better words, at most what was left of its wait, and the mic is free.
+      const t = tidyRef.current;
+      const then = pendingSend.current;
+      if (t.phase === 'tidying' && then) {
+        const id = t.id;
+        if (waitTimer.current) clearTimeout(waitTimer.current);
+        waitTimer.current = null;
+        pendingSend.current = null;
+        parked.current.set(id, {
+          original: t.original,
+          shown: t.shown,
+          then,
+          timer: setTimeout(() => unpark(id, null), TIDY_SEND_WAIT_MS),
+        });
+      }
       // A new dictation: the last one's better words, Undo and any wait are over.
       if (tidyRef.current.phase === 'tidying' || tidyRef.current.undo) stepTidy({ type: 'cancel' });
       pendingSend.current = null;
@@ -1000,7 +1050,7 @@ export function useDictation({
       }
       return listen.current(can === 'on-device' ? 'on-device' : 'server');
     },
-    [r, getDraft, apply, afterEnd, stepTidy]
+    [r, getDraft, apply, afterEnd, stepTidy, unpark]
   );
 
   /** The voice message's audio file, once (and only if it was kept): the caller owns it now. */
@@ -1084,7 +1134,7 @@ export function useDictation({
    * screen goes. Without `improve`, `send` and `then()` at once, as before.
    */
   const sendWhenReady = useCallback(
-    (then: () => void) => {
+    (then: (words?: string) => void) => {
       const s = stateRef.current;
       const tidying = tidyRef.current.phase === 'tidying';
       if (!active(s) && !tidying) {

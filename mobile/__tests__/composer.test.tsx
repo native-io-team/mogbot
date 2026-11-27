@@ -43,6 +43,8 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('../src/lib/session', () => ({
   describeError: String,
+  // Nothing held: a send goes at once (issue 77's queue is heldOrder.test.ts).
+  hasHeld: () => false,
   send: jest.fn(() => Promise.resolve()),
   stop: jest.fn(() => Promise.resolve()),
   upload: jest.fn(() => Promise.resolve()),

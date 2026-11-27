@@ -740,7 +740,9 @@ describe('the computer’s better words (the reducer)', () => {
       answer: better,
       draft: 'Typed ask pria about acme',
     });
-    expect(tidyReducer(after.state, { type: 'undo', draft: 'Something else' }).draft).toBeUndefined();
+    expect(
+      tidyReducer(after.state, { type: 'undo', draft: 'Something else' }).draft
+    ).toBeUndefined();
   });
 
   it('keeps the draft on a failure, an empty answer, or the same words', () => {
@@ -803,9 +805,9 @@ describe('the computer’s better words (the reducer)', () => {
   });
 
   it('with nothing typed and no live words, Undo puts back the computer’s own words', () => {
-    expect(tidiedDraft({ original: '', shown: '' }, '', { text: 'Hi Priya', raw: 'hi pria' })).toEqual(
-      { draft: 'Hi Priya', undo: { before: 'hi pria', after: 'Hi Priya' } }
-    );
+    expect(
+      tidiedDraft({ original: '', shown: '' }, '', { text: 'Hi Priya', raw: 'hi pria' })
+    ).toEqual({ draft: 'Hi Priya', undo: { before: 'hi pria', after: 'Hi Priya' } });
   });
 });
 
@@ -943,6 +945,62 @@ describe('the computer’s better words (the hook)', () => {
     await act(async () => answer.resolve({ text: 'better' }));
     expect(draft()).toBe('Typed');
     expect(sent).toEqual([]);
+  });
+
+  // Issue 77, as the desk (Chat UI b8d49786a): the mic is free while a sent
+  // message tidies, and that message isn't given up or sent early: it keeps
+  // waiting for its own better words, which go to it, not to the field.
+  it('the mic again while a sent message tidies: it records at once, and that message still gets its own better words', async () => {
+    const r = fakeRecognizer();
+    const answers = [deferred(), deferred()];
+    let n = 0;
+    const { hook, draft, type } = await withImprove(r, () => answers[n++].promise);
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    await say(r, 'ask pria');
+    const sent: (string | undefined)[] = [];
+    await act(() => hook.result.current.sendWhenReady((words) => sent.push(words)));
+    expect(hook.result.current.tidying).toBe(true);
+    // The composer moved the message into the chat and emptied the field.
+    type('');
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    // Listening again at once, and the first message hasn't gone yet.
+    expect(r.started).toHaveLength(2);
+    expect(hook.result.current.phase).not.toBe('idle');
+    expect(sent).toEqual([]);
+    // Its better words arrive: they're handed to it, the field keeps the new dictation's.
+    await say(r, 'and acme');
+    await act(async () => answers[0].resolve({ text: 'Ask Priya' }));
+    expect(sent).toEqual(['Ask Priya']);
+    expect(draft()).toBe('and acme');
+  });
+
+  it('a moved-aside message whose words never come goes with what it had, once', async () => {
+    jest.useFakeTimers();
+    try {
+      const r = fakeRecognizer();
+      const answer = deferred();
+      const { hook, type } = await withImprove(r, () => answer.promise);
+      await act(async () => {
+        await hook.result.current.start();
+      });
+      await say(r, 'ask pria');
+      const sent: (string | undefined)[] = [];
+      await act(() => hook.result.current.sendWhenReady((words) => sent.push(words)));
+      type('');
+      await act(async () => {
+        await hook.result.current.start();
+      });
+      await act(() => jest.advanceTimersByTime(TIDY_SEND_WAIT_MS));
+      expect(sent).toEqual([undefined]);
+      await act(async () => answer.resolve({ text: 'Ask Priya' }));
+      expect(sent).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('a held voice message waits for the better words before it’s ready to send', async () => {

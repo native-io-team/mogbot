@@ -930,7 +930,9 @@ export function holdTidying(
   agentId: string,
   text: string,
   attachments: PendingAttachment[] = [],
-  mentions: string[] = []
+  mentions: string[] = [],
+  /** Typed behind one still tidying: it waits its turn, dimmed, with no "Tidying…" (issue 77). */
+  behind = false
 ): string {
   const clientId = Crypto.randomUUID();
   update((s) =>
@@ -941,6 +943,7 @@ export function holdTidying(
       ts: Date.now(),
       failed: false,
       tidying: true,
+      ...(behind ? { behind: true } : {}),
       ...(attachments.length ? { attachments } : {}),
       ...(mentions.length ? { mentions } : {}),
     })
@@ -960,24 +963,58 @@ export function isHeld(agentId: string, clientId: string): boolean {
   return !!getApp().pending[agentId]?.some((p) => p.clientId === clientId && p.tidying);
 }
 
+/** Something sent in this chat still waits for its words (or for one before it). */
+export const hasHeld = (agentId: string) => !!getApp().pending[agentId]?.some((p) => p.tidying);
+
+/** Each held line's send, once its words are final: by client id. */
+const heldReady = new Map<string, () => void>();
+
 /**
- * A held send that nothing let go: it goes now, with the words it has. Does
- * nothing once it was let go (or sent, or removed).
+ * A held line's words are final: it goes, but only after every held line
+ * before it in this chat has gone, so the agent reads them in the order
+ * they were sent (issue 77, as the desk). `go` sends it (and clears its
+ * `tidying`); the ones it was holding up follow at once.
+ */
+export function releaseHeld(agentId: string, clientId: string, go: () => void) {
+  heldReady.set(clientId, go);
+  for (const p of [...(getApp().pending[agentId] ?? [])]) {
+    if (!p.tidying) continue;
+    const next = heldReady.get(p.clientId);
+    if (!next) return;
+    heldReady.delete(p.clientId);
+    next();
+    // A `go` that didn't send leaves it held: nothing behind it may pass.
+    if (isHeld(agentId, p.clientId)) return;
+  }
+}
+
+/**
+ * A held send that nothing let go: it goes with the words it has, in its
+ * turn. Does nothing once it was let go (or sent, or removed).
  */
 export function letGoHeld(agentId: string, clientId: string) {
   const p = getApp().pending[agentId]?.find((x) => x.clientId === clientId);
   if (!p?.tidying) return;
-  const text = p.text.trim();
-  if (!text && !p.attachments?.length) {
-    discardPending(agentId, clientId);
-    return;
-  }
-  setHeldText(agentId, clientId, text, false);
-  send(agentId, text, Boolean(p.interrupt), clientId, p.attachments ?? [], p.mentions ?? []).catch(
-    () => {
-      // `send` marks it failed, with Try again; nothing more to do here.
+  releaseHeld(agentId, clientId, () => {
+    const now = getApp().pending[agentId]?.find((x) => x.clientId === clientId);
+    if (!now?.tidying) return;
+    const text = now.text.trim();
+    if (!text && !now.attachments?.length) {
+      discardPending(agentId, clientId);
+      return;
     }
-  );
+    setHeldText(agentId, clientId, text, false);
+    send(
+      agentId,
+      text,
+      Boolean(now.interrupt),
+      clientId,
+      now.attachments ?? [],
+      now.mentions ?? []
+    ).catch(() => {
+      // `send` marks it failed, with Try again; nothing more to do here.
+    });
+  });
 }
 
 /** A held send's words, as they change; `tidying` false once it's let go to send. */

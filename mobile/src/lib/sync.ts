@@ -71,6 +71,8 @@ export interface PendingSend {
    * better ones as they land, then sent (Composer's held send).
    */
   tidying?: boolean;
+  /** Typed while one before it still tidied: it waits its turn, dimmed, with no "Tidying…" (issue 77). */
+  behind?: boolean;
   /** Already uploaded; shown from the phone's own copies until the Mac's arrive. */
   attachments?: PendingAttachment[];
   /** Agent ids @mentioned, sent with the text. */
@@ -563,8 +565,10 @@ export function setPendingText(
 ): SyncState {
   const list = (s.pending[agentId] ?? []).map((p) => {
     if (p.clientId !== clientId) return p;
-    const { tidying: _t, ...rest } = p;
-    return tidying ? { ...rest, text, tidying } : { ...rest, text };
+    const { tidying: _t, behind: _b, ...rest } = p;
+    return tidying
+      ? { ...rest, text, tidying, ...(p.behind ? { behind: true } : {}) }
+      : { ...rest, text };
   });
   return { ...s, pending: { ...s.pending, [agentId]: list } };
 }
