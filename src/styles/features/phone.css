@@ -575,9 +575,11 @@
   color: var(--text-muted);
 }
 
-/* Why a phone can't be woken: one line per phone, under the checkbox's text (#66). */
+/* Why a phone can't be woken: one line per phone, aligned under the checkbox's text,
+   so indented by the box and the toggle's gap (#66). */
 .phone-push-line {
   margin: var(--spacing-xs) 0 0;
+  padding-left: calc(var(--control-checkbox-size) + var(--spacing-sm));
   font-size: var(--font-size-body-sm);
   line-height: 1.4;
   color: var(--text-muted);
