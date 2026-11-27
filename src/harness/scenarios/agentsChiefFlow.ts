@@ -166,4 +166,11 @@ export const agentsChiefFlowScenarios: Scenario[] = [
     'Only “1 of 3” and the first card, open: “CHIEF · FOR NATIVE APP”, Vercel first with “Chief’s pick” and its why, Netlify, Other, the Not now line and a quiet Not now button at the right.',
     'first'
   ),
+  scenario(
+    'agents-chief-flow-parked',
+    'Agents — Not now on the Chief’s question',
+    'The first card after Not now: still open (its options still tappable), the Not now line, and a quiet “Parked” where the button was. Nothing was sent: no user bubble, no Sent line.',
+    'first',
+    { steps: [{ click: '.agent-block-choices__later button', text: 'Not now' }] }
+  ),
 ];

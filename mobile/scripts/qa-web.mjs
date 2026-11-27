@@ -1378,6 +1378,26 @@ const PROBE = [
       'The open 2 of 3 lower down: C’s row, the “Other: type or dictate your own” field, the line “Not now keeps this open. Nothing is sent, published or spent until you pick.” and a quiet Not now at the right',
   },
   {
+    name: 'probe-chief-decision-typed',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    act: scrollToIncludes('Sent to Lead Gen'),
+    check:
+      'The Chief’s 3 of 3: “CHIEF · FOR LEAD GEN”, the user’s own words ticked on the card, their bubble, then the quiet “Sent to Lead Gen: “Lead with Globex, mention their June launch””',
+  },
+  {
+    name: 'probe-chief-decision-parked',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    act: async (page) => {
+      await scrollToIncludes('C · Hero crop')(page);
+      await page.eval(`document.querySelector('[data-testid="block-not-now"]')?.click()`);
+      await sleep(800);
+    },
+    check:
+      'The open 2 of 3 after Not now: still open, the Not now line, and a quiet “Parked” where the button was; nothing sent',
+  },
+  {
     name: 'probe-chief-decision-sent',
     route: '/chat/chief',
     ready: 'Chief of Staff',

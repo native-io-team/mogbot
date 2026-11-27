@@ -509,6 +509,24 @@ describe('the chat’s answers', () => {
     expect(blockAnswers(list, [{ text: 'Not yet' }]).get('3')).toBe('Not yet');
   });
 
+  it('a tap answers only the card it was on; a parked card stays open', () => {
+    const list = [
+      m('1', 'agent', 'q1', true),
+      m('2', 'agent', 'q2 (parked)', true),
+      m('3', 'agent', 'q3', true),
+      { ...m('4', 'user', 'Lead with Globex'), answers: '3' },
+    ];
+    const got = blockAnswers(list);
+    expect(got.get('3')).toBe('Lead with Globex');
+    expect(got.has('2')).toBe(false);
+    expect(got.has('1')).toBe(false);
+    // A tap still on its way names its card too.
+    expect(blockAnswers(list.slice(0, 3), [{ text: 'A', answers: '2' }]).get('2')).toBe('A');
+    expect(blockAnswers(list.slice(0, 3), [{ text: 'A', answers: '2' }]).has('3')).toBe(false);
+    // A typed line still answers every card before it.
+    expect(blockAnswers([...list, m('5', 'user', 'ok')]).get('2')).toBe('ok');
+  });
+
   it('keeps blocks on a message from the Mac, and drops a set of the wrong shape', async () => {
     expect(asMessage({ id: 'x', blocks: { v: 1, items: [] } })?.blocks).toBeTruthy();
     expect(asMessage({ id: 'x', blocks: 'nope' })?.blocks).toBeUndefined();

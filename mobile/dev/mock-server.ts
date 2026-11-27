@@ -1671,7 +1671,7 @@ export function createMockServer(opts: MockOptions = {}) {
             ],
           },
         ]),
-        { id: 'chief_dec_u1', agentId: 'chief', ts: t0 + 200, kind: 'user', text: 'Vercel' },
+        { id: 'chief_dec_u1', agentId: 'chief', ts: t0 + 200, kind: 'user', text: 'Vercel', answers: 'chief_dec_1' },
         step(300, 'Sent to Native App: “Vercel”', { peer: { id: 'native', name: 'Native App' } }),
         step(400, '2 of 3'),
         decision(
@@ -1708,7 +1708,10 @@ export function createMockServer(opts: MockOptions = {}) {
               { label: 'Mention a case study', reply: 'Mention a case study.', description: 'Example: one line about a client they already know.' },
             ],
           },
-        ])
+        ]),
+        // Typed (or dictated) on the card: the user's own words, sent on to Lead Gen.
+        { id: 'chief_dec_u3', agentId: 'chief', ts: t0 + 800, kind: 'user', text: 'Lead with Globex, mention their June launch', answers: 'chief_dec_3' },
+        step(900, 'Sent to Lead Gen: “Lead with Globex, mention their June launch”', { peer: { id: 'lead', name: 'Lead Gen' } })
       );
       log.sort((a, b) => a.ts - b.ts);
     }

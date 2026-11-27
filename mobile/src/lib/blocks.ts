@@ -35,19 +35,33 @@ export const useBlockReplies = () => useContext(BlockRepliesContext);
  * their way (`pending`, always the newest) count: the tap is the answer.
  */
 export function blockAnswers(
-  messages: readonly Pick<AgentMessage, 'id' | 'kind' | 'text' | 'blocks'>[],
-  pending: readonly { text: string }[] = []
+  messages: readonly Pick<AgentMessage, 'id' | 'kind' | 'text' | 'blocks' | 'answers'>[],
+  pending: readonly { text: string; answers?: string }[] = []
 ): Map<string, string> {
   const out = new Map<string, string>();
-  // The oldest pending send is the first thing said after every message.
-  let next: string | null = pending.length ? pending[0].text : null;
+  // As the desk's `answersCard`: a tap names its card and answers that one
+  // only; a typed line answers every card before it. Walking from the newest
+  // end, `next` is the earliest typed line seen so far and `tapped` the
+  // earliest tap per card, each with its place (pending sends come last).
+  let next: { text: string; at: number } | null = null;
+  const tapped = new Map<string, { text: string; at: number }>();
+  for (let j = pending.length - 1; j >= 0; j--) {
+    const p = pending[j];
+    const at = messages.length + j;
+    if (p.answers) tapped.set(p.answers, { text: p.text, at });
+    else next = { text: p.text, at };
+  }
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m.kind === 'user') {
-      next = m.text;
+      if (m.answers) tapped.set(m.answers, { text: m.text, at: i });
+      else next = { text: m.text, at: i };
       continue;
     }
-    if (next != null && m.blocks && readBlocks(m)) out.set(m.id, next);
+    if (!m.blocks || !readBlocks(m)) continue;
+    const tap = tapped.get(m.id);
+    const first = tap && (!next || tap.at < next.at) ? tap : next;
+    if (first) out.set(m.id, first.text);
   }
   return out;
 }
