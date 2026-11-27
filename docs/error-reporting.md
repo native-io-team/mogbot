@@ -48,6 +48,13 @@ tracing layer only forwards `ship_studio*` targets), and
 `CommandError::NotAuthenticated` (a not-yet-connected integration is an
 expected state, not a malfunction).
 
+An error toast is not filed when the caller passes `{ expected: true }`, nor
+when its words are those of a `CommandError::Expected` the app formatted
+lately (`formatCommandError` remembers them, `expectedMessage` marks a
+refusal written on the frontend). Most call sites hand a toast only the
+formatted words, so the flag is read there once rather than at each site
+(issues #97, #98, #99, #105).
+
 **The rule for new code**: if something fails in a way that isn't the user's
 expected flow, call `tracing::error!` (Rust) or `logger.error` (frontend) or
 surface an error toast — any of those automatically notifies the agent. For

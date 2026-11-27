@@ -202,6 +202,12 @@ export interface TurnWork {
    * from a Mac that never leaves them out, and from pages that didn't ask.
    */
   stepsOmitted?: boolean;
+  /**
+   * With `stepsOmitted`: how many left-out steps the list folds away, a
+   * video's frames read in a row being one "Looked at 12 frames" line (#101).
+   * Absent when none fold, and from older Macs.
+   */
+  framesFolded?: number;
 }
 
 export interface Agent {

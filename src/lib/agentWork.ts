@@ -8,6 +8,7 @@
  */
 
 import type { TurnWork, WorkStep } from './agents';
+import { foldFrameReads } from './videoAttachment';
 
 /** "40s", "6 min", "1 h 20 min". Under a second rounds up: it did take time. */
 export function formatWorked(ms: number): string {
@@ -22,9 +23,29 @@ export function formatWorked(ms: number): string {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/**
+ * How many steps the list shows: a video's frames read in a row are one
+ * "Looked at 12 frames" line, so they count once (#101). Steps no longer
+ * kept still count as seen; only kept frames can be folded.
+ */
+type Counted = Pick<TurnWork, 'stepCount' | 'steps' | 'stepsOmitted' | 'framesFolded'>;
+
+export function shownStepCount(work: Counted): number {
+  // A page that left the steps out says how many fold (`framesFolded`, the Mac's same rule).
+  let folded = work.stepsOmitted ? (work.framesFolded ?? 0) : 0;
+  for (const run of foldFrameReads(work.steps))
+    if ('frames' in run) folded += run.frames.length - 1;
+  return Math.max(0, work.stepCount - folded);
+}
+
+/** "3 steps", the way the list counts them. */
+export function stepsWords(work: Counted): string {
+  return plural(shownStepCount(work), 'step');
+}
+
 /** The parts of the folded line after the time, in order. */
 function countParts(work: TurnWork): string[] {
-  const parts = [plural(work.stepCount, 'step')];
+  const parts = [stepsWords(work)];
   if (work.fileCount > 0) parts.push(`edited ${plural(work.fileCount, 'file')}`);
   return parts;
 }

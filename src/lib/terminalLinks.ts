@@ -2,9 +2,11 @@
  * Clickable web links for xterm terminals.
  *
  * Makes plain-text URLs (e.g. a dev server printing http://localhost:3000)
- * clickable. OSC 8 explicit hyperlinks already work via xterm's built-in
- * support; this covers everything that isn't emitted as a hyperlink escape.
- * Links open in the system browser via the Tauri opener plugin.
+ * clickable, and gives OSC 8 hyperlinks (Claude Code prints many links that
+ * way) their handler: xterm's own default asks with `confirm()` and then
+ * calls `window.open()`, which opens nothing in this webview (issue #82).
+ * Both open in the system browser via the Tauri opener plugin, with no
+ * dialog. Every terminal gets the handler from `createTerminalOptions`.
  *
  * This is a custom link provider rather than `@xterm/addon-web-links`
  * because the stock addon only joins rows the terminal soft-wrapped
@@ -25,9 +27,59 @@
  * @module lib/terminalLinks
  */
 
-import type { ILink, ITerminalAddon, IDisposable, Terminal } from '@xterm/xterm';
+import type { ILink, ILinkHandler, ITerminalAddon, IDisposable, Terminal } from '@xterm/xterm';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { logger } from './logger';
+
+/** Open a terminal link in the system browser; only web addresses open. */
+export function openTerminalLink(uri: string): void {
+  if (!/^https?:\/\//i.test(uri)) {
+    logger.warn('[terminalLinks] Not a web link, not opened', { uri });
+    return;
+  }
+  openUrl(uri).catch((err: unknown) => {
+    logger.warn('[terminalLinks] Failed to open link', { uri, error: String(err) });
+  });
+}
+
+/**
+ * The address under an OSC 8 link, shown while the pointer is on it: its
+ * words can say anything, so where a click goes is shown before it goes
+ * there. The app's tooltip, placed under the pointer.
+ */
+let linkTip: HTMLElement | null = null;
+function hideLinkTip(): void {
+  linkTip?.remove();
+  linkTip = null;
+}
+function showLinkTip(event: MouseEvent, uri: string): void {
+  hideLinkTip();
+  const tip = document.createElement('div');
+  tip.className = 'ss-tooltip xterm-hover';
+  tip.setAttribute('role', 'tooltip');
+  tip.dataset.placement = 'below';
+  tip.dataset.terminalLink = '';
+  const value = document.createElement('span');
+  value.className = 'ss-tooltip__value';
+  value.textContent = uri;
+  tip.append(value);
+  tip.style.left = `${event.clientX}px`;
+  tip.style.top = `${event.clientY + 16}px`;
+  document.body.append(tip);
+  tip.dataset.shown = '';
+  linkTip = tip;
+}
+
+/** For OSC 8 hyperlinks: open in the browser, no confirm dialog (#82). */
+export const oscLinkHandler: ILinkHandler = {
+  activate: (_event, uri) => {
+    hideLinkTip();
+    openTerminalLink(uri);
+  },
+  hover: (event, uri) => showLinkTip(event, uri),
+  leave: () => hideLinkTip(),
+  allowNonHttpProtocols: false,
+};
 
 // Matches http(s) URLs up to the first whitespace/quote, excluding trailing
 // interpunction and brackets. Copied from @xterm/addon-web-links (MIT).
@@ -299,14 +351,7 @@ class MultilineWebLinksAddon implements ITerminalAddon {
             (link): ILink => ({
               text: link.text,
               range: link.range,
-              activate: (_event, uri) => {
-                openUrl(uri).catch((err: unknown) => {
-                  logger.warn('[terminalLinks] Failed to open link', {
-                    uri,
-                    error: String(err),
-                  });
-                });
-              },
+              activate: (_event, uri) => openTerminalLink(uri),
             })
           )
         );

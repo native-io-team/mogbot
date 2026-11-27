@@ -1,7 +1,6 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { scrollsTheChat, useFollowBottom } from './useAgentMotion';
-import { useRowAnchoring } from './useRowAnchoring';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -106,36 +105,5 @@ describe('scrollsTheChat', () => {
   });
 });
 
-describe('useRowAnchoring', () => {
-  it('moves the view for a row above it, but never while following the bottom', () => {
-    let report: (entries: unknown[]) => void = () => {};
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(cb: (entries: unknown[]) => void) {
-          report = cb;
-        }
-        observe() {}
-        disconnect() {}
-      }
-    );
-    const s = scroller();
-    const row = document.createElement('div');
-    s.content.append(row);
-    // Wholly above the view.
-    row.getBoundingClientRect = () => ({ bottom: -50 }) as DOMRect;
-    const following = { current: true };
-    renderHook(() => useRowAnchoring({ current: s.el }, { current: s.content }, following, true));
-    const resize = (h: number) => report([{ target: row, contentRect: { height: h } }]);
-    s.setTop(1600);
-    resize(300);
-    // A card above folding into a receipt: the bottom stays the bottom.
-    resize(100);
-    expect(s.away()).toBe(0);
-    // Reading up: the row's change is taken out, so the view stays still.
-    following.current = false;
-    s.setTop(800);
-    resize(300);
-    expect(s.el.scrollTop).toBe(1000);
-  });
-});
+// useRowAnchoring has its own tests, against a laid-out list (useRowAnchoring.test.ts).
+

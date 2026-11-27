@@ -31,7 +31,7 @@ import { ReplyLine } from './ReplyChip';
 import type { ReplyRef } from '../../lib/replyTo';
 import { AgentSecretHint } from './AgentSecretHint';
 import { useMentionPicker } from './AgentMentions';
-import type { DraftAttachment } from './useComposerAttachments';
+import { videoHoldsSend, type DraftAttachment } from './useComposerAttachments';
 import { sortAgents, type Agent, type ResultRef } from '../../lib/agents';
 import { getAgentsSnapshot } from '../../lib/agentsStore';
 import { setComposerDraft, useComposerDraft } from '../../lib/composerDraft';
@@ -74,6 +74,8 @@ interface AgentComposerProps {
   mentionSet: Agent[];
   staged: DraftAttachment[];
   onRemoveStaged: (id: string) => void;
+  /** A staged video the Mac had no room for: ready again, and the message sent again. */
+  onRetryStaged?: (id: string) => void;
   onPaste: (e: ClipboardEvent) => void;
   quotes: string[];
   onRemoveQuote: (index: number) => void;
@@ -215,6 +217,7 @@ export const AgentComposer = memo(function AgentComposer({
   mentionSet,
   staged,
   onRemoveStaged,
+  onRetryStaged,
   onPaste,
   quotes,
   onRemoveQuote,
@@ -238,7 +241,11 @@ export const AgentComposer = memo(function AgentComposer({
   const setDraft = useMemo(() => (text: string) => setComposerDraft(agentId, text), [agentId]);
   const dictating = dictation.phase !== 'idle';
   const blank = isUnfilled(draft, unfilled);
-  const canSend = !blank && (draft.trim().length > 0 || staged.length > 0 || quotes.length > 0);
+  // A video sends once its frames are taken, and never while it can't go.
+  const canSend =
+    !blank &&
+    !videoHoldsSend(staged) &&
+    (draft.trim().length > 0 || staged.length > 0 || quotes.length > 0);
   // What you might say next (lib/composerSuggestion), in place of the
   // placeholder while the box is empty and nothing waits above it: Tab takes
   // it in, Enter then sends it. Mid-turn it would answer a question not yet asked.
@@ -388,7 +395,7 @@ export const AgentComposer = memo(function AgentComposer({
       <ComposerEditing text={editing} code={editingCode} onCancel={() => onCancelEditing?.()} />
       <ComposerRevising revising={revising} onRemove={onClearRevising} />
       <ComposerQuotes quotes={quotes} onRemove={onRemoveQuote} />
-      <ComposerAttachments items={staged} onRemove={onRemoveStaged} />
+      <ComposerAttachments items={staged} onRemove={onRemoveStaged} onRetry={onRetryStaged} />
       <TextArea
         ref={inputRef}
         className="agent-composer__input"

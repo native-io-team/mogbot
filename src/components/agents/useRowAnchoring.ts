@@ -23,8 +23,7 @@ export const browserAnchorsScroll = (): boolean =>
 
 /**
  * Watch the rows of `contentRef` (its children, as they come and go) and, when
- * one wholly above the scroller's top edge changes height, move the scroll by
- * the same amount.
+ * any changes height, keep the first row wholly on screen where it was.
  */
 export function useRowAnchoring(
   scrollRef: RefObject<HTMLElement | null>,
@@ -42,32 +41,61 @@ export function useRowAnchoring(
     const scroller = scrollRef.current;
     const content = contentRef.current;
     if (!enabled || !scroller || !content || typeof ResizeObserver === 'undefined') return;
-    const heights = new WeakMap<Element, number>();
-    const resizes = new ResizeObserver((entries) => {
-      const following = followingRef?.current === true;
-      const top = scroller.getBoundingClientRect().top;
-      let shift = 0;
-      for (const entry of entries) {
-        const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
-        const before = heights.get(entry.target);
-        heights.set(entry.target, height);
-        // The first report is where it starts, not a change.
-        if (before === undefined || before === height) continue;
-        // Above the viewport: its bottom (at the new height) is above the top edge.
-        if (entry.target.getBoundingClientRect().bottom <= top) shift += height - before;
+    // The first line wholly on screen, where it was, and the scroll then.
+    // Where it should be now is where it was plus however far the scroll
+    // moved; any more is lines above it changing height, and the scroll takes
+    // it back. Kept by position, not by a log of heights, and from the frame
+    // before: WebKit draws the lines a scroll uncovers in the first layout
+    // after it (the one reading any position forces), often without a resize
+    // report, so a log or a position taken on the scroll event already had
+    // the jump in it. Without this a chat jumped about 1,200 px per 6,000 px
+    // scrolled up (measured in a WKWebView, the 5,000-line harness chat).
+    let anchor: { el: Element; top: number; scrollTop: number } | null = null;
+    const take = () => {
+      const edge = scroller.getBoundingClientRect().top;
+      anchor = null;
+      for (const row of content.children) {
+        const top = row.getBoundingClientRect().top;
+        if (top >= edge) {
+          anchor = { el: row, top, scrollTop: scroller.scrollTop };
+          return;
+        }
       }
-      if (shift !== 0 && !following) scroller.scrollTop += shift;
-    });
-    for (const row of content.children) resizes.observe(row);
+    };
+    /** Put the anchor back where the reader's scroll alone would have it. */
+    const hold = () => {
+      const was = anchor;
+      if (followingRef?.current !== true && was?.el.isConnected) {
+        const expected = was.top + (was.scrollTop - scroller.scrollTop);
+        const moved = was.el.getBoundingClientRect().top - expected;
+        if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
+      }
+      take();
+    };
+    const resizes = new ResizeObserver(hold);
+    const watch = (row: Element) => resizes.observe(row);
+    for (const row of content.children) watch(row);
     const rows = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
         mutation.addedNodes.forEach((node) => {
-          if (node instanceof Element) resizes.observe(node);
+          if (node instanceof Element) watch(node);
         });
       }
     });
     rows.observe(content, { childList: true });
+    // Every scroll checks the anchor (and the next frame once more, for lines
+    // drawn after it).
+    let frame = 0;
+    const scrolled = () => {
+      hold();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(hold);
+    };
+    scroller.addEventListener('scroll', scrolled, { passive: true });
+    take();
     return () => {
+      cancelAnimationFrame(frame);
+      scroller.removeEventListener('scroll', scrolled);
       rows.disconnect();
       resizes.disconnect();
     };

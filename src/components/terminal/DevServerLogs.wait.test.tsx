@@ -21,7 +21,10 @@ vi.mock('@xterm/addon-fit', () => ({
     dispose() {}
   },
 }));
-vi.mock('../../lib/terminalLinks', () => ({ createWebLinksAddon: () => ({ dispose() {} }) }));
+vi.mock('../../lib/terminalLinks', () => ({
+  createWebLinksAddon: () => ({ dispose() {} }),
+  oscLinkHandler: { activate() {} },
+}));
 vi.mock('../../lib/fonts', () => ({ loadNerdFonts: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../lib/analytics', () => ({ trackEvent: vi.fn() }));
 vi.mock('../../contexts/ToastContext', () => ({

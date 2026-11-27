@@ -92,7 +92,10 @@ function agentsDemoPreviewPlugin(): Plugin {
           next();
           return;
         }
-        res.setHeader('Content-Type', file.endsWith('.png') ? 'image/png' : 'image/jpeg');
+        res.setHeader(
+          'Content-Type',
+          file.endsWith('.png') ? 'image/png' : file.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg'
+        );
         res.end(fs.readFileSync(file));
       });
     },

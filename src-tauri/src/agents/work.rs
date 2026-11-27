@@ -233,6 +233,11 @@ pub struct TurnWork {
     /// asked keeps getting the steps inline.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub steps_omitted: bool,
+    /// With `steps_omitted`: how many of the left-out steps the list folds
+    /// away, a video's frames read in a row being one "Looked at 12 frames"
+    /// line (#101), so the folded line can count the steps it will show.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub frames_folded: u32,
     /// The engine the turn ran on ("Claude Code"), as the runner started it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
@@ -251,9 +256,45 @@ impl TurnWork {
         if self.steps.is_empty() {
             return;
         }
+        self.frames_folded = frames_folded(
+            self.steps
+                .iter()
+                .map(|s| (s.kind == StepKind::Read, s.label.as_str())),
+        );
         self.steps = Vec::new();
         self.steps_omitted = true;
     }
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// A step's own words for reading one of a video's frames ("Read
+/// frame-01.jpg"), the same rule as the desk's `foldFrameReads`.
+fn is_frame_read(label: &str) -> bool {
+    let Some(rest) = label.strip_prefix("Read frame-") else {
+        return false;
+    };
+    let digits = rest.as_bytes();
+    digits.len() > 2
+        && digits[..2].iter().all(u8::is_ascii_digit)
+        && matches!(&rest[2..], ".jpg" | ".jpeg" | ".png")
+}
+
+/// The steps a list folds away: each run of two or more frame reads, given
+/// as (is a read, label) oldest first, shows as one line.
+fn frames_folded<'a>(steps: impl Iterator<Item = (bool, &'a str)>) -> u32 {
+    let (mut folded, mut run) = (0u32, 0u32);
+    for (read, label) in steps {
+        if read && is_frame_read(label) {
+            run += 1;
+        } else {
+            folded += run.saturating_sub(1);
+            run = 0;
+        }
+    }
+    folded + run.saturating_sub(1)
 }
 
 /// A tool call, as the parsers describe it.
@@ -2345,6 +2386,7 @@ pub fn live(agent_id: &str) -> Option<TurnWork> {
             project: None,
             own_browser: false,
             steps_omitted: false,
+            frames_folded: 0,
             engine: live.work.engine.clone(),
             account: live.work.account.clone(),
             model: live.work.model.clone(),
@@ -2536,6 +2578,24 @@ pub fn omit_steps_json(page: &mut [serde_json::Value]) {
             .and_then(serde_json::Value::as_array)
             .is_some_and(|s| !s.is_empty());
         if has_steps {
+            let folded = work
+                .get("steps")
+                .and_then(serde_json::Value::as_array)
+                .map_or(0, |steps| {
+                    frames_folded(steps.iter().map(|s| {
+                        let read =
+                            s.get("kind").and_then(serde_json::Value::as_str) == Some("read");
+                        (
+                            read,
+                            s.get("label")
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or(""),
+                        )
+                    }))
+                });
+            if folded > 0 {
+                work.insert("framesFolded".into(), folded.into());
+            }
             work.insert("steps".into(), serde_json::Value::Array(Vec::new()));
             work.insert("stepsOmitted".into(), serde_json::Value::Bool(true));
         }

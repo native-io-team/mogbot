@@ -1,6 +1,7 @@
 import type { ITheme, ITerminalOptions, Terminal } from '@xterm/xterm';
 import type { ISearchDecorationOptions } from '@xterm/addon-search';
 import { getResolvedTheme, subscribeTheme, type ResolvedTheme } from '../../lib/theme';
+import { oscLinkHandler } from '../../lib/terminalLinks';
 
 export type TerminalThemeVariant = 'normal' | 'onboarding' | 'build' | 'logs' | 'connection';
 
@@ -162,6 +163,8 @@ export function createTerminalOptions(
 
   return {
     ...TERMINAL_VARIANT_OPTIONS[variant],
+    // OSC 8 hyperlinks open in the browser (xterm's default opens nothing here).
+    linkHandler: oscLinkHandler,
     ...behaviorOverrides,
     theme: {
       ...terminalTheme(variant),

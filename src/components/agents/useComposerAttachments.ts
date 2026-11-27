@@ -22,15 +22,24 @@ import { open } from '@tauri-apps/plugin-dialog';
 import {
   formatBytes,
   inspectFiles,
+  MAX_VIDEO_FRAMES,
   isImageMime,
   localFileUrl,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
   type OutgoingAttachment,
 } from '../../lib/agents';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, expectedMessage, formatCommandError } from '../../lib/errors';
 import { dropPointToLogical, isPointInRect, type DropPoint } from '../../lib/dropTarget';
 import { isWindows } from '../../lib/setup';
+import {
+  isVideo,
+  takeFrames,
+  VIDEO_FRAMES,
+  videoRefusal,
+  videoWords,
+} from '../../lib/videoAttachment';
+import type { VideoDraft, VideoStage } from './AgentVideoChip';
 
 export interface DraftAttachment {
   id: string;
@@ -43,14 +52,35 @@ export interface DraftAttachment {
   file?: File;
   /** For images: what the chip shows. */
   previewUrl?: string;
+  /** For a video: its length, frames and where it's at (#101). */
+  video?: VideoDraft;
+}
+
+/** Whether a staged video keeps Send waiting: until its frames are in, and while it can't go. */
+export function videoHoldsSend(items: readonly DraftAttachment[]): boolean {
+  return items.some((item) => item.video && item.video.stage.kind !== 'ready');
 }
 
 let nextId = 0;
 const draftId = () => `draft-${++nextId}`;
 
+// Refusals the composer means to show: never filed as bugs.
 const tooBig = (name: string, size: number) =>
-  `${name} is ${formatBytes(size)}. Files can be up to ${formatBytes(MAX_ATTACHMENT_BYTES)}.`;
-const tooMany = `You can attach up to ${MAX_ATTACHMENTS} files at a time.`;
+  expectedMessage(
+    `${name} is ${formatBytes(size)}. Files can be up to ${formatBytes(MAX_ATTACHMENT_BYTES)}.`
+  );
+const tooMany = expectedMessage(`You can attach up to ${MAX_ATTACHMENTS} files at a time.`);
+
+/** A picked video, staged: over the size limit it stops there; else its frames are next. */
+function videoDraft(
+  base: Omit<DraftAttachment, 'video'>,
+  url: string
+): DraftAttachment & { video: VideoDraft } {
+  const stage: VideoStage = videoRefusal({ size: base.size })
+    ? { kind: 'failed', why: 'tooBig' }
+    : { kind: 'frames', done: 0, of: VIDEO_FRAMES };
+  return { ...base, video: { url, stage } };
+}
 
 /** A pasted screenshot arrives as "image.png"; give it a name worth keeping. */
 function pastedName(file: File): string {
@@ -59,11 +89,14 @@ function pastedName(file: File): string {
   return `Pasted image ${stamp}.${file.type.split('/')[1] || 'png'}`;
 }
 
-function toBase64(file: File): Promise<string> {
+function toBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve((reader.result as string).split(',', 2)[1] ?? '');
-    reader.onerror = () => reject(reader.error ?? new Error(`Couldn't read ${file.name}.`));
+    reader.onerror = () =>
+      reject(
+        reader.error ?? new Error(`Couldn't read ${file instanceof File ? file.name : 'a frame'}.`)
+      );
     reader.readAsDataURL(file);
   });
 }
@@ -83,21 +116,80 @@ export function useComposerAttachments(onError: (message: string) => void) {
     []
   );
 
+  /** Move one staged video on: its stage, and what it has learned. */
+  const updateVideo = useCallback((id: string, change: Partial<VideoDraft>) => {
+    setItems((current) =>
+      current.map((item) =>
+        item.id === id && item.video ? { ...item, video: { ...item.video, ...change } } : item
+      )
+    );
+  }, []);
+
+  // Taking frames for each video, so a removed one stops.
+  const reading = useRef(new Map<string, AbortController>());
+  useEffect(() => {
+    const running = reading.current;
+    return () => running.forEach((stop) => stop.abort());
+  }, []);
+
+  /** Take a staged video's frames, then say whether it can go. */
+  const readVideo = useCallback(
+    async (item: DraftAttachment & { video: VideoDraft }) => {
+      const stop = new AbortController();
+      reading.current.set(item.id, stop);
+      try {
+        const read = await takeFrames(item.video.url, {
+          signal: stop.signal,
+          onProgress: (done, of) => updateVideo(item.id, { stage: { kind: 'frames', done, of } }),
+        });
+        const poster = read.frames[0] ? URL.createObjectURL(read.frames[0]) : undefined;
+        if (poster) objectUrls.current.push(poster);
+        const refused = videoRefusal({ size: item.size, duration: read.duration });
+        const stage: VideoStage = refused ? { kind: 'failed', why: 'tooBig' } : { kind: 'ready' };
+        updateVideo(item.id, {
+          duration: read.duration,
+          posterUrl: poster,
+          frames: read.frames,
+          stage,
+        });
+      } catch {
+        if (stop.signal.aborted) return;
+        updateVideo(item.id, {
+          stage: { kind: 'failed', why: 'cantRead' },
+        });
+      } finally {
+        reading.current.delete(item.id);
+      }
+    },
+    [updateVideo]
+  );
+
   /** Adds what fits under the count limit and says what didn't. */
   const add = useCallback(
     (incoming: DraftAttachment[]) => {
       if (incoming.length === 0) return;
       const room = MAX_ATTACHMENTS - itemsRef.current.length;
       if (incoming.length > room) onError(tooMany);
-      const accepted = incoming.slice(0, Math.max(room, 0));
+      let accepted = incoming.slice(0, Math.max(room, 0));
+      // One video per message: a second waits until the first has gone.
+      let videos = itemsRef.current.filter((item) => item.video).length;
+      accepted = accepted.filter((item) => {
+        if (!item.video) return true;
+        if (videos++ === 0) return true;
+        onError(videoWords.oneVideo);
+        return false;
+      });
       if (accepted.length) setItems((current) => [...current, ...accepted]);
+      for (const item of accepted)
+        if (item.video?.stage.kind === 'frames') void readVideo({ ...item, video: item.video });
     },
-    [onError]
+    [onError, readVideo]
   );
 
   const addFiles = useCallback(
     (files: File[]) => {
       const fitting = files.filter((file) => {
+        if (isVideo({ mime: file.type, name: file.name })) return true;
         if (file.size <= MAX_ATTACHMENT_BYTES) return true;
         onError(tooBig(file.name || 'That file', file.size));
         return false;
@@ -106,6 +198,14 @@ export function useComposerAttachments(onError: (message: string) => void) {
         fitting.map((file) => {
           const mime = file.type || 'application/octet-stream';
           const name = mime.startsWith('image/') ? pastedName(file) : file.name || 'file';
+          if (isVideo({ mime, name: file.name })) {
+            const url = URL.createObjectURL(file);
+            objectUrls.current.push(url);
+            return videoDraft(
+              { id: draftId(), name: file.name || 'video', mime, size: file.size, file },
+              url
+            );
+          }
           let previewUrl: string | undefined;
           if (isImageMime(mime)) {
             previewUrl = URL.createObjectURL(file);
@@ -128,11 +228,15 @@ export function useComposerAttachments(onError: (message: string) => void) {
       try {
         const infos = await inspectFiles(paths);
         add(
-          infos.map((info) => ({
-            id: draftId(),
-            ...info,
-            previewUrl: isImageMime(info.mime) ? localFileUrl(info.path) : undefined,
-          }))
+          infos.map((info) =>
+            info.kind === 'video' || isVideo(info)
+              ? videoDraft({ id: draftId(), ...info }, localFileUrl(info.path))
+              : {
+                  id: draftId(),
+                  ...info,
+                  previewUrl: isImageMime(info.mime) ? localFileUrl(info.path) : undefined,
+                }
+          )
         );
       } catch (error) {
         onError(formatCommandError(asCommandError(error)));
@@ -153,6 +257,7 @@ export function useComposerAttachments(onError: (message: string) => void) {
   );
 
   const remove = useCallback((id: string) => {
+    reading.current.get(id)?.abort();
     setItems((current) => current.filter((item) => item.id !== id));
   }, []);
 
@@ -167,17 +272,52 @@ export function useComposerAttachments(onError: (message: string) => void) {
     [addFiles]
   );
 
-  return { items, setItems, addFiles, addPaths, pick, remove, onPaste };
+  /** Try again after the Mac had no room: the video can go once more. */
+  const retryVideo = useCallback(
+    (id: string) => updateVideo(id, { stage: { kind: 'ready' } }),
+    [updateVideo]
+  );
+
+  return { items, setItems, addFiles, addPaths, pick, remove, onPaste, retryVideo };
 }
 
 /** What `agents_send` takes for the staged files. */
-export function toOutgoing(items: DraftAttachment[]): Promise<OutgoingAttachment[]> {
-  return Promise.all(
-    items.map(async (item) =>
-      item.path
+export async function toOutgoing(items: DraftAttachment[]): Promise<OutgoingAttachment[]> {
+  const sent = await Promise.all(
+    items.map(async (item): Promise<OutgoingAttachment[]> => {
+      const file: OutgoingAttachment = item.path
         ? { name: item.name, path: item.path }
-        : { name: item.name, data: await toBase64(item.file as File) }
-    )
+        : { name: item.name, data: await toBase64(item.file as File) };
+      if (!item.video) return [file];
+      // A video, its length in ms as read here (the Mac's own reading wins
+      // where it has one), then its frames in time order (#101).
+      const { duration, frames = [] } = item.video;
+      const video: OutgoingAttachment = {
+        ...file,
+        role: 'video',
+        ...(duration !== undefined ? { durationMs: Math.round(duration * 1000) } : {}),
+      };
+      const stills = await Promise.all(
+        frames.slice(0, MAX_VIDEO_FRAMES).map(
+          async (frame, i): Promise<OutgoingAttachment> => ({
+            name: `frame-${String(i + 1).padStart(2, '0')}.jpg`,
+            data: await toBase64(frame),
+            role: 'frame',
+          })
+        )
+      );
+      return [video, ...stills];
+    })
+  );
+  return sent.flat();
+}
+
+/** A staged video the Mac had no room for, after a send it refused. */
+export function markMacFull(items: DraftAttachment[]): DraftAttachment[] {
+  return items.map((item) =>
+    item.video
+      ? { ...item, video: { ...item.video, stage: { kind: 'failed', why: 'macFull' } } }
+      : item
   );
 }
 

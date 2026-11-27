@@ -21,6 +21,8 @@ import {
 import { asCommandError, formatCommandError } from '../../lib/errors';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import type { DraftAttachment } from './useComposerAttachments';
+import { AgentVideoChip } from './AgentVideoChip';
+import { AgentVideoMessage } from './AgentVideoMessage';
 
 const isTextual = (mime: string) => mime.startsWith('text/') || mime === 'application/json';
 
@@ -42,47 +44,60 @@ interface ComposerAttachmentsProps {
   items: DraftAttachment[];
   /** Absent once they're on their way (a message still sending shows them as they were). */
   onRemove?: (id: string) => void;
+  /** A video the Mac had no room for: send the message again. */
+  onRetry?: (id: string) => void;
 }
 
 /** Staged files above the text, each removable until it's sent. */
-export function ComposerAttachments({ items, onRemove }: ComposerAttachmentsProps) {
+export function ComposerAttachments({ items, onRemove, onRetry }: ComposerAttachmentsProps) {
   if (items.length === 0) return null;
   return (
     <ul className="agent-composer__attachments" aria-label="Attached files">
-      {items.map((item) => (
-        <li
-          key={item.id}
-          className="agent-attachment-chip"
-          data-kind={item.previewUrl ? 'image' : 'file'}
-          title={`${item.name} · ${formatBytes(item.size)}`}
-        >
-          {item.previewUrl ? (
-            <img className="agent-attachment-chip__thumb" src={item.previewUrl} alt={item.name} />
-          ) : (
-            <>
-              <span className="agent-attachment-chip__glyph" aria-hidden>
-                <FileGlyph mime={item.mime} />
-              </span>
-              <span className="agent-attachment-chip__text">
-                <span className="agent-attachment-chip__name">{item.name}</span>
-                <span className="agent-attachment-chip__meta">
-                  {kindLabel(item.name)} · {formatBytes(item.size)}
+      {items.map((item) =>
+        item.video ? (
+          <AgentVideoChip
+            key={item.id}
+            name={item.name}
+            size={item.size}
+            video={item.video}
+            onRemove={onRemove && (() => onRemove(item.id))}
+            onRetry={onRetry && (() => onRetry(item.id))}
+          />
+        ) : (
+          <li
+            key={item.id}
+            className="agent-attachment-chip"
+            data-kind={item.previewUrl ? 'image' : 'file'}
+            title={`${item.name} · ${formatBytes(item.size)}`}
+          >
+            {item.previewUrl ? (
+              <img className="agent-attachment-chip__thumb" src={item.previewUrl} alt={item.name} />
+            ) : (
+              <>
+                <span className="agent-attachment-chip__glyph" aria-hidden>
+                  <FileGlyph mime={item.mime} />
                 </span>
-              </span>
-            </>
-          )}
-          {onRemove && (
-            <IconButton
-              variant="secondary"
-              size="compact"
-              className="agent-attachment-chip__remove"
-              icon={<CloseIcon size={12} />}
-              onClick={() => onRemove(item.id)}
-              aria-label={`Remove ${item.name}`}
-            />
-          )}
-        </li>
-      ))}
+                <span className="agent-attachment-chip__text">
+                  <span className="agent-attachment-chip__name">{item.name}</span>
+                  <span className="agent-attachment-chip__meta">
+                    {kindLabel(item.name)} · {formatBytes(item.size)}
+                  </span>
+                </span>
+              </>
+            )}
+            {onRemove && (
+              <IconButton
+                variant="secondary"
+                size="compact"
+                className="agent-attachment-chip__remove"
+                icon={<CloseIcon size={12} />}
+                onClick={() => onRemove(item.id)}
+                aria-label={`Remove ${item.name}`}
+              />
+            )}
+          </li>
+        )
+      )}
     </ul>
   );
 }
@@ -211,12 +226,23 @@ interface MessageAttachmentsProps {
 /** What a message carried: images as thumbnails, everything else as chips. */
 export function MessageAttachments({ agent, attachments, side = 'user' }: MessageAttachmentsProps) {
   const open = useAttachmentOpener(agent.id);
-  const images = attachments.filter((a) => isImageMime(a.mime));
+  // A video's frames are for the agent: they show only in What it did (#101).
+  const shown = attachments.filter((a) => a.role !== 'frame');
+  const videos = shown.filter((a) => a.role === 'video');
+  const images = shown.filter((a) => a.role !== 'video' && isImageMime(a.mime));
   const { view, viewer } = useImageViewer(agent, () => imagesOf(agent.id, images));
-  const files = attachments.filter((a) => !isImageMime(a.mime));
+  const files = shown.filter((a) => a.role !== 'video' && !isImageMime(a.mime));
 
   return (
     <div className="agent-attachments" data-side={side}>
+      {videos.map((video, i) => (
+        <AgentVideoMessage
+          key={`${i}:${video.path}`}
+          agent={agent}
+          video={video}
+          onOpen={() => void open(video)}
+        />
+      ))}
       {images.length > 0 && (
         <div className="agent-attachments__images" data-count={Math.min(images.length, 3)}>
           {/* Index too: one file sent twice in a message is two thumbnails. */}

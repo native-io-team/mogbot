@@ -10,6 +10,7 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { reportError } from '../lib/errorReporting';
+import { isExpectedMessage } from '../lib/errors';
 
 /** Toast notification type */
 export type ToastType = 'success' | 'error' | 'info';
@@ -161,8 +162,10 @@ export function useToasts(): UseToastsReturn {
       // An error toast is, by definition, the user seeing something not work as
       // intended — report it to the admin agent (deduped + throttled; see
       // docs/error-reporting.md). Unless the caller says otherwise: a refusal
-      // the app decided on is not a malfunction (see `ToastOptions.expected`).
-      if (type === 'error' && !options?.expected) {
+      // the app decided on is not a malfunction (see `ToastOptions.expected`),
+      // nor are words formatted from an error the Mac marked Expected, which
+      // most callers pass on as text alone (`expectedMessage`).
+      if (type === 'error' && !options?.expected && !isExpectedMessage(message)) {
         reportError({ message, source: 'toast' });
       }
       const current = toastsRef.current;

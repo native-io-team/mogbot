@@ -457,6 +457,19 @@ const serve = (args: Record<string, unknown>) => {
   return log ? page(log, args) : messagesFor(args);
 };
 
+/** Your message, kept in the chat it went to, as the Mac answers a send. */
+const sendMock = (args: Record<string, unknown>) => {
+  const m = {
+    id: `sent-${++live}`,
+    agentId: String(args.agentId),
+    ts: Date.now(),
+    kind: 'user',
+    text: String(args.text),
+  };
+  (logOf(m.agentId) ?? chiefLog()).push(m);
+  return m;
+};
+
 export const agentsTortureScenarios: Scenario[] = [
   {
     id: 'agents-torture',
@@ -469,17 +482,7 @@ export const agentsTortureScenarios: Scenario[] = [
     commands: {
       agents_overview: () => overview(team.map((a) => ({ ...a }))),
       agents_messages: serve,
-      agents_send: (args: Record<string, unknown>) => {
-        const m = {
-          id: `sent-${++live}`,
-          agentId: String(args.agentId),
-          ts: Date.now(),
-          kind: 'user',
-          text: String(args.text),
-        };
-        chiefLog().push(m);
-        return m;
-      },
+      agents_send: sendMock,
     },
   },
   {
@@ -507,6 +510,7 @@ export const agentsTortureScenarios: Scenario[] = [
     commands: {
       agents_overview: () => overview(team.map((a) => ({ ...a }))),
       agents_messages: serve,
+      agents_send: sendMock,
     },
   },
 ];

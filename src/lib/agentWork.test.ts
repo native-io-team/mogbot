@@ -50,6 +50,44 @@ describe('workSummary', () => {
   it('live, counts only', () => {
     expect(liveSummary(work({ endedAt: undefined, stepCount: 5, fileCount: 0 }))).toBe('5 steps');
   });
+
+  // #101: twelve frame reads show as one "Looked at 12 frames" line, so they count as one step.
+  const frames = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      at: 1_000_000 + i,
+      kind: 'read' as const,
+      label: `Read frame-${String(i + 1).padStart(2, '0')}.jpg`,
+    }));
+  const after = [
+    { at: 1_100_000, kind: 'edit' as const, label: 'Edited cut.sh' },
+    { at: 1_200_000, kind: 'command' as const, label: 'Ran bash cut.sh' },
+  ];
+
+  it('counts a video’s frames read in a row as the one step it shows', () => {
+    const looked = work({ stepCount: 14, fileCount: 1, steps: [...frames(12), ...after] });
+    expect(workSummary(looked)).toBe('Worked 6 min · 3 steps · edited 1 file');
+    expect(liveSummary({ ...looked, endedAt: undefined })).toBe('3 steps · edited 1 file');
+  });
+
+  it('keeps counting steps no longer kept, and a lone frame read', () => {
+    // 20 seen, 14 kept: the six dropped still count; one frame alone stays a step.
+    const kept = [...frames(12), ...after];
+    expect(workSummary(work({ stepCount: 20, fileCount: 0, steps: kept }))).toBe(
+      'Worked 6 min · 9 steps'
+    );
+    expect(workSummary(work({ stepCount: 3, fileCount: 0, steps: [...frames(1), ...after] }))).toBe(
+      'Worked 6 min · 3 steps'
+    );
+  });
+
+  it('counts the same on a page that left the steps out', () => {
+    const folded = work({ stepCount: 14, fileCount: 1, stepsOmitted: true, framesFolded: 11 });
+    expect(workSummary(folded)).toBe('Worked 6 min · 3 steps · edited 1 file');
+    // An older Mac says nothing: the count is what it sent.
+    expect(workSummary(work({ stepCount: 14, fileCount: 1, stepsOmitted: true }))).toBe(
+      'Worked 6 min · 14 steps · edited 1 file'
+    );
+  });
 });
 
 describe('steps', () => {
