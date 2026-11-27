@@ -1035,6 +1035,24 @@ mod tests {
     }
 
     #[test]
+    fn a_devices_view_says_where_its_push_token_stands() {
+        let mut rec = r_with(&phone("A"));
+        assert_eq!(rec.view(false).push, Some(wire::DevicePush::NoToken));
+        rec.push = Some(push::PushToken {
+            token: "a".repeat(64),
+            environment: push::PushEnvironment::Production,
+            registered: true,
+        });
+        assert_eq!(rec.view(false).push, Some(wire::DevicePush::Registered));
+        rec.build = BuildKind::SelfBuilt;
+        assert_eq!(
+            rec.view(false).push,
+            None,
+            "a self-built app can't have one"
+        );
+    }
+
+    #[test]
     fn a_token_paired_by_one_tailnet_user_refuses_another() {
         let r = Registry::in_memory();
         let (rec, _, _) = r
