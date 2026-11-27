@@ -1619,7 +1619,7 @@ export function createMockServer(opts: MockOptions = {}) {
       },
     });
     design.sort((a, b) => a.ts - b.ts);
-    // The Chief's decisions, one at a time (desktop `agents/decisions.rs`):
+    // The Chief's decisions, one at a time (desktop `agents/chief_decisions.rs`):
     // "1 of 3", the words, the pictures, one card for another agent; a pick
     // went to Native App, the second is open, the third was answered in the
     // user's own words.

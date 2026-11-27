@@ -405,10 +405,10 @@ const TOOLS: &[Tool] = &[
         schema: super::blocks::schema,
     },
     Tool {
-        name: super::decisions::TOOL,
-        description: super::decisions::DESCRIPTION,
+        name: super::chief_decisions::TOOL,
+        description: super::chief_decisions::DESCRIPTION,
         main_only: true,
-        schema: super::decisions::schema,
+        schema: super::chief_decisions::schema,
     },
     Tool {
         name: super::page::TOOL,
@@ -943,7 +943,7 @@ async fn call(
         "share_file" => share_file(app, caller, args).await,
         "share_result" => share_result(app, caller, turn, args).await,
         super::blocks::TOOL => show(app, caller, turn, args).await,
-        super::decisions::TOOL => match super::decisions::queue(app, caller, args).await {
+        super::chief_decisions::TOOL => match super::chief_decisions::queue(app, caller, args).await {
             Ok(t) => text(t),
             Err(e) => error(e),
         },
@@ -1994,7 +1994,7 @@ async fn show(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &
 
 /// `show`'s message: blocks checked (a choice's `owner` against the team),
 /// images copied in from the agent's own folder, the line recorded. Also how
-/// the Chief's queued decisions are posted (`decisions`), with no turn.
+/// the Chief's queued decisions are posted (`chief_decisions`), with no turn.
 pub(crate) async fn post_blocks(
     app: &AppHandle,
     caller: &store::Agent,

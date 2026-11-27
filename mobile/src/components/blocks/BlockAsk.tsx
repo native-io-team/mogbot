@@ -107,7 +107,7 @@ function OneChoice({ block, answering }: { block: ChoicesBlock; answering: Answe
 }
 
 /**
- * The Chief's question for another agent (`decisions.rs`): "Chief · for
+ * The Chief's question for another agent (`chief_decisions.rs`): "Chief · for
  * <agent>", each option a row (its pick first, marked, with why), a field to
  * type or dictate your own, and Not now. A tap or your words go to that
  * agent as yours; the Mac sends them on.

@@ -80,7 +80,7 @@ pub mod browser_profiles;
 pub mod capabilities;
 pub mod capacity;
 pub mod chief_copy;
-pub mod decisions;
+pub mod chief_decisions;
 pub mod chrome_health;
 pub mod chrome_route;
 pub mod claude;

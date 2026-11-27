@@ -506,7 +506,7 @@ pub struct Choices {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<Question>,
     /// The agent a pick goes to, as the user's own words, when the Chief asks
-    /// for another agent (`decisions.rs`): its id. Checked against the team
+    /// for another agent (`chief_decisions.rs`): its id. Checked against the team
     /// by [`check_owner`]; only the Chief's cards carry one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,

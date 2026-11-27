@@ -1,5 +1,5 @@
 /**
- * The Chief's decisions, one at a time (`agents/decisions.rs`; mocks
+ * The Chief's decisions, one at a time (`agents/chief_decisions.rs`; mocks
  * 121-chief-flow-*): a quiet "1 of 3", the Chief's plain words, the real
  * pictures, then one card "Chief · for <agent>" with its pick first, marked,
  * and why. A pick, or the user's own words, go to that agent; the Chief's

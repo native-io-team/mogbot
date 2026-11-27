@@ -759,7 +759,7 @@ pub(crate) async fn send_in(
         agents::level_hint::on_user_message(&recipient, &said, store::now_ms());
     }
     // A pick, or words typed or dictated on a card the Chief asked for
-    // another agent (`decisions`): the user's own words go to that agent, not
+    // another agent (`chief_decisions`): the user's own words go to that agent, not
     // to the Chief, and the Chief's chat says where they went.
     if recipient.is_main && message.attachments.is_empty() {
         if let Some(card) = message.answers.clone() {
@@ -767,7 +767,7 @@ pub(crate) async fn send_in(
             let owner = tokio::task::spawn_blocking(move || {
                 let log = store::messages(&of, usize::MAX).ok()?;
                 let team = store::list().ok()?;
-                agents::decisions::owner_of(&log, &at, &team)
+                agents::chief_decisions::owner_of(&log, &at, &team)
             })
             .await
             .map_err(agents::err_other)?;
@@ -822,7 +822,7 @@ async fn send_to_owner(
     let mut note = runner::new_message(
         &chief.id,
         store::MessageKind::Note,
-        agents::decisions::sent_line(&owner.name, &said),
+        agents::chief_decisions::sent_line(&owner.name, &said),
     );
     note.peer = Some(owner);
     note.conversation = line.conversation.clone();
@@ -833,10 +833,10 @@ async fn send_to_owner(
             .map_err(agents::err_other)??;
     }
     let (of, at) = (chief.id.clone(), card.to_string());
-    let ours = agents::decisions::change(&of, |q| agents::decisions::answered(q, &at))
+    let ours = agents::chief_decisions::change(&of, |q| agents::chief_decisions::answered(q, &at))
         .unwrap_or(false);
     if ours {
-        if let Err(e) = agents::decisions::show_next(app, chief).await {
+        if let Err(e) = agents::chief_decisions::show_next(app, chief).await {
             tracing::warn!(error = %e, "[Agents] the next decision couldn't be shown");
         }
     }
@@ -859,13 +859,13 @@ pub async fn agents_decision_later(
     }
     let (of, at) = (chief.id.clone(), card.clone());
     let parked = tokio::task::spawn_blocking(move || {
-        agents::decisions::change(&of, |q| agents::decisions::later(q, &at))
+        agents::chief_decisions::change(&of, |q| agents::chief_decisions::later(q, &at))
     })
     .await
     .map_err(agents::err_other)?
     .map_err(agents::err_other)?;
     if parked {
-        agents::decisions::show_next(&app, &chief)
+        agents::chief_decisions::show_next(&app, &chief)
             .await
             .map_err(agents::err_other)?;
         let _ = tauri::Emitter::emit(&app, runner::EVENT_REGISTRY, ());

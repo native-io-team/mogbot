@@ -1,5 +1,5 @@
 /**
- * The Chief's question for another agent (desktop `agents/decisions.rs`):
+ * The Chief's question for another agent (desktop `agents/chief_decisions.rs`):
  * who it's for, the Chief's pick first with why, your own words, and Not
  * now, which parks it on the Mac and sends nothing.
  */

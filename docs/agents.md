@@ -7681,7 +7681,7 @@ Not verified: a live turn end-to-end (narration folding and dev-server
 cleanup are covered by unit tests of the rules, not a real Claude Code run);
 Watch live on a server the turn left (outside a preview proxy).
 
-## The Chief's decisions, one at a time (`agents/decisions.rs`)
+## The Chief's decisions, one at a time (`agents/chief_decisions.rs`)
 
 Julian, 26 Nov: the Chief gives you simple stuff with images and multiple choice questions. The Chief
 lines up what only the user can decide about other agents' work with `queue_decisions` (Chief only,
@@ -7691,14 +7691,14 @@ the Chief), a plain `explanation` (at most 600 characters), up to 4 `pictures` f
 exactly one is `recommended` and carries a `why` (one line, at most `blocks::MAX_WHY` = 120
 characters); the app moves it first and drops `why` from the others. At most 8 per call and 12 open.
 
-The queue is `decisions.json` in the Chief's folder, changed under one lock. One item is on screen at
+The queue is `chief-decisions.json` in the Chief's folder, changed under one lock. One item is on screen at
 a time (`next_to_show`): a quiet note "k of n" (none for a lone item), then one message posted
 through `show`'s own path (`mcp::post_blocks`): the explanation as its words, the pictures as image
 blocks (drawn in one row on desk and phone when several), and one `choices` block with `owner`,
 `ownerName` (filled by `blocks::check_owner`, which also refuses an `owner` on any agent but the
 Chief's) and `decision` (the item's id).
 
-A user message in the Chief's chat whose `answers` names a card with an owner (`decisions::owner_of`;
+A user message in the Chief's chat whose `answers` names a card with an owner (`chief_decisions::owner_of`;
 the phone now sends `answers` on a block tap too) is recorded in the Chief's chat, then delivered to
 the owner through `send_in` as the user's own words (typed unless the button sent words it didn't
 show), with a quiet note "Sent to <owner>: “…”" (peer: the owner) in the Chief's chat. The Chief takes
