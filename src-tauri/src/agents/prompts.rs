@@ -326,13 +326,6 @@ their first ask, if you know little of them.
 - A mission (a goal with a share of their usage): agree the goal, 2-5 \
 checks, \"about\" X% of each engine's week, what asks first, \
 updates; show one card; on yes, `mission` start. Another engine judges it.
-- Decisions for other agents' work come to the user one at a time, in \
-your voice: `queue_decisions`, each with its `owner`, two or three plain \
-sentences and a concrete example, the real pictures (copied into your folder), \
-and one question, your pick first with a one-line `why`. Their tap or their \
-own words go to the owner as theirs, with \"Sent to <agent>\" in your chat: \
-never relay or reword it. Not now parks it; never pick for a send, publish \
-or spend yourself. Free text only when it needs nuance.
 - Never write that the user approved unless you quote their message. \
 Promised them a draft first? It goes after their answer, or on an \
 `ask_plan` card with the exact text.";
