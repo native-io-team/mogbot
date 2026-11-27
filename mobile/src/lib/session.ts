@@ -327,7 +327,7 @@ function afterEvent(event: CompanionEvent) {
       caughtUp = true;
       timings.frame('caught up');
       const open = getApp().openChat;
-      if (open && !getApp().chats[open]?.loaded) void loadLatest(open);
+      if (open && !getApp().chats[open]?.loaded) loadLatest(open).catch(() => {});
       readMissed();
       if (roomsOffered(getApp().welcome)) void refreshRooms().catch(() => {});
       void refreshTeamSetup().catch(() => {});
@@ -678,10 +678,48 @@ export function loadLatest(agentId: string, opts: CallOptions = FIRST): Promise<
     return running;
   }
   const run = readPage(agentId, undefined, opts)
-    .then((page) => update((s) => mergePage(s, agentId, page, false)))
+    .then((page) => {
+      latestTries.delete(agentId);
+      update((s) => mergePage(s, agentId, page, false));
+    })
     .finally(() => loading.delete(agentId));
   loading.set(agentId, run);
+  run.catch(() => readLatestAgainSoon(agentId));
   return run;
+}
+
+/** Failed newest reads in a row, per chat; the next try waits longer (`readLatestAgainSoon`). */
+const latestTries = new Map<string, number>();
+const latestTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * A chat on screen whose newest page didn't come (the session ended under it,
+ * or the Mac answered busy) holds only what events brought, often one line,
+ * and pages back only once loaded (issue 102). Nothing else reads it again while
+ * the link stays up, so it does: 2 s, then 4, 8, up to 30 s, while the chat
+ * is open and still not loaded.
+ */
+function readLatestAgainSoon(key: string) {
+  if (latestTimers.has(key)) return;
+  const tries = (latestTries.get(key) ?? 0) + 1;
+  latestTries.set(key, tries);
+  const timer = setTimeout(
+    () => {
+      latestTimers.delete(key);
+      const s = getApp();
+      if (s.chats[key]?.loaded || !isOpenChat(s.openChat, key)) return latestTries.delete(key);
+      // Away, the next link's caught-up reads the open chat; this doesn't pile on.
+      if (s.link.kind !== 'connected') return;
+      loadLatest(key).catch(() => {});
+    },
+    Math.min(2_000 * 2 ** (tries - 1), 30_000)
+  );
+  latestTimers.set(key, timer);
+}
+
+/** `key` is the chat on screen: the agent's (any of its conversations) or the room's. */
+function isOpenChat(open: string | null, key: string) {
+  return !!open && (open === key || conversationOfKey(key)?.agentId === open);
 }
 
 export async function loadOlder(agentId: string) {
