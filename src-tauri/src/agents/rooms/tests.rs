@@ -664,6 +664,7 @@ fn files_sent_in_a_room_reach_every_members_home_and_survive_the_sweep() {
             name: "notes.txt".into(),
             path: None,
             data: Some(base64::engine::general_purpose::STANDARD.encode(b"hello")),
+            ..Default::default()
         }];
         let saved = save_attachments(&members, "msg1234", incoming).unwrap();
         assert_eq!(saved.len(), 1);
@@ -708,6 +709,7 @@ fn text_files(names: &[&str]) -> Vec<super::super::attachments::OutgoingAttachme
             name: (*n).into(),
             path: None,
             data: Some(base64::engine::general_purpose::STANDARD.encode(b"hello")),
+            ..Default::default()
         })
         .collect()
 }
@@ -737,6 +739,7 @@ fn a_member_added_later_gets_the_files_sent_before_it_joined() {
             path: "attachments/msggone/x.txt".into(),
             mime: "text/plain".into(),
             size: 1,
+            ..Default::default()
         };
         append(&room.id, &user_line(&room.id, "msggone", vec![lost])).unwrap();
 

@@ -26,10 +26,11 @@ use crate::errors::CommandError;
 /// How long a staged blob lives.
 pub const BLOB_TTL_MS: u64 = 60 * 60 * 1000;
 /// Staged at once per device: a full message (10 files) twice over, plus a
-/// few fetched files.
-pub const MAX_BLOBS_PER_DEVICE: usize = 30;
-/// Bytes staged at once per device.
-pub const MAX_BYTES_PER_DEVICE: u64 = 300 * 1024 * 1024;
+/// few fetched files; or two videos with 16 frames each (34). At upload the
+/// Mac can't tell a frame from a photo, so frames count here like any blob.
+pub const MAX_BLOBS_PER_DEVICE: usize = 40;
+/// Bytes staged at once per device: two 200 MB videos and their frames.
+pub const MAX_BYTES_PER_DEVICE: u64 = 500 * 1024 * 1024;
 
 /// `BlobRef` in methods.ts.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -115,6 +116,9 @@ fn expected(message: impl Into<String>) -> CommandError {
 }
 
 pub fn too_big_message(name: &str) -> String {
+    if attachments::is_video_name(name) {
+        return attachments::VIDEO_TOO_BIG.to_string();
+    }
     format!(
         "{name} is over {} MB, the most a file can be.",
         MAX_FILE_BYTES / (1024 * 1024)
@@ -294,7 +298,7 @@ impl Blobs {
         now: u64,
     ) -> Result<Blob, CommandError> {
         let clean = attachments::sanitize_name(name);
-        if bytes.len() as u64 > MAX_FILE_BYTES {
+        if bytes.len() as u64 > attachments::limit_for(&clean, mime) {
             return Err(expected(too_big_message(&clean)));
         }
         let reservation = self.reserve(device_id, bytes.len() as u64, now)?;
@@ -564,5 +568,50 @@ mod tests {
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&blob.path), 0o600);
         assert_eq!(mode(blob.path.parent().unwrap()), 0o700);
+    }
+
+    #[test]
+    fn the_device_budget_is_500_mb() {
+        let b = Blobs::temporary();
+        let video = attachments::MAX_VIDEO_BYTES;
+        let _one = b.reserve("d", video, 0).unwrap();
+        let _two = b.reserve("d", video, 0).unwrap();
+        let third = b
+            .reserve("d", video, 0)
+            .err()
+            .expect("a third is over the budget");
+        assert_eq!(third.to_string(), FULL);
+        // What's left after two still takes their frames.
+        assert!(b.reserve("d", MAX_BYTES_PER_DEVICE - 2 * video, 0).is_ok());
+    }
+
+    #[test]
+    fn two_videos_with_sixteen_frames_each_can_be_staged_at_once() {
+        let b = Blobs::temporary();
+        let frames = attachments::MAX_FRAMES;
+        for _ in 0..2 {
+            b.put("d", "clip.mp4", Some("video/mp4"), b"v", 0).unwrap();
+            for i in 0..frames {
+                b.put(
+                    "d",
+                    &format!("frame-{i:02}.jpg"),
+                    Some("image/jpeg"),
+                    b"j",
+                    0,
+                )
+                .unwrap();
+            }
+        }
+        assert_eq!(b.lock().len(), 2 + 2 * frames);
+    }
+
+    #[test]
+    fn a_staged_video_may_be_200_mb_and_anything_else_25() {
+        let b = Blobs::temporary();
+        let over = vec![0u8; MAX_FILE_BYTES as usize + 1];
+        assert!(b.put("d", "clip.mov", None, &over, 0).is_ok());
+        assert!(b.put("d", "clip.bin", Some("video/mp4"), &over, 0).is_ok());
+        let err = b.put("d", "clip.avi", None, &over, 0).unwrap_err();
+        assert!(err.to_string().contains("25 MB"), "{err}");
     }
 }

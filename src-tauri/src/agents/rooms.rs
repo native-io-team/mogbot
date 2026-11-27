@@ -1184,8 +1184,17 @@ fn line_for(
         .map(|home| {
             m.attachments
                 .iter()
-                .filter_map(|a| super::attachments::resolve(home, &a.path).ok())
-                .map(|p| p.display().to_string())
+                // A video's frames are named on its own line.
+                .filter(|a| a.role != Some(super::attachments::Role::Frame))
+                .filter_map(|a| {
+                    let p = super::attachments::resolve(home, &a.path).ok()?;
+                    Some(match a.role {
+                        Some(super::attachments::Role::Video) => {
+                            super::attachments::video_line(home, a)
+                        }
+                        _ => p.display().to_string(),
+                    })
+                })
                 // As `attachments::prompt_block` lists them, on one line each.
                 .filter(|p| !p.chars().any(|c| c.is_control() || store::breaks_line(c)))
                 .map(|p| format!("- {p}"))

@@ -422,6 +422,7 @@ fn images_name_a_path_and_their_file_is_attached_later() {
             path: "attachments/m1/chart.png".into(),
             mime: "image/png".into(),
             size: 10,
+            ..Default::default()
         },
     );
     let v = stored(&set);

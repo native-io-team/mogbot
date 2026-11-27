@@ -114,6 +114,7 @@ pub fn share(home: &Path, message_id: &str, source: &Path) -> Result<Attachment,
             name,
             path: Some(source.display().to_string()),
             data: None,
+            ..Default::default()
         }],
     )?;
     saved
@@ -560,6 +561,7 @@ mod tests {
             path: format!("attachments/x/{name}"),
             mime: attachments::mime_for(name).into(),
             size: 3,
+            ..Default::default()
         };
         let mut sent = super::super::runner::new_message(&agent.id, MessageKind::User, "");
         sent.ts = 1;

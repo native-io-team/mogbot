@@ -327,7 +327,13 @@ async fn serve(
                     }
                     Some("httpBody") => {
                         let (Some(http), Ok(piece)) = (http.as_mut(), serde_json::from_str::<HttpBody>(&text)) else { continue };
-                        http.body(piece).await;
+                        // Every 8 pieces and at the end: the phone paces its
+                        // upload on these (#101).
+                        if let Some(ack) = http.body(piece).await {
+                            if !seal_out(&mut keys, ch, out, ack.as_bytes()).await {
+                                break 'serve End::Done;
+                            }
+                        }
                     }
                     _ => {
                         // On a session the protocol frames are numbered.

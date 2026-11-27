@@ -14,6 +14,7 @@ fn file(name: &str, mime: &str) -> Attachment {
         path: format!("attachments/x/{name}"),
         mime: mime.into(),
         size: 3,
+        ..Default::default()
     }
 }
 

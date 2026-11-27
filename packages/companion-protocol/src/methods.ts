@@ -240,7 +240,12 @@ export interface Methods {
       agentId: string;
       text: string;
       clientId: string;
-      attachments?: { blobId: string }[];
+      /**
+       * At most one `role: 'video'` (with `durationMs` as the phone read it;
+       * the Mac's own reading wins), then its `role: 'frame'` images in time
+       * order (at most 16, outside the 10-file limit). No role: a file.
+       */
+      attachments?: { blobId: string; role?: 'video' | 'frame'; durationMs?: number }[];
       mentions?: string[];
       /**
        * "Ask for changes": the id of the result this message asks to revise.

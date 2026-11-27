@@ -1145,6 +1145,7 @@ pub fn keep_shot(home: &Path, run_id: &str, n: usize, source: &Path) -> Result<A
         name,
         path: rel,
         size: meta.len(),
+        ..Default::default()
     })
 }
 

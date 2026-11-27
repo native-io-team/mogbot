@@ -49,6 +49,7 @@ fn shared(agent_id: &str, text: &str) -> AgentMessage {
         path: "attachments/m1/post-1.png".into(),
         mime: "image/png".into(),
         size: 10,
+        ..Default::default()
     }];
     m
 }

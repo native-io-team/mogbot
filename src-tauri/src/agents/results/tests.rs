@@ -244,6 +244,7 @@ fn file(name: &str) -> Attachment {
         path: format!("attachments/m/{name}"),
         mime: attachments::mime_for(name).into(),
         size: 1,
+        ..Default::default()
     }
 }
 
@@ -571,6 +572,7 @@ fn a_visual_set_is_one_card_with_a_page_on_each_shot() {
         path: format!("attachments/m/{name}"),
         mime: "image/png".into(),
         size: 1,
+        ..Default::default()
     };
     let saved = [
         "home-before.png",

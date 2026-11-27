@@ -171,7 +171,13 @@ All over the channel's binary payloads. Base64url is unpadded. `scheme` = `PAIRI
      attachments): `{"t":"http","id":<n>,"method":"GET","path":"/v1/…","headers":{…},"body":"<b64url>"?,"more":true?}`
      → `{"t":"httpRes","id":<n>,"status":200,"headers":{…},"body":"<b64url>"?,"more":true?}`.
      A body over 128 KiB is split: follow-on `{"t":"httpBody","id":<n>,"body":"…","more":bool}`
-     frames until `more` is false. The Mac answers by calling its own loopback server, adding a
+     frames until `more` is false. While a request body arrives the Mac answers
+     `{"t":"httpAck","id":<n>,"n":<pieces>}` every 8 pieces its server has taken (the head's
+     piece counts as one) and once at the end, sealed like `httpRes`; the phone keeps about
+     2.5 MB unacked against it, since the Worker closes a phone 1013 past 4 MiB held, and paces
+     itself for a Mac that never acks. Old phones ignore the frame. A streamed body carries the
+     phone's `Content-Length` to the server (a video upload must declare one); a whole one is
+     sized by hyper. The Mac answers by calling its own loopback server, adding a
      per-launch secret header so the device token is checked without a tailnet login.
 
 ### Sessions: a phone's socket drops and comes back (2026-11-19)
