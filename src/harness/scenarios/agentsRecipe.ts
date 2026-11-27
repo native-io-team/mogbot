@@ -37,8 +37,8 @@ export const agentsRecipeScenarios: Scenario[] = [
     clipSelector: '.agent-recipe-modal',
     steps: [
       { click: '[data-agent-id="finance"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Share as a recipe' },
+      { rightClick: '[data-agent-id="finance"]' },
+      { click: '.ss-context-menu__item', text: 'Share as a recipe' },
     ],
     commands: {
       agents_overview: overview(TEAM),

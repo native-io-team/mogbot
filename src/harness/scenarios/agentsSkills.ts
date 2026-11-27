@@ -115,8 +115,8 @@ export const agentsSkillsScenarios: Scenario[] = [
     clipSelector: '.agent-skills',
     steps: [
       { click: '[data-agent-id="finance"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
       { click: '.agent-sheet__nav-row', text: 'Skills' },
     ],
     commands: {

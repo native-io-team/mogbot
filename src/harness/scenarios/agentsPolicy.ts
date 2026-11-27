@@ -148,7 +148,7 @@ export const agentsPolicyScenarios: Scenario[] = [
     clipSelector: '.on-its-own-modal',
     steps: [
       { click: '[data-agent-id="leadgen"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
       { click: '[role="menuitem"]', text: 'Independence' },
     ],
     commands: {
@@ -166,7 +166,7 @@ export const agentsPolicyScenarios: Scenario[] = [
     clipSelector: '.on-its-own-modal',
     steps: [
       { click: '[data-agent-id="acme"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
       { click: '[role="menuitem"]', text: 'Independence' },
     ],
     commands: {
@@ -196,8 +196,9 @@ export const agentsPolicyScenarios: Scenario[] = [
     requires: '.agent-level-picker .independence-slider[data-level="go_hard"]',
     steps: [
       { click: '[data-agent-id="hiring"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
+      { click: '.agent-sheet__nav-row', text: 'Independence' },
     ],
     commands: {
       agents_overview: LEVELS_OVERVIEW,
@@ -290,8 +291,9 @@ export const agentsPolicyScenarios: Scenario[] = [
     clipSelector: '.agent-editor .agent-policy',
     steps: [
       { click: '[data-agent-id="hiring"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
+      { click: '.agent-sheet__nav-row', text: 'Apps and access' },
     ],
     commands: {
       agents_overview: overview(TEAM),

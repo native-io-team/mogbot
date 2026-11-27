@@ -720,8 +720,8 @@ export const agentsProjectScenarios: Scenario[] = [
     openSelector: AGENTS_TAB,
     steps: [
       { click: '[data-agent-id="acme"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
       { click: '.agent-sheet__nav-row', text: 'Project' },
       { click: '.agent-editor__project' },
     ],
@@ -822,8 +822,8 @@ export const agentsProjectScenarios: Scenario[] = [
     openSelector: AGENTS_TAB,
     requires: '[aria-labelledby="settings-group-agent-can-do"]',
     steps: [
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
       { click: '.agent-sheet__nav-row', text: 'Apps and access' },
     ],
     commands: {

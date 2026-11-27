@@ -95,7 +95,7 @@ export const connectiveScenarios: Scenario[] = [
       'The chat header’s ⋯ menu: the same item size and rhythm as the right-click menu on the agent’s row.',
     requires: '.ss-dropdown__menu',
     openSelector: '[data-agent-id="finance"]',
-    steps: [{ click: '.agent-chat__menu [aria-label^="Actions for"]' }],
+    steps: [{ click: '.agent-chat__menu [aria-label^="Menu for"]' }],
     commands,
   },
   {

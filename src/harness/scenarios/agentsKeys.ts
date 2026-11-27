@@ -212,8 +212,8 @@ export const agentsKeysScenarios: Scenario[] = [
     openSelector: AGENTS_TAB,
     requires: '.agent-sheet__key .agent-key--xl',
     steps: [
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
       { click: '.agent-sheet__key' },
       { click: '[aria-label="Face or icon"] button', text: 'Face' },
     ],

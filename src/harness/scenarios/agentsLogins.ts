@@ -569,8 +569,9 @@ export const agentsLoginsScenarios: Scenario[] = [
     clipSelector: '.agent-editor .agent-reach',
     steps: [
       { click: '[data-agent-id="hiring"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
+      { click: '.agent-sheet__nav-row', text: 'Apps and access' },
     ],
     commands: {
       agents_overview: overview(),

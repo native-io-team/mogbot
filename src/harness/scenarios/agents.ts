@@ -986,6 +986,9 @@ const ACME_FILES = [...filesOf(ACME_SHARED, 'agent'), ...filesOf(ACME_CHAT, 'use
   (a, b) => b.ts - a.ts
 );
 
+const acmeSharedPaths = (args: Record<string, unknown>) =>
+  (args.paths as string[]).map((path) => ({ path, kind: 'file' }));
+
 const withShared = (args: Record<string, unknown>) =>
   args.agentId === 'acme' ? [...ACME_CHAT, ...ACME_SHARED] : messagesFor(args);
 
@@ -2645,13 +2648,15 @@ export const agentsScenarios: Scenario[] = [
     openSelector: AGENTS_TAB,
     steps: [
       { click: '[data-agent-id="acme"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
       { click: '[role="menuitem"]', text: 'Files' },
     ],
     commands: {
       agents_overview: overview(),
       agents_messages: withShared,
       agents_files: ACME_FILES,
+      // The shared reply names two files in Acme's project; both are there.
+      agents_check_paths: acmeSharedPaths,
     },
   },
   {
@@ -2663,7 +2668,7 @@ export const agentsScenarios: Scenario[] = [
     openSelector: AGENTS_TAB,
     steps: [
       { click: '[data-agent-id="acme"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
       { click: '[role="menuitem"]', text: 'Files' },
       { click: '.agent-files__filter button:nth-child(2)' },
     ],
@@ -2671,6 +2676,8 @@ export const agentsScenarios: Scenario[] = [
       agents_overview: overview(),
       agents_messages: withShared,
       agents_files: ACME_FILES,
+      // The shared reply names two files in Acme's project; both are there.
+      agents_check_paths: acmeSharedPaths,
     },
   },
   {
@@ -3067,8 +3074,8 @@ export const agentsScenarios: Scenario[] = [
     openSelector: AGENTS_TAB,
     requires: '[aria-labelledby="settings-group-agent-usage"]',
     steps: [
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
       { click: '.agent-sheet__tabs [data-tab-value="usage"]' },
     ],
     commands: {
@@ -3093,8 +3100,8 @@ export const agentsScenarios: Scenario[] = [
     requires: '[aria-labelledby="settings-group-agent-routine-cap"]',
     clipSelector: '.agent-sheet',
     steps: [
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
       { click: '.agent-sheet__tabs [data-tab-value="usage"]' },
     ],
     commands: {
@@ -3127,8 +3134,8 @@ export const agentsScenarios: Scenario[] = [
     requires: '.agent-memory__item',
     steps: [
       { click: '[data-agent-id="finance"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
       { click: '.agent-sheet__tabs [data-tab-value="memory"]' },
       { hover: '.agent-memory__item:nth-child(2)' },
     ],
@@ -3149,8 +3156,8 @@ export const agentsScenarios: Scenario[] = [
     requires: '.agent-memory__item[data-editing] textarea',
     steps: [
       { click: '[data-agent-id="finance"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
       { click: '.agent-sheet__tabs [data-tab-value="memory"]' },
       { click: '.agent-memory__item:nth-child(2) [aria-label^="Edit"]' },
     ],
@@ -3209,8 +3216,8 @@ export const agentsScenarios: Scenario[] = [
     requires: '.agent-sheet__note',
     clipSelector: '.agent-editor',
     steps: [
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
       { click: '.agent-sheet__menu[aria-label^="Runs on"]' },
       { click: '[role="menuitem"]', text: 'Codex' },
     ],
@@ -4076,13 +4083,14 @@ export const agentsScenarios: Scenario[] = [
     id: 'agents-permissions',
     title: 'Agents — what an agent may do without asking',
     looksRightWhen:
-      'Editing Acme Site, under usage: a Permissions group listing “Commands starting with npm test”, “Commands starting with npm run lint”, “Web pages on vercel.com” and “Send an email · Gmail”, hairline-separated, each with a quiet Revoke on the right.',
+      'Editing Acme Site, on its Beyond its level page: an “Always allowed” group listing “Commands starting with npm test”, “Commands starting with npm run lint”, “Web pages on vercel.com” and “Send an email · Gmail”, hairline-separated, each with a quiet Revoke on the right.',
     openSelector: AGENTS_TAB,
-    requires: '.agent-permissions__rule',
+    requires: '[aria-labelledby="settings-group-agent-permissions"] button',
     steps: [
       { click: '[data-agent-id="acme"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
+      { click: '.agent-sheet__nav-row', text: 'Beyond its level' },
     ],
     commands: {
       agents_overview: acmeWith({
@@ -4302,7 +4310,7 @@ export const agentsScenarios: Scenario[] = [
     requires: '.ss-dropdown__item',
     steps: [
       { click: '[data-agent-id="acme"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
     ],
     commands: {
       agents_overview: acmeWith(ACME_FULL),
@@ -4686,8 +4694,8 @@ export const agentsScenarios: Scenario[] = [
     clipSelector: '.agent-sheet__groups',
     steps: [
       { click: '[data-agent-id="acme"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
       { click: '.agent-sheet__tabs [data-tab-value="usage"]' },
     ],
     commands: {
@@ -4924,8 +4932,9 @@ export const agentsScenarios: Scenario[] = [
     clipSelector: '.agent-editor .agent-reach',
     steps: [
       { click: '[data-agent-id="finance"]' },
-      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
-      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-chat__menu [aria-label^="Menu for"]' },
+      { click: '[role="menuitem"]', text: 'Instructions and memory' },
+      { click: '.agent-sheet__nav-row', text: 'Apps and access' },
     ],
     commands: {
       agents_overview: financeWith({
