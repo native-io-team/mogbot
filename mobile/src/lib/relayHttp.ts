@@ -12,11 +12,13 @@
 import {
   RELAY_HTTP_CHUNK,
   toBase64Url,
+  type RelayHttpAck,
   type RelayHttpBody,
   type RelayHttpRequest,
   type RelayHttpResponse,
 } from '@shipstudio/companion-protocol';
 import { fromBase64Url } from './identity';
+import { pumpFrames } from './relayPump';
 import { RelaySocket, type RelaySocketOptions } from './relaySocket';
 import { pairedComputer } from './computer';
 
@@ -77,11 +79,24 @@ function join(parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-/** The request's frames: the head with the first piece of body, then the rest. */
-export function requestFrames(
+export { UPLOAD_PACE, UPLOAD_WINDOW, pumpFrames } from './relayPump';
+
+/** How many frames a request makes: the head with the first piece, then one per piece. */
+export function frameCount(init: Pick<RelayHttpInit, 'body'>): number {
+  const length =
+    typeof init.body === 'string' ? enc.encode(init.body).length : (init.body?.length ?? 0);
+  return Math.max(1, Math.ceil(length / RELAY_HTTP_CHUNK));
+}
+
+/**
+ * The request's frames, made one at a time as they are taken: the head with
+ * the first piece of body, then the rest. Never all at once: a 200 MB file
+ * made up front was ~280 MB of base64 strings in memory.
+ */
+export function* requestFrameIter(
   id: number,
   init: RelayHttpInit
-): (RelayHttpRequest | RelayHttpBody)[] {
+): Generator<RelayHttpRequest | RelayHttpBody> {
   const body = typeof init.body === 'string' ? enc.encode(init.body) : init.body;
   const head: RelayHttpRequest = {
     t: 'http',
@@ -90,23 +105,31 @@ export function requestFrames(
     path: init.path,
     headers: init.headers ?? {},
   };
-  if (!body || !body.length) return [head];
-  const pieces: Uint8Array[] = [];
-  for (let at = 0; at < body.length; at += RELAY_HTTP_CHUNK) {
-    pieces.push(body.subarray(at, at + RELAY_HTTP_CHUNK));
+  if (!body || !body.length) {
+    yield head;
+    return;
   }
-  head.body = toBase64Url(pieces[0]);
-  if (pieces.length === 1) return [head];
-  head.more = true;
-  return [
-    head,
-    ...pieces.slice(1).map((p, i): RelayHttpBody => ({
+  const count = Math.ceil(body.length / RELAY_HTTP_CHUNK);
+  head.body = toBase64Url(body.subarray(0, RELAY_HTTP_CHUNK));
+  if (count > 1) head.more = true;
+  yield head;
+  for (let i = 1; i < count; i++) {
+    const at = i * RELAY_HTTP_CHUNK;
+    yield {
       t: 'httpBody',
       id,
-      body: toBase64Url(p),
-      more: i < pieces.length - 2,
-    })),
-  ];
+      body: toBase64Url(body.subarray(at, at + RELAY_HTTP_CHUNK)),
+      more: i < count - 1,
+    };
+  }
+}
+
+/** All of a request's frames at once: for small requests and tests. */
+export function requestFrames(
+  id: number,
+  init: RelayHttpInit
+): (RelayHttpRequest | RelayHttpBody)[] {
+  return [...requestFrameIter(id, init)];
 }
 
 /** One request to the pinned Mac at the relay `url`, on a socket of its own. */
@@ -129,10 +152,12 @@ export function relayRequest(
     let total: number | null = null;
     let settled = false;
     let idle: ReturnType<typeof setTimeout> | null = null;
+    let pump: ReturnType<typeof pumpFrames> | null = null;
 
     const end = (error?: unknown, answer?: RelayHttpAnswer) => {
       if (settled) return;
       settled = true;
+      pump?.stop();
       if (idle) clearTimeout(idle);
       init.signal?.removeEventListener('abort', onAbort);
       socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
@@ -153,22 +178,26 @@ export function relayRequest(
 
     socket.onopen = () => {
       touch();
-      const frames = requestFrames(id, init);
-      const total = frames.length;
-      frames.forEach((f, i) => {
-        socket.send(JSON.stringify(f));
-        init.onProgress?.((i + 1) / total);
+      pump = pumpFrames(requestFrameIter(id, init), frameCount(init), {
+        send: (text) => socket.send(text),
+        setTimer: deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms)),
+        clearTimer: deps.clearTimer ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>)),
+        now: () => Date.now(),
+        onProgress: init.onProgress,
       });
+      pump.start();
     };
     socket.onmessage = (ev) => {
       touch();
-      let frame: RelayHttpResponse | RelayHttpBody;
+      let frame: RelayHttpResponse | RelayHttpBody | RelayHttpAck;
       try {
-        frame = JSON.parse(String(ev.data)) as RelayHttpResponse | RelayHttpBody;
+        frame = JSON.parse(String(ev.data)) as RelayHttpResponse | RelayHttpBody | RelayHttpAck;
       } catch {
         return;
       }
       if (!frame || frame.id !== id) return;
+      // The Mac has taken more of the body: room for more of it.
+      if (frame.t === 'httpAck') return void pump?.acked(frame.n);
       if (frame.t === 'httpRes') {
         status = typeof frame.status === 'number' ? frame.status : 0;
         headers = frame.headers && typeof frame.headers === 'object' ? frame.headers : {};

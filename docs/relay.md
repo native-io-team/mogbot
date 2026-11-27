@@ -179,6 +179,14 @@ All over the channel's binary payloads. Base64url is unpadded. `scheme` = `PAIRI
      phone's `Content-Length` to the server (a video upload must declare one); a whole one is
      sized by hyper. The Mac answers by calling its own loopback server, adding a
      per-launch secret header so the device token is checked without a tailnet login.
+     **A big body is windowed (1.1.3).** The relay holds every phone frame until the Mac has it
+     and closes the phone (1013) past 4 MiB, so handing a whole upload to the socket at once
+     failed past ~4 MB (Access's upload-200, 26 Nov). While a body arrives the Mac answers
+     `{"t":"httpAck","id":<n>,"n":<frames taken, the head first>}` every 8 frames and at the
+     last; the phone keeps at most 2.5 MB of frames unacked and sends more only as these come
+     (`mobile/src/lib/relayPump.ts`), with progress from them. A Mac without `httpAck` says
+     nothing, and the phone paces itself at 4 MB/s, which is best effort: a slow Mac link can
+     still overflow the relay. Frames are made as they are sent, never all up front.
 
 ### Sessions: a phone's socket drops and comes back (2026-11-19)
 
