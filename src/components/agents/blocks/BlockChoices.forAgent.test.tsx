@@ -25,7 +25,11 @@ const decision: Block = {
       why: 'Native App already runs there.',
       recommended: true,
     },
-    { label: 'Netlify', reply: 'Netlify', description: 'Example: works, but needs a second login.' },
+    {
+      label: 'Netlify',
+      reply: 'Netlify',
+      description: 'Example: works, but needs a second login.',
+    },
   ],
 };
 

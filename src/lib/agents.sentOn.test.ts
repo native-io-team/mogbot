@@ -7,8 +7,13 @@ import { describe, expect, it } from 'vitest';
 import { buildChatItems, type AgentMessage } from './agents';
 import { sentLine } from '../../packages/companion-protocol/src/sentOn';
 
-const at = (id: string, kind: AgentMessage['kind'], text: string, ts: number, more: Partial<AgentMessage> = {}) =>
-  ({ id, agentId: 'chief', kind, text, ts, ...more }) as AgentMessage;
+const at = (
+  id: string,
+  kind: AgentMessage['kind'],
+  text: string,
+  ts: number,
+  more: Partial<AgentMessage> = {}
+) => ({ id, agentId: 'chief', kind, text, ts, ...more }) as AgentMessage;
 
 const shownIds = (messages: AgentMessage[]) =>
   buildChatItems(messages).flatMap((i) => (i.type === 'message' ? [i.message.id] : []));
@@ -52,7 +57,11 @@ describe('an answer the Chief sent on', () => {
   });
 
   it('keeps the bubble when nothing was sent on', () => {
-    const messages = [card, at('u1', 'user', 'Vercel', 2, { answers: 'card1' }), at('a1', 'agent', 'OK', 3)];
+    const messages = [
+      card,
+      at('u1', 'user', 'Vercel', 2, { answers: 'card1' }),
+      at('a1', 'agent', 'OK', 3),
+    ];
     expect(shownIds(messages)).toEqual(['card1', 'u1', 'a1']);
   });
 

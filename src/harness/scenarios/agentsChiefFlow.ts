@@ -66,7 +66,11 @@ const STAGING = card(
         why: 'Native App already runs there.',
         recommended: true,
       },
-      { label: 'Netlify', reply: 'Netlify', description: 'Example: works, but needs a second login and setup.' },
+      {
+        label: 'Netlify',
+        reply: 'Netlify',
+        description: 'Example: works, but needs a second login and setup.',
+      },
     ]),
   ]
 );
@@ -87,11 +91,23 @@ const WHICH_FIRST = card(
         why: 'It is the page clients open first.',
         recommended: true,
       },
-      { label: 'B · Footer links', reply: 'Start with the footer links.', description: 'Example: the two dead links go to the new pages.' },
-      { label: 'C · Hero crop', reply: 'Start with the hero crop.', description: 'Example: the photo keeps its faces at phone width.' },
+      {
+        label: 'B · Footer links',
+        reply: 'Start with the footer links.',
+        description: 'Example: the two dead links go to the new pages.',
+      },
+      {
+        label: 'C · Hero crop',
+        reply: 'Start with the hero crop.',
+        description: 'Example: the photo keeps its faces at phone width.',
+      },
     ]),
   ],
-  [shot('Pricing on mobile.jpg', 40_266), shot('Footer links.jpg', 36_471), shot('Hero at phone width.jpg', 36_047)]
+  [
+    shot('Pricing on mobile.jpg', 40_266),
+    shot('Footer links.jpg', 36_471),
+    shot('Hero at phone width.jpg', 36_047),
+  ]
 );
 
 const FOLLOW_UP = card(
@@ -107,7 +123,11 @@ const FOLLOW_UP = card(
         why: 'Their last two replies were one line.',
         recommended: true,
       },
-      { label: 'Mention a case study', reply: 'Mention a case study.', description: 'Example: one line about a client they already know.' },
+      {
+        label: 'Mention a case study',
+        reply: 'Mention a case study.',
+        description: 'Example: one line about a client they already know.',
+      },
     ]),
   ]
 );
@@ -134,7 +154,13 @@ function chiefChat(state: 'flow' | 'first') {
   ];
 }
 
-function scenario(id: string, title: string, looksRightWhen: string, state: 'flow' | 'first', extra: Partial<Scenario> = {}): Scenario {
+function scenario(
+  id: string,
+  title: string,
+  looksRightWhen: string,
+  state: 'flow' | 'first',
+  extra: Partial<Scenario> = {}
+): Scenario {
   const chief = chiefChat(state);
   return {
     id,
@@ -144,7 +170,8 @@ function scenario(id: string, title: string, looksRightWhen: string, state: 'flo
     requires: '.agent-block-choices__for',
     commands: {
       agents_overview: overview(),
-      agents_messages: (args: Record<string, unknown>) => (String(args.agentId) === 'chief' ? chief : []),
+      agents_messages: (args: Record<string, unknown>) =>
+        String(args.agentId) === 'chief' ? chief : [],
       agents_decision_later: true,
     },
     ...extra,
