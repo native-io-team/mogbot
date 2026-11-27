@@ -27,6 +27,25 @@ pub(crate) async fn target_for(
     message_id: &str,
     link: Option<usize>,
 ) -> Result<PreviewTarget, CommandError> {
+    target_among(agent_id, message_id, link, &user_projects().await?).await
+}
+
+/// The user's project folders.
+async fn user_projects() -> Result<Vec<String>, CommandError> {
+    Ok(crate::commands::projects::list_projects()
+        .await?
+        .into_iter()
+        .map(|p| p.path)
+        .collect())
+}
+
+/// [`target_for`], given the user's projects.
+async fn target_among(
+    agent_id: &str,
+    message_id: &str,
+    link: Option<usize>,
+    projects: &[String],
+) -> Result<PreviewTarget, CommandError> {
     let agent = store::get(agent_id)?;
     let (log_of, wanted) = (agent_id.to_string(), message_id.to_string());
     let message = tokio::task::spawn_blocking(move || {
@@ -36,16 +55,11 @@ pub(crate) async fn target_for(
     .await
     .map_err(agents::err_other)??
     .ok_or_else(|| CommandError::expected("That card isn't in this conversation any more."))?;
-    let projects: Vec<String> = crate::commands::projects::list_projects()
-        .await?
-        .into_iter()
-        .map(|p| p.path)
-        .collect();
     preview_test::resolve_at(
         &agent,
         &message,
         link,
-        &projects,
+        projects,
         crate::proxy::dev_server_port_for,
         saved_port,
     )
@@ -80,6 +94,25 @@ pub async fn agents_preview_attach(
     Ok(())
 }
 
+/// Where "Test it" runs: the folder the pane shows, which is the card's, or
+/// one of the reply's local links when the pane was opened from one (#72:
+/// `None` here sent a link's test to a card with no project, "This card has
+/// no project to preview"). Only while a pane shows it.
+async fn test_target(
+    agent_id: &str,
+    message_id: &str,
+    link: Option<usize>,
+    projects: &[String],
+) -> Result<PreviewTarget, CommandError> {
+    let target = target_among(agent_id, message_id, link, projects).await?;
+    if preview_test::pane_window(&target.path).is_none() {
+        return Err(CommandError::expected(
+            "Open the preview first: the test runs in it, where you can watch.",
+        ));
+    }
+    Ok(target)
+}
+
 /// "Test it": open a run for the card, then ask the agent, in the chat, to
 /// click through the site in the pane the user is watching.
 #[tauri::command]
@@ -90,15 +123,8 @@ pub async fn agents_preview_test_start(
     message_id: String,
     link: Option<usize>,
 ) -> Result<Run, CommandError> {
-    // The folder the pane shows: the card's, or one of the reply's local
-    // links when it was opened from one (#72: `None` here sent a link's test
-    // to a card with no project, "This card has no project to preview").
-    let target = target_for(&agent_id, &message_id, link).await?;
-    if preview_test::pane_window(&target.path).is_none() {
-        return Err(CommandError::expected(
-            "Open the preview first: the test runs in it, where you can watch.",
-        ));
-    }
+    let projects = user_projects().await?;
+    let target = test_target(&agent_id, &message_id, link, &projects).await?;
     let run = preview_test::open(&target, store::now_ms()).map_err(CommandError::expected)?;
     let message = runner::new_message(
         &agent_id,
@@ -193,3 +219,7 @@ pub async fn agents_dev_server_done(
 ) -> Result<bool, CommandError> {
     Ok(agents::project_tools::answer(&request_id, report))
 }
+
+#[cfg(test)]
+#[path = "agents_preview_tests.rs"]
+mod tests;
