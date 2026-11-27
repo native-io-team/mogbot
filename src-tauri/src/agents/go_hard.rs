@@ -122,9 +122,33 @@ pub fn spends(tool: &str, input: &Value) -> bool {
     match tool {
         "Bash" => command_spends(field("command")),
         t if t.starts_with(super::browser_gate::SERVER) => false,
-        t if t.starts_with("mcp__") => connector_spends(t),
+        t if t.starts_with("mcp__") => paid_tool(t) || connector_spends(t),
         _ => false,
     }
+}
+
+/// Connector tools that bill the user's prepaid balance per call, whatever
+/// their name says: (server, tool). treg's `call` and `call_media` run a
+/// priced catalog tool against the team's balance; its catalog lookups,
+/// `balance`, `call_result` polls, reviews and marks are free.
+const PAID_TOOLS: &[(&str, &[&str])] = &[("treg", &["call", "call_media"])];
+
+/// Whether a connector call spends from a paid balance ([`PAID_TOOLS`]).
+/// The server matches by its last word, so the same connector reached
+/// through claude.ai (`mcp__claude_ai_treg__call`) counts too.
+pub fn paid_tool(tool: &str) -> bool {
+    let mut parts = tool.splitn(3, "__");
+    let (Some("mcp"), Some(server), Some(name)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    let server = server.to_ascii_lowercase();
+    let server = server
+        .rsplit(|c: char| !c.is_ascii_alphanumeric())
+        .next()
+        .unwrap_or("");
+    PAID_TOOLS
+        .iter()
+        .any(|(s, names)| *s == server && names.contains(&name))
 }
 
 const MONEY_TOOL_WORDS: &[&str] = &[
@@ -4641,6 +4665,9 @@ fn remembered_floor(tool: &str) -> bool {
 /// asking for those is the "asks for everything" the owner rejected. A turn
 /// answering outside text still asks for any write.
 fn connector_asks(tool: &str, outside: bool) -> bool {
+    if paid_tool(tool) {
+        return true;
+    }
     let words = tool_words(tool);
     let has = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
     const SENDS_SPENDS_DELETES: &[&str] = &[

@@ -37,7 +37,9 @@ button that does the send asks, and only at Bold.
 
 ## What always asks
 
-At every stop, agents ask before spending money.
+At every stop, agents ask before spending money. That includes paid tools that charge a prepaid
+balance per call, such as treg's `call` and `call_media`; looking things up in its catalog or checking
+the balance doesn't ask.
 
 Below Unleashed they also ask before using your passwords or other credentials, deleting something
 for good, pushing to production or a protected branch (like `main`), publishing a release or package,

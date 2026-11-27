@@ -132,6 +132,61 @@ fn unleashed_still_asks_before_spending_money() {
     ));
 }
 
+/// treg bills a prepaid balance per `call` / `call_media` (Dev Research, 26
+/// Nov 2026: nine paid calls ran at Unleashed with no card). A paid call is
+/// spending at every level; its free lookups and polls still just run.
+#[test]
+fn a_paid_treg_call_asks_like_money_at_every_level() {
+    let c = ctx();
+    let gen = json!({ "tool_id": "reapi.image-gen.gemini-3-pro-image", "params": { "prompt": "a field" } });
+    for tool in [
+        "mcp__treg__call",
+        "mcp__treg__call_media",
+        "mcp__claude_ai_Treg__call",
+    ] {
+        assert!(crate::agents::go_hard::spends(tool, &gen), "{tool} spends");
+        for level in [
+            Level::Often,
+            Level::Judgement,
+            Level::GoHard,
+            Level::FullSend,
+        ] {
+            assert!(
+                auto(level, false, tool, &gen, &c).is_none(),
+                "{tool} at {level:?} must ask"
+            );
+        }
+        assert_eq!(
+            crate::agents::risk_note::of(tool, &gen).as_deref(),
+            Some("Spends money.")
+        );
+    }
+    for free in [
+        "mcp__treg__call_result",
+        "mcp__treg__catalog_search",
+        "mcp__treg__catalog_get",
+        "mcp__treg__balance",
+    ] {
+        assert!(
+            !crate::agents::go_hard::spends(free, &json!({})),
+            "{free} is free"
+        );
+        assert!(
+            auto(Level::FullSend, false, free, &json!({}), &c).is_some(),
+            "{free} runs at Unleashed"
+        );
+    }
+    // Only treg's: another server's `call` is not a paid balance.
+    assert!(!crate::agents::go_hard::spends(
+        "mcp__phone__call",
+        &json!({})
+    ));
+    assert!(!crate::agents::go_hard::spends(
+        "mcp__notreg__call",
+        &json!({})
+    ));
+}
+
 /// Replays real cards (UNLEASHED_REPLAY=<json of {tool,input,title}>) through
 /// Unleashed's rules and prints which would still ask. Run by hand.
 #[test]
