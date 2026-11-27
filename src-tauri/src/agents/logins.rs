@@ -443,6 +443,9 @@ pub struct LoginRequest {
     pub why: String,
     pub abilities: Vec<Ability>,
     /// Best first. Empty when nothing here can sign it in (the card says why).
+    /// A card read back drops ways in this build never takes
+    /// ([`options_in_use`]).
+    #[serde(deserialize_with = "options_in_use")]
     pub options: Vec<LoginOption>,
     /// Why there's no connector, when there isn't one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -468,6 +471,22 @@ pub struct LoginRequest {
     /// browser" or "Done in my Chrome" gives the agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site: Option<String>,
+}
+
+/// A card's ways in, as read back from the chat. While turns never get the
+/// agents' browser (`connections::AGENTS_BROWSER_FOR_TURNS`), a card an older
+/// build raised loses its "Sign in here" for it, on the desk, the phone and
+/// the team row alike: a sign-in there is one no agent can use, and it
+/// looked lost the next time (#69). Its other ways stay.
+fn options_in_use<'de, D>(d: D) -> Result<Vec<LoginOption>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let mut options = Vec::<LoginOption>::deserialize(d)?;
+    if !super::connections::AGENTS_BROWSER_FOR_TURNS {
+        options.retain(|o| o.method != Method::AgentBrowser);
+    }
+    Ok(options)
 }
 
 impl LoginRequest {
@@ -3569,6 +3588,45 @@ mod tests {
                 vec!["google", "linkedin"]
             );
             assert_eq!((t.done, t.total), (0, 2));
+        });
+    }
+
+    #[test]
+    fn an_older_cards_agents_browser_way_is_gone_when_it_is_read_back() {
+        // #69 from the desk: a card an older build raised still carries
+        // "Sign in here" for the agents' browser, a sign-in no turn can use.
+        // Read back (the desk, the phone, the team row and `start` all read
+        // it this way), it no longer offers it; its other ways stay.
+        assert!(!super::super::connections::AGENTS_BROWSER_FOR_TURNS);
+        with_root(|| {
+            let a = agent("Inbox", Engine::Claude);
+            let mut r = build(&a, &ask("linear", &["read"])).unwrap();
+            r.options.insert(
+                0,
+                LoginOption {
+                    id: AGENTS_BROWSER_OPTION.into(),
+                    method: Method::AgentBrowser,
+                    label: "Sign in here".into(),
+                    detail: "In the agents' browser.".into(),
+                    connection_id: None,
+                    in_chrome: false,
+                },
+            );
+            let others = r.options.len() - 1;
+            let card = card_message(&a, r);
+            let id = card.approval.as_ref().unwrap().request_id.clone();
+            // Stored as the older build wrote it.
+            assert!(serde_json::to_string(&card)
+                .unwrap()
+                .contains("\"agent_browser\""));
+            store::append_message(&card).unwrap();
+            let back = pending_login(&a.id, &id).unwrap();
+            assert!(back.option(AGENTS_BROWSER_OPTION).is_none());
+            assert!(back
+                .options
+                .iter()
+                .all(|o| o.method != Method::AgentBrowser));
+            assert_eq!(back.options.len(), others);
         });
     }
 

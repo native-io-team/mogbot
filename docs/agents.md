@@ -3172,8 +3172,12 @@ went to the user's Chrome and sat on "Opening it on your Mac…"). While turns
 never get the agents' browser (`connections::AGENTS_BROWSER_FOR_TURNS` off,
 as in 1.1), it is never the way: an older phone's "Sign in from here" goes to
 the user's Chrome, since a sign-in in the agents' browser is one no agent can
-use and it looked lost the next time (#69). The current phone has no sign-in
-screen. The phone may ask for a way (`agents.signinBegin {way}`). Opening is bounded: the Mac
+use and it looked lost the next time (#69); anything else it asks is told
+"Your agents sign in only in your own Chrome now. Ask the agent again and it
+will offer your Chrome." (`USE_YOUR_CHROME`). On the desk too, a pending card
+an older build raised loses its agents' browser way when it is read back
+(`logins::options_in_use`), so its "Sign in here" is never drawn or started;
+its other ways stay. The current phone has no sign-in screen. The phone may ask for a way (`agents.signinBegin {way}`). Opening is bounded: the Mac
 answers within 20s (`BEGIN_TIMEOUT`) with which browser was slow ("Chrome on
 your Mac isn't answering…"), the phone gives up at 25s on its own, and a
 failed start offers **Try again** and **Try the agents' browser**. Every step

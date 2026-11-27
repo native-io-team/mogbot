@@ -367,22 +367,14 @@ export function useAppCommands({
       },
       {
         id: 'agents.ownBrowser',
-        title: 'Agents’ browser and signing in from your phone…',
+        // Agents sign in to sites only in the user's own Chrome now; the
+        // agents' own browser and its phone sign-in are gone (#68, #69).
+        title: 'Signing in to sites for your agents…',
         icon: <SettingsIcon size={14} />,
         category: 'settings',
-        keywords: [
-          'agents',
-          'browser',
-          'chrome',
-          'sign in',
-          'phone',
-          'google',
-          'screen recording',
-          'accessibility',
-          'permission',
-        ],
+        keywords: ['agents', 'browser', 'chrome', 'sign in', 'log in', 'google', 'signed in'],
         run: () => {
-          requestSettingsTabOnOpen('agents');
+          requestSettingsTabOnOpen('chrome');
           openModal('settings');
         },
       },

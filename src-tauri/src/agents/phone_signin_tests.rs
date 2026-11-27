@@ -390,24 +390,42 @@ fn an_older_phone_never_signs_in_through_the_agents_browser_while_turns_cant_use
     assert_eq!(choose(None, true, true), Ok(Via::Chrome));
     assert_eq!(
         choose(Some(Via::AgentsBrowser), true, true),
-        Err(NO_AGENTS_BROWSER)
+        Err(USE_YOUR_CHROME)
     );
     assert_eq!(
         choose(Some(Via::MacWindow), true, true),
-        Err(NO_AGENTS_BROWSER)
+        Err(USE_YOUR_CHROME)
     );
-    // A card with no way in from here says so, never opens a window.
-    assert!(choose(None, true, false).is_err());
+    // A card with no Chrome way: the true reason, never "not one you can
+    // sign in to from here" and never a window.
+    assert_eq!(choose(None, true, false), Err(USE_YOUR_CHROME));
+    assert_eq!(choose(Some(Via::Chrome), true, false), Err(USE_YOUR_CHROME));
+}
+
+#[test]
+fn an_older_phone_that_asks_for_the_agents_browser_is_told_to_use_its_own_chrome() {
+    // Seen on an older phone's sign-in screen when it asks for the agents'
+    // browser: what helps (ask again, it offers their Chrome), never a
+    // Settings switch that's gone or a missing Chrome that isn't missing.
+    let said = choose(Some(Via::AgentsBrowser), true, true).unwrap_err();
+    assert_eq!(said, USE_YOUR_CHROME);
+    assert_eq!(
+        said,
+        "Your agents sign in only in your own Chrome now. Ask the agent again and it will offer your Chrome."
+    );
+    assert!(!said.contains("Settings"));
+    assert!(!NO_AGENTS_BROWSER.contains("Settings"));
+    assert_ne!(said, NOT_FROM_HERE);
 }
 
 #[test]
 fn the_way_is_decided_when_the_phone_asks() {
     // No Chrome: the user's own Chrome, when the card has it.
     assert_eq!(choose(None, false, true), Ok(Via::Chrome));
-    assert!(choose(None, false, false).is_err());
+    assert_eq!(choose(None, false, false), Err(USE_YOUR_CHROME));
     assert_eq!(
         choose(Some(Via::AgentsBrowser), false, true),
-        Err(NO_AGENTS_BROWSER)
+        Err(USE_YOUR_CHROME)
     );
     assert_eq!(choose(Some(Via::Chrome), true, true), Ok(Via::Chrome));
     assert!(choose(Some(Via::Chrome), true, false).is_err());

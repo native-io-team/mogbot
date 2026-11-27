@@ -832,14 +832,20 @@ pub fn frame_gap(via: Via) -> Duration {
 /// While turns never get the agents' browser
 /// (`connections::AGENTS_BROWSER_FOR_TURNS`), it is never the way either: a
 /// sign-in there is one no agent can use, and it looked lost the next time
-/// (#69). An older phone still asks for it on a card that offers only the
-/// user's Chrome; that card goes to the user's Chrome.
+/// (#69). An older phone still asks for it; a card that offers the user's
+/// Chrome goes there, and anything else is told the one thing that's true
+/// and helps: ask the agent again, and it offers the user's Chrome.
 pub fn choose(
     asked: Option<Via>,
     agents_available: bool,
     chrome_offered: bool,
 ) -> Result<Via, &'static str> {
-    let agents_available = agents_available && super::connections::AGENTS_BROWSER_FOR_TURNS;
+    if !super::connections::AGENTS_BROWSER_FOR_TURNS {
+        return match asked {
+            None | Some(Via::Chrome) if chrome_offered => Ok(Via::Chrome),
+            _ => Err(USE_YOUR_CHROME),
+        };
+    }
     match asked {
         Some(Via::AgentsBrowser | Via::MacWindow) if agents_available => Ok(Via::AgentsBrowser),
         Some(Via::AgentsBrowser | Via::MacWindow) => Err(NO_AGENTS_BROWSER),
@@ -851,11 +857,16 @@ pub fn choose(
     }
 }
 
+/// The agents' browser needs Google Chrome on the Mac.
 pub const NO_AGENTS_BROWSER: &str = concat!(
-    "The agents' browser isn't on on this ",
+    "Google Chrome isn't installed on this ",
     crate::computer::noun!(),
-    " (Settings → Agents), or Google Chrome isn't installed there."
+    "."
 );
+/// An older phone asked for a sign-in agents can't use: the agents' browser
+/// is here, but no turn gets it.
+pub const USE_YOUR_CHROME: &str =
+    "Your agents sign in only in your own Chrome now. Ask the agent again and it will offer your Chrome.";
 const NOT_FROM_HERE: &str = "This card isn't one you can sign in to from here.";
 /// The Mac's reasons when opening it failed or took too long.
 pub const CHROME_SLOW: &str = concat!(

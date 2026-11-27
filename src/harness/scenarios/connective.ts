@@ -33,6 +33,16 @@ export const connectiveScenarios: Scenario[] = [
     commands,
   },
   {
+    id: 'palette-signing-in',
+    title: '⌘K — “sign in” typed',
+    looksRightWhen:
+      '“Signing in to sites for your agents…” among the hits, under Agents; nothing names the agents’ own browser or signing in from the phone (#68, #69).',
+    requires: '.command-palette-row.is-selected',
+    openSelector: AGENTS_TAB,
+    steps: [{ key: 'mod+k' }, { fill: '.command-palette-input', value: 'sign in' }],
+    commands,
+  },
+  {
     id: 'palette-no-match',
     title: '⌘K — nothing matches',
     looksRightWhen:
