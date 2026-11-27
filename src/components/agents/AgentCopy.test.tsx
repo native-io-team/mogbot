@@ -6,6 +6,12 @@ import { copyLine, keepHint, keptToast, otherBranchNote, resolvePrompt } from '.
 import { resetReviewHandoff, takeSubmitReview } from '../../lib/reviewHandoff';
 import type { Agent, AgentMessage, AgentStatus, KeptCopy } from '../../lib/agents';
 
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('../../contexts/ToastContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../contexts/ToastContext')>()),
+  useOptionalToast: () => ({ showToast }),
+}));
+
 const PROJECT = '/u/ShipStudio/acme-site';
 const COPY = {
   id: 'copy-1',
@@ -300,5 +306,37 @@ describe('a change card for a copy of the project', () => {
     expect(copyLine('Acme Site', 'acme-site', true)).toBe(
       'Acme Site is working on a copy of acme-site'
     );
+  });
+});
+
+describe('issue #78: Keep / Discard on a copy', () => {
+  const OFF = "The copy isn't on its own branch any more — open it to check.";
+
+  async function keepFails(error: unknown) {
+    mockIPC((cmd) => {
+      if (cmd === 'list_projects') return [{ name: 'acme-site', path: PROJECT }];
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a rejected command is a plain CommandError object
+      if (cmd === 'agents_copy_keep') return Promise.reject(error);
+      return null;
+    });
+    showToast.mockClear();
+    show({ agent: agent(), live: true });
+    await act(async () => {
+      await Promise.resolve();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep changes' }));
+    });
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+  }
+
+  it('a copy that left its own branch toasts as expected, never as a bug', async () => {
+    await keepFails({ type: 'Other', message: OFF, expected: true });
+    expect(showToast).toHaveBeenCalledWith(OFF, 'error', undefined, { expected: true });
+  });
+
+  it('a real failure to keep is still reported', async () => {
+    await keepFails({ type: 'Other', message: 'git exited with 128' });
+    expect(showToast).toHaveBeenCalledWith('git exited with 128', 'error', undefined, {
+      expected: false,
+    });
   });
 });

@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ARM_MS } from './useCardGuard';
 import type { Agent, AgentMessage } from '../../lib/agents';
 import { ModalProvider } from '../../contexts/ModalContext';
 import { AgentRequestsBar } from './AgentRequests';
+
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('../../contexts/ToastContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../contexts/ToastContext')>()),
+  useOptionalToast: () => ({ showToast }),
+}));
 
 const agent = (id: string, name: string, pendingApprovals = 0, isMain = false): Agent =>
   ({
@@ -191,5 +198,36 @@ describe('Allow all', () => {
     fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByTestId('agent-requests-allow-all-confirm')).toBeNull();
     expect(answerApproval).not.toHaveBeenCalled();
+  });
+});
+
+describe('issue #99: a card answered after its request ended', () => {
+  const ENDED = 'That import has already ended.';
+
+  async function allowFails(error: unknown) {
+    setTeam([books]);
+    answerApproval.mockReset();
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a rejected command is a plain CommandError object
+    answerApproval.mockImplementation(() => Promise.reject(error));
+    showToast.mockClear();
+    renderBar();
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    const allow = await screen.findByRole('button', { name: /^Allow/ });
+    // Allow arms after a beat, and answers a pointer click (detail 1), not a stray one.
+    await act(() => new Promise((r) => setTimeout(r, ARM_MS + 20)));
+    fireEvent.click(allow, { detail: 1 });
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+  }
+
+  it('toasts the refusal as expected, never as a bug', async () => {
+    await allowFails({ type: 'Other', message: ENDED, expected: true });
+    expect(showToast).toHaveBeenCalledWith(ENDED, 'error', undefined, { expected: true });
+  });
+
+  it('a real failure to answer is still reported', async () => {
+    await allowFails({ type: 'Other', message: 'bridge down' });
+    expect(showToast).toHaveBeenCalledWith('bridge down', 'error', undefined, {
+      expected: false,
+    });
   });
 });
