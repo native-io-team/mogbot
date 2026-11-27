@@ -195,6 +195,16 @@ fn only_the_users_own_message_moves_it_without_a_card() {
     let _serial = crate::agents::store::tests_lock();
     let dir = tempfile::tempdir().unwrap();
     crate::agents::store::set_root_for_tests(Some(dir.path().to_path_buf()));
+    // Even if an assert fails: no fake turn or mark left for other tests.
+    struct Tidy;
+    impl Drop for Tidy {
+        fn drop(&mut self) {
+            crate::agents::exposure::forget("site-gate");
+            runner::end_turn_for_tests("site-gate");
+            crate::agents::store::set_root_for_tests(None);
+        }
+    }
+    let _tidy = Tidy;
     let me = agent(
         "site-gate",
         "Bakery Site",
@@ -207,16 +217,14 @@ fn only_the_users_own_message_moves_it_without_a_card() {
 
     runner::end_turn_for_tests("site-gate");
     assert!(!skips(), "no turn running: a card");
-    runner::turn_for_tests("site-gate", false, false);
+    runner::turn_for_tests("site-gate", false, false, false);
     assert!(!skips(), "not the user's message: a card");
-    runner::turn_for_tests("site-gate", true, true);
+    runner::turn_for_tests("site-gate", true, true, false);
     assert!(!skips(), "another agent's request rides in it: a card");
-    runner::turn_for_tests("site-gate", true, false);
+    runner::turn_for_tests("site-gate", true, false, true);
+    assert!(!skips(), "it answers outside text itself: a card");
+    runner::turn_for_tests("site-gate", true, false, false);
     assert!(skips(), "the user's own message alone: no card");
     crate::agents::exposure::mark_read("site-gate", "WebFetch");
     assert!(!skips(), "the conversation read outside text: a card");
-
-    crate::agents::exposure::forget("site-gate");
-    runner::end_turn_for_tests("site-gate");
-    crate::agents::store::set_root_for_tests(None);
 }
