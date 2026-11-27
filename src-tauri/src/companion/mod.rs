@@ -199,6 +199,8 @@ impl DeviceRecord {
             last_route: self.last_route,
             connected,
             expires_at: self.expires_at,
+            push: (self.build != BuildKind::SelfBuilt)
+                .then(|| wire::DevicePush::of(self.push.as_ref())),
         }
     }
 

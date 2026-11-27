@@ -22,7 +22,7 @@ import { useUsageRows } from '../lib/usagePlan';
 import { appInfo } from '../lib/pairing';
 import { isDemo } from '../lib/demo';
 import { setPref } from '../lib/prefs';
-import { alertsWhileOpen, canReceivePush, isOfficialBuild, pushLine } from '../lib/push';
+import { alertsWhileOpen, isOfficialBuild, pushLine } from '../lib/push';
 import { canCall, enableAlerts, unpair } from '../lib/session';
 import { MAC_FEATURES, ON_ITS_OWN_TEAM_TITLE } from '@shipstudio/companion-protocol';
 import { useApp, useServed, type AppearancePref } from '../lib/store';
@@ -90,9 +90,8 @@ export default function Settings() {
   const errorReports = useApp((s) => s.prefs.errorReports);
   const reportsSwitch = useSwitchColors(errorReports);
   const push = useApp((s) => s.push);
-  // An official build that can't be woken (Android without Firebase) says only what arrives while open.
-  const pushInfo =
-    isOfficialBuild() && !canReceivePush() ? null : pushLine(push, isOfficialBuild());
+  // An official build that can't be woken (Android without Firebase) says so once it has tried (#66).
+  const pushInfo = pushLine(push, isOfficialBuild());
   const [alerts, setAlerts] = useState<Notifications.PermissionStatus | null>(null);
   const [update, setUpdate] = useState<UpdateState>({ kind: 'idle' });
 

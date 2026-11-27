@@ -89,7 +89,7 @@ import { reportFault } from './fault';
 import { createReads, isRead, type CallOptions } from './reads';
 import { createReadTimings } from './readTimings';
 import { roomIdOf, roomKey, roomsOffered } from './rooms';
-import { registerPush } from './push';
+import { registerPush, retryablePush } from './push';
 import { sendSecret } from './secrets';
 export { secretRouteProblem } from './secrets';
 import {
@@ -508,6 +508,9 @@ export function watchLifecycle(): () => void {
     // timer may fire from here on (`setAway`).
     setAway(state === 'background');
     if (fg) forgetDates();
+    // Permission turned on in the OS Settings (or a Mac that was asleep) since the
+    // last try: the token goes over now, not at the next reconnect (#66).
+    if (fg && retryablePush(getApp().push) && canCall('devices.setPush')) void syncPush();
     transport?.setForeground(fg);
     // The app may be killed from the background: put the copy on disk now.
     if (!fg) {

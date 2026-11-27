@@ -86,6 +86,14 @@ and summed up in one when they end.
 If the app on your computer is too old to wake the phone, the phone's Settings says **Update your
 Mac** (or computer): until you do, notifications arrive only while the phone app is open.
 
+If a phone can't be woken with its app closed, both sides say why in one line. The phone's Settings
+shows the reason: notifications are off for the app in the phone's own Settings, the build has no
+push service, Apple or Google gave no token, or your computer didn't take the token (it was busy,
+asleep or out of reach). The phone tries again when you open the app, so turning notifications on in
+the phone's Settings is picked up the next time you open it. On your computer, under **Phone →
+Notifications**, each phone gets a line: it hasn't given the computer a token, its token hasn't been
+taken by the notification service yet, or it will be notified with its app closed.
+
 While you dictate on the phone, its screen stays on, so it can't lock mid-sentence and lose your
 words. It locks as usual once you stop.
 

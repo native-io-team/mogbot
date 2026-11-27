@@ -37,6 +37,7 @@ import {
   phoneCapabilities,
   phoneStep,
   PUSH_COPY,
+  devicePushLine,
   relayReady,
   removePhone,
   retryPhoneTailscale,
@@ -403,6 +404,7 @@ function PhonePanel({
           {s.devices.length > 0 && s.push.available && (
             <PhonePush
               push={s.push}
+              devices={s.devices}
               busy={busy}
               onChange={(on) => void run('push', () => setPhonePush(on))}
             />
@@ -630,10 +632,12 @@ function AccessHeader({ step, account, busy, onEnable, onRetry }: HeaderProps) {
 /** The push relay toggle, with exactly what it sends. */
 function PhonePush({
   push,
+  devices,
   busy,
   onChange,
 }: {
   push: PhoneStatus['push'];
+  devices: PhoneStatus['devices'];
   busy: string | null;
   onChange: (on: boolean) => void;
 }) {
@@ -653,6 +657,14 @@ function PhonePush({
           <span className="phone-toggle__hint">{PUSH_COPY.officialOnly}</span>
         </span>
       </label>
+      {devices.map((d) => {
+        const line = devicePushLine(d, push.enabled);
+        return line ? (
+          <p key={d.id} className="phone-push-line" data-testid="phone-push-line">
+            {line}
+          </p>
+        ) : null;
+      })}
     </section>
   );
 }

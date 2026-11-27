@@ -411,6 +411,21 @@ export const phoneScenarios: Scenario[] = [
     { commands: { companion_set_push: phoneStatus({ ...ON, devices }) } }
   ),
   phone(
+    'phone-push-why',
+    'Phone — notifications say why a phone can’t be woken',
+    'Under the Notifications checkbox, one muted line per phone: one with no token (turn ' +
+      'notifications on in the phone’s Settings), one with a token the service hasn’t taken yet.',
+    {
+      ...ON,
+      devices: devices.map((d, i) => ({
+        ...d,
+        build: 'official',
+        push: i === 0 ? 'no_token' : 'waiting',
+      })),
+      push: { available: true, enabled: true },
+    }
+  ),
+  phone(
     'phone-off-paired',
     'Phone — off, with phones still paired',
     'The intro and "Turn on phone access", then the two paired phones (neither connected) and a ' +
