@@ -57,6 +57,18 @@ describe('GoBackContextMenu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /Fork from here/ }));
     expect(onPick).toHaveBeenCalledWith('fork');
   });
+
+  it('where there is no going back (a room), offers Reply and Copy only', () => {
+    render(
+      <GoBackContextMenu text="Fix it" onReply={() => {}}>
+        <div>Fix it</div>
+      </GoBackContextMenu>
+    );
+    fireEvent.contextMenu(screen.getByText('Fix it'));
+    const items = screen.getAllByRole('menuitem').map((i) => i.textContent?.trim());
+    expect(items).toEqual(['Reply', 'Copy']);
+    expect(screen.queryAllByRole('separator')).toHaveLength(0);
+  });
 });
 
 describe('GoBackPicker', () => {

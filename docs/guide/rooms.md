@@ -19,6 +19,9 @@ answers when you don't name anyone.
   with @everyone, or to the room's lead when you name nobody.
 - **They pass work to each other.** When one agent @mentions another in its reply, that agent
   picks it up. Up to eight replies follow one message of yours.
+- Hover one of your messages for its **⋯** (**Copy**) and the time it was sent. A room has no
+  going back, so there's no Edit and resend, Fork or Rewind. In a window narrower than 480
+  pixels the ⋯ isn't drawn: right-click the message for **Copy** instead.
 - A new room offers three first messages to start with ("Where does each of you stand?" and two
   more). Tap one to put it in the message box, then send it or change it first.
 

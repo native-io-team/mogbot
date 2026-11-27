@@ -121,13 +121,20 @@ import { asCommandError, formatCommandError } from '../../lib/errors';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { composerDraft, setComposerDraft, useComposerDraft } from '../../lib/composerDraft';
 import { accentScopeProps, useAccentScope } from '../../lib/accent';
-import { blockedCopy, dictationVocabulary, openPrivacySettings } from '../../lib/dictation';
+import {
+  blockedCopy,
+  dictationVocabulary,
+  joinDictation,
+  openPrivacySettings,
+} from '../../lib/dictation';
 import { listProjects } from '../../lib/project';
 import { useResolvedTheme } from '../../lib/theme';
 import { AccentScopeProvider } from '../../contexts/AccentScopeContext';
 import { scrollMotion } from '../../lib/motion';
 
 const STICK_THRESHOLD = 80;
+/** A message sent mid-dictation, shown while its words are written out. */
+const HELD_ID = 'dictation-held';
 
 interface Pending {
   key: string;
@@ -231,7 +238,11 @@ export function RoomChat({
     getVocabulary,
     meterRef: micRef,
     enabled: engineReady,
+    // Sent mid-dictation, a message takes its recording with it: the mic is
+    // free for the next one at once, as in a 1:1 chat (#77).
+    holdOnSend: true,
   });
+  const held = dictation.held;
   const dictating = dictation.phase !== 'idle';
   const blocked = dictation.blocked ? blockedCopy(dictation.blocked) : null;
 
@@ -240,7 +251,7 @@ export function RoomChat({
   }, [room.id]);
 
   // Your messages show at once; the stored one takes over the same row.
-  const { shown, aliases, failed, sending } = useMemo(() => {
+  const { shown, aliases, failed, sending, tidying } = useMemo(() => {
     const list = messages ?? [];
     const aliases = new Map<string, string>();
     const failed = new Set<string>();
@@ -269,8 +280,17 @@ export function RoomChat({
       if (p.failed) failed.add(p.key);
       else if (p.files) sending.set(p.key, p.files);
     }
-    return { shown: [...list, ...local], aliases, failed, sending };
-  }, [messages, pending, room.id]);
+    // Sent while dictation still writes it out (or behind one that is): here
+    // at once, dimmed, in order, until it goes.
+    const tidying = new Set<string>();
+    for (const h of held) {
+      const id = `${HELD_ID}-${h.id}`;
+      local.push({ id, agentId: '', ts: Date.now(), kind: 'user', text: h.text, room: room.id });
+      if (h.tidying) tidying.add(id);
+      else sending.set(id, []);
+    }
+    return { shown: [...list, ...local], aliases, failed, sending, tidying };
+  }, [messages, pending, room.id, held]);
 
   // Room lines never fold here: this is the room.
   const items = useMemo(() => buildChatItems(shown.map(({ room: _room, ...m }) => m)), [shown]);
@@ -389,10 +409,18 @@ export function RoomChat({
   /** Send what's typed to `target`, or to whoever it names. */
   const send = (target?: Addressed) => {
     const text = composerDraft(draftKey).trim();
-    if ((!text && staged.length === 0) || members.length === 0 || dictating) return;
+    const releasing = dictation.releasing();
+    if ((!text && staged.length === 0) || members.length === 0 || (dictating && !releasing)) return;
+    // Behind a message still being written out: it waits its turn (#77).
+    if (!releasing && !target && staged.length === 0 && dictation.queueBehindHeld(() => send()))
+      return;
     dictation.noteSent(text);
     const aim = target ?? addressed(text, members, room.lead);
     if (aim.kind === 'ask') {
+      // A held message naming nobody: its words come back to the field (the
+      // hook puts back what was being typed after this), never lost.
+      if (releasing)
+        setTimeout(() => setDraft(joinDictation(text, composerDraft(draftKey).trim())), 0);
       setAsking(true);
       return;
     }
@@ -503,6 +531,7 @@ export function RoomChat({
               onRetry={retry}
               colorwayOf={colorwayOf}
               sending={sending.get(m.id)}
+              tidying={tidying.has(m.id)}
             />
           )}
           {m.mentions && m.mentions.length > 0 && (

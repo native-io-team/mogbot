@@ -63,6 +63,16 @@
   gap: var(--spacing-sm);
 }
 
+/* Narrow (the mode toggle in the header): the room's title is the header's
+   own child, not inside a switcher button as a 1:1 chat's is, so the wide
+   rule's span over the first column put its badges and name under the
+   toggle. It takes the middle column, its badges 12px after the toggle like
+   a 1:1 chat's key (the gap is 8, its glow padding given back). */
+.agent-room > .agent-chat__header:has(> .agent-chat__mode) > .agent-room__title {
+  grid-column: 2;
+  margin-inline-start: calc(var(--spacing-md) - var(--spacing-sm) - var(--spacing-lg));
+}
+
 .agent-room__heading {
   display: flex;
   flex-direction: column;
@@ -143,6 +153,13 @@
   align-items: flex-end;
   gap: var(--spacing-2xs);
   margin-top: var(--spacing-xl);
+}
+
+/* The row spans the column, as in a 1:1 chat: shrunk to its bubble, the
+   bubble's cap (100% less the room for Copy and the time) squeezed it by
+   that much, wrapping text early and crushing a held message's wave. */
+.agent-room__user > .agent-chat__row--user {
+  align-self: stretch;
 }
 
 .agent-room__user:first-child,

@@ -156,16 +156,17 @@ export function GoBackContextMenu({
   onReply,
   children,
 }: {
-  state: GoBackState;
+  /** Edit and resend, Fork and Rewind, where the chat can go back (not in a room). */
+  state?: GoBackState;
   text: string;
-  onPick: (action: GoBackAction) => void;
+  onPick?: (action: GoBackAction) => void;
   onRemember?: () => void;
   /** Reply to this message: first in the menu. */
   onReply?: () => void;
   children: ReactElement;
 }) {
   const { copy } = useCopyToClipboard();
-  const reason = goBackBlocked('rewind', state);
+  const reason = state ? goBackBlocked('rewind', state) : null;
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
@@ -183,16 +184,20 @@ export function GoBackContextMenu({
             <PinIcon size={12} /> Remember this
           </ContextMenuItem>
         )}
-        <ContextMenuSeparator />
-        {ORDER.map((action) => (
-          <ContextMenuItem
-            key={action}
-            disabled={goBackBlocked(action, state) !== null}
-            onSelect={() => onPick(action)}
-          >
-            {GO_BACK_ICONS_SM[action]} {GO_BACK_LABELS[action]}
-          </ContextMenuItem>
-        ))}
+        {state && onPick && (
+          <>
+            <ContextMenuSeparator />
+            {ORDER.map((action) => (
+              <ContextMenuItem
+                key={action}
+                disabled={goBackBlocked(action, state) !== null}
+                onSelect={() => onPick(action)}
+              >
+                {GO_BACK_ICONS_SM[action]} {GO_BACK_LABELS[action]}
+              </ContextMenuItem>
+            ))}
+          </>
+        )}
         {reason && <ContextMenuLabel className="agent-go-back__reason">{reason}</ContextMenuLabel>}
       </ContextMenuContent>
     </ContextMenu>
