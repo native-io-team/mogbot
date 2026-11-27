@@ -37,4 +37,9 @@ export interface Answering {
   staged: boolean;
   /** What the user already said after it, if anything. */
   answer: string | null;
+  /**
+   * "Not now" on one of the Chief's queued decisions (`chief_decisions.rs`): parks
+   * this card on the Mac, nothing sent or picked. Null where answers are off.
+   */
+  later?: (() => Promise<unknown>) | null;
 }

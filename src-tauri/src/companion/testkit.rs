@@ -1096,6 +1096,10 @@ impl Backend for Stub {
         Ok("Stopped that step. It carries on from there.".into())
     }
 
+    async fn decision_later(&self, _agent_id: &str, _card: &str) -> Result<bool, CommandError> {
+        Ok(true)
+    }
+
     async fn check_on(&self, _agent_id: &str) -> Result<String, CommandError> {
         Ok("Still going: running the Cypress tests is busy right now.".into())
     }

@@ -143,7 +143,7 @@ describe('DecideCards', () => {
   it('leads with the plain line, folds the command, and answers for the agent that asked', async () => {
     vi.useFakeTimers();
     render(<DecideCards message={batch} />);
-    expect(screen.getByText('Ledger')).toBeInTheDocument();
+    expect(screen.getByText('for Ledger')).toBeInTheDocument();
     expect(screen.getByText(push.summary)).toBeInTheDocument();
     expect(screen.queryByText('git push origin main')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
@@ -189,6 +189,11 @@ describe('DecideCards', () => {
   it('shows a copied card whole, with no Show all', () => {
     render(<DecideCards message={asLine('')} />);
     expect(screen.queryByRole('button', { name: /show all/i })).not.toBeInTheDocument();
+  });
+
+  it('labels a copied card with the agent it is answered for', () => {
+    const { container } = render(<DecideCards message={asLine('')} />);
+    expect(container.querySelector('.agent-decide__who')?.textContent).toBe('for Ledger');
   });
 
   it('shows a send whole in an admin batch too', () => {

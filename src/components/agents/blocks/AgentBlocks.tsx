@@ -39,6 +39,7 @@ import {
 import { BlockChoices } from './BlockChoices';
 import { BlockTable } from './BlockTable';
 import { useBlockReply, type Answering } from './blockReply';
+import { decisionLater } from '../../../lib/agents';
 
 interface AgentBlocksProps {
   messageId: string;
@@ -56,6 +57,7 @@ export const AgentBlocks = memo(function AgentBlocks({ messageId, agent, set }: 
       : null,
     staged,
     answer,
+    later: ctx ? () => decisionLater(agent.id, messageId) : null,
   };
   const asks = set.items.some(isInteractive);
   return (
@@ -65,8 +67,15 @@ export const AgentBlocks = memo(function AgentBlocks({ messageId, agent, set }: 
           <Prose text={set.intro} />
         </div>
       )}
-      {blockRuns(set.items).map((run, i) =>
-        run.length > 1 ? (
+      {pictureRows(blockRuns(set.items)).map((run, i) =>
+        run.length > 1 && run.every((b) => b.kind === 'image') ? (
+          // Pictures side by side, each with its caption (the Chief's A · B · C).
+          <div key={i} className="agent-blocks__pictures" data-pictures={run.length}>
+            {run.map((block, j) => (
+              <BlockView key={j} block={block} agent={agent} answering={answering} />
+            ))}
+          </div>
+        ) : run.length > 1 ? (
           <div key={i} className="agent-card agent-blocks__page" data-blocks={run.length}>
             {run.map((block, j) => (
               <BlockView key={j} block={block} agent={agent} answering={answering} section />
@@ -85,6 +94,19 @@ export const AgentBlocks = memo(function AgentBlocks({ messageId, agent, set }: 
     </div>
   );
 });
+
+/** Pictures one after another become one row (a single picture stays alone). */
+function pictureRows(runs: Block[][]): Block[][] {
+  const out: Block[][] = [];
+  for (const run of runs) {
+    const last: Block[] | undefined = out[out.length - 1];
+    const picture = run.length === 1 && run[0].kind === 'image';
+    const pictures = !!last && last.every((b) => b.kind === 'image');
+    if (picture && last && pictures) out[out.length - 1] = [...last, run[0]];
+    else out.push(picture ? [run[0]] : run);
+  }
+  return out;
+}
 
 /** A titled card, the conversation's own surface. */
 function Panel({

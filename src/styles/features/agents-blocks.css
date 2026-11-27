@@ -7,6 +7,8 @@
    grid, text in text colours, never the series colour. */
 
 :root {
+  --agent-block-picture-min: 160px; /* css-ok: a picture in a row's narrowest */
+  --agent-block-picture-ratio: 16 / 10; /* one frame shape per row of pictures */
   --agent-block-tile-min: 148px; /* css-ok: a metric tile's narrowest */
   --agent-block-compare-min: 200px; /* css-ok: a comparison column's narrowest */
   --agent-block-table-max: 360px; /* css-ok: a table's height before it scrolls */
@@ -1028,6 +1030,34 @@ li[data-kind='con'] > .agent-block-compare__sign {
   flex-direction: column;
   gap: var(--spacing-xs);
   margin: 0;
+}
+
+/* Several pictures in a row (`pictureRows`): equal columns, each captioned. */
+.agent-blocks__pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--agent-block-picture-min), 1fr));
+  gap: var(--spacing-sm);
+}
+
+/* One frame for the whole row, whatever each picture's own shape: every
+   picture the same height, cropped to fill it from the top, so the row is
+   even and the captions line up. */
+.agent-blocks__pictures .agent-block-image img {
+  width: 100%;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: var(--agent-block-picture-ratio);
+  object-fit: cover;
+  object-position: top;
+}
+
+.agent-blocks__pictures .agent-attachments,
+.agent-blocks__pictures .agent-attachments__images,
+.agent-blocks__pictures .agent-attachments__item,
+.agent-blocks__pictures .agent-attachments__image {
+  display: block;
+  width: 100%;
 }
 
 .agent-block-image > figcaption {

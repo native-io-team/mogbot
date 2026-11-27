@@ -7,6 +7,7 @@
 import type { AgentReachSettings, LoginRequest } from './agentLogins';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { formatClock as clockOf } from '../../packages/companion-protocol/src/clock';
+import { sentOnAnswers } from '../../packages/companion-protocol/src/sentOn';
 import type { FileDiff } from './git';
 import type { AgentSecret, SecretRequest } from './agentSecrets';
 import type {
@@ -1664,6 +1665,13 @@ export const interruptAgent = (agentId: string) => invoke<boolean>('agents_inter
 export const stopAgentStep = (agentId: string) => invoke<string>('agents_stop_step', { agentId });
 /** "Check on it": what the app can see of the turn now, in one line. Never interrupts it. */
 export const checkOnAgent = (agentId: string) => invoke<string>('agents_check_on', { agentId });
+
+/**
+ * "Not now" on one of the Chief's queued decisions: parked on the Mac, still
+ * open on its card; nothing is sent or picked (`agents_decision_later`).
+ */
+export const decisionLater = (agentId: string, card: string) =>
+  invoke<boolean>('agents_decision_later', { agentId, card });
 export const revokePermission = (agentId: string, ruleId: string) =>
   invoke<void>('agents_revoke_permission', { agentId, ruleId });
 export const focusAgent = (agentId: string | null) => invoke<void>('agents_focus', { agentId });
@@ -2863,7 +2871,10 @@ export function buildChatItems(messages: AgentMessage[], folding: ChatFolding = 
   // per message as comparing date strings did.
   let dayStart = 0;
   let dayEnd = 0;
+  // An answer the Chief sent on shows as its "Sent to" line, once.
+  const sentOn = sentOnAnswers(messages);
   for (const message of messages) {
+    if (sentOn.has(message.id)) continue;
     if (
       items.length === 0 ||
       message.ts - lastTs > DIVIDER_GAP_MS ||

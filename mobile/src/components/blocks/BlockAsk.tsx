@@ -43,7 +43,16 @@ export interface Answering {
   /** What the user said after the message, if anything. */
   answer: string | null;
   reply: (text: string) => void;
+  /**
+   * "Not now" on one of the Chief's queued decisions: parked on the Mac,
+   * nothing sent or picked. Absent where the Mac doesn't serve it.
+   */
+  later?: () => Promise<unknown>;
 }
+
+/** Under a queued decision: what Not now does, and doesn't (the desk's words). */
+export const NOT_NOW_LINE =
+  'Not now keeps this open. Nothing is sent, published or spent until you pick.';
 
 /* ---- Choices ------------------------------------------------------------------- */
 
@@ -93,6 +102,152 @@ function BlockQuestionsText({ block, answering }: { block: ChoicesBlock; answeri
 }
 
 function OneChoice({ block, answering }: { block: ChoicesBlock; answering: Answering }) {
+  if (block.owner && block.ownerName) return <ForAgent block={block} answering={answering} />;
+  return <PlainChoice block={block} answering={answering} />;
+}
+
+/**
+ * The Chief's question for another agent (`chief_decisions.rs`): "Chief · for
+ * <agent>", each option a row (its pick first, marked, with why), a field to
+ * type or dictate your own, and Not now. A tap or your words go to that
+ * agent as yours; the Mac sends them on.
+ */
+function ForAgent({ block, answering }: { block: ChoicesBlock; answering: Answering }) {
+  const colors = useColors();
+  const styles = useStyles();
+  const [own, setOwn] = useState('');
+  const [parked, setParked] = useState(false);
+  const picked = pickedReply(
+    block.options.map((o) => o.reply),
+    answering.answer
+  );
+  const typed = answering.answer != null && picked < 0 ? answering.answer : null;
+  const notNow = async () => {
+    if (!answering.later) return;
+    try {
+      await answering.later();
+      setParked(true);
+    } catch {
+      // The card stays as it was; nothing was sent either way.
+    }
+  };
+  return (
+    <View style={styles.ask} testID="block-for-agent">
+      <T variant="caption" color={colors.textMuted} style={styles.kicker}>
+        {`Chief · for ${block.ownerName}`}
+      </T>
+      {!!block.question && (
+        <T variant="title" color={colors.textStrong}>
+          {block.question}
+        </T>
+      )}
+      <View style={styles.choices} accessibilityRole="radiogroup">
+        {block.options.map((o, i) => {
+          const on = i === picked;
+          // Only an answer fills a row: the Chief's pick is its tag, never a
+          // filled radio, so an open or parked card never looks answered.
+          const marked = on;
+          return (
+            <Pressable
+              key={o.label + i}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: on, disabled: !answering.live }}
+              disabled={!answering.live}
+              onPress={() => answering.reply(o.reply)}
+              style={({ pressed }) => [
+                styles.option,
+                styles.row,
+                marked && styles.optionOn,
+                pressed && PRESSED,
+                !answering.live && !on && styles.inputOff,
+              ]}
+              testID="block-choice"
+            >
+              <View style={[styles.radio, marked && styles.radioOn]}>
+                {marked && <View style={styles.radioDot} testID="block-choice-dot" />}
+              </View>
+              <View style={styles.flex}>
+                <View style={styles.optionHead}>
+                  <T variant="subhead" color={colors.textStrong}>
+                    {o.label}
+                  </T>
+                  {o.recommended && (
+                    <View style={styles.tag}>
+                      <T variant="caption" color={colors.textPrimary}>
+                        Chief’s pick
+                      </T>
+                    </View>
+                  )}
+                </View>
+                {!!o.description && (
+                  <T variant="small" color={colors.textSecondary}>
+                    {o.description}
+                  </T>
+                )}
+                {!!o.why && (
+                  <T variant="small" color={colors.textSecondary}>
+                    {`Why: ${o.why}`}
+                  </T>
+                )}
+              </View>
+            </Pressable>
+          );
+        })}
+        {typed != null ? (
+          <View style={[styles.option, styles.row, styles.optionOn]}>
+            <Icon name="checkmark" size={iconSize.body} color={colors.textStrong} />
+            <T variant="subhead" color={colors.textStrong} style={styles.flex}>
+              {typed}
+            </T>
+          </View>
+        ) : (
+          answering.live && (
+            <View style={[styles.option, styles.row]}>
+              <TextInput
+                value={own}
+                onChangeText={setOwn}
+                placeholder="Other: type or dictate your own"
+                placeholderTextColor={colors.textMuted}
+                style={[styles.input, styles.flex]}
+                returnKeyType="send"
+                onSubmitEditing={() => own.trim() && answering.reply(own.trim())}
+                accessibilityLabel="Your own answer"
+                testID="block-choice-own"
+              />
+              {!!own.trim() && (
+                <Button title="Send" variant="answer" onPress={() => answering.reply(own.trim())} />
+              )}
+            </View>
+          )
+        )}
+      </View>
+      {answering.live && !!block.decision && (
+        <>
+          <T variant="small" color={colors.textMuted}>
+            {NOT_NOW_LINE}
+          </T>
+          {parked ? (
+            <T variant="small" color={colors.textMuted} style={styles.later}>
+              Parked
+            </T>
+          ) : (
+            !!answering.later && (
+              <Button
+                title="Not now"
+                variant="ghost"
+                onPress={() => void notNow()}
+                style={styles.later}
+                testID="block-not-now"
+              />
+            )
+          )}
+        </>
+      )}
+    </View>
+  );
+}
+
+function PlainChoice({ block, answering }: { block: ChoicesBlock; answering: Answering }) {
   const colors = useColors();
   const styles = useStyles();
   const picked = pickedReply(
@@ -486,6 +641,26 @@ const useStyles = makeStyles((colors) => ({
     borderColor: colors.borderDefault,
   },
   optionOn: { borderColor: colors.borderStrong },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  kicker: { textTransform: 'uppercase', letterSpacing: space['3xs'] },
+  radio: {
+    width: iconSize.body,
+    height: iconSize.body,
+    marginTop: space['2xs'],
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    borderColor: colors.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioOn: { borderColor: colors.textStrong },
+  radioDot: {
+    width: iconSize.body / 2,
+    height: iconSize.body / 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.textStrong,
+  },
+  later: { alignSelf: 'flex-end' },
   optionHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   tag: {
     paddingHorizontal: space.sm,

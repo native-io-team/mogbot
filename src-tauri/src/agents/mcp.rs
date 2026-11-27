@@ -405,6 +405,12 @@ const TOOLS: &[Tool] = &[
         schema: super::blocks::schema,
     },
     Tool {
+        name: super::chief_decisions::TOOL,
+        description: super::chief_decisions::DESCRIPTION,
+        main_only: true,
+        schema: super::chief_decisions::schema,
+    },
+    Tool {
         name: super::page::TOOL,
         description: super::page::DESCRIPTION,
         main_only: false,
@@ -937,6 +943,10 @@ async fn call(
         "share_file" => share_file(app, caller, args).await,
         "share_result" => share_result(app, caller, turn, args).await,
         super::blocks::TOOL => show(app, caller, turn, args).await,
+        super::chief_decisions::TOOL => match super::chief_decisions::queue(app, caller, args).await {
+            Ok(t) => text(t),
+            Err(e) => error(e),
+        },
         super::page::TOOL => page(app, caller, turn, args).await,
         "create_agent" => create_agent(app, caller, args).await,
         "update_agent" => update_agent(app, caller, args).await,
@@ -1960,34 +1970,64 @@ async fn share_file(app: &AppHandle, caller: &store::Agent, args: &Value) -> Val
 /// does. A turn answering outside text marks them, so a tap on a choice only
 /// stages the words in the user's composer.
 async fn show(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &Value) -> Value {
-    let mut set = match super::blocks::parse(args) {
-        Ok(set) => set,
-        Err(e) => return error(e),
-    };
+    match post_blocks(app, caller, turn, args).await {
+        Ok(message) => {
+            let set: super::blocks::BlockSet = match message.blocks.clone().map(serde_json::from_value) {
+                Some(Ok(set)) => set,
+                _ => return text("Shown."),
+            };
+            let receipt = super::blocks::receipt(&set);
+            let asks = super::blocks::asks(&set);
+            // The rest of this turn's words go in "What it did" (`runner`);
+            // after one that asks nothing, a line only restating it does.
+            if super::broker::is_live(&caller.id, turn) {
+                super::blocks::note_shown(&caller.id, &message.text);
+                if asks {
+                    runner::note_blocks_asked(&caller.id);
+                }
+            }
+            text(receipt)
+        }
+        Err(e) => error(e),
+    }
+}
+
+/// `show`'s message: blocks checked (a choice's `owner` against the team),
+/// images copied in from the agent's own folder, the line recorded. Also how
+/// the Chief's queued decisions are posted (`chief_decisions`), with no turn.
+pub(crate) async fn post_blocks(
+    app: &AppHandle,
+    caller: &store::Agent,
+    turn: Option<u64>,
+    args: &Value,
+) -> Result<store::AgentMessage, String> {
+    let mut set = super::blocks::parse(args)?;
+    let team = store::list().map_err(|e| e.to_string())?;
+    super::blocks::check_owner(&mut set, caller, &team)?;
     set.from_outside = runner::from_outside(&caller.id) && super::broker::is_live(&caller.id, turn);
     let mut message = runner::new_message(&caller.id, MessageKind::Agent, String::new());
     let images = super::blocks::image_paths(&set);
     if !images.is_empty() {
         let Ok(home) = store::agent_home(&caller.id) else {
-            return error("Couldn't find your folder.");
+            return Err("Couldn't find your folder.".into());
         };
         // Only the agent's own folder: copy anything else in first.
         let roots = vec![home.clone()];
         for (index, raw) in images {
             let source = match files::shareable(&raw, &home, &roots) {
                 Ok(source) => source,
-                Err(e) => return error(format!("blocks[{index}] (image): {e}")),
+                Err(e) => return Err(format!("blocks[{index}] (image): {e}")),
             };
             let (home, id) = (home.clone(), message.id.clone());
             let saved =
                 tokio::task::spawn_blocking(move || files::share(&home, &id, &source)).await;
             let file = match saved {
                 Ok(Ok(file)) => file,
-                Ok(Err(e)) => return error(e.to_string()),
-                Err(e) => return error(e.to_string()),
+                Ok(Err(e)) => return Err(e.to_string()),
+                Err(e) => return Err(e.to_string()),
             };
             if !file.mime.starts_with("image/") {
-                return error(format!(
+                return Err(format!(
                     "blocks[{index}] (image): {} isn't an image. Hand other files over with share_file.",
                     file.name
                 ));
@@ -1999,25 +2039,9 @@ async fn show(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &
     message.text = super::blocks::message_text(&set);
     message.blocks = match serde_json::to_value(&set) {
         Ok(v) => Some(v),
-        Err(e) => return error(e.to_string()),
+        Err(e) => return Err(e.to_string()),
     };
-    let receipt = super::blocks::receipt(&set);
-    let asks = super::blocks::asks(&set);
-    let shown = message.text.clone();
-    match runner::record(app, message) {
-        Ok(_) => {
-            // The rest of this turn's words go in "What it did" (`runner`);
-            // after one that asks nothing, a line only restating it does.
-            if super::broker::is_live(&caller.id, turn) {
-                super::blocks::note_shown(&caller.id, &shown);
-                if asks {
-                    runner::note_blocks_asked(&caller.id);
-                }
-            }
-            text(receipt)
-        }
-        Err(e) => error(e.to_string()),
-    }
+    runner::record(app, message).map_err(|e| e.to_string())
 }
 
 /// This conversation's living page (`agents/page.rs`): set or patched by

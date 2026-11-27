@@ -445,6 +445,10 @@ pub struct Choice {
     pub description: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub recommended: bool,
+    /// One short line on why this is the pick (the Chief's queued
+    /// decisions put it under their pick: "Why: Native App already runs there").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 impl<'de> Deserialize<'de> for Choice {
@@ -459,6 +463,8 @@ impl<'de> Deserialize<'de> for Choice {
             description: Option<String>,
             #[serde(default)]
             recommended: bool,
+            #[serde(default, deserialize_with = "de_opt_text")]
+            why: Option<String>,
         }
         match Value::deserialize(d)? {
             Value::Object(map) => {
@@ -469,6 +475,7 @@ impl<'de> Deserialize<'de> for Choice {
                     reply: f.reply,
                     description: f.description.filter(|t| !t.trim().is_empty()),
                     recommended: f.recommended,
+                    why: f.why.filter(|t| !t.trim().is_empty()),
                 })
             }
             other => Ok(Choice {
@@ -476,6 +483,7 @@ impl<'de> Deserialize<'de> for Choice {
                 reply: String::new(),
                 description: None,
                 recommended: false,
+                why: None,
             }),
         }
     }
@@ -497,6 +505,48 @@ pub struct Choices {
     /// time and answered together in one message.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<Question>,
+    /// The agent a pick goes to, as the user's own words, when the Chief asks
+    /// for another agent (`chief_decisions.rs`): its id. Checked against the team
+    /// by [`check_owner`]; only the Chief's cards carry one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// The owner's name as the Mac read it, for "Chief · for Native Builder".
+    #[serde(default, rename = "ownerName", skip_serializing_if = "Option::is_none")]
+    pub owner_name: Option<String>,
+    /// On a queued decision: its id, so Not now parks that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<String>,
+}
+
+/// The longest `why`: one short line.
+pub const MAX_WHY: usize = 120;
+
+/// A choices block that names an `owner` must name another agent on the
+/// team, and only the Chief's may: the answer goes there as the user's own
+/// words. Fills in the owner's name. Pure: `team` is the registry.
+pub fn check_owner(set: &mut BlockSet, caller: &super::store::Agent, team: &[super::store::Agent]) -> Result<(), String> {
+    for block in &mut set.items {
+        let Body::Choices(c) = &mut block.body else {
+            continue;
+        };
+        c.owner_name = None;
+        let Some(owner) = c.owner.take().map(|o| o.trim().to_string()).filter(|o| !o.is_empty()) else {
+            continue;
+        };
+        if !caller.is_main {
+            return Err("Only the Chief of Staff's choices name an `owner`.".into());
+        }
+        if !c.questions.is_empty() {
+            return Err("A choice with an `owner` asks one `question`, not `questions`.".into());
+        }
+        let found = team
+            .iter()
+            .find(|a| !a.is_main && (a.id == owner || a.name.eq_ignore_ascii_case(&owner)))
+            .ok_or_else(|| format!("`owner`: no agent called {owner} on the team. Use one from list_agents."))?;
+        c.owner = Some(found.id.clone());
+        c.owner_name = Some(found.name.clone());
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -799,6 +849,12 @@ fn check_options(options: &mut [Choice], what: &str) -> Result<(), String> {
         too_long(&o.reply, 500, &format!("{what}[{i}].reply"))?;
         if let Some(d) = &o.description {
             too_long(d, 200, &format!("{what}[{i}].description"))?;
+        }
+        if let Some(w) = &o.why {
+            if w.contains('\n') {
+                return Err(format!("{what}[{i}].why is one line."));
+            }
+            too_long(w, MAX_WHY, &format!("{what}[{i}].why"))?;
         }
     }
     if options.iter().filter(|o| o.recommended).count() > 1 {

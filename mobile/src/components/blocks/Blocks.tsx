@@ -21,6 +21,8 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { haptic } from '../../lib/haptics';
 import { useBlockReplies } from '../../lib/blocks';
+import { call } from '../../lib/session';
+import { useServed } from '../../lib/store';
 import { makeStyles, useColors } from '../../lib/appearance';
 import type { SFName } from '../../lib/icons';
 import { iconSize, space } from '../../lib/theme';
@@ -55,23 +57,34 @@ export function Blocks({ message, set }: { message: AgentMessage; set: BlockSet 
   const [staged, setStaged] = useState(false);
   const answer = replies?.answerOf(message.id) ?? said;
   const outside = !!set.fromOutside;
+  const canPark = useServed('agents.decisionLater');
   const answering: Answering = {
     live: !!replies && answer == null,
     answer,
     reply: (text) => {
       if (!replies) return;
       haptic.light();
-      replies.reply(message.agentId, text, outside);
+      replies.reply(message.agentId, text, outside, message.id);
       if (outside) setStaged(true);
       else setSaid(text);
     },
+    // Not now on the Chief's queued decision: parked on the Mac, nothing sent.
+    ...(replies && canPark
+      ? {
+          later: () =>
+            call('agents.decisionLater', { agentId: message.agentId, card: message.id }),
+        }
+      : {}),
   };
   const asks = set.items.some(isInteractive);
   return (
     <View style={styles.blocks} testID="blocks">
       {!!set.intro && <Markdown text={set.intro} />}
-      {blockRuns(set.items).map((run, i) =>
-        run.length > 1 ? (
+      {pictureRows(blockRuns(set.items)).map((run, i) =>
+        run.length > 1 && run.every((b) => b.kind === 'image') ? (
+          // Pictures side by side, each with its caption (the Chief's A · B · C).
+          <PictureRow key={i} blocks={run} agentId={message.agentId} />
+        ) : run.length > 1 ? (
           <Page key={i} blocks={run} agentId={message.agentId} answering={answering} />
         ) : (
           <BlockView key={i} block={run[0]} agentId={message.agentId} answering={answering} />
@@ -87,6 +100,42 @@ export function Blocks({ message, set }: { message: AgentMessage; set: BlockSet 
       )}
     </View>
   );
+}
+
+/** Pictures side by side, each its share of the row's width, each with its caption. */
+function PictureRow({ blocks, agentId }: { blocks: Block[]; agentId: string }) {
+  const styles = useStyles();
+  const [rowWidth, setRowWidth] = useState(0);
+  const each = rowWidth ? (rowWidth - space.sm * (blocks.length - 1)) / blocks.length : 0;
+  return (
+    <View
+      style={styles.pictures}
+      testID="block-pictures"
+      onLayout={(e) => setRowWidth(e.nativeEvent.layout.width)}
+    >
+      {each > 0 &&
+        blocks.map((b, j) =>
+          b.kind === 'image' ? (
+            <View key={j} style={{ width: each }}>
+              <BlockImage block={b} agentId={agentId} width={each} />
+            </View>
+          ) : null
+        )}
+    </View>
+  );
+}
+
+/** Pictures one after another become one row (a single picture stays alone); the desk's too. */
+function pictureRows(runs: Block[][]): Block[][] {
+  const out: Block[][] = [];
+  for (const run of runs) {
+    const last: Block[] | undefined = out[out.length - 1];
+    const picture = run.length === 1 && run[0].kind === 'image';
+    const pictures = !!last && last.every((b) => b.kind === 'image');
+    if (picture && last && pictures) out[out.length - 1] = [...last, run[0]];
+    else out.push(picture ? [run[0]] : run);
+  }
+  return out;
 }
 
 const CARD_ICON: Partial<Record<Block['kind'], SFName>> = {
@@ -310,6 +359,7 @@ function Heading({ text }: { text: string }) {
 
 const useStyles = makeStyles((colors) => ({
   blocks: { gap: space.md },
+  pictures: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' },
   bare: { gap: space.sm },
   section: { gap: space.xs },
   sectionHead: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },

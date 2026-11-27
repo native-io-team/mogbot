@@ -1362,6 +1362,50 @@ const PROBE = [
       'Quiet hours: the ask, the Chief’s one line saying what is set, then the routine’s line (“Routine · late, was due …”, as the desk says it) and its answer saying it waited',
   },
   {
+    name: 'probe-chief-decision-open',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    act: scrollToIncludes('Which fix first?'),
+    check:
+      'The Chief’s 2 of 3: its words, three pictures in a row with captions, no radio filled in, then “CHIEF · FOR ACME SITE”, “Which fix first?”, A first with “Chief’s pick”, its example and “Why: …”, B and C, the Other field, the Not now line and a quiet Not now',
+  },
+  {
+    name: 'probe-chief-decision-later',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    act: scrollToIncludes('C · Hero crop'),
+    check:
+      'The open 2 of 3 lower down: C’s row, the “Other: type or dictate your own” field, the line “Not now keeps this open. Nothing is sent, published or spent until you pick.” and a quiet Not now at the right',
+  },
+  {
+    name: 'probe-chief-decision-typed',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    act: scrollToIncludes('Sent to Lead Gen'),
+    check:
+      'The Chief’s 3 of 3: “CHIEF · FOR LEAD GEN”, the user’s own words ticked on the card, no bubble repeating them, then the quiet “Sent to Lead Gen: “Lead with Globex, mention their June launch””',
+  },
+  {
+    name: 'probe-chief-decision-parked',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    act: async (page) => {
+      await scrollToIncludes('C · Hero crop')(page);
+      await page.eval(`document.querySelector('[data-testid="block-not-now"]')?.click()`);
+      await sleep(800);
+    },
+    check:
+      'The open 2 of 3 after Not now: still open with no row filled in (only the “Chief’s pick” tag on A), the Not now line, and a quiet “Parked” where the button was; nothing sent',
+  },
+  {
+    name: 'probe-chief-decision-sent',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    act: scrollToIncludes('Sent to Native App'),
+    check:
+      'The Chief’s 1 of 3: “CHIEF · FOR NATIVE APP”, Vercel ticked as the answer, no “Vercel” bubble, then the quiet “Sent to Native App: “Vercel”” and “2 of 3”',
+  },
+  {
     name: 'probe-chief-copies',
     route: '/chat/chief',
     ready: 'Chief of Staff',

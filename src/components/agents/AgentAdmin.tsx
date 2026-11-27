@@ -271,7 +271,8 @@ export function DecideCards({ message }: { message: AgentMessage }) {
                 color={agents?.find((a) => a.id === item.agentId)?.color}
                 size="xs"
               />
-              {item.agentName}
+              {/* Answered here for that agent (chief_copy, admin batches). */}
+              for {item.agentName}
             </span>
             <ApprovalCard
               message={card}

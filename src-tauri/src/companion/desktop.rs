@@ -320,7 +320,7 @@ impl Backend for DesktopBackend {
                 extras.conversation,
                 extras.written_at,
                 extras.reply_to,
-                None,
+                extras.answers,
             )
             .await?,
         )
@@ -472,6 +472,10 @@ impl Backend for DesktopBackend {
 
     async fn check_on(&self, agent_id: &str) -> Result<String, CommandError> {
         cmd::agents_check_on(agent_id.to_string()).await
+    }
+
+    async fn decision_later(&self, agent_id: &str, card: &str) -> Result<bool, CommandError> {
+        cmd::agents_decision_later(self.app.clone(), agent_id.to_string(), card.to_string()).await
     }
 
     async fn answer_approval(&self, a: ApprovalAnswer) -> Result<(), CommandError> {

@@ -32,6 +32,7 @@ pub const METHODS: &[&str] = &[
     "agents.interrupt",
     "agents.stopStep",
     "agents.checkOn",
+    "agents.decisionLater",
     "agents.answerApproval",
     "agents.saveSecret",
     "agents.loginStart",
@@ -256,6 +257,9 @@ pub struct SendExtras {
     pub written_at: Option<i64>,
     /// The message this one replies to (its id): the Mac fills the quote from its own log.
     pub reply_to: Option<String>,
+    /// A card's message id, on a tap that answers it (a choice): that card
+    /// shows the answer, and a Chief's card for another agent sends it there.
+    pub answers: Option<String>,
 }
 
 /// What `rooms.send` carries besides the room and the text.
@@ -732,6 +736,9 @@ pub trait Backend: Send + Sync + 'static {
     async fn stop_step(&self, agent_id: &str) -> Result<String, CommandError>;
     /// "Check on it" (`agents_check_on`): what the Mac sees, in one line.
     async fn check_on(&self, agent_id: &str) -> Result<String, CommandError>;
+    /// "Not now" on one of the Chief's queued decisions (`agents_decision_later`):
+    /// parked, nothing sent or picked.
+    async fn decision_later(&self, agent_id: &str, card: &str) -> Result<bool, CommandError>;
     async fn answer_approval(&self, answer: ApprovalAnswer) -> Result<(), CommandError>;
     /// `agents_focus` for a socket instead of a window.
     async fn focus(&self, label: &str, agent_id: Option<String>) -> Result<(), CommandError>;
@@ -1837,6 +1844,8 @@ struct SendParams {
     written_at: Option<i64>,
     #[serde(default)]
     reply_to: Option<String>,
+    #[serde(default)]
+    answers: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -2481,6 +2490,7 @@ async fn run(
                         conversation: p.conversation.filter(|c| !c.trim().is_empty()),
                         written_at: p.written_at,
                         reply_to: p.reply_to.filter(|r| !r.trim().is_empty()),
+                        answers: p.answers.filter(|r| !r.trim().is_empty()),
                     };
                     let sent = b.send(&p.agent_id, text, extras).await?;
                     c.blobs.consume(&blob_ids);
@@ -2544,6 +2554,16 @@ async fn run(
         "agents.checkOn" => {
             let p: AgentParam = parse(params)?;
             Ok(Value::String(b.check_on(&p.agent_id).await?))
+        }
+        "agents.decisionLater" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct P {
+                agent_id: String,
+                card: String,
+            }
+            let p: P = parse(params)?;
+            Ok(Value::Bool(b.decision_later(&p.agent_id, &p.card).await?))
         }
         "agents.answerApproval" => {
             let p: ApprovalParams = parse(params)?;

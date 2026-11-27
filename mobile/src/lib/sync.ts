@@ -81,6 +81,8 @@ export interface PendingSend {
   revises?: ResultRef;
   /** Reply: the message it answers (its id goes with the send; the pill shows from this). */
   replyTo?: ReplyRef;
+  /** A tap on a card (a choice): that card's message id, sent as `answers`. */
+  answers?: string;
   /**
    * Send now: interrupt the turn in progress once the Mac has it. Kept while
    * it waits in the outbox, so a Send now tapped offline (or unheard) still

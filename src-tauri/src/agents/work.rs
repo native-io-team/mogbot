@@ -974,6 +974,12 @@ fn ours_tool(tool: &str, field: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             "Showing it in the chat",
             "show it in the chat",
         ),
+        "queue_decisions" => act(
+            StepKind::Message,
+            "Lined up questions for you",
+            "Lining up questions for you",
+            "line up questions for you",
+        ),
         "page" => act(
             StepKind::Message,
             "Updated the page",
