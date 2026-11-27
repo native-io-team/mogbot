@@ -49,7 +49,11 @@ fn the_chiefs_own_cards_are_not_copied_into_its_own_chat() {
 fn only_a_waiting_card_is_copied() {
     let lead = agent("lead", "Lead Gen", false);
     for status in ["allowed", "denied", "expired"] {
-        assert_eq!(copy_for(&lead, &asked("lead", plain(status))), None, "{status}");
+        assert_eq!(
+            copy_for(&lead, &asked("lead", plain(status))),
+            None,
+            "{status}"
+        );
     }
 }
 
@@ -80,7 +84,10 @@ fn a_secret_card_is_only_a_pointer_to_the_agents_chat() {
     let line = line_for("chief", &lead, copy);
     assert_eq!(line.agent_id, "chief");
     assert_eq!(line.kind, MessageKind::Note);
-    assert!(line.approval.is_none() && line.decide.is_empty(), "no copy holds the field");
+    assert!(
+        line.approval.is_none() && line.decide.is_empty(),
+        "no copy holds the field"
+    );
     assert_eq!(line.peer.as_ref().map(|p| p.id.as_str()), Some("lead"));
 }
 
@@ -92,7 +99,10 @@ fn a_card_line_in_the_chiefs_chat_has_no_words_and_carries_the_card() {
     assert_eq!(line.agent_id, "chief");
     assert_eq!(line.kind, MessageKind::Agent);
     assert!(line.text.is_empty());
-    assert!(line.approval.is_none(), "not a second card: the Chief's pending count stays");
+    assert!(
+        line.approval.is_none(),
+        "not a second card: the Chief's pending count stays"
+    );
     assert_eq!(line.decide.len(), 1);
     assert_eq!(line.decide[0].agent_id, "lead");
 }

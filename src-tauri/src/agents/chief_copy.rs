@@ -18,8 +18,8 @@ use super::store::{self, Agent, AgentMessage, AgentRef, MessageKind};
 /// What the Chief's chat shows for one card asked in another agent's chat.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Copy {
-    /// The card itself, answerable there.
-    Card(DecideItem),
+    /// The card itself, answerable there (boxed: a card is ~2.4 KB, a pointer 24 B).
+    Card(Box<DecideItem>),
     /// A secret: a line that sends the user to the agent's chat.
     Pointer(String),
 }
@@ -49,11 +49,11 @@ pub fn copy_for(asker: &Agent, card: &AgentMessage) -> Option<Copy> {
     if approval.secret.is_some() {
         return Some(Copy::Pointer(secret_line(&asker.name)));
     }
-    Some(Copy::Card(DecideItem {
+    Some(Copy::Card(Box::new(DecideItem {
         agent_id: asker.id.clone(),
         agent_name: asker.name.clone(),
         approval: approval.clone(),
-    }))
+    })))
 }
 
 /// The Chief's line for a [`Copy`]: a card line has no words of its own
@@ -63,7 +63,7 @@ pub fn line_for(chief_id: &str, asker: &Agent, copy: Copy) -> AgentMessage {
     match copy {
         Copy::Card(item) => {
             let mut line = runner::new_message(chief_id, MessageKind::Agent, String::new());
-            line.decide = vec![item];
+            line.decide = vec![*item];
             line
         }
         Copy::Pointer(text) => {
