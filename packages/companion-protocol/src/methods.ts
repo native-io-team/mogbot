@@ -266,6 +266,12 @@ export interface Methods {
        * Mac ignores it.
        */
       writtenAt?: number;
+      /**
+       * On a tap that answers a card (a choice): that card's message id. The
+       * card shows the answer, and a Chief's card asked for another agent
+       * (`owner`) sends it there as the user's words. An older Mac ignores it.
+       */
+      answers?: string;
     };
     result: AgentMessage;
   };
@@ -275,6 +281,12 @@ export interface Methods {
   'agents.stopStep': { params: { agentId: string }; result: string };
   /** "Check on it": what the Mac can see of the turn now, in one line. Never interrupts it. */
   'agents.checkOn': { params: { agentId: string }; result: string };
+  /**
+   * "Not now" on one of the Chief's queued decisions (`card`: the message the
+   * card is on). Parked, still open; nothing is sent or picked, and the next
+   * one shows. Whether it was one waiting.
+   */
+  'agents.decisionLater': { params: { agentId: string; card: string }; result: boolean };
   /** `choice`: on a session's question (`approval.prompt`), the option picked, by index. */
   'agents.answerApproval': {
     params: {

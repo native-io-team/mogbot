@@ -46,6 +46,7 @@ import { agentsTortureScenarios } from './agentsTorture';
 import { agentsVideoScenarios } from './agentsVideo';
 import { agentsRequestsScenarios } from './agentsRequests';
 import { agentsChiefCopiesScenarios } from './agentsChiefCopies';
+import { agentsChiefFlowScenarios } from './agentsChiefFlow';
 import { agentsUsageScenarios } from './agentsUsage';
 import { agentsUsageViewScenarios } from './agentsUsageView';
 import { agentsLoginsScenarios } from './agentsLogins';
@@ -136,6 +137,7 @@ export const scenarios: Scenario[] = [
   ...agentsVideoScenarios,
   ...agentsRequestsScenarios,
   ...agentsChiefCopiesScenarios,
+  ...agentsChiefFlowScenarios,
   ...agentsUsageScenarios,
   ...agentsUsageViewScenarios,
   ...agentsLoginsScenarios,

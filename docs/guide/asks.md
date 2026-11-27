@@ -64,6 +64,19 @@ Chief tells you.
 Reminders don't go out in quiet hours, in "Save my limits", while you are driving an agent yourself
 (Take over) or while it is busy.
 
+## Decisions come one at a time
+
+When other agents need you to decide something, your Chief of Staff brings them to you one at a time:
+"1 of 3", a few plain sentences with an example, the real screenshots, then one question with the
+Chief's pick first, marked "Chief's pick", and a line on why. The card says who it is for ("Chief ·
+for Lead Gen").
+
+Tap an option, or type or dictate your own answer on the card, and it goes straight to that agent as
+your own words. The Chief's chat shows a quiet "Sent to Lead Gen: …" line, and the next question
+appears. **Not now** keeps a question open and moves on: nothing is sent, published or spent until
+you pick. Cards other agents ask (a send, a push) also show in the Chief's chat, labelled "for" that
+agent, and are answered there for it.
+
 ## Agents ask instead of guessing
 
 Before work that needs something only you have (a figure, which client, a login, a choice), an agent

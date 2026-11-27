@@ -413,12 +413,14 @@ export function ChatView({
   const blockReplies = useMemo<BlockReplies>(
     () => ({
       answerOf: (messageId) => answers.get(messageId) ?? null,
-      reply: (agentId, text, stageOnly) => {
+      reply: (agentId, text, stageOnly, card) => {
         if (stageOnly) {
           setComposer(agentId, { text });
           return;
         }
-        send(agentId, text).catch((e: unknown) => showError(describeError(e)));
+        send(agentId, text, false, undefined, [], [], undefined, undefined, card).catch(
+          (e: unknown) => showError(describeError(e))
+        );
       },
     }),
     [answers, showError]

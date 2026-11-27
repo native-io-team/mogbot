@@ -758,6 +758,26 @@ pub(crate) async fn send_in(
     if typed {
         agents::level_hint::on_user_message(&recipient, &said, store::now_ms());
     }
+    // A pick, or words typed or dictated on a card the Chief asked for
+    // another agent (`decisions`): the user's own words go to that agent, not
+    // to the Chief, and the Chief's chat says where they went.
+    if recipient.is_main && message.attachments.is_empty() {
+        if let Some(card) = message.answers.clone() {
+            let (of, at) = (agent_id.clone(), card.clone());
+            let owner = tokio::task::spawn_blocking(move || {
+                let log = store::messages(&of, usize::MAX).ok()?;
+                let team = store::list().ok()?;
+                agents::decisions::owner_of(&log, &at, &team)
+            })
+            .await
+            .map_err(agents::err_other)?;
+            if let Some(owner) = owner {
+                send_to_owner(&app, &recipient, &message, &card, owner, said, typed).await?;
+                agents::tray::mark_used(&app);
+                return Ok(message);
+            }
+        }
+    }
     let typed = typed.then_some(said);
     runner::enqueue_user_in(
         &app,
@@ -769,6 +789,88 @@ pub(crate) async fn send_in(
     );
     agents::tray::mark_used(&app);
     Ok(message)
+}
+
+/// [`send_in`] for a card the Chief asked for `owner`: the words go to the
+/// owner as the user's own (typed: their words, unless the button sent words
+/// it didn't show), a quiet "Sent to" line goes in the Chief's chat, and the
+/// next queued decision shows. The Chief takes no turn for it.
+async fn send_to_owner(
+    app: &AppHandle,
+    chief: &store::Agent,
+    line: &store::AgentMessage,
+    card: &str,
+    owner: store::AgentRef,
+    said: String,
+    typed: bool,
+) -> Result<(), CommandError> {
+    Box::pin(send_in(
+        app.clone(),
+        owner.id.clone(),
+        said.clone(),
+        None,
+        None,
+        None,
+        None,
+        typed,
+        None,
+        None,
+        None,
+        None,
+    ))
+    .await?;
+    let mut note = runner::new_message(
+        &chief.id,
+        store::MessageKind::Note,
+        agents::decisions::sent_line(&owner.name, &said),
+    );
+    note.peer = Some(owner);
+    note.conversation = line.conversation.clone();
+    {
+        let app = app.clone();
+        tokio::task::spawn_blocking(move || runner::record_quietly(&app, note))
+            .await
+            .map_err(agents::err_other)??;
+    }
+    let (of, at) = (chief.id.clone(), card.to_string());
+    let ours = agents::decisions::change(&of, |q| agents::decisions::answered(q, &at))
+        .unwrap_or(false);
+    if ours {
+        if let Err(e) = agents::decisions::show_next(app, chief).await {
+            tracing::warn!(error = %e, "[Agents] the next decision couldn't be shown");
+        }
+    }
+    Ok(())
+}
+
+/// "Not now" on one of the Chief's queued decisions: parked, still open on
+/// its card. Nothing is sent and nothing is picked, whatever it is about (a
+/// send, a post, a payment); the next one shows.
+#[tauri::command]
+#[tracing::instrument(skip(app))]
+pub async fn agents_decision_later(
+    app: AppHandle,
+    agent_id: String,
+    card: String,
+) -> Result<bool, CommandError> {
+    let chief = store::get(&agent_id)?;
+    if !chief.is_main {
+        return Err(agents::err_invalid("agentId", "Only the Chief's questions wait."));
+    }
+    let (of, at) = (chief.id.clone(), card.clone());
+    let parked = tokio::task::spawn_blocking(move || {
+        agents::decisions::change(&of, |q| agents::decisions::later(q, &at))
+    })
+    .await
+    .map_err(agents::err_other)?
+    .map_err(agents::err_other)?;
+    if parked {
+        agents::decisions::show_next(&app, &chief)
+            .await
+            .map_err(agents::err_other)?;
+        let _ = tauri::Emitter::emit(&app, runner::EVENT_REGISTRY, ());
+    }
+    Ok(parked)
 }
 
 /// Whether `text` answers a block posted since the user last spoke with

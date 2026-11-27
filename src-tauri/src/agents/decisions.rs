@@ -1,1194 +1,417 @@
-//! Questions a project session can't answer itself, put to the user as a card.
+//! The Chief's decisions, one at a time (Julian, 26 Nov: "the Chief of Staff
+//! gives you simple stuff with images and multiple choice questions").
 //!
-//! An agent works on a project through its sessions (`sessions.rs`). When one
-//! of them stops on a question — Claude Code's "Do you trust the files in
-//! this folder?", a permission prompt, any menu `agent_state.rs` recognises —
-//! only the user may answer it. It used to be asked in the agent's chat, and
-//! only a reply *there* counted, so a "yes" given to the Chief of Staff, who
-//! had delegated the work, didn't: the user had to go and find the right chat.
+//! The Chief lines up what only the user can decide with `queue_decisions`:
+//! for each, the agent that owns it, a plain-words explanation, the real
+//! pictures, and one question whose options carry the Chief's pick first,
+//! marked, with a one-line `why`. The app shows them one at a time: a quiet
+//! "1 of 5" line, then one message (the words, the pictures, one choices
+//! card naming its owner). A pick, or words typed or dictated into the card,
+//! go to the owner as the user's own words (`commands::agents::send_in`), and
+//! the Chief's chat gets a quiet "Sent to <agent>" line. "Not now" parks it:
+//! nothing is sent and nothing is picked, whatever it is about (a send, a
+//! post, a payment), and the next one shows. A parked card stays open.
 //!
-//! Now Ship Studio raises a real card with the prompt's own text and options:
-//!
-//! - in the chat of the agent whose session it is, and in the chat the work
-//!   came from (the agent that delegated it, up the chain to whoever the user
-//!   asked) or the one the user has open. One card, the same request id in
-//!   each chat; answering it anywhere answers it everywhere.
-//! - Answering sends that option's keys to the session, through the same
-//!   writes as the remote's `press_key`. Agents can't press them while a
-//!   question is up (`sessions.rs`): the card is the only way to answer.
-//! - Folder trust gets one card per project. Allow records the trust the way
-//!   Claude Code does when you accept its dialog (below), so that project
-//!   never asks again. Nothing is trusted without the card.
-//!
-//! The agent's tool call waits on the card the way `approve` does, so an
-//! answer within the wait carries straight on; a later one wakes the agent.
+//! The queue is a file in the Chief's folder; every change goes through one
+//! lock. The steps are pure ([`add`], [`next_to_show`], [`answered`],
+//! [`later`]) and tested; the effects ([`queue`], [`show_next`]) only read,
+//! write and post.
+
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
-use super::mcp;
-use super::runner;
-use super::store::{self, AgentRef, Approval, ApprovalStatus, MessageKind};
-use crate::errors::CommandError;
-use crate::remote_access::agent_state::HIGHLIGHTED;
-use crate::remote_access::tools::{self as shared, Decision, Outcome};
+use super::blocks::{self, Body, Choice};
+use super::store::{self, Agent, AgentMessage, AgentRef, MessageKind};
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum PromptKind {
-    /// Claude Code's first-run "Do you trust the files in this folder?".
-    Trust,
-    /// "Do you want to proceed?" over a command, an edit, a fetch.
-    Permission,
-    /// Any other menu or y/n question.
-    Choice,
-}
+pub const TOOL: &str = "queue_decisions";
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Role {
-    Allow,
-    Deny,
-    Other,
-}
+pub const DESCRIPTION: &str = "Line up decisions only the user can make, for other agents' work: the app shows them ONE at a time (\"1 of 5\"), each as your plain words, the real pictures, then one question with your pick first. Use it whenever you bring the user more than a passing yes/no on someone else's work. Each item: `owner` (the agent whose work it is, from list_agents; never yourself), `explanation` (two or three plain sentences: what it is, a concrete example, why it matters now; no jargon), `pictures` (optional, up to 4: files in your own folder (copy a teammate's shot there first), each {path, label}, e.g. the screenshot the owner shared), `question` (one short question), `options` (2-4: {label, description (\"Example: …\", one line), why (one short line, on your pick only), recommended (true on your pick)}). Exactly one option is your pick, with a `why`; the app puts it first and marks it \"Chief's pick\". The user's tap, or what they type or dictate on the card, goes straight to the owner as their own words, and your chat shows \"Sent to <agent>\"; don't relay it yourself. \"Not now\" parks a question and never picks: nothing is sent, published or spent until they pick. After queueing, end your turn with no more text.";
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct PromptOption {
-    /// As the session shows it, without its number ("Yes, I trust this folder").
-    pub label: String,
-    /// What picks it: key names from `tools::key_bytes`.
-    pub keys: Vec<String>,
-    pub role: Role,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionPrompt {
-    pub kind: PromptKind,
-    pub project: String,
-    pub session_id: String,
-    /// The tab's number in the project when it asked ("Claude Code 1").
-    pub tab: usize,
-    pub question: String,
-    pub options: Vec<PromptOption>,
-    /// The agent whose session it is.
-    pub owner: AgentRef,
-    /// Every chat holding this card, the owner's first.
-    pub chats: Vec<String>,
-}
-
-// ============================================================================
-// Reading the question
-// ============================================================================
-
-/// The options a card offers, with the keys that pick each one. Numbered
-/// options are picked by their number; an unnumbered menu (the trust dialog)
-/// by arrowing from the highlighted one, then Enter; a bare y/n by y or n.
-pub fn options_for(question: &str, raw: &[String]) -> Vec<PromptOption> {
-    let lower = question.to_lowercase();
-    if raw.is_empty() && (lower.contains("(y/n)") || lower.contains("[y/n]")) {
-        return vec![
-            PromptOption {
-                label: "Yes".into(),
-                keys: vec!["y".into()],
-                role: Role::Allow,
-            },
-            PromptOption {
-                label: "No".into(),
-                keys: vec!["n".into()],
-                role: Role::Deny,
-            },
-        ];
-    }
-    let highlighted = raw.iter().position(|o| o.ends_with(HIGHLIGHTED));
-    let mut options: Vec<PromptOption> = raw
-        .iter()
-        .enumerate()
-        .map(|(i, option)| {
-            let option = option.trim_end_matches(HIGHLIGHTED);
-            let numbered = option.split_once(". ").filter(|(n, _)| {
-                !n.is_empty() && n.len() <= 2 && n.chars().all(|c| c.is_ascii_digit())
-            });
-            let (label, keys) = match (numbered, highlighted) {
-                (Some((n, label)), _) => (label, vec![n.to_string()]),
-                (None, Some(h)) => {
-                    let arrow = if i >= h { "down" } else { "up" };
-                    let mut keys = vec![arrow.to_string(); i.abs_diff(h)];
-                    keys.push("enter".into());
-                    (option, keys)
+pub fn schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_ITEMS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "owner": { "type": "string", "description": "The agent whose work it is: its name or id." },
+                        "explanation": { "type": "string", "description": "Two or three plain sentences, with a concrete example." },
+                        "pictures": {
+                            "type": "array",
+                            "maxItems": MAX_PICTURES,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": { "type": "string" },
+                                    "label": { "type": "string", "description": "A few words under it (\"A · Chat width at Wide (#89)\")." }
+                                },
+                                "required": ["path"]
+                            }
+                        },
+                        "question": { "type": "string" },
+                        "options": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 4,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "label": { "type": "string" },
+                                    "reply": { "type": "string", "description": "What picking it sends the owner, as the user; default the label." },
+                                    "description": { "type": "string" },
+                                    "why": { "type": "string" },
+                                    "recommended": { "type": "boolean" }
+                                },
+                                "required": ["label"]
+                            }
+                        }
+                    },
+                    "required": ["owner", "explanation", "question", "options"]
                 }
-                (None, None) => (option, Vec::new()),
-            };
-            PromptOption {
-                label: label.trim().to_string(),
-                keys,
-                role: Role::Other,
             }
-        })
-        .filter(|o| !o.keys.is_empty())
-        .collect();
-    // The first "Yes…" allows and the first "No…" declines; the variants
-    // ("Yes, and always allow …") stay choices of their own.
-    let starts = |o: &PromptOption, word: &str| {
-        let l = o.label.to_lowercase();
-        l == word || l.starts_with(&format!("{word},")) || l.starts_with(&format!("{word} "))
-    };
-    if let Some(o) = options.iter_mut().find(|o| starts(o, "yes")) {
-        o.role = Role::Allow;
-    }
-    if let Some(o) = options.iter_mut().find(|o| starts(o, "no")) {
-        o.role = Role::Deny;
-    }
-    options
-}
-
-/// A trailing key hint, as Claude Code prints it for its own terminal
-/// ("(shift+tab)", "(esc)"): the user answers on a card, not with keys.
-fn strip_key_hint(label: &str) -> &str {
-    const KEYS: &[&str] = &[
-        "shift", "tab", "esc", "escape", "enter", "return", "ctrl", "control", "alt", "option",
-        "cmd", "meta", "space",
-    ];
-    let trimmed = label.trim_end();
-    let Some(inner) = trimmed
-        .strip_suffix(')')
-        .and_then(|rest| rest.rfind('(').map(|at| (at, &rest[at + 1..])))
-    else {
-        return trimmed;
-    };
-    let (at, hint) = inner;
-    let is_key = |k: &str| {
-        let k = k.trim().to_lowercase();
-        KEYS.contains(&k.as_str())
-            || (k.chars().count() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric()))
-    };
-    if !hint.is_empty() && hint.split('+').all(is_key) {
-        trimmed[..at].trim_end()
-    } else {
-        trimmed
-    }
-}
-
-/// An option in the app's words: no key hints, the project by name rather
-/// than its path, and the known options said plainly (docs/agents.md,
-/// vocabulary). A grant "during this session" lasts as long as that Claude
-/// Code process, which outlives Start fresh and reaches every `--add-dir`
-/// folder too, so it is said as exactly that: never narrowed to a project or
-/// to "this conversation".
-pub fn plain_label(label: &str, project: &str) -> String {
-    let name = shared::project_name(project);
-    let label = strip_key_hint(label);
-    let lower = label.to_lowercase();
-    if lower == "yes, allow all edits during this session" {
-        return UNTIL_CLOSED_EDITS.into();
-    }
-    if lower.starts_with("no, and tell claude what to do differently") {
-        return "No, and say what to do instead".into();
-    }
-    let mut plain = label.to_string();
-    let path = project.trim_end_matches('/');
-    if !path.is_empty() {
-        plain = plain.replace(path, name);
-    }
-    plain
-        .replace("during this session", UNTIL_CLOSED)
-        .replace("for this session only", UNTIL_CLOSED)
-        .replace("for this session", UNTIL_CLOSED)
-        .replace("this session", "this conversation")
-}
-
-/// How long a Claude Code "session" grant lasts, in the app's words.
-const UNTIL_CLOSED: &str = "until Claude Code is closed";
-/// Claude Code's "Yes, allow all edits during this session".
-const UNTIL_CLOSED_EDITS: &str = "Allow all edits until Claude Code is closed";
-
-/// The body of a permission card. An edit is said as a sentence ("Edit
-/// index.html"); anything else (a command) keeps the session's own lines,
-/// which the card shows as written.
-fn plain_detail(body: &[String]) -> String {
-    let lines: Vec<&str> = body
-        .iter()
-        .map(|l| l.trim())
-        .filter(|l| !l.is_empty())
-        .collect();
-    let verb = match lines.first().map(|l| l.to_lowercase()) {
-        Some(l) if l == "edit file" => Some("Edit"),
-        Some(l) if l == "create file" || l == "write file" => Some("Create"),
-        _ => None,
-    };
-    match (verb, lines.get(1)) {
-        (Some(verb), Some(file)) if lines.len() == 2 => format!("{verb} {file}"),
-        _ => body.join("\n"),
-    }
-}
-
-/// The card's title: what it wants, in the app's words, where the session's
-/// question names it ("Do you want to make this edit to Hero.tsx?" is "Edit
-/// Hero.tsx?"); any other question as the session asked it.
-fn plain_question(question: &str) -> String {
-    let q = question.trim();
-    let lower = q.to_lowercase();
-    for (asked, verb) in [
-        ("do you want to make this edit to ", "Edit"),
-        ("do you want to create ", "Create"),
-    ] {
-        if let Some(rest) = lower.strip_prefix(asked) {
-            // The file as the session wrote it (its case), without the "?".
-            let file = q[q.len() - rest.len()..].trim_end_matches('?').trim();
-            if !file.is_empty() {
-                return format!("{verb} {file}?");
-            }
-        }
-    }
-    q.to_string()
-}
-
-pub fn kind_of(question: &str, options: &[PromptOption]) -> PromptKind {
-    let lower = question.to_lowercase();
-    if options
-        .iter()
-        .any(|o| o.label.to_lowercase().contains("trust this folder"))
-    {
-        PromptKind::Trust
-    } else if lower.starts_with("do you want")
-        || lower.starts_with("allow ")
-        || lower.contains("would you like to proceed")
-    {
-        PromptKind::Permission
-    } else {
-        PromptKind::Choice
-    }
-}
-
-/// The card for a question: its own words, and who is asking.
-pub(crate) fn card(
-    request_id: String,
-    project: &str,
-    outcome: &Outcome,
-    decision: &Decision,
-    owner: AgentRef,
-    chats: Vec<String>,
-) -> Approval {
-    let options = options_for(&decision.question, &decision.options);
-    let kind = kind_of(&decision.question, &options);
-    let name = shared::project_name(project);
-    let (title, detail) = match kind {
-        PromptKind::Trust => (
-            format!("Let Claude Code work in {name}?"),
-            format!("Claude Code asks once per folder before it reads, edits and runs files in it. Allow, and {name} stays trusted, the way Claude Code records it when you accept its own dialog."),
-        ),
-        _ => (
-            plain_question(&decision.question),
-            plain_detail(&decision.body),
-        ),
-    };
-    // Its kind is read from the session's own words; the card shows ours.
-    let options = options
-        .into_iter()
-        .map(|o| PromptOption {
-            label: plain_label(&o.label, project),
-            ..o
-        })
-        .collect();
-    Approval {
-        request_id,
-        title,
-        detail,
-        status: ApprovalStatus::Pending,
-        tool: None,
-        input: None,
-        always: None,
-        always_allowed: false,
-        summary: None,
-        note: None,
-        secret: None,
-        prompt: Some(SessionPrompt {
-            kind,
-            project: project.to_string(),
-            session_id: outcome.session_id.clone(),
-            tab: outcome.tab,
-            question: decision.question.clone(),
-            options,
-            owner,
-            chats,
-        }),
-        choice: None,
-        connector: None,
-        login: None,
-        set_aside: None,
-        expiry: None,
-        answered_from: None,
-        always_note: None,
-        risk_note: None,
-        always_refused: false,
-        from_outside: None,
-        front: None,
-        settings: None,
-        plan: None,
-        handoff: None,
-        gate: None,
-        step_in: None,
-        crossover: None,
-        account_switch: None,
-        skill: None,
-        slack_reply: None,
-        risk: None,
-        send_from: None,
-    }
-}
-
-/// Which option an answer means: the one picked, else the card's Allow or
-/// Deny. `None` for a Deny on a menu with no "No" (Esc backs out of it).
-pub fn pick(prompt: &SessionPrompt, allow: bool, choice: Option<usize>) -> Option<usize> {
-    if let Some(i) = choice.filter(|i| *i < prompt.options.len()) {
-        return Some(i);
-    }
-    let role = if allow { Role::Allow } else { Role::Deny };
-    prompt.options.iter().position(|o| o.role == role)
-}
-
-// ============================================================================
-// Where the card goes
-// ============================================================================
-
-/// Up the delegation chain from `owner` to the agent the user actually asked:
-/// `origin_of` names who handed an agent its current turn. `None` when the
-/// owner's own turn came from the user.
-pub fn conversation_root(
-    owner: &str,
-    origin_of: impl Fn(&str) -> Option<String>,
-) -> Option<String> {
-    let mut at = owner.to_string();
-    let mut seen = vec![at.clone()];
-    while let Some(next) = origin_of(&at) {
-        if seen.contains(&next) {
-            break;
-        }
-        seen.push(next.clone());
-        at = next;
-    }
-    (at != owner).then_some(at)
-}
-
-/// The owner's chat first, then where the work came from and where the user
-/// is, each once.
-pub fn chats_for(owner: &str, root: Option<String>, in_view: Option<String>) -> Vec<String> {
-    let mut chats = vec![owner.to_string()];
-    for id in [root, in_view].into_iter().flatten() {
-        if !chats.contains(&id) {
-            chats.push(id);
-        }
-    }
-    chats
-}
-
-/// The card already up for this question: one per project for folder trust,
-/// one per session and question otherwise.
-fn open_card(project: &str, outcome: &Outcome, decision: &Decision) -> Option<Approval> {
-    let options = options_for(&decision.question, &decision.options);
-    let trust = kind_of(&decision.question, &options) == PromptKind::Trust;
-    let same = |p: &SessionPrompt| {
-        if trust {
-            p.kind == PromptKind::Trust && same_path(&p.project, project)
-        } else {
-            p.session_id == outcome.session_id && p.question == decision.question
-        }
-    };
-    store::list().ok()?.into_iter().find_map(|agent| {
-        store::pending_approvals(&agent.id)
-            .ok()?
-            .into_iter()
-            .find(|a| a.prompt.as_ref().is_some_and(same))
+        },
+        "required": ["items"]
     })
 }
 
-fn same_path(a: &str, b: &str) -> bool {
-    a == b || matches!((dunce::canonicalize(a), dunce::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
+pub const MAX_ITEMS: usize = 8;
+pub const MAX_PICTURES: usize = 4;
+const MAX_EXPLANATION: usize = 600;
+/// Open (queued, shown or parked) at most: a long line of questions is a
+/// sign the Chief should decide more itself.
+pub const MAX_OPEN: usize = 12;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// Waiting its turn.
+    Queued,
+    /// On screen, waiting on the user.
+    Shown,
+    /// "Not now": still open on its card, nothing sent.
+    Parked,
+    /// Picked or typed: sent to its owner.
+    Answered,
 }
 
-// ============================================================================
-// Asking
-// ============================================================================
-
-/// How a question was settled while the agent waited.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Settled {
-    /// On the card, with this option.
-    Answered(String),
-    /// In the session itself (the user answered in the tab).
-    Gone,
-    /// Not within the wait. The card stays live; an answer wakes the agent.
-    NotYet,
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Picture {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
-/// Put the question a session is asking in front of the user, and wait.
-pub(crate) async fn ask(
-    app: &AppHandle,
-    caller: &store::Agent,
-    project: &str,
-    outcome: &Outcome,
-) -> Settled {
-    let Some(decision) = outcome.decision.as_ref() else {
-        return Settled::Gone;
-    };
-    let approval = match open_card(project, outcome, decision) {
-        Some(open) => open,
-        None => {
-            let root = conversation_root(&caller.id, runner::turn_origin);
-            let chats = chats_for(&caller.id, root, super::notify::chat_in_view(app))
-                .into_iter()
-                .filter(|id| store::get(id).is_ok())
-                .collect();
-            let owner = AgentRef {
-                id: caller.id.clone(),
-                name: caller.name.clone(),
-            };
-            let approval = card(store::new_id(), project, outcome, decision, owner, chats);
-            post(app, &approval);
-            approval
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Item {
+    pub id: String,
+    pub owner: AgentRef,
+    pub explanation: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<Picture>,
+    pub question: String,
+    /// The pick first, as `blocks` checked them.
+    pub options: Vec<Choice>,
+    /// "`at` of `of`" within the call that queued it.
+    pub at: usize,
+    pub of: usize,
+    pub state: State,
+    /// The message its card is on, once shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Queue {
+    #[serde(default)]
+    pub items: Vec<Item>,
+}
+
+fn text_of<'a>(v: &'a Value, key: &str) -> &'a str {
+    v.get(key).and_then(Value::as_str).map(str::trim).unwrap_or("")
+}
+
+/// Check a `queue_decisions` call: each item's owner on the team (not the
+/// Chief), its words short and plain, its options through `blocks`' own
+/// checks, exactly one pick with a `why`, moved first. Pure.
+pub fn parse(args: &Value, team: &[Agent], mut new_id: impl FnMut() -> String) -> Result<Vec<Item>, String> {
+    let list = args
+        .get("items")
+        .and_then(Value::as_array)
+        .ok_or("`items` is a list of decisions.")?;
+    if list.is_empty() || list.len() > MAX_ITEMS {
+        return Err(format!("`items`: 1 to {MAX_ITEMS} decisions."));
+    }
+    let of = list.len();
+    let mut out = Vec::with_capacity(of);
+    for (i, raw) in list.iter().enumerate() {
+        let at = |e: String| format!("items[{i}]: {e}");
+        let owner_said = text_of(raw, "owner");
+        if owner_said.is_empty() {
+            return Err(at("`owner` names the agent whose work it is.".into()));
         }
-    };
-    let Some(prompt) = approval.prompt.clone() else {
-        return Settled::Gone;
-    };
-    let request_id = approval.request_id;
-
-    // "Waiting for your OK" until this card and any other open one are answered.
-    let wait = runner::begin_wait(app, &caller.id);
-    let mut rx = mcp::register_waiter(&request_id);
-    let deadline = tokio::time::Instant::now() + mcp::approval_wait();
-    let settled = loop {
-        tokio::select! {
-            answer = &mut rx => {
-                break match answer {
-                    Ok(_) => store::find_approval(&caller.id, &request_id)
-                        .ok()
-                        .flatten()
-                        .and_then(|a| a.choice)
-                        .map(Settled::Answered)
-                        .unwrap_or(Settled::Gone),
-                    // Another call took over the wait for this card.
-                    Err(_) => Settled::NotYet,
-                };
-            }
-            _ = tokio::time::sleep(Duration::from_secs(2)) => {
-                let still = shared::asking_now(&prompt.session_id)
-                    .is_some_and(|d| d.question == prompt.question);
-                if !still {
-                    settle_everywhere(app, &prompt, &request_id, ApprovalStatus::Expired, None);
-                    break Settled::Gone;
-                }
-                if tokio::time::Instant::now() >= deadline {
-                    break Settled::NotYet;
-                }
-            }
+        let owner = team
+            .iter()
+            .find(|a| a.id == owner_said || a.name.eq_ignore_ascii_case(owner_said))
+            .ok_or_else(|| at(format!("no agent called {owner_said} on the team. Use one from list_agents.")))?;
+        if owner.is_main {
+            return Err(at("`owner` is another agent, never you: decide your own work yourself.".into()));
         }
-    };
-    mcp::drop_waiter(&request_id);
-    drop(wait);
-    settled
-}
-
-/// The card, in every chat it belongs in. It is announced once: the other
-/// copies count as "Needs your OK" without a second notification.
-fn post(app: &AppHandle, approval: &Approval) {
-    let chats = approval
-        .prompt
-        .as_ref()
-        .map(|p| p.chats.clone())
-        .unwrap_or_default();
-    for (i, chat) in chats.iter().enumerate() {
-        let mut message = runner::new_message(chat, MessageKind::Approval, "");
-        message.approval = Some(approval.clone());
-        let _ = if i == 0 {
-            runner::record(app, message)
-        } else {
-            runner::record_quietly(app, message)
+        let explanation = text_of(raw, "explanation");
+        if explanation.is_empty() {
+            return Err(at("`explanation` says what it is, in plain words.".into()));
+        }
+        if explanation.chars().count() > MAX_EXPLANATION {
+            return Err(at(format!("`explanation` is at most {MAX_EXPLANATION} characters: two or three sentences.")));
+        }
+        let question = text_of(raw, "question");
+        if question.is_empty() {
+            return Err(at("`question` is the one thing to decide.".into()));
+        }
+        let pictures: Vec<Picture> = match raw.get("pictures") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(v) => serde_json::from_value(v.clone()).map_err(|_| at("`pictures` is a list of {path, label}.".into()))?,
         };
-        store::refresh_pending(chat);
-    }
-    let _ = app.emit(runner::EVENT_REGISTRY, ());
-    super::notify::refresh_badge(app);
-}
-
-/// Resolve the card in every chat that holds it; returns the copies changed.
-pub fn resolve_all(
-    prompt: &SessionPrompt,
-    request_id: &str,
-    status: ApprovalStatus,
-    choice: Option<&str>,
-) -> Vec<store::AgentMessage> {
-    prompt
-        .chats
-        .iter()
-        .filter_map(|chat| {
-            let updated = match choice {
-                Some(c) => store::answer_prompt(chat, request_id, status, c),
-                None => store::set_approval_status(chat, request_id, status),
-            };
-            updated.ok().flatten()
-        })
-        .collect()
-}
-
-fn settle_everywhere(
-    app: &AppHandle,
-    prompt: &SessionPrompt,
-    request_id: &str,
-    status: ApprovalStatus,
-    choice: Option<&str>,
-) {
-    for message in resolve_all(prompt, request_id, status, choice) {
-        let _ = app.emit(runner::EVENT_MESSAGE, &message);
-    }
-    let _ = app.emit(runner::EVENT_REGISTRY, ());
-    super::notify::refresh_badge(app);
-}
-
-/// What answering a card does, decided before anything is touched.
-#[derive(Debug, PartialEq)]
-pub struct Plan {
-    pub label: String,
-    pub keys: Vec<String>,
-    pub status: ApprovalStatus,
-    /// Record the project as trusted first: only an Allow on a trust card.
-    pub trust: bool,
-}
-
-pub fn plan(prompt: &SessionPrompt, allow: bool, choice: Option<usize>) -> Plan {
-    let (label, keys, status) = match pick(prompt, allow, choice).map(|i| &prompt.options[i]) {
-        Some(o) => (
-            o.label.clone(),
-            o.keys.clone(),
-            if o.role == Role::Deny {
-                ApprovalStatus::Denied
-            } else {
-                ApprovalStatus::Allowed
-            },
-        ),
-        None => (
-            "Cancelled".to_string(),
-            vec!["escape".to_string()],
-            ApprovalStatus::Denied,
-        ),
-    };
-    let trust = prompt.kind == PromptKind::Trust && status == ApprovalStatus::Allowed;
-    Plan {
-        label,
-        keys,
-        status,
-        trust,
-    }
-}
-
-// ============================================================================
-// Answering
-// ============================================================================
-
-/// The user answered a session-prompt card (in any chat holding it): send the
-/// option's keys, record the trust if that's what was allowed, resolve every
-/// copy, and hand the answer to whoever is waiting — or wake the owner.
-/// Blocking (it writes to the PTY a beat apart).
-pub fn answer(
-    app: &AppHandle,
-    approval: &Approval,
-    allow: bool,
-    choice: Option<usize>,
-) -> Result<(), CommandError> {
-    let Some(prompt) = approval.prompt.as_ref() else {
-        return Err(CommandError::expected(
-            "That isn't a question from an agent in a project.",
-        ));
-    };
-    let request_id = approval.request_id.as_str();
-    let asking = shared::asking_now(&prompt.session_id);
-    if asking.as_ref().map(|d| d.question.as_str()) != Some(prompt.question.as_str()) {
-        settle_everywhere(app, prompt, request_id, ApprovalStatus::Expired, None);
-        return Err(CommandError::expected(
-            "That agent isn't asking that any more.",
-        ));
-    }
-    let Plan {
-        label,
-        keys,
-        status,
-        trust: trusting,
-    } = plan(prompt, allow, choice);
-    let allowed = status == ApprovalStatus::Allowed;
-    if trusting {
-        let config = claude_config()
-            .ok_or_else(|| CommandError::expected("Couldn't find your home folder."))?;
-        trust(&config, Path::new(&prompt.project)).map_err(|e| {
-            CommandError::expected(format!(
-                "Couldn't record {} as trusted: {e}",
-                shared::project_name(&prompt.project)
-            ))
-        })?;
-    }
-    shared::press_keys(&prompt.session_id, &keys).map_err(CommandError::expected)?;
-    // One card per project: other sessions there stopped on the same dialog
-    // go through with it.
-    if trusting {
-        for other in shared::live_agent_sessions(&prompt.project) {
-            if other == prompt.session_id {
-                continue;
-            }
-            let Some(d) = shared::asking_now(&other) else {
-                continue;
-            };
-            let options = options_for(&d.question, &d.options);
-            if kind_of(&d.question, &options) != PromptKind::Trust {
-                continue;
-            }
-            if let Some(o) = options.iter().find(|o| o.role == Role::Allow) {
-                let _ = shared::press_keys(&other, &o.keys);
-            }
+        if pictures.len() > MAX_PICTURES {
+            return Err(at(format!("at most {MAX_PICTURES} `pictures`.")));
         }
+        let options = raw.get("options").cloned().unwrap_or(Value::Null);
+        if options.as_array().is_some_and(|o| o.len() > 4) {
+            return Err(at("2 to 4 `options`: the user picks one.".into()));
+        }
+        // The same checks as a choice the user sees anywhere.
+        let set = blocks::parse(&json!({ "blocks": [{ "kind": "choices", "question": question, "options": options }] }))
+            .map_err(|e| at(e))?;
+        let Some(Body::Choices(choices)) = set.items.into_iter().next().map(|b| b.body) else {
+            return Err(at("`options` didn't read as a choice.".into()));
+        };
+        let mut options = choices.options;
+        let pick = options
+            .iter()
+            .position(|o| o.recommended)
+            .ok_or_else(|| at("mark your pick with `recommended: true`: the user sees it first.".into()))?;
+        if options[pick].why.as_deref().is_none_or(|w| w.trim().is_empty()) {
+            return Err(at("your pick needs a `why`: one short line.".into()));
+        }
+        // Only the pick says why: the others are just what they are.
+        let chosen = options.remove(pick);
+        for o in &mut options {
+            o.why = None;
+        }
+        options.insert(0, chosen);
+        out.push(Item {
+            id: new_id(),
+            owner: AgentRef {
+                id: owner.id.clone(),
+                name: owner.name.clone(),
+            },
+            explanation: explanation.to_string(),
+            pictures,
+            question: question.to_string(),
+            options,
+            at: i + 1,
+            of,
+            state: State::Queued,
+            card: None,
+        });
     }
-    settle_everywhere(app, prompt, request_id, status, Some(&label));
+    Ok(out)
+}
 
-    if !mcp::answer_approval(request_id, allowed) {
-        let name = shared::project_name(&prompt.project);
-        runner::enqueue(
-            app,
-            &prompt.owner.id,
-            format!(
-                "[The user answered the question your session in {name} (tab {}) was waiting on, on the card: “{label}”. Call session_wait for {name} to follow it, then tell them how it went.]",
-                prompt.tab
-            ),
-            runner::From::App,
-        );
+/// Add checked items behind the ones already waiting. Refused past
+/// [`MAX_OPEN`] open ones.
+pub fn add(queue: &mut Queue, items: Vec<Item>) -> Result<(), String> {
+    let open = queue.items.iter().filter(|i| i.state != State::Answered).count();
+    if open + items.len() > MAX_OPEN {
+        return Err(format!(
+            "{open} questions are already open for the user. Decide what you can yourself, or wait for answers."
+        ));
     }
+    // Answered ones are history: keep the file small.
+    queue.items.retain(|i| i.state != State::Answered);
+    queue.items.extend(items);
     Ok(())
 }
 
-// ============================================================================
-// Folder trust, as Claude Code records it
-// ============================================================================
+/// Which item to show now: none while one is on screen (one at a time),
+/// else the first still waiting.
+pub fn next_to_show(queue: &Queue) -> Option<usize> {
+    if queue.items.iter().any(|i| i.state == State::Shown) {
+        return None;
+    }
+    queue.items.iter().position(|i| i.state == State::Queued)
+}
 
-/// Claude Code's own settings file: `$CLAUDE_CONFIG_DIR/.claude.json`, else
-/// `~/.claude.json`.
-pub fn claude_config() -> Option<PathBuf> {
-    match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
-        Some(dir) => Some(PathBuf::from(dir).join(".claude.json")),
-        None => dirs::home_dir().map(|h| h.join(".claude.json")),
+/// The item whose card is `card`.
+fn on_card<'a>(queue: &'a mut Queue, card: &str) -> Option<&'a mut Item> {
+    queue.items.iter_mut().find(|i| i.card.as_deref() == Some(card))
+}
+
+/// The user picked or typed on `card`: it's done. Whether it was one of ours.
+pub fn answered(queue: &mut Queue, card: &str) -> bool {
+    match on_card(queue, card) {
+        Some(item) => {
+            item.state = State::Answered;
+            true
+        }
+        None => false,
     }
 }
 
-/// Record `project` as trusted the way Claude Code 2.1 does when you accept
-/// its dialog: `projects["<real path>"].hasTrustDialogAccepted = true` in
-/// its settings file. Observed with 2.1.318 in a throwaway HOME: accepting
-/// writes exactly that key under the canonical path (`/private/tmp/…` for a
-/// folder reached through `/tmp`), and a file holding only that key is
-/// enough for the dialog not to show. Everything else in the file is kept;
-/// a file that isn't JSON is left alone.
-pub fn trust(config: &Path, project: &Path) -> Result<(), String> {
-    let key = dunce::canonicalize(project)
-        .map_err(|e| e.to_string())?
-        .to_string_lossy()
-        .to_string();
-    let mut root: Value = match std::fs::read_to_string(config) {
-        Ok(raw) if raw.trim().is_empty() => json!({}),
-        Ok(raw) => serde_json::from_str(&raw)
-            .map_err(|_| format!("{} isn't valid JSON", config.display()))?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
-        Err(e) => return Err(e.to_string()),
-    };
-    let Some(top) = root.as_object_mut() else {
-        return Err(format!("{} isn't a JSON object", config.display()));
-    };
-    let projects = top.entry("projects").or_insert_with(|| json!({}));
-    if !projects.is_object() {
-        *projects = json!({});
+/// "Not now" on `card`: parked, open, nothing sent or picked. Whether it
+/// was one on screen or already parked (answered ones stay answered).
+pub fn later(queue: &mut Queue, card: &str) -> bool {
+    match on_card(queue, card) {
+        Some(item) if item.state != State::Answered => {
+            item.state = State::Parked;
+            true
+        }
+        _ => false,
     }
-    let entry = projects
-        .as_object_mut()
-        .map(|p| p.entry(key).or_insert_with(|| json!({})));
-    match entry {
-        Some(e) if e.is_object() => e["hasTrustDialogAccepted"] = json!(true),
-        Some(e) => *e = json!({ "hasTrustDialogAccepted": true }),
-        None => return Err("unexpected settings shape".into()),
+}
+
+/// The show-args for an item's message: its words, its pictures, one
+/// choices card naming its owner. Goes through `blocks::parse` like any
+/// agent's.
+pub fn message_args(item: &Item) -> Value {
+    let mut list: Vec<Value> = item
+        .pictures
+        .iter()
+        .map(|p| json!({ "kind": "image", "path": p.path, "caption": p.label }))
+        .collect();
+    list.push(json!({
+        "kind": "choices",
+        "question": item.question,
+        "options": item.options,
+        "owner": item.owner.id,
+        "decision": item.id,
+    }));
+    json!({ "text": item.explanation, "blocks": list })
+}
+
+/// The quiet line above an item: "1 of 5". One item alone has none.
+pub fn step_line(item: &Item) -> Option<String> {
+    (item.of > 1).then(|| format!("{} of {}", item.at, item.of))
+}
+
+/// The quiet line in the Chief's chat after a pick went to its owner.
+pub fn sent_line(owner: &str, said: &str) -> String {
+    let said = said.trim();
+    let short: String = said.chars().take(200).collect();
+    let more = if short.len() < said.len() { "…" } else { "" };
+    format!("Sent to {owner}: “{short}{more}”")
+}
+
+/// The agent a card in the Chief's chat was asked for: the `owner` of its
+/// choices block, when that agent is still on the team. Pure.
+pub fn owner_of(log: &[AgentMessage], card: &str, team: &[Agent]) -> Option<AgentRef> {
+    let message = log.iter().rev().find(|m| m.id == card && m.kind == MessageKind::Agent)?;
+    let blocks = message.blocks.as_ref()?;
+    let owner = blocks
+        .get("items")?
+        .as_array()?
+        .iter()
+        .filter(|b| b.get("kind").and_then(Value::as_str) == Some("choices"))
+        .find_map(|b| b.get("owner").and_then(Value::as_str))?;
+    team.iter()
+        .find(|a| a.id == owner && !a.is_main)
+        .map(|a| AgentRef {
+            id: a.id.clone(),
+            name: a.name.clone(),
+        })
+}
+
+// ---- effects ----
+
+static LOCK: Mutex<()> = Mutex::new(());
+
+fn path(chief_id: &str) -> Result<std::path::PathBuf, String> {
+    store::agent_home(chief_id)
+        .map(|home| home.join("decisions.json"))
+        .map_err(|e| e.to_string())
+}
+
+pub fn read(chief_id: &str) -> Queue {
+    path(chief_id)
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn write(chief_id: &str, queue: &Queue) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(queue).map_err(|e| e.to_string())?;
+    store::write_atomic(&path(chief_id)?, &bytes).map_err(|e| e.to_string())
+}
+
+/// Change the queue under its lock.
+pub fn change<T>(chief_id: &str, f: impl FnOnce(&mut Queue) -> T) -> Result<T, String> {
+    let _held = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut queue = read(chief_id);
+    let out = f(&mut queue);
+    write(chief_id, &queue)?;
+    Ok(out)
+}
+
+/// The tool: check, add, and show the next one if none is on screen.
+pub async fn queue(app: &AppHandle, chief: &Agent, args: &Value) -> Result<String, String> {
+    if !chief.is_main {
+        return Err("Only the Chief of Staff queues decisions for the user.".into());
     }
-    let text = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
-    // Replace the file in one step: Claude Code reads it on every start.
-    let tmp = config.with_extension(format!("json.{}-{}", crate::brand::SLUG, store::new_id()));
-    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    if let Ok(meta) = std::fs::metadata(config) {
-        let _ = std::fs::set_permissions(&tmp, meta.permissions());
+    // Words from outside never become a card whose tap speaks for the user.
+    if super::runner::from_outside(&chief.id) {
+        return Err("Not while answering outside text: tell the user in your reply instead.".into());
     }
-    std::fs::rename(&tmp, config).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
+    let team = store::list().map_err(|e| e.to_string())?;
+    let items = parse(args, &team, store::new_id)?;
+    let count = items.len();
+    change(&chief.id, |q| add(q, items))??;
+    let shown = show_next(app, chief).await?;
+    Ok(match shown {
+        true => format!("Queued {count}. The first is on screen; the rest follow one at a time as the user answers. End your turn now."),
+        false => format!("Queued {count} behind the question on screen. End your turn now."),
     })
 }
 
-/// Whether Claude Code would skip the dialog for `project`: it, or a folder
-/// above it, is recorded as trusted.
-pub fn trusted(config: &Path, project: &Path) -> bool {
-    let Ok(root) = std::fs::read_to_string(config)
-        .map_err(|_| ())
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).map_err(|_| ()))
+/// Show the next waiting item, if none is on screen. Whether one was shown.
+pub async fn show_next(app: &AppHandle, chief: &Agent) -> Result<bool, String> {
+    let chief_id = chief.id.as_str();
+    let Some(item) = change(chief_id, |q| next_to_show(q).map(|i| {
+        q.items[i].state = State::Shown;
+        q.items[i].clone()
+    }))?
     else {
-        return false;
+        return Ok(false);
     };
-    let Ok(path) = dunce::canonicalize(project) else {
-        return false;
-    };
-    path.ancestors().any(|dir| {
-        root.pointer("/projects")
-            .and_then(|p| p.get(dir.to_string_lossy().as_ref()))
-            .and_then(|p| p.get("hasTrustDialogAccepted"))
-            .and_then(Value::as_bool)
-            == Some(true)
-    })
+    if let Some(step) = step_line(&item) {
+        let line = super::runner::new_message(chief_id, MessageKind::Note, step);
+        let _ = super::runner::record_quietly(app, line);
+    }
+    match super::mcp::post_blocks(app, chief, None, &message_args(&item)).await {
+        Ok(message) => {
+            let id = item.id.clone();
+            change(chief_id, |q| {
+                if let Some(it) = q.items.iter_mut().find(|i| i.id == id) {
+                    it.card = Some(message.id.clone());
+                }
+            })?;
+            Ok(true)
+        }
+        Err(e) => {
+            // It couldn't be drawn (a picture gone): dropped, never answered.
+            let id = item.id.clone();
+            change(chief_id, |q| q.items.retain(|i| i.id != id))?;
+            Err(e)
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn raw(v: &[&str]) -> Vec<String> {
-        v.iter().map(|s| s.to_string()).collect()
-    }
-
-    fn outcome(decision: Decision) -> Outcome {
-        Outcome {
-            session_id: "s1".into(),
-            tab: 1,
-            cli: "claude".into(),
-            state: "needs_decision",
-            reply: Vec::new(),
-            decision: Some(decision),
-        }
-    }
-
-    fn owner() -> AgentRef {
-        AgentRef {
-            id: "site".into(),
-            name: "Site Builder".into(),
-        }
-    }
-
-    #[test]
-    fn what_a_session_draws_is_what_the_card_offers() {
-        use crate::remote_access::agent_state::{awaiting_choice_detail, classify, AgentState};
-        // Claude Code 2.1.318's folder-trust dialog, recorded in a fresh HOME.
-        let screen = raw(&[
-            " Accessing workspace:",
-            "",
-            " /Users/a/ShipStudio/demo-site",
-            "",
-            " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
-            " project, or work from your team). If not, take a moment to review what's in this folder first.",
-            "",
-            " Claude Code'll be able to read, edit, and execute files here.",
-            "",
-            " ❯ No, exit",
-            "   Yes, I trust this folder",
-            "",
-            " Enter to confirm · Esc to cancel",
-        ]);
-        assert!(matches!(
-            classify(&screen, true, 6_000),
-            AgentState::NeedsDecision { .. }
-        ));
-        let (question, options) = awaiting_choice_detail(&screen).unwrap();
-        let options = options_for(&question, &options);
-        assert_eq!(kind_of(&question, &options), PromptKind::Trust);
-        assert_eq!(options[1].keys, vec!["down", "enter"]);
-        // A permission prompt, as recorded.
-        let screen = raw(&[
-            "⏺ Update(index.html)",
-            "────────────────────────────────────────",
-            " Edit file",
-            " index.html",
-            " Do you want to make this edit to index.html?",
-            " ❯ 1. Yes",
-            "   2. Yes, allow all edits during this session (shift+tab)",
-            "   3. No, and tell Claude what to do differently (esc)",
-        ]);
-        let (question, options) = awaiting_choice_detail(&screen).unwrap();
-        let options = options_for(&question, &options);
-        assert_eq!(kind_of(&question, &options), PromptKind::Permission);
-        assert_eq!(
-            options.iter().map(|o| o.role).collect::<Vec<_>>(),
-            vec![Role::Allow, Role::Other, Role::Deny]
-        );
-        assert_eq!(options[2].keys, vec!["3"]);
-    }
-
-    #[test]
-    fn the_trust_dialog_becomes_one_allow_card_that_arrows_down_to_yes() {
-        let decision = Decision {
-            question: "Quick safety check: Is this a project you created or one you trust?".into(),
-            options: raw(&[
-                &format!("No, exit{HIGHLIGHTED}"),
-                "Yes, I trust this folder",
-            ]),
-            body: Vec::new(),
-        };
-        let card = card(
-            "r1".into(),
-            "/Users/a/ShipStudio/demo-site",
-            &outcome(decision.clone()),
-            &decision,
-            owner(),
-            vec!["site".into(), "chief".into()],
-        );
-        assert_eq!(card.title, "Let Claude Code work in demo-site?");
-        let prompt = card.prompt.as_ref().unwrap();
-        assert_eq!(prompt.kind, PromptKind::Trust);
-        assert_eq!(
-            prompt.options,
-            vec![
-                PromptOption {
-                    label: "No, exit".into(),
-                    keys: vec!["enter".into()],
-                    role: Role::Deny
-                },
-                PromptOption {
-                    label: "Yes, I trust this folder".into(),
-                    keys: vec!["down".into(), "enter".into()],
-                    role: Role::Allow
-                },
-            ]
-        );
-        assert_eq!(pick(prompt, true, None), Some(1));
-        assert_eq!(pick(prompt, false, None), Some(0));
-        // Never offered as "Always allow": no tool call behind it.
-        assert!(card.always.is_none() && card.tool.is_none());
-    }
-
-    #[test]
-    fn a_permission_prompt_keeps_its_text_and_every_option() {
-        let decision = Decision {
-            question: "Do you want to proceed?".into(),
-            options: raw(&[
-                "1. Yes",
-                "2. Yes, and always allow access to /Users/a/ShipStudio/bakery -site from this project",
-                "3. No",
-            ]),
-            body: raw(&["Bash command", "touch made-by-bash.txt"]),
-        };
-        let card = card(
-            "r2".into(),
-            "/p/bakery",
-            &outcome(decision.clone()),
-            &decision,
-            owner(),
-            vec!["site".into()],
-        );
-        assert_eq!(card.title, "Do you want to proceed?");
-        assert_eq!(card.detail, "Bash command\ntouch made-by-bash.txt");
-        let prompt = card.prompt.unwrap();
-        assert_eq!(prompt.kind, PromptKind::Permission);
-        let roles: Vec<_> = prompt
-            .options
-            .iter()
-            .map(|o| (o.label.as_str(), o.keys[0].as_str(), o.role))
-            .collect();
-        assert_eq!(roles[0], ("Yes", "1", Role::Allow));
-        assert_eq!(roles[1].1, "2");
-        assert_eq!(roles[1].2, Role::Other);
-        assert_eq!(roles[2], ("No", "3", Role::Deny));
-        // A specific choice wins over Allow / Deny.
-        assert_eq!(pick(&prompt, true, Some(1)), Some(1));
-        assert_eq!(pick(&prompt, true, Some(9)), Some(0));
-    }
-
-    fn trust_prompt() -> SessionPrompt {
-        let decision = Decision {
-            question: "Quick safety check: Is this a project you created or one you trust?".into(),
-            options: raw(&[
-                &format!("No, exit{HIGHLIGHTED}"),
-                "Yes, I trust this folder",
-            ]),
-            body: Vec::new(),
-        };
-        card(
-            "r1".into(),
-            "/p/demo-site",
-            &outcome(decision.clone()),
-            &decision,
-            owner(),
-            vec!["site".into(), "chief".into()],
-        )
-        .prompt
-        .unwrap()
-    }
-
-    #[test]
-    fn trust_is_recorded_only_on_allow() {
-        let prompt = trust_prompt();
-        let allow = plan(&prompt, true, None);
-        assert!(allow.trust);
-        assert_eq!(allow.status, ApprovalStatus::Allowed);
-        assert_eq!(allow.label, "Yes, I trust this folder");
-        assert_eq!(allow.keys, vec!["down", "enter"]);
-        let deny = plan(&prompt, false, None);
-        assert!(!deny.trust);
-        assert_eq!(deny.status, ApprovalStatus::Denied);
-        assert_eq!(deny.keys, vec!["enter"]);
-        // Picking "No, exit" by index is a Deny too, and trusts nothing.
-        assert!(!plan(&prompt, true, Some(0)).trust);
-        // Allowing a permission prompt never touches trust.
-        let mut permission = prompt.clone();
-        permission.kind = PromptKind::Permission;
-        assert!(!plan(&permission, true, None).trust);
-    }
-
-    #[test]
-    fn answering_in_either_chat_resolves_both() {
-        let _serial = store::tests_lock();
-        let dir = tempfile::tempdir().unwrap();
-        store::set_root_for_tests(Some(dir.path().to_path_buf()));
-        let new = |name: &str| store::NewAgent {
-            name: name.into(),
-            role: String::new(),
-            instructions: String::new(),
-            shape: None,
-            color: None,
-            is_main: false,
-        };
-        let site = store::create(new("Site Builder")).unwrap();
-        let chief = store::create(new("Chief")).unwrap();
-        for answered_in in [0usize, 1] {
-            let mut prompt = trust_prompt();
-            prompt.chats = vec![site.id.clone(), chief.id.clone()];
-            let request_id = store::new_id();
-            let mut approval = card(
-                request_id.clone(),
-                "/p/demo-site",
-                &outcome(Decision {
-                    question: prompt.question.clone(),
-                    options: Vec::new(),
-                    body: Vec::new(),
-                }),
-                &Decision {
-                    question: prompt.question.clone(),
-                    options: Vec::new(),
-                    body: Vec::new(),
-                },
-                owner(),
-                prompt.chats.clone(),
-            );
-            approval.prompt = Some(prompt.clone());
-            for chat in &prompt.chats {
-                let mut m = runner::new_message(chat, MessageKind::Approval, "");
-                m.approval = Some(approval.clone());
-                store::append_message(&m).unwrap();
-                store::refresh_pending(chat);
-            }
-            assert_eq!(store::get(&chief.id).unwrap().pending_approvals, 1);
-            // The command looks the card up in the chat it was answered in.
-            let found = store::find_approval(&prompt.chats[answered_in], &request_id)
-                .unwrap()
-                .unwrap();
-            let p = found.prompt.unwrap();
-            let changed = resolve_all(
-                &p,
-                &request_id,
-                ApprovalStatus::Allowed,
-                Some("Yes, I trust this folder"),
-            );
-            assert_eq!(changed.len(), 2);
-            for chat in [&site.id, &chief.id] {
-                let a = store::find_approval(chat, &request_id).unwrap().unwrap();
-                assert_eq!(a.status, ApprovalStatus::Allowed);
-                assert_eq!(a.choice.as_deref(), Some("Yes, I trust this folder"));
-                assert_eq!(store::get(chat).unwrap().pending_approvals, 0);
-            }
-            // A second answer, from the other chat, changes nothing.
-            assert!(
-                resolve_all(&p, &request_id, ApprovalStatus::Denied, Some("No, exit")).is_empty()
-            );
-        }
-        store::set_root_for_tests(None);
-    }
-
-    #[test]
-    fn a_card_speaks_the_apps_words_not_the_terminals() {
-        // Claude Code 2.1's edit prompt, as recorded.
-        let decision = Decision {
-            question: "Do you want to make this edit to index.html?".into(),
-            options: raw(&[
-                "1. Yes",
-                "2. Yes, allow all edits during this session (shift+tab)",
-                "3. No, and tell Claude what to do differently (esc)",
-            ]),
-            body: raw(&["Edit file", "index.html"]),
-        };
-        let card = card(
-            "r3".into(),
-            "/Users/a/ShipStudio/demo-site",
-            &outcome(decision.clone()),
-            &decision,
-            owner(),
-            vec!["site".into()],
-        );
-        assert_eq!(card.detail, "Edit index.html");
-        // The title says what it wants, never the engine's raw question.
-        assert_eq!(card.title, "Edit index.html?");
-        assert_eq!(
-            plain_question("Do you want to create Notes.md?"),
-            "Create Notes.md?"
-        );
-        assert_eq!(
-            plain_question("Do you want to proceed?"),
-            "Do you want to proceed?"
-        );
-        let prompt = card.prompt.unwrap();
-        // What the session asked is kept for answering it.
-        assert_eq!(
-            prompt.question,
-            "Do you want to make this edit to index.html?"
-        );
-        assert_eq!(prompt.kind, PromptKind::Permission);
-        let labels: Vec<_> = prompt.options.iter().map(|o| o.label.as_str()).collect();
-        assert_eq!(
-            labels,
-            vec![
-                "Yes",
-                "Allow all edits until Claude Code is closed",
-                "No, and say what to do instead",
-            ]
-        );
-        // The keys and roles are the session's, untouched.
-        assert_eq!(
-            prompt.options.iter().map(|o| o.role).collect::<Vec<_>>(),
-            vec![Role::Allow, Role::Other, Role::Deny]
-        );
-        assert_eq!(prompt.options[2].keys, vec!["3"]);
-        for o in &prompt.options {
-            assert!(
-                !o.label.contains("session") && !o.label.contains('('),
-                "{}",
-                o.label
-            );
-        }
-    }
-
-    #[test]
-    fn only_key_hints_are_stripped_and_paths_become_the_project_name() {
-        let p = "/Users/a/ShipStudio/bakery";
-        assert_eq!(plain_label("Yes (ctrl+y)", p), "Yes");
-        assert_eq!(plain_label("Yes (tab)", p), "Yes");
-        // A parenthesis that says something stays.
-        assert_eq!(plain_label("Use Sonnet (faster)", p), "Use Sonnet (faster)");
-        assert_eq!(
-            plain_label(
-                "Yes, and don't ask again for npm commands in /Users/a/ShipStudio/bakery/",
-                p
-            ),
-            "Yes, and don't ask again for npm commands in bakery/"
-        );
-        assert_eq!(
-            plain_label("Yes, for this session only", p),
-            "Yes, until Claude Code is closed"
-        );
-        // A session grant is never narrowed to the project or to this
-        // conversation: it reaches every folder and outlives Start fresh.
-        let broad = plain_label("Yes, allow all edits during this session (shift+tab)", p);
-        assert_eq!(broad, "Allow all edits until Claude Code is closed");
-        assert!(!broad.contains("bakery") && !broad.contains("conversation"));
-        // A project path of "/" never rewrites every character.
-        assert_eq!(plain_label("Yes", "/"), "Yes");
-        // A command keeps its own lines.
-        assert_eq!(
-            plain_detail(&raw(&["Bash command", "touch a.txt"])),
-            "Bash command\ntouch a.txt"
-        );
-    }
-
-    #[test]
-    fn other_questions_are_choices() {
-        let yn = options_for("Overwrite file? (y/n)", &[]);
-        assert_eq!(yn[0].keys, vec!["y"]);
-        assert_eq!(yn[1].role, Role::Deny);
-        assert_eq!(kind_of("Overwrite file? (y/n)", &yn), PromptKind::Choice);
-        let menu = options_for(
-            "choose an option",
-            &raw(&["1. Opus", "2. Sonnet", &format!("Later{HIGHLIGHTED}")]),
-        );
-        assert!(menu.iter().all(|o| o.role == Role::Other));
-        // No "No" to pick: Deny backs out with Esc.
-        let prompt = SessionPrompt {
-            kind: PromptKind::Choice,
-            project: "/p".into(),
-            session_id: "s".into(),
-            tab: 1,
-            question: "choose an option".into(),
-            options: menu,
-            owner: owner(),
-            chats: vec!["site".into()],
-        };
-        assert_eq!(pick(&prompt, false, None), None);
-    }
-
-    #[test]
-    fn the_card_also_goes_where_the_work_came_from_and_where_the_user_is() {
-        // Chief → Site Builder: the Chief's chat is where the user asked.
-        let origins = |id: &str| match id {
-            "site" => Some("chief".to_string()),
-            _ => None,
-        };
-        assert_eq!(conversation_root("site", origins), Some("chief".into()));
-        assert_eq!(
-            chats_for("site", Some("chief".into()), Some("chief".into())),
-            vec!["site", "chief"]
-        );
-        // The user asked Site Builder directly, in its own chat: one card.
-        assert_eq!(conversation_root("site", |_| None), None);
-        assert_eq!(chats_for("site", None, Some("site".into())), vec!["site"]);
-        // Two hops, and a loop never spins.
-        let chain = |id: &str| match id {
-            "a" => Some("b".to_string()),
-            "b" => Some("chief".to_string()),
-            _ => None,
-        };
-        assert_eq!(conversation_root("a", chain), Some("chief".into()));
-        let looped = |id: &str| Some(if id == "a" { "b" } else { "a" }.to_string());
-        assert_eq!(conversation_root("a", looped), Some("b".into()));
-    }
-
-    #[test]
-    fn trust_is_written_the_way_claude_code_writes_it_and_keeps_the_rest() {
-        let dir = tempfile::tempdir().unwrap();
-        let project = dir.path().join("demo-site");
-        std::fs::create_dir(&project).unwrap();
-        let config = dir.path().join(".claude.json");
-        std::fs::write(
-            &config,
-            r#"{"oauthAccount":{"email":"a@b.c"},"projects":{"/elsewhere":{"allowedTools":["Bash"]}}}"#,
-        )
-        .unwrap();
-        assert!(!trusted(&config, &project));
-        trust(&config, &project).unwrap();
-        assert!(trusted(&config, &project));
-        // Folders inside a trusted one are trusted too, as Claude Code has it.
-        let inner = project.join("app");
-        std::fs::create_dir(&inner).unwrap();
-        assert!(trusted(&config, &inner));
-        let written: Value =
-            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
-        let key = dunce::canonicalize(&project).unwrap();
-        assert_eq!(
-            written["projects"][key.to_string_lossy().as_ref()]["hasTrustDialogAccepted"],
-            true
-        );
-        assert_eq!(written["oauthAccount"]["email"], "a@b.c");
-        assert_eq!(written["projects"]["/elsewhere"]["allowedTools"][0], "Bash");
-        // A file that isn't JSON is never overwritten.
-        std::fs::write(&config, "{ not json").unwrap();
-        assert!(trust(&config, &project).is_err());
-        assert_eq!(std::fs::read_to_string(&config).unwrap(), "{ not json");
-        // No file yet: created.
-        let fresh = dir.path().join("fresh.json");
-        trust(&fresh, &project).unwrap();
-        assert!(trusted(&fresh, &project));
-    }
-}
+#[path = "decisions_tests.rs"]
+mod tests;

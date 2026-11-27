@@ -7,6 +7,7 @@
    grid, text in text colours, never the series colour. */
 
 :root {
+  --agent-block-picture-min: 160px; /* css-ok: a picture in a row's narrowest */
   --agent-block-tile-min: 148px; /* css-ok: a metric tile's narrowest */
   --agent-block-compare-min: 200px; /* css-ok: a comparison column's narrowest */
   --agent-block-table-max: 360px; /* css-ok: a table's height before it scrolls */
@@ -1028,6 +1029,18 @@ li[data-kind='con'] > .agent-block-compare__sign {
   flex-direction: column;
   gap: var(--spacing-xs);
   margin: 0;
+}
+
+/* Several pictures in a row (`pictureRows`): equal columns, each captioned. */
+.agent-blocks__pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--agent-block-picture-min), 1fr));
+  gap: var(--spacing-sm);
+}
+
+.agent-blocks__pictures .agent-block-image img {
+  width: 100%;
+  height: auto;
 }
 
 .agent-block-image > figcaption {

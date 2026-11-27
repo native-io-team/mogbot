@@ -598,7 +598,8 @@ export function DecideCards({
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
               <AgentKey id={owner.id} name={owner.name} color={owner.color} size={keySize.xs} />
               <T variant="caption" color={colors.textMuted}>
-                {item.agentName}
+                {/* Answered here for that agent (chief_copy, admin batches). */}
+                for {item.agentName}
               </T>
             </View>
             <ApprovalCard

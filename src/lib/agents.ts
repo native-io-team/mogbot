@@ -1664,6 +1664,13 @@ export const interruptAgent = (agentId: string) => invoke<boolean>('agents_inter
 export const stopAgentStep = (agentId: string) => invoke<string>('agents_stop_step', { agentId });
 /** "Check on it": what the app can see of the turn now, in one line. Never interrupts it. */
 export const checkOnAgent = (agentId: string) => invoke<string>('agents_check_on', { agentId });
+
+/**
+ * "Not now" on one of the Chief's queued decisions: parked on the Mac, still
+ * open on its card; nothing is sent or picked (`agents_decision_later`).
+ */
+export const decisionLater = (agentId: string, card: string) =>
+  invoke<boolean>('agents_decision_later', { agentId, card });
 export const revokePermission = (agentId: string, ruleId: string) =>
   invoke<void>('agents_revoke_permission', { agentId, ruleId });
 export const focusAgent = (agentId: string | null) => invoke<void>('agents_focus', { agentId });

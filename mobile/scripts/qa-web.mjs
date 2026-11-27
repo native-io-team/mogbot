@@ -1362,6 +1362,30 @@ const PROBE = [
       'Quiet hours: the ask, the Chief’s one line saying what is set, then the routine’s line (“Routine · late, was due …”, as the desk says it) and its answer saying it waited',
   },
   {
+    name: 'probe-chief-decision-open',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    act: scrollToIncludes('Which fix first?'),
+    check:
+      'The Chief’s 2 of 3: its words, three pictures in a row with captions, then “CHIEF · FOR ACME SITE”, “Which fix first?”, A first with “Chief’s pick”, its example and “Why: …”, B and C, the Other field, the Not now line and a quiet Not now',
+  },
+  {
+    name: 'probe-chief-decision-later',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    act: scrollToIncludes('C · Hero crop'),
+    check:
+      'The open 2 of 3 lower down: C’s row, the “Other: type or dictate your own” field, the line “Not now keeps this open. Nothing is sent, published or spent until you pick.” and a quiet Not now at the right',
+  },
+  {
+    name: 'probe-chief-decision-sent',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    act: scrollToIncludes('Sent to Native App'),
+    check:
+      'The Chief’s 1 of 3: “CHIEF · FOR NATIVE APP”, Vercel ticked as the answer, the user’s “Vercel”, then the quiet “Sent to Native App: “Vercel”” and “2 of 3”',
+  },
+  {
     name: 'probe-chief-copies',
     route: '/chat/chief',
     ready: 'Chief of Staff',

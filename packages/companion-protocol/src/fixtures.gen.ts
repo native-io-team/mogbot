@@ -5653,6 +5653,7 @@ export const frames = [
       "agents.interrupt",
       "agents.stopStep",
       "agents.checkOn",
+      "agents.decisionLater",
       "agents.answerApproval",
       "agents.saveSecret",
       "agents.loginStart",

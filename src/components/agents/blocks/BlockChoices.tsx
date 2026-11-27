@@ -12,6 +12,8 @@
  */
 
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useOptionalToast } from '../../../contexts/ToastContext';
+import { toastFailure } from '../../../lib/toastFailure';
 import { CheckIcon } from '@/components/icons';
 import { Button } from '../../primitives/Button';
 import { TextArea } from '../../primitives/TextField';
@@ -31,7 +33,13 @@ export function BlockChoices({ block, answering }: { block: ChoicesBlock; answer
   );
 }
 
+/** The words under a queued decision: what Not now does, and doesn't. */
+export const NOT_NOW_LINE =
+  'Not now keeps this open. Nothing is sent, published or spent until you pick.';
+
 function OneChoice({ block, answering }: { block: ChoicesBlock; answering: Answering }) {
+  const { showToast } = useOptionalToast();
+  const [parked, setParked] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const [other, setOther] = useState<string | null>(null);
   const otherRef = useRef<HTMLTextAreaElement>(null);
@@ -49,10 +57,15 @@ function OneChoice({ block, answering }: { block: ChoicesBlock; answering: Answe
     if (!answering.staged) setSent(reply.trim());
   };
 
+  // Asked by the Chief for another agent: who gets the answer.
+  const forWhom = block.owner && block.ownerName ? `Chief · for ${block.ownerName}` : null;
+  const kicker = forWhom && <p className="agent-block-choices__for">{forWhom}</p>;
+
   if (answer != null) {
     const option = picked >= 0 ? block.options[picked] : null;
     return (
       <div className="agent-block-choices" data-answered>
+        {kicker}
         {block.question && <p className="agent-block-choices__question">{block.question}</p>}
         <div className="agent-block-choices__answer">
           <CheckIcon size={14} />
@@ -72,8 +85,19 @@ function OneChoice({ block, answering }: { block: ChoicesBlock; answering: Answe
     }
   };
 
+  const notNow = async () => {
+    if (!answering.later) return;
+    try {
+      await answering.later();
+      setParked(true);
+    } catch (e) {
+      toastFailure(showToast, e);
+    }
+  };
+
   return (
-    <div className="agent-block-choices">
+    <div className="agent-block-choices" data-owner={block.owner || undefined}>
+      {kicker}
       {block.question && (
         <p id={questionId} className="agent-block-choices__question">
           {block.question}
@@ -86,7 +110,14 @@ function OneChoice({ block, answering }: { block: ChoicesBlock; answering: Answe
         aria-label={block.question ? undefined : 'Options'}
       >
         {block.options.map((o, i) => (
-          <OptionRow key={i} index={i} option={o} disabled={off} onPick={() => choose(o.reply)} />
+          <OptionRow
+            key={i}
+            index={i}
+            option={o}
+            pickWord={block.owner ? 'Chief’s pick' : 'Recommended'}
+            disabled={off}
+            onPick={() => choose(o.reply)}
+          />
         ))}
         {other == null ? (
           <button
@@ -130,6 +161,18 @@ function OneChoice({ block, answering }: { block: ChoicesBlock; answering: Answe
         )}
       </div>
       {off && <p className="agent-block-choices__off">Answer this in the agent's own chat.</p>}
+      {block.decision && !off && (
+        <div className="agent-block-choices__later">
+          <p className="agent-block-choices__off">{NOT_NOW_LINE}</p>
+          {parked ? (
+            <span className="agent-block-choices__parked">Parked</span>
+          ) : (
+            <Button variant="ghost" onClick={() => void notNow()}>
+              Not now
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -137,11 +180,13 @@ function OneChoice({ block, answering }: { block: ChoicesBlock; answering: Answe
 function OptionRow({
   index,
   option,
+  pickWord,
   disabled,
   onPick,
 }: {
   index: number;
   option: ChoiceOption;
+  pickWord: string;
   disabled: boolean;
   onPick: () => void;
 }) {
@@ -159,11 +204,12 @@ function OptionRow({
       <span className="agent-choice__text">
         <span className="agent-choice__label">
           {option.label}
-          {option.recommended && <span className="agent-choice__badge">Recommended</span>}
+          {option.recommended && <span className="agent-choice__badge">{pickWord}</span>}
         </span>
         {option.description && (
           <span className="agent-choice__description">{option.description}</span>
         )}
+        {option.why && <span className="agent-choice__description">Why: {option.why}</span>}
       </span>
     </button>
   );

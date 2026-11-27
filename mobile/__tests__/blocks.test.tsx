@@ -381,7 +381,7 @@ describe('answers', () => {
     const r = replies();
     await draw(message([CHOICES]), r.value);
     await fireEvent.press(screen.getByText('Yes'));
-    expect(r.reply).toHaveBeenCalledWith('fin', 'Yes, ship it.', false);
+    expect(r.reply).toHaveBeenCalledWith('fin', 'Yes, ship it.', false, 'm1');
     // Held still at once: a second tap sends nothing.
     await fireEvent.press(screen.getByText('Not yet'));
     expect(r.reply).toHaveBeenCalledTimes(1);
@@ -392,7 +392,7 @@ describe('answers', () => {
     await draw(message([CHOICES], { fromOutside: true }), r.value);
     expect(screen.getByText(STAGED_NOTE)).toBeTruthy();
     await fireEvent.press(screen.getByText('Yes'));
-    expect(r.reply).toHaveBeenCalledWith('fin', 'Yes, ship it.', true);
+    expect(r.reply).toHaveBeenCalledWith('fin', 'Yes, ship it.', true, 'm1');
     expect(screen.getByText('In your message, ready for you to check and send.')).toBeTruthy();
   });
 
@@ -435,7 +435,7 @@ describe('answers', () => {
     );
     expect(screen.getByText('Recommended')).toBeTruthy();
     await fireEvent.press(screen.getAllByTestId('comparison-pick')[1]);
-    expect(r.reply).toHaveBeenCalledWith('fin', 'Netlify', false);
+    expect(r.reply).toHaveBeenCalledWith('fin', 'Netlify', false, 'm1');
   });
 });
 
@@ -469,7 +469,8 @@ describe('a form', () => {
     expect(r.reply).toHaveBeenCalledWith(
       'fin',
       'Event\nWhere: Lisbon\nPeople: 12\nPlan: Team',
-      false
+      false,
+      'm1'
     );
   });
 
@@ -550,7 +551,7 @@ describe('a turn’s blocks, as the Mac sent them', () => {
     const r = replies();
     await draw(shown, r.value);
     await fireEvent.press(screen.getAllByTestId('block-choice')[1]);
-    expect(r.reply).toHaveBeenCalledWith(shown.agentId, answer.text, false);
+    expect(r.reply).toHaveBeenCalledWith(shown.agentId, answer.text, false, shown.id);
   });
 
   it('once answered, marks the pick and sends nothing', async () => {

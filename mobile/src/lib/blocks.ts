@@ -18,8 +18,11 @@ import { readBlocks } from '@shipstudio/companion-protocol';
 export interface BlockReplies {
   /** What the user said next after this message: null while unanswered. */
   answerOf: (messageId: string) => string | null;
-  /** Send the words as the user (or stage them, from outside text). */
-  reply: (agentId: string, text: string, stageOnly: boolean) => void;
+  /**
+   * Send the words as the user (or stage them, from outside text). `card`:
+   * the message the block is on, so the Mac knows which card it answers.
+   */
+  reply: (agentId: string, text: string, stageOnly: boolean, card?: string) => void;
 }
 
 export const BlockRepliesContext = createContext<BlockReplies | null>(null);

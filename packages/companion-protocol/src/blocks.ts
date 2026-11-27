@@ -136,6 +136,8 @@ export interface ChoiceOption {
   /** One plain line under the label: what picking it means. */
   description?: string;
   recommended?: boolean;
+  /** One short line on why it's the pick (the Chief's queued decisions). */
+  why?: string;
 }
 
 /** One page of a multi-question choice. */
@@ -155,6 +157,15 @@ export interface ChoicesBlock extends Base {
   options: ChoiceOption[];
   /** 1-4 questions, one page each, answered together in one message. */
   questions?: ChoiceQuestion[];
+  /**
+   * The Chief asked this for another agent: its id. A pick, or words typed on
+   * the card, go to that agent as the user's own (the Mac routes them).
+   */
+  owner?: string;
+  /** The owner's name, as the Mac read it: "Chief · for <ownerName>". */
+  ownerName?: string;
+  /** A queued decision: "Not now" parks it (`agents.decisionLater`, this card's message id). */
+  decision?: string;
 }
 
 /**

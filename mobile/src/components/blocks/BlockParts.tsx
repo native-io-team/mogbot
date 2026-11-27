@@ -412,12 +412,21 @@ export function BlockCode({ block }: { block: CodeBlock }) {
 
 /* ---- Image --------------------------------------------------------------------- */
 
-export function BlockImage({ block, agentId }: { block: ImageBlock; agentId: string }) {
+export function BlockImage({
+  block,
+  agentId,
+  width,
+}: {
+  block: ImageBlock;
+  agentId: string;
+  /** In a row of pictures: its share of the row. */
+  width?: number;
+}) {
   const colors = useColors();
   const styles = useStyles();
   return (
     <View style={styles.image}>
-      <Attachments agentId={agentId} attachments={[block.file]} />
+      <Attachments agentId={agentId} attachments={[block.file]} width={width} />
       {!!block.caption && (
         <T variant="small" color={colors.textMuted}>
           {block.caption}

@@ -778,7 +778,8 @@ export async function send(
   attachments: PendingAttachment[] = [],
   mentions: string[] = [],
   revises?: ResultRef,
-  replyTo?: ReplyRef
+  replyTo?: ReplyRef,
+  answers?: string
 ) {
   const id = clientId ?? Crypto.randomUUID();
   const offline = getApp().link.kind !== 'connected';
@@ -796,6 +797,7 @@ export async function send(
         ...(mentions.length ? { mentions } : {}),
         ...(revises ? { revises } : {}),
         ...(replyTo ? { replyTo } : {}),
+        ...(answers ? { answers } : {}),
         ...(now ? { interrupt: true } : {}),
       })
     );
@@ -819,6 +821,8 @@ export async function send(
       ...(mentions.length ? { mentions } : {}),
       ...(revises ? { revises: revises.id } : {}),
       ...(replyTo ? { replyTo: replyTo.id } : {}),
+      // The card a tap answers: a Chief's card for another agent goes there.
+      ...(answers ? { answers } : {}),
       // The conversation on screen; an older Mac has one and ignores it.
       ...(getApp().viewing[agentId] ? { conversation: getApp().viewing[agentId] } : {}),
     });
@@ -917,7 +921,8 @@ export const resend = (p: PendingSend) =>
         p.attachments,
         p.mentions,
         p.revises,
-        p.replyTo
+        p.replyTo,
+        p.answers
       );
 
 let flushing = false;
