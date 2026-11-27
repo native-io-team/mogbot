@@ -1123,8 +1123,7 @@ fn offer(app: &AppHandle, caller: &Agent, proposal: Proposal, agents: &[Agent]) 
     );
     // The user's own message asked it to work in its project itself.
     if !lowers
-        && runner::users_own_ask(&caller.id)
-        && own_folder_only(
+        && own_folder_without_card(
             caller,
             &proposal,
             &policy::load(),
@@ -1205,6 +1204,20 @@ fn offer(app: &AppHandle, caller: &Agent, proposal: Proposal, agents: &[Agent]) 
     text(format!(
         "A card is in this chat for the user to allow:\n{lines}\nNothing has changed yet. Say in one line what you proposed and stop; you'll be told when they answer."
     ))
+}
+
+/// The move to its own folder applies with no card only in a turn answering
+/// the user's own message and nothing else (no other agent's request, no
+/// outside text read): words planted in a page or passed on by another
+/// agent never switch an agent to the user's real folder.
+pub fn own_folder_without_card(
+    caller: &Agent,
+    p: &Proposal,
+    saved: &Saved,
+    agents: &[Agent],
+    level: Level,
+) -> bool {
+    runner::users_own_ask(&caller.id) && own_folder_only(caller, p, saved, agents, level)
 }
 
 /// Whether `p` only moves the caller itself from its own copy to working

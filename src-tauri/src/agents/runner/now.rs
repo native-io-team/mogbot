@@ -391,3 +391,23 @@ pub fn busy_count() -> usize {
         .filter(|r| r.running)
         .count()
 }
+
+/// Tests: a turn running for `agent_id`, answering the user's own message
+/// (`user_asked`), with another agent's request riding in it (`agent_in`).
+#[cfg(test)]
+pub fn turn_for_tests(agent_id: &str, user_asked: bool, agent_in: bool) {
+    let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
+    let r = runtimes.entry(agent_id.to_string()).or_default();
+    r.running = true;
+    r.user_asked = user_asked;
+    r.agent_in = agent_in;
+}
+
+/// Tests: no turn of `agent_id`'s is running.
+#[cfg(test)]
+pub fn end_turn_for_tests(agent_id: &str) {
+    RUNTIMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(agent_id);
+}

@@ -1227,6 +1227,14 @@ pub async fn keep_copy(
     // What the project already has exactly as these changes have it (the
     // same file copied in, the same edit made by hand) can't be lost by
     // taking them: set aside so git doesn't refuse, put back if it does.
+    let in_the_way = ignored_in_the_way(project, &target, &copy.branch).await;
+    if !in_the_way.is_empty() {
+        let shown: Vec<&str> = in_the_way.iter().take(5).map(String::as_str).collect();
+        return Err(CommandError::expected(format!(
+            "{name} has files git ignores where these changes write ({}), and taking them would replace yours. Move or rename them in {name}, then Keep again.",
+            shown.join(", ")
+        )));
+    }
     let aside = set_aside_identical(project, &target, &copy.branch).await;
     let ff = match git(project, &["merge", "--ff-only", "-q", &copy.branch]).await {
         Ok(ff) => ff,
@@ -1338,15 +1346,18 @@ async fn set_aside_identical(project: &Path, target: &str, branch: &str) -> Vec<
         else {
             continue;
         };
-        let Some(have) = read(project, &["hash-object", "--", name]).await else {
-            continue;
-        };
-        if have != want {
-            continue;
-        }
+        // Read once and judge exactly those bytes: hashing the file and then
+        // reading it would set aside a save landing in between, and lose it.
         let Ok(bytes) = std::fs::read(&file) else {
             continue;
         };
+        if hash_bytes(project, name, &bytes).await.as_deref() != Some(want.as_str()) {
+            continue;
+        }
+        // Saved again since: not what was judged, leave it be.
+        if std::fs::read(&file).ok().as_deref() != Some(bytes.as_slice()) {
+            continue;
+        }
         let cleared = if xy == "??" {
             std::fs::remove_file(&file).is_ok()
         } else {
@@ -1356,6 +1367,72 @@ async fn set_aside_identical(project: &Path, target: &str, branch: &str) -> Vec<
         };
         if cleared {
             out.push(Aside { path: file, bytes });
+        }
+    }
+    out
+}
+
+/// The blob id git gives `bytes` as the project's file `name` (its filters
+/// applied, as `git hash-object` does for the file itself).
+async fn hash_bytes(project: &Path, name: &str, bytes: &[u8]) -> Option<String> {
+    let tmp = tempfile::NamedTempFile::new().ok()?;
+    std::fs::write(tmp.path(), bytes).ok()?;
+    let path = format!("--path={name}");
+    let tmp_path = tmp.path().to_str()?;
+    read(project, &["hash-object", &path, "--", tmp_path]).await
+}
+
+/// Files git ignores in the project that taking `branch` would write over
+/// with different bytes: a fast-forward replaces an ignored file without
+/// asking (the copy un-ignored it, say `config.local.json`), so Keep stops
+/// first and names them.
+async fn ignored_in_the_way(project: &Path, target: &str, branch: &str) -> Vec<String> {
+    let Some(names) = read(
+        project,
+        &["diff", "--name-only", "-z", &format!("{target}...{branch}")],
+    )
+    .await
+    else {
+        return Vec::new();
+    };
+    let Some(ignored) = read(
+        project,
+        &[
+            "ls-files",
+            "-z",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+        ],
+    )
+    .await
+    else {
+        return Vec::new();
+    };
+    let ignored: std::collections::HashSet<&str> =
+        ignored.split('\0').filter(|n| !n.is_empty()).collect();
+    let mut out = Vec::new();
+    for name in names.split('\0').filter(|n| ignored.contains(n)) {
+        let Some(want) = read(
+            project,
+            &["rev-parse", "--verify", "-q", &format!("{branch}:{name}")],
+        )
+        .await
+        else {
+            continue;
+        };
+        let file = project.join(name);
+        let same = match std::fs::symlink_metadata(&file) {
+            Ok(m) if m.is_file() => match std::fs::read(&file) {
+                Ok(bytes) => {
+                    hash_bytes(project, name, &bytes).await.as_deref() == Some(want.as_str())
+                }
+                Err(_) => false,
+            },
+            _ => false,
+        };
+        if !same {
+            out.push(name.to_string());
         }
     }
     out
@@ -2691,6 +2768,41 @@ mod tests {
         assert_eq!(read_file(repo.join("about.html")), "agent\n");
         assert_eq!(read_file(repo.join("team.html")), "the user's own draft\n");
         assert!(dir.is_dir(), "nothing lost: the copy stays");
+    }
+
+    /// The copy un-ignores a file the user keeps ignored in their folder
+    /// (`config.local.json`) and writes its own: a fast-forward would
+    /// replace the user's without asking, so Keep stops and names it. The
+    /// same bytes as the copy's still go through.
+    #[tokio::test]
+    async fn an_ignored_file_of_the_users_is_never_written_over() {
+        let (_d, root, repo) = project();
+        std::fs::write(repo.join(".gitignore"), "config.local.json\n").unwrap();
+        sh(&repo, &["add", ".gitignore"]);
+        sh(&repo, &["commit", "-qm", "ignore local config"]);
+        let copy = copy_of(&repo, &root, "Acme", "share the config").await;
+        let dir = Path::new(&copy.path);
+        std::fs::write(dir.join(".gitignore"), "").unwrap();
+        std::fs::write(dir.join("config.local.json"), "{\"agent\":true}\n").unwrap();
+        std::fs::write(repo.join("config.local.json"), "{\"secret\":\"mine\"}\n").unwrap();
+        let err = keep_it(&copy).await.unwrap_err().to_string();
+        assert!(
+            err.contains("git ignores") && err.contains("config.local.json"),
+            "{err}"
+        );
+        assert_eq!(
+            read_file(repo.join("config.local.json")),
+            "{\"secret\":\"mine\"}\n"
+        );
+        assert!(dir.is_dir(), "nothing lost: the copy stays");
+        // The very same bytes: nothing of the user's is lost, Keep goes on.
+        std::fs::write(repo.join("config.local.json"), "{\"agent\":true}\n").unwrap();
+        let kept = keep_it(&copy).await.unwrap();
+        assert!(matches!(kept, Kept::Kept { .. }), "{kept:?}");
+        assert_eq!(
+            read_file(repo.join("config.local.json")),
+            "{\"agent\":true}\n"
+        );
     }
 
     /// A tracked `.shipstudio/project.json`: the copy's own port never

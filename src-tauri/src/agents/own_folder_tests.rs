@@ -186,3 +186,37 @@ fn an_open_copy_no_longer_blocks_working_directly() {
     );
     assert!(p.is_ok(), "{:?}", p.err());
 }
+
+/// The move skips the card only in a turn answering the user's own message
+/// and nothing else: no turn, another agent's request riding in it, or a
+/// conversation that read outside text all still get the card.
+#[test]
+fn only_the_users_own_message_moves_it_without_a_card() {
+    let _serial = crate::agents::store::tests_lock();
+    let dir = tempfile::tempdir().unwrap();
+    crate::agents::store::set_root_for_tests(Some(dir.path().to_path_buf()));
+    let me = agent(
+        "site-gate",
+        "Bakery Site",
+        Some("/Users/x/ShipStudio/bakery"),
+    );
+    let agents = vec![me.clone()];
+    let saved = migrate(&[]);
+    let p = proposal(&me, one("site-gate"), how(How::Direct), &agents);
+    let skips = || own_folder_without_card(&me, &p, &saved, &agents, Level::Judgement);
+
+    runner::end_turn_for_tests("site-gate");
+    assert!(!skips(), "no turn running: a card");
+    runner::turn_for_tests("site-gate", false, false);
+    assert!(!skips(), "not the user's message: a card");
+    runner::turn_for_tests("site-gate", true, true);
+    assert!(!skips(), "another agent's request rides in it: a card");
+    runner::turn_for_tests("site-gate", true, false);
+    assert!(skips(), "the user's own message alone: no card");
+    crate::agents::exposure::mark_read("site-gate", "WebFetch");
+    assert!(!skips(), "the conversation read outside text: a card");
+
+    crate::agents::exposure::forget("site-gate");
+    runner::end_turn_for_tests("site-gate");
+    crate::agents::store::set_root_for_tests(None);
+}
