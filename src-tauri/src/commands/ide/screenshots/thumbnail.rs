@@ -328,11 +328,7 @@ pub async fn capture_project_thumbnail(
     // This reduces (but doesn't eliminate) race conditions where the server dies mid-capture.
     // Retries once after a short backoff (issue #711/#614) — a dev server
     // that's still starting up can miss the first probe and answer the next.
-    if !super::dev_server_listening_with_retry(&url).await {
-        tracing::warn!("Dev server health check failed for {}", url);
-        // A dev server that isn't up is a normal state, not a malfunction (issue #75).
-        return Err(dev_server_down());
-    }
+    ensure_dev_server_up(&url).await?;
 
     let shipstudio_dir = project.join(".shipstudio");
 
@@ -728,6 +724,17 @@ fn browser_timeout_expected<T>(result: Result<T, CommandError>) -> Result<T, Com
     }
 }
 
+/// The health check before a capture: a dev server that isn't up (still
+/// starting, or stopped) refuses the capture as expected, never as a bug
+/// (issue #75); the periodic timer simply tries again.
+async fn ensure_dev_server_up(url: &str) -> Result<(), CommandError> {
+    if super::dev_server_listening_with_retry(url).await {
+        return Ok(());
+    }
+    tracing::warn!("Dev server health check failed for {}", url);
+    Err(dev_server_down())
+}
+
 /// A dev server that isn't up is a normal state, not a malfunction (issue #75).
 fn dev_server_down() -> CommandError {
     CommandError::expected("Dev server not responding, skipping thumbnail capture")
@@ -1039,5 +1046,19 @@ mod capture_claim_tests {
     #[test]
     fn a_dev_server_that_is_down_is_an_expected_refusal() {
         assert!(matches!(dev_server_down(), CommandError::Expected { .. }));
+    }
+
+    /// Issue #75 at the capture's own health check: nothing listening on the
+    /// port is an expected refusal, not a reported `Other` failure.
+    #[tokio::test]
+    async fn the_capture_refuses_a_dev_server_that_is_not_up_as_expected() {
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let err = ensure_dev_server_up(&format!("http://localhost:{port}"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CommandError::Expected { .. }), "got: {err:?}");
     }
 }
