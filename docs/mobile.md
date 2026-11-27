@@ -315,7 +315,13 @@ off, so a cursor kept there would never be caught up) and what it was about is
 read again: the message's chat, the overview, the projects. Nothing in that path throws: it runs from timers and other requests'
 answers. In the background Android fires no JavaScript timers
 (`JavaTimerManager.onHostPause`), so there frames are opened, acked and applied
-as they come; an alert is never kept for the batch, since it is never replayed.
+as they come, but at most 8 back to back (`AWAY_BURST`): a socket that held a
+backlog hands each frame over as a task of its own, and past 50 store updates in
+a row with React's own work waiting behind them React throws "Maximum update
+depth exceeded" from the store (#91, build 34). The rest go with the next event
+after 90 ms of quiet, a request's answer, an alert, or the timer once timers
+run again (in front). An alert is never kept for the batch, since it is
+never replayed, and neither is a card waiting for an OK while the app is away.
 
 Nothing is ever doubled: messages are upserts by id (an answered approval
 replaces its card), and `agents.send` requires a `clientId` that the Mac

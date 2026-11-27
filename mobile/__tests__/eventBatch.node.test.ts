@@ -1,4 +1,4 @@
-import { BEAT_MS, HOLD_MS, createEventBatch } from '../src/lib/eventBatch';
+import { AWAY_BURST, BEAT_MS, HOLD_MS, createEventBatch } from '../src/lib/eventBatch';
 
 function setup(apply?: (e: number[]) => void) {
   const errors: unknown[] = [];
@@ -122,6 +122,31 @@ describe('the event batch', () => {
     batch.add(3);
     expect(applied).toEqual([[1], [2], [3]]);
     expect(timers()).toBe(0);
+  });
+
+  it('put away, a backlog goes one by one only up to AWAY_BURST, then together (#91)', () => {
+    const { batch, applied, where, pass, timers } = setup();
+    where.away = true;
+    for (let i = 0; i < 100; i++) batch.add(i);
+    expect(applied).toEqual([...Array(AWAY_BURST).keys()].map((i) => [i]));
+    expect(timers()).toBe(1);
+    // Timers running (iOS, or Android back in front): the rest in one go.
+    pass(BEAT_MS);
+    expect(applied).toHaveLength(AWAY_BURST + 1);
+    expect(applied.at(-1)).toEqual([...Array(100).keys()].slice(AWAY_BURST));
+  });
+
+  it('put away, after a beat of quiet the next event goes at once, with what waited', () => {
+    const { batch, applied, where, pass } = setup();
+    where.away = true;
+    for (let i = 0; i < AWAY_BURST; i++) batch.add(i);
+    pass(BEAT_MS);
+    batch.add(100);
+    expect(applied.at(-1)).toEqual([100]);
+    // And a flush (a request's answer, leaving the front) takes what waits.
+    for (let i = 0; i < AWAY_BURST + 3; i++) batch.add(200 + i);
+    batch.flush();
+    expect(applied.flat()).toHaveLength(AWAY_BURST + 1 + AWAY_BURST + 3);
   });
 
   it('put away while catching up, it is still one update', () => {

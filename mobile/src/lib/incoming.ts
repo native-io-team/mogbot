@@ -112,9 +112,16 @@ export function createIncoming(deps: IncomingDeps, opts: EventBatchOptions = {})
       // A snapshot is the whole screen, and "caught up" ends the wait for it.
       // An alert is never replayed, so it doesn't wait: a phone put away in
       // the meantime would post it late, or never. It goes behind what came
-      // before it (its card, its agent).
+      // before it (its card, its agent). Put away, a card waiting for an OK
+      // doesn't wait either: a Mac that sends no alerts leaves posting it to
+      // this phone's notices, and a backlog's tail may wait (`AWAY_BURST`).
       if (event.type === 'sync.caughtUp') batch.release();
-      else if (event.type === 'sync.snapshot' || event.type === 'alert') batch.flush();
+      else if (
+        event.type === 'sync.snapshot' ||
+        event.type === 'alert' ||
+        (opts.away?.() && asksForOk(event))
+      )
+        batch.flush();
     },
     welcome() {
       batch.hold();
@@ -128,4 +135,11 @@ export function createIncoming(deps: IncomingDeps, opts: EventBatchOptions = {})
       tries = new Map();
     },
   };
+}
+
+/** A card waiting for the user's OK. */
+function asksForOk(event: CompanionEvent): boolean {
+  if (event.type !== 'agents.message') return false;
+  const m = event.message as Partial<AgentMessage> | undefined;
+  return m?.kind === 'approval' && m.approval?.status === 'pending';
 }

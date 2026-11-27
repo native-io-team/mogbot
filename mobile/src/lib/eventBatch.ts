@@ -17,7 +17,15 @@
  *   answer, so whoever handles an answer calls `flush()` first.
  * - **Never on a timer that won't fire.** Put away (`away`), each live event is
  *   applied as it comes: Android runs no JavaScript timers then
- *   (`JavaTimerManager.onHostPause`).
+ *   (`JavaTimerManager.onHostPause`). But not a whole backlog one by one: a
+ *   socket that held its frames through a stall hands each over as a task of
+ *   its own, and a store update per task is a React commit each. Past 50 of
+ *   them back to back, with React's own work waiting behind the socket, React
+ *   throws "Maximum update depth exceeded" from the store and the screens
+ *   after the one that threw miss that update (#91). So at most `AWAY_BURST`
+ *   go in one by one with no quiet between them; the rest wait for the next
+ *   event after a beat's quiet, a `flush()` (an alert, a request's answer,
+ *   leaving the front), or the timer once timers run again.
  * - **Never a way out for an error.** It's applied from timers and from other
  *   requests' answers, so what `apply` throws goes to `onError`.
  *
@@ -26,6 +34,8 @@
 
 export const BEAT_MS = 90;
 export const HOLD_MS = 1500;
+/** Put away, how many updates may follow one another with no quiet between them. */
+export const AWAY_BURST = 8;
 
 export interface EventBatch<E> {
   add(event: E): void;
@@ -65,6 +75,8 @@ export function createEventBatch<E>(
   let timer: unknown = null;
   let holding = false;
   let appliedAt = -Infinity;
+  /** Updates since the last quiet of a beat: put away, the cap's count. */
+  let burst = 0;
 
   function stop() {
     if (timer !== null) clearTimer(timer);
@@ -76,6 +88,9 @@ export function createEventBatch<E>(
     if (waiting.length === 0) return;
     const events = waiting;
     waiting = [];
+    // A beat's quiet since the last one starts a new run.
+    const quiet = now() - appliedAt;
+    burst = quiet >= beat || quiet < 0 ? 1 : burst + 1;
     try {
       apply(events);
     } catch (e) {
@@ -96,8 +111,11 @@ export function createEventBatch<E>(
     add(event) {
       waiting.push(event);
       if (holding) return arm(longest);
-      if (opts.away?.()) return flush();
       const since = now() - appliedAt;
+      if (opts.away?.()) {
+        if (burst < AWAY_BURST || since >= beat || since < 0) return flush();
+        return arm(beat);
+      }
       if (since >= beat || since < 0) return flush();
       arm(beat - since);
     },
@@ -114,6 +132,7 @@ export function createEventBatch<E>(
       stop();
       waiting = [];
       holding = false;
+      burst = 0;
     },
   };
 }
