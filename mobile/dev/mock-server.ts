@@ -2071,7 +2071,7 @@ export function createMockServer(opts: MockOptions = {}) {
         'at_3r',
         at(8, 2),
         'sent_to_agent',
-        `Yes, 9:00 tomorrow. Keep each under 90 words, open with the thing they posted last week, and leave the Calendly link out of the first line. ${'Check the names against Native OS before they go. '.repeat(3)}`.trim(),
+        'Yes, 9:00 tomorrow. Keep each under 90 words, open with the thing they posted last week, and leave the Calendly link out of the first line. Check the names against Native OS before they go, and use first names only. If anyone has replied since Monday, take them off the list and tell me who.',
         { peer: ops }
       ),
       line('at_3a', at(8, 3), 'agent', 'I’ve told Ops. 10 intros are waiting for your OK.'),
