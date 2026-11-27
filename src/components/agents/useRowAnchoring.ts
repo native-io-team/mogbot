@@ -88,7 +88,11 @@ export function useRowAnchoring(
         }
       }
       if (first) {
-        anchor = { el: first, top: first.getBoundingClientRect().top, scrollTop: scroller.scrollTop };
+        anchor = {
+          el: first,
+          top: first.getBoundingClientRect().top,
+          scrollTop: scroller.scrollTop,
+        };
       }
     };
     /** Put the anchor back where the reader's scroll alone would have it. */
