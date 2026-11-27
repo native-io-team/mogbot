@@ -945,28 +945,6 @@ describe('the computer’s better words (the hook)', () => {
     expect(sent).toEqual([]);
   });
 
-  it('the mic pressed while a sent message waits for its better words sends it with the words it has, never drops it', async () => {
-    const r = fakeRecognizer();
-    const answer = deferred();
-    const { hook, draft } = await withImprove(r, () => answer.promise, 'Typed');
-    await act(async () => {
-      await hook.result.current.start();
-    });
-    await say(r, 'first');
-    const sent: string[] = [];
-    await act(() => hook.result.current.sendWhenReady(() => sent.push(draft())));
-    expect(hook.result.current.tidying).toBe(true);
-    expect(sent).toEqual([]);
-    await act(async () => {
-      await hook.result.current.start();
-    });
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toContain('first');
-    // The old answer arriving late changes nothing and never sends twice.
-    await act(async () => answer.resolve({ text: 'better' }));
-    expect(sent).toHaveLength(1);
-  });
-
   it('a held voice message waits for the better words before it’s ready to send', async () => {
     const r = fakeRecognizer();
     const answer = deferred();

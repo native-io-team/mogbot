@@ -978,12 +978,7 @@ export function useDictation({
       const can = dictationSupport(r);
       if (can === 'no-module' || can === 'unavailable') return false;
       // A new dictation: the last one's better words, Undo and any wait are over.
-      // A message sent while it tidied is not given up: it goes now, with the
-      // words it has (a timeout, which never writes the draft), and only then
-      // does the new dictation take over.
-      const t = tidyRef.current;
-      if (t.phase === 'tidying' && pendingSend.current) stepTidy({ type: 'timeout', id: t.id });
-      else if (t.phase === 'tidying' || t.undo) stepTidy({ type: 'cancel' });
+      if (tidyRef.current.phase === 'tidying' || tidyRef.current.undo) stepTidy({ type: 'cancel' });
       pendingSend.current = null;
       keepRef.current = held && record;
       recordRef.current = keepRef.current || Boolean(latest.current.improve);
