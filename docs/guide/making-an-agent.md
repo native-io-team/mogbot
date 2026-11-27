@@ -122,7 +122,8 @@ and the box is free for your next message: type it, or press the mic and say it,
 Anything you send meanwhile waits its turn, dimmed, and goes right after, so your agent reads your
 messages in the order you sent them. It works the same in a room; a message there that names
 nobody, in a room with no lead, comes back to the box when its words are in, to ask who should
-answer. If Claude Code isn't set up, you get Whisper's words alone.
+answer. If Claude Code isn't set up, you get Whisper's words alone, and on the phone you get them too when
+the quick pass would make you wait too long.
 If the words can't be written out, the recording stays on your computer and the box says **Couldn't
 write that out · Try again**.
 
