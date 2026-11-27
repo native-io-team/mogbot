@@ -2528,8 +2528,14 @@ it reads like one ("walmart.com") or when it is the name of a site the agent
 has open in the user's Chrome ("Etsy" with an etsy.com tab open:
 `browser_gate::users_chrome_site_named`, from what's on screen, never a
 guessed address); either way the card offers the user's Chrome and no key.
-Only a bare name with neither stays "Enter an API key" (issue #109: an
-Instagram sign-in drew a key card before Instagram was in the catalogue).
+An agent signed out of a site in the user's Chrome (`signed_out: true`,
+`browser: "chrome"`) gets "Done in my Chrome" whatever the name, even one
+nothing on screen ties to a site ("Pinterest" with no tab open): it said it
+is in that Chrome. Only a bare name with none of these stays "Enter an API
+key", and a key is still offered when the ask says it wants one (issue #109:
+an Instagram sign-in drew a key card before Instagram was in the catalogue).
+The card keeps the site it found (`LoginRequest.site`), and that is what an
+answer gives the agent; a card with no site gives none, never a stand-in.
 
 ### Connecting before anyone asks: "Apps your agents can use" (`agents/app_connect.rs`)
 

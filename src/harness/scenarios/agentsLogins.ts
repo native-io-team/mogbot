@@ -104,7 +104,8 @@ function instagramScene(
   id: string,
   title: string,
   looksRightWhen: string,
-  login: Record<string, unknown>
+  login: Record<string, unknown>,
+  heading = 'Publicist needs your Instagram'
 ): Scenario {
   return {
     id,
@@ -116,7 +117,7 @@ function instagramScene(
     commands: {
       agents_overview: overview(TEAM),
       agents_messages: chatFor('social', [
-        loginCard('social', 'Publicist needs your Instagram', {
+        loginCard('social', heading, {
           title: 'Instagram',
           why: 'Sign in to Instagram to post the launch photos.',
           abilities: [
@@ -494,6 +495,31 @@ export const agentsLoginsScenarios: Scenario[] = [
         },
       ],
     }
+  ),
+  // #109, any site: signed out of it in the user's Chrome (browser:
+  // "chrome") under a name nothing here knows, and no tab says which site:
+  // still that Chrome, never only a key.
+  instagramScene(
+    'agents-login-any-site-in-chrome',
+    'Agents — a site nothing here knows, signed out in your Chrome',
+    'Publicist’s chat: “Publicist needs your Pinterest”, the reason, a muted “There’s no connector for Pinterest here.”, one short line “Sign in in its tab in Chrome, then click Done.” and “Done in my Chrome” beside “Not now”. No key field and no “Enter an API key”.',
+    {
+      service: 'other',
+      title: 'Pinterest',
+      why: 'Sign in to Pinterest to pin the launch photos.',
+      noConnector: 'There’s no connector for Pinterest here.',
+      options: [
+        {
+          id: 'browser',
+          method: 'browser',
+          label: 'Done in my Chrome',
+          inChrome: true,
+          detail:
+            'Publicist was working on Pinterest in your own Chrome on this Mac. Finish the step there (its tab is open), then tap this and it carries on in that same Chrome.',
+        },
+      ],
+    },
+    'Publicist needs your Pinterest'
   ),
   {
     id: 'agents-login-codex',

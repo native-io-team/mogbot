@@ -612,6 +612,7 @@ fn the_logins_step_names_apps_by_service_never_by_raw_key() {
         service: "google_calendar".into(),
         why: "Book interviews".into(),
         quiet: true,
+        in_chrome: false,
         ..Default::default()
     };
     let r = crate::agents::logins::build(&books, &ask).unwrap();

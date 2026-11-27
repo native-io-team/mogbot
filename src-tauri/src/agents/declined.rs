@@ -412,6 +412,7 @@ mod tests {
                 scopes: vec![],
                 why: "Reconcile the month".into(),
                 quiet: false,
+                in_chrome: false,
             },
         )
         .unwrap();
@@ -472,6 +473,7 @@ mod tests {
                 scopes: vec![],
                 why: "Read invoices".into(),
                 quiet: false,
+                in_chrome: false,
             };
             let reply = logins::declined_reply(&books, &ask).unwrap();
             assert!(reply.contains("chose not to connect Gmail"));
@@ -509,6 +511,7 @@ mod tests {
                 scopes: vec![],
                 why: "x".into(),
                 quiet: false,
+                in_chrome: false,
             };
             assert!(logins::declined_reply(&books, &ask).is_none());
         });

@@ -3431,6 +3431,7 @@ pub fn login_card() -> crate::agents::store::AgentMessage {
                 opened_at: None,
             }),
             also_for: vec!["Ops".into()],
+            site: None,
         }),
         send_from: None,
     });

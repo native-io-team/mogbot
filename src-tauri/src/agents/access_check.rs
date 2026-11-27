@@ -710,6 +710,7 @@ pub async fn connect(
         // Agents still being set up aren't woken by it; they use it from
         // the user's first message.
         quiet: true,
+        in_chrome: false,
     };
     let request_id = logins::raise_card(app, &agent, &ask)?;
     let access = if writes {

@@ -463,6 +463,11 @@ pub struct LoginRequest {
     /// never stored on the card.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub also_for: Vec<String>,
+    /// The website the card signs in on, when it has one: a known service's,
+    /// or one found for a name nothing here knows ("etsy.com"). What "Use my
+    /// browser" or "Done in my Chrome" gives the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<String>,
 }
 
 impl LoginRequest {
@@ -487,6 +492,9 @@ pub struct Ask {
     pub scopes: Vec<String>,
     pub why: String,
     pub quiet: bool,
+    /// It is signed out of this in the user's own Chrome (`signed_out` with
+    /// `browser: "chrome"`): a website, whatever its name (#109).
+    pub in_chrome: bool,
 }
 
 impl Ask {
@@ -513,6 +521,10 @@ impl Ask {
                 .unwrap_or_default(),
             why: s("why").unwrap_or_default(),
             quiet: false,
+            in_chrome: {
+                let t = super::access_chain::Tried::from_args(args);
+                t.signed_out && t.in_chrome
+            },
         }
     }
 }
@@ -692,6 +704,10 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
     // there, never in the agents' browser (signed out there).
     let in_users_chrome =
         site_of.is_some_and(|s| super::browser_gate::in_users_chrome_on(&agent.id, s));
+    // Signed out in the user's Chrome of a site nothing here can name (no
+    // known service, no address, no tab that says which): still that Chrome,
+    // never a key card (#109, "every site?").
+    let chrome_unnamed = known.is_none() && site_of.is_none() && ask.in_chrome;
     // The agents' own browser is never offered: the user's Chrome is the
     // browser (`connections::AGENTS_BROWSER_FOR_TURNS`).
     let agents_browser = super::connections::AGENTS_BROWSER_FOR_TURNS
@@ -699,7 +715,10 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
         && !in_users_chrome
         && crate::agent_browser::available()
         && !agent.reach.browser_off;
-    if let Some(site) = site_of.filter(|_| in_users_chrome) {
+    if let Some(site) = site_of
+        .filter(|_| in_users_chrome)
+        .or(chrome_unnamed.then_some(title.as_str()))
+    {
         options.push(LoginOption {
             id: "browser".into(),
             method: Method::Browser,
@@ -760,7 +779,8 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
         .any(|w| why.contains(w))
     };
     let key_label = known.and_then(|s| s.key).map(str::to_string).or_else(|| {
-        (known.is_none() && (unknown_site.is_none() || asks_for_key)).then(|| "API key".to_string())
+        (known.is_none() && ((unknown_site.is_none() && !ask.in_chrome) || asks_for_key))
+            .then(|| "API key".to_string())
     });
     let key = match key_label {
         Some(label) => {
@@ -807,7 +827,17 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
         replaces: None,
         flow: None,
         also_for: Vec::new(),
+        site: site_of.map(str::to_string),
     })
+}
+
+/// The site a card's browser answer gives the agent: the card's own, else
+/// its service's (cards from before `site`). None for a site nothing could
+/// name; never a stand-in like "the site".
+fn browser_site(r: &LoginRequest) -> Option<String> {
+    r.site
+        .clone()
+        .or_else(|| service(&r.service).and_then(|s| s.site).map(str::to_string))
 }
 
 /// An open card's step is the person's, in the user's Chrome ("Done in my
@@ -1615,9 +1645,8 @@ async fn start_marked(
             Ok(())
         }
         Method::Browser => {
-            let site = service(&r.service)
-                .and_then(|s| s.site)
-                .unwrap_or("the site");
+            let site = browser_site(&r);
+            let named = site.clone().unwrap_or_else(|| r.title.clone());
             // The team's browser is switched on only once the app has seen
             // Chrome answer (`browser::enable`); choosing it here is that
             // consent, so it's set up now if it can be.
@@ -1633,8 +1662,10 @@ async fn start_marked(
             }
             store::update(agent_id, |a| {
                 a.reach.browser_off = false;
-                if !a.reach.browser_sites.iter().any(|s| s == site) {
-                    a.reach.browser_sites.push(site.to_string());
+                if let Some(site) = &site {
+                    if !a.reach.browser_sites.iter().any(|s| s == site) {
+                        a.reach.browser_sites.push(site.clone());
+                    }
                 }
             })?;
             // A login card the user answered gives it the browser in its settings too.
@@ -1644,8 +1675,8 @@ async fn start_marked(
                 agent_id,
                 request_id,
                 &r,
-                format!("Using your browser · {site}"),
-                format!("use {site} in the user's own Chrome through Mogbot for Chrome (the mcp__user_chrome__* tools), where they're already signed in. Every click, post or send asks them on a card; never type a password, and if a page asks for one, stop and tell them"),
+                format!("Using your browser · {named}"),
+                format!("use {named} in the user's own Chrome through Mogbot for Chrome (the mcp__user_chrome__* tools), where they're already signed in. Every click, post or send asks them on a card; never type a password, and if a page asks for one, stop and tell them"),
             )
         }
         Method::Gh => {
@@ -2214,6 +2245,7 @@ pub fn from_secret(agent: &Agent, request: &secrets::Request) -> Option<LoginReq
         },
         why: request.purpose.clone(),
         quiet: request.quiet,
+        in_chrome: false,
     };
     let mut r = build(agent, &ask).ok()?;
     if !pretty.eq_ignore_ascii_case(s.title) {
@@ -2999,6 +3031,7 @@ mod tests {
             scopes: scopes.iter().map(|s| s.to_string()).collect(),
             why: "Screen candidates".into(),
             quiet: false,
+            in_chrome: false,
         }
     }
 
@@ -3050,6 +3083,69 @@ mod tests {
             assert_eq!(card.options[0].label, "Done in my Chrome");
             assert!(card.options[0].in_chrome);
             assert!(card.options[0].detail.contains("etsy.com"));
+        });
+    }
+
+    /// Issue #109, "every site?": signed out in the user's Chrome
+    /// (`browser: "chrome"`) of a site nothing here can name, with no tab
+    /// that says which: still that Chrome, never a key card. A key only when
+    /// the ask says it wants one.
+    #[test]
+    fn signed_out_in_the_users_chrome_any_site_gets_its_chrome_never_only_a_key() {
+        with_root(|| {
+            let a = agent("Pins", Engine::Claude);
+            let args = serde_json::json!({"service": "Pinterest", "why": "Post the pins", "signed_out": true, "browser": "chrome"});
+            let asked = Ask::from_args(&args);
+            assert!(asked.in_chrome);
+            let card = build(&a, &asked).unwrap();
+            assert!(card.key.is_none(), "never only a key");
+            assert_eq!(card.options.len(), 1);
+            assert_eq!(card.options[0].label, "Done in my Chrome");
+            assert!(card.options[0].in_chrome);
+            assert!(card.options[0].detail.contains("Pinterest"));
+            assert_eq!(card.site, None, "no site guessed");
+            // Signed out in the agents' browser, or not said: a key card, as before.
+            for other in [
+                serde_json::json!({"service": "Pinterest", "why": "Post the pins", "signed_out": true, "browser": "agents"}),
+                serde_json::json!({"service": "Pinterest", "why": "Post the pins"}),
+            ] {
+                let ask = Ask::from_args(&other);
+                assert!(!ask.in_chrome);
+                assert!(build(&a, &ask).unwrap().key.is_some(), "{other}");
+            }
+            // Asking for a key in Chrome still offers one.
+            let mut keyed = asked.clone();
+            keyed.why = "Needs an API key for the ads API".into();
+            assert!(build(&a, &keyed).unwrap().key.is_some());
+        });
+    }
+
+    /// "Done in my Chrome" for a site nothing here knows gave the agent "the
+    /// site" as its browser site (the card kept no site, its service is
+    /// `other`): it's the card's own site now, and none when nothing named it.
+    #[test]
+    fn a_browser_answer_gives_the_cards_own_site_never_a_stand_in() {
+        with_root(|| {
+            let a = agent("Shop", Engine::Claude);
+            let mut p = super::super::browser_gate::Page::default();
+            p.tabs.insert(7, "https://www.etsy.com/signin".into());
+            super::super::browser_gate::note_user_chrome_page(&a.id, |page| *page = p);
+            let etsy = build(&a, &ask("Etsy", &[])).unwrap();
+            assert_eq!(etsy.service, "other");
+            assert_eq!(browser_site(&etsy).as_deref(), Some("etsy.com"));
+            let ig = build(&a, &ask("Instagram", &[])).unwrap();
+            assert_eq!(browser_site(&ig).as_deref(), Some("www.instagram.com"));
+            let unnamed = Ask {
+                service: "Pinterest".into(),
+                why: "Post the pins".into(),
+                in_chrome: true,
+                ..Ask::default()
+            };
+            assert_eq!(browser_site(&build(&a, &unnamed).unwrap()), None);
+            // A card stored before `site` still finds its service's.
+            let mut old = ig.clone();
+            old.site = None;
+            assert_eq!(browser_site(&old).as_deref(), Some("www.instagram.com"));
         });
     }
 
