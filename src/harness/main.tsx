@@ -355,7 +355,7 @@ async function runSteps(list?: ScenarioStep[]): Promise<void> {
       );
       const data = new DataTransfer();
       files.forEach((file) => data.items.add(file));
-      (el as HTMLElement).focus();
+      el.focus();
       el.dispatchEvent(
         new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
       );
