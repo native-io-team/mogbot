@@ -3477,6 +3477,29 @@ const FOLDERS = [
     check:
       'The Chief first, no label; then section labels in the Agents/Rooms header style: Pinned over Designer, Website over Acme Site and QA 2, Operations over Ops, Not in a folder over Finance. No Design label (its one agent is pinned at the top), no empty folders',
   },
+  {
+    name: 'agents-folders-folded',
+    route: '/agents',
+    ready: 'Not in a folder',
+    act: async (page) => {
+      await page.clickText('Website');
+      await page.clickText('Rooms');
+      await sleep(400);
+    },
+    check:
+      'Website and Rooms folded on a tap: just their labels with a right chevron, the rows under them gone; Pinned, Operations and Not in a folder still open with a down chevron; labels at the bigger size',
+  },
+  {
+    name: 'agents-folders-reopened',
+    route: '/agents',
+    ready: 'Not in a folder',
+    act: async (page) => {
+      await page.clickText('Website');
+      await page.clickText('Rooms');
+      await sleep(400);
+    },
+    check: 'Website and Rooms opened again on a tap: Acme Site, QA 2 and the two rooms are back',
+  },
 ];
 
 const HEAVY = [

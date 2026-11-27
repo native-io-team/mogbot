@@ -740,6 +740,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A folded label's "N need you": never squeezed by a long name. */
+.agents-list__group-waiting {
+  flex: none;
+}
+
 /* A dragged agent over a folder it can join: the whole folder, header and
    all, becomes one rounded card in the selected fill, on the rows' inset.
    The fill is painted on the content box, so the inset moves from the

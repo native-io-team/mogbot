@@ -33,7 +33,14 @@ import { AgentKey } from '../../../components/AgentKey';
 import { AgentRow } from '../../../components/AgentRow';
 import { ImportChoiceCard } from '../../../components/ImportChoiceCard';
 import { RoomRow } from '../../../components/RoomRow';
-import { pendingHere, roomKey, roomsOffered, sortRooms } from '../../../lib/rooms';
+import {
+  membersOf,
+  pendingHere,
+  roomKey,
+  roomLine,
+  roomsOffered,
+  sortRooms,
+} from '../../../lib/rooms';
 import { ChatView } from '../../../components/ChatView';
 import { GlanceRow } from '../../../components/usageStack';
 import { useGlance } from '../../../lib/glance';
@@ -41,7 +48,7 @@ import { AgentAccent } from '../../../lib/accent';
 import { MissionsRow } from '../../../components/MissionsRow';
 import { ConnectionBar, LinkProblem, useNow } from '../../../components/ConnectionPill';
 import { DemoCard } from '../../../components/DemoCard';
-import { Button, Icon, IconButton, useRipple, T, tap } from '../../../components/ui';
+import { Button, Icon, IconButton, StatusPill, useRipple, T, tap } from '../../../components/ui';
 import { toggleFor, type AgentAction } from '../../../lib/actions';
 import { formatAgo, needsYou, pendingApproval } from '../../../lib/agents';
 import { buildHome, homeSections } from '../../../lib/home';
@@ -58,6 +65,7 @@ import {
   unpair,
 } from '../../../lib/session';
 import { setApp, useApp } from '../../../lib/store';
+import { toggleFolded } from '../../../lib/prefs';
 import { asOverview } from '../../../lib/wellFormed';
 import { useRefresh } from '../../../lib/refresh';
 import { RefreshStatus } from '../../../components/RefreshStatus';
@@ -66,6 +74,7 @@ import {
   keySize,
   chromeScale,
   depthOf,
+  fonts,
   iconSize,
   PRESSED,
   radius,
@@ -75,10 +84,45 @@ import { makeStyles, useColors } from '../../../lib/appearance';
 import { useComputer } from '../../../lib/computer';
 
 type Row =
-  | { kind: 'header'; key: string; title: string }
+  | {
+      kind: 'header';
+      key: string;
+      title: string;
+      fold?: string;
+      folded?: boolean;
+      /** What a fold hides, so its label can say when one of them needs you. */
+      hides?: Hides;
+    }
   | { kind: 'agent'; key: string; agent: Agent; quiet?: boolean }
   | { kind: 'room'; key: string; room: RoomView }
-  | { kind: 'hidden'; key: string; count: number };
+  | { kind: 'hidden'; key: string; count: number; hides: Hides };
+
+/** The agents and rooms a folded label stands for. */
+type Hides = { agents: string[]; rooms: RoomView[] };
+
+/**
+ * How many of what is folded away wait on you: a fold never hides an approval,
+ * so its label says so (the desk's folded folders say it alike). Nothing is
+ * read while it's open.
+ */
+function useWaitingBehind(hides: Hides | undefined, folded: boolean): number {
+  return useApp((s) => {
+    if (!folded || !hides) return 0;
+    const all = s.overview?.agents ?? [];
+    const ids = new Set(hides.agents);
+    let n = all.filter((a) => ids.has(a.id) && needsYou(a)).length;
+    for (const room of hides.rooms) {
+      if (
+        roomLine(room, membersOf(room, all), s.chats[roomKey(room.id)]?.messages) ===
+        'Needs your OK'
+      )
+        n += 1;
+    }
+    return n;
+  });
+}
+
+const waitingWords = (n: number) => `${n} ${n === 1 ? 'needs' : 'need'} you`;
 
 /** Wide enough for a list and a chat side by side. */
 const SPLIT_AT = 700;
@@ -209,6 +253,7 @@ export default function Agents() {
   const teamSetup = useApp((s) => s.teamSetup);
   // The row an unchanged agent already has, so its cell holds still too.
   const [held] = useState(() => new Map<string, Extract<Row, { kind: 'agent' }>>());
+  const folded = useApp((s) => s.prefs.folded);
   const rows = useMemo<Row[]>(() => {
     // A Mac that removed this phone shows nothing of its agents: only the way back.
     if (!overview || removed) return [];
@@ -229,25 +274,50 @@ export default function Agents() {
     // With Rooms below, the agents get their own label. Offline, when it last heard
     // is the connection bar's to say, once. No "3 working" line: each key says
     // whether its agent works, is free or needs you.
+    // Rooms and each titled folder fold on a tap, as on the desk; this phone remembers which.
+    const shut = new Set(folded);
     if (rooms?.length) out.push({ kind: 'header', key: 'h-rest', title: 'Agents' });
     if (home.chief) add(home.chief);
     // In the folders made on the Mac, when there are any (the desk's sidebar).
     for (const section of homeSections(home, overview.folders)) {
+      const sectionShut = !!section.title && shut.has(section.key);
       if (section.title)
-        out.push({ kind: 'header', key: `h-${section.key}`, title: section.title });
-      section.agents.forEach(add);
+        out.push({
+          kind: 'header',
+          key: `h-${section.key}`,
+          title: section.title,
+          fold: section.key,
+          folded: sectionShut,
+          hides: { agents: section.agents.map((a) => a.id), rooms: [] },
+        });
+      if (!sectionShut) section.agents.forEach(add);
     }
     const hidden = home.hidden;
     if (rooms?.length) {
-      out.push({ kind: 'header', key: 'h-rooms', title: 'Rooms' });
-      for (const room of sortRooms(rooms)) out.push({ kind: 'room', key: `room:${room.id}`, room });
+      const roomsShut = shut.has('rooms');
+      out.push({
+        kind: 'header',
+        key: 'h-rooms',
+        title: 'Rooms',
+        fold: 'rooms',
+        folded: roomsShut,
+        hides: { agents: [], rooms },
+      });
+      if (!roomsShut)
+        for (const room of sortRooms(rooms))
+          out.push({ kind: 'room', key: `room:${room.id}`, room });
     }
     if (hidden.length) {
-      out.push({ kind: 'hidden', key: 'hidden', count: hidden.length });
+      out.push({
+        kind: 'hidden',
+        key: 'hidden',
+        count: hidden.length,
+        hides: { agents: hidden.map((a) => a.id), rooms: [] },
+      });
       if (showHidden) hidden.forEach(add);
     }
     return out;
-  }, [overview, showHidden, removed, live, rooms, teamSetup, held]);
+  }, [overview, showHidden, removed, live, rooms, teamSetup, held, folded]);
 
   const flash = useCallback((text: string, run?: () => void) => {
     const entry = { text, run: run ?? (() => {}) };
@@ -349,6 +419,9 @@ export default function Agents() {
           live={live}
           first={index === 0}
           underCard={index === 0 && glanceShown}
+          fold={item.fold}
+          folded={item.folded}
+          hides={item.hides}
         />
       ) : item.kind === 'hidden' ? (
         <Pressable
@@ -369,6 +442,7 @@ export default function Agents() {
           <T variant="small" color={colors.textSecondary}>
             Hidden · {item.count}
           </T>
+          <HiddenWaiting hides={item.hides} shown={showHidden} />
         </Pressable>
       ) : item.kind === 'room' ? (
         <RoomRow room={item.room} live={live} />
@@ -498,7 +572,8 @@ export default function Agents() {
 
 /**
  * "NEEDS YOU", or "AGENTS · AS OF 4 MIN AGO" when the Mac isn't answering,
- * with an optional text action at the right.
+ * with an optional text action at the right. A folder's or Rooms' label folds
+ * the rows under it on a tap: name left, chevron right, as on the desk.
  */
 function SectionHeader({
   title,
@@ -506,6 +581,9 @@ function SectionHeader({
   first,
   underCard = false,
   action,
+  fold,
+  folded = false,
+  hides,
 }: {
   title: string;
   live: boolean;
@@ -513,6 +591,10 @@ function SectionHeader({
   /** Straight under the usage card, whose room below already holds its shadow. */
   underCard?: boolean;
   action?: ReactNode;
+  /** The section's key in `prefs.folded`: set, the label is a fold button. */
+  fold?: string;
+  folded?: boolean;
+  hides?: Hides;
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -520,23 +602,59 @@ function SectionHeader({
   useNow(30_000);
   const asOf = useApp((s) => (s.link.kind === 'refused' ? s.syncedAt : null));
   const label = live || !asOf ? title : `${title} · as of ${formatAgo(asOf)}`;
-  return (
-    // A label belongs to the rows under it: close below, a clear gap above.
-    <View
-      style={[styles.section, !first && styles.sectionNext, underCard && styles.sectionUnderCard]}
+  const waiting = useWaitingBehind(hides, folded);
+  const place = [
+    styles.section,
+    !first && styles.sectionNext,
+    underCard && styles.sectionUnderCard,
+  ];
+  const text = (
+    <T
+      variant="small"
+      color={colors.textSecondary}
+      style={styles.sectionLabel}
+      maxFontSizeMultiplier={chromeScale}
+      accessibilityRole={fold ? undefined : 'header'}
     >
-      <T
-        variant="caption"
-        color={colors.textMuted}
-        style={styles.sectionLabel}
-        maxFontSizeMultiplier={chromeScale}
-        accessibilityRole="header"
+      {label}
+    </T>
+  );
+  if (fold) {
+    return (
+      // A label belongs to the rows under it: close below, a clear gap above.
+      <Pressable
+        onPress={() => {
+          tap();
+          toggleFolded(fold);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        accessibilityState={{ expanded: !folded }}
+        style={({ pressed }) => [...place, pressed && PRESSED]}
       >
-        {label}
-      </T>
+        {text}
+        {waiting > 0 && <StatusPill tone="waiting" label={waitingWords(waiting)} />}
+        <Icon
+          name={folded ? 'chevron.right' : 'chevron.down'}
+          size={iconSize.inline}
+          color={colors.textMuted}
+        />
+      </Pressable>
+    );
+  }
+  return (
+    <View style={place}>
+      {text}
       {action}
     </View>
   );
+}
+
+/** The Hidden row's own count of what waits on you, while its agents are put away. */
+function HiddenWaiting({ hides, shown }: { hides: Hides; shown: boolean }) {
+  const waiting = useWaitingBehind(hides, !shown);
+  if (!waiting) return null;
+  return <StatusPill tone="waiting" label={waitingWords(waiting)} />;
 }
 
 /** The Mac said no for good: removed, or one side needs updating. */
@@ -644,7 +762,7 @@ const useStyles = makeStyles((colors) => ({
     paddingTop: space.lg,
     paddingBottom: space.xs,
   },
-  sectionLabel: { flex: 1 },
+  sectionLabel: { flex: 1, fontFamily: fonts.medium },
   sectionNext: { paddingTop: space.xl },
   sectionUnderCard: { paddingTop: 0 },
   // The card's shadow reaches well past it. On iOS the list's header ends at
