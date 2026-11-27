@@ -228,6 +228,8 @@ export interface MockOptions {
   catchUpOne?: boolean;
   /** The Designer's chat ends on replies: to its words, to a picture, and to a message that's gone. */
   replies?: boolean;
+  /** `--slow-tidy`: dictation.transcribe takes 20 s, so a sent message stays "Tidying…" (issue 77 shots). */
+  slowTidy?: boolean;
   /** The Designer's chat ends on two long replies with a table, bold and bullets (Julian's blank-bubble report, 19 Nov). */
   mdTables?: boolean;
   /** The task list: `rich` has all four groups, `empty` nothing (default: one doing, one waiting). */
@@ -5320,7 +5322,7 @@ export function createMockServer(opts: MockOptions = {}) {
               raw: 'can you draft the launch email for thursday and send it to me first',
               tidied: true,
             }),
-          1000
+          opts.slowTidy ? 20_000 : 1000
         ).unref()
       );
     },

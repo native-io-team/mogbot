@@ -5134,6 +5134,48 @@ async function main() {
     }
   }
 
+  if (phase('voice-queue')) {
+    // Issue 77, as the desk: sent while it tidies, the message waits in the chat
+    // ("Tidying…"), what's typed after waits its turn (dimmed), and the mic is free.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--slow-tidy');
+      await dropCaches(page);
+      await page.goto(`${WEB}/chat/fin`);
+      await page.waitFor(`document.body.innerText.includes('Finance')`, 20_000, 'Finance');
+      await sleep(2000);
+      await page.clickLabel('Dictate');
+      await sleep(5500);
+      await page.clickLabel('Send');
+      await page.waitFor(`document.body.innerText.includes('Tidying…')`, 8000, 'held line');
+      await sleep(600);
+      await page.type('Also copy Dana.');
+      await sleep(300);
+      await page.clickLabel('Send');
+      await sleep(600);
+      await page.clickLabel('Dictate');
+      await sleep(2500);
+      await screen(page, theme, {
+        name: 'voice-queue-waiting',
+        check:
+          'The dictated message in the chat, dimmed, “Tidying…” under it; “Also copy Dana.” after it, dimmed, no label; the composer listening again (the mic is free)',
+      });
+      await page.clickLabel('Cancel dictation').catch(() => {});
+      // The better words land (20 s in the mock): both go, in the order they were sent.
+      await page.waitFor(
+        `!document.body.innerText.includes('Tidying…')`,
+        40_000,
+        'tidied and sent'
+      );
+      await sleep(2500);
+      await screen(page, theme, {
+        name: 'voice-queue-sent',
+        check:
+          'Both sent, in order: the written-out message (“Can you draft the launch email for Thursday…”), then “Also copy Dana.”; neither dimmed',
+      });
+    }
+  }
+
   if (phase('tasks')) {
     // The task line under the name, the ⋯ menu's Tasks row, and the list: full, then empty.
     for (const theme of THEMES) {

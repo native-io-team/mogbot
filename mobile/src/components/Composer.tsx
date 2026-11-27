@@ -163,6 +163,8 @@ import {
   send,
   sendEdited,
   setHeldText,
+  hasHeld,
+  releaseHeld,
   stop,
   tidyDictation,
   upload,
@@ -377,6 +379,18 @@ export function Composer({
     setDictated(true);
     refocus.current = input.current?.isFocused() ?? false;
     Keyboard.dismiss();
+    // A voice message let go and still tidying is sent already: it moves up
+    // into the chat, dimmed, and waits there for its words like one sent
+    // with Send (issue 77), rather than the new dictation taking it over.
+    if (dictation.tidying && !heldSend.current && sendsOnRelease(dictation.state)) {
+      holdUntilTidied(false);
+    }
+    // A message sent while it tidies keeps waiting for its own words
+    // (issue 77): the new dictation's words are the field's, not its.
+    if (heldSend.current) {
+      heldSend.current = null;
+      setHolding(false);
+    }
     void dictation.start({ held: hold, record: hold && keepRecording });
     return true;
   };
@@ -555,42 +569,56 @@ export function Composer({
     if (now) haptic.medium();
     else haptic.light();
     const clientId = holdTidying(agent.id, current.text.trim(), taken.files, taken.mentions);
-    heldSend.current = { clientId, draft: current, now };
+    const h = { clientId, draft: current, now };
+    heldSend.current = h;
     setHolding(true);
     clearComposer(agent.id);
     setStaged([]);
     onSent();
-    dictation.sendWhenReady(sendHeld);
+    dictation.sendWhenReady((words) => sendHeld(h, words));
   };
 
-  /** The held message's words are final: it goes, as Send would have. */
-  const sendHeld = () => {
-    const h = heldSend.current;
-    heldSend.current = null;
-    setHolding(false);
+  /**
+   * A held message's words are final (`words`: its better ones, when it was
+   * moved aside for a new dictation): it goes, as Send would have, in its
+   * turn behind any held before it.
+   */
+  const sendHeld = (
+    h: { clientId: string; draft: ComposerDraft; now: boolean },
+    words?: string
+  ) => {
+    const current = heldSend.current === h;
+    if (current) {
+      heldSend.current = null;
+      setHolding(false);
+      // The better words are in it now; nothing more comes.
+      dictation.drop();
+    }
     // Already let go by the app (it waited too long): it's on its way.
-    if (!h || !isHeld(agent.id, h.clientId)) return;
-    // The better words are in it now; nothing more comes.
-    dictation.drop();
-    const taken = takeDraft(h.draft);
+    if (!isHeld(agent.id, h.clientId)) return;
+    const draft = words != null ? { ...h.draft, text: words } : h.draft;
+    const taken = takeDraft(draft);
     if (!taken) {
       discardPending(agent.id, h.clientId);
       return;
     }
-    setHeldText(agent.id, h.clientId, h.draft.text.trim(), false);
+    setHeldText(agent.id, h.clientId, draft.text.trim());
     const answersCard = mode === 'queue' && waitingOnYou && !driven;
-    send(
-      agent.id,
-      taken.body,
-      h.now || answersCard,
-      h.clientId,
-      taken.files,
-      taken.mentions,
-      h.draft.revising,
-      h.draft.replying
-    ).catch((error: unknown) => {
-      haptic.error();
-      onError(describeError(error));
+    releaseHeld(agent.id, h.clientId, () => {
+      setHeldText(agent.id, h.clientId, draft.text.trim(), false);
+      send(
+        agent.id,
+        taken.body,
+        h.now || answersCard,
+        h.clientId,
+        taken.files,
+        taken.mentions,
+        draft.revising,
+        draft.replying
+      ).catch((error: unknown) => {
+        haptic.error();
+        onError(describeError(error));
+      });
     });
   };
 
@@ -598,7 +626,8 @@ export function Composer({
   const submit = (now: boolean, ready = false) => {
     if (!canSend) return;
     // Still tidying what was said: it shows in the chat now and goes once the better words are in.
-    if (!ready && dictation.tidying) {
+    // A held message owns the tidying (issue 77): what's typed now queues behind it, below.
+    if (!ready && dictation.tidying && !heldSend.current) {
       if (draft.editing) dictation.sendWhenReady(() => submit(now, true));
       else holdUntilTidied(now);
       return;
@@ -615,6 +644,24 @@ export function Composer({
     clearComposer(agent.id);
     setStaged([]);
     onSent();
+    // Behind a message still waiting for its words (issue 77, as the desk):
+    // words alone wait their turn, dimmed, and go right after it. Files, a
+    // quote, a reply or an edit go as before.
+    const plain =
+      !draft.editing && !draft.replying && !draft.revising && !files.length && !draft.quotes.length;
+    if (plain && hasHeld(agent.id)) {
+      const shown = draft.text.trim();
+      const clientId = holdTidying(agent.id, shown, [], mentions, true);
+      const answersCard = mode === 'queue' && waitingOnYou && !driven;
+      releaseHeld(agent.id, clientId, () => {
+        setHeldText(agent.id, clientId, shown, false);
+        send(agent.id, body, now || answersCard, clientId, [], mentions).catch((error: unknown) => {
+          haptic.error();
+          onError(describeError(error));
+        });
+      });
+      return;
+    }
     // Edit and resend, in the conversation it was edited in: back to just
     // before that message, then this one. Refused (it's working), nothing
     // is sent and the words go back in the field.

@@ -118,7 +118,9 @@ tools) fixes only misheard names and punctuation, using the conversation you're 
 you go, a piece at a time, so stopping after five minutes only waits for the last bit. Send while it's
 still listening or tidying, on the Mac or the phone, and the message moves up into the chat at once,
 dimmed, with a little wave in it and **Tidying…** under it; it goes by itself once the words are in,
-and the box is free for your next message. If Claude Code isn't set up, you get Whisper's words alone.
+and the box is free for your next message: type it, or press the mic and say it, straight away.
+Anything you send meanwhile waits its turn, dimmed, and goes right after, so your agent reads your
+messages in the order you sent them. If Claude Code isn't set up, you get Whisper's words alone.
 If the words can't be written out, the recording stays on your computer and the box says **Couldn't
 write that out · Try again**.
 

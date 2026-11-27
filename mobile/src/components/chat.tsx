@@ -853,9 +853,12 @@ export function PendingRow({ pending }: { pending: PendingSend }) {
       )}
       {pending.tidying ? (
         // Sent while the computer tidies the dictated words: it goes once they're in.
-        <T variant="caption" color={colors.textSecondary} style={styles.meta}>
-          Tidying…
-        </T>
+        // Typed behind one that is: dimmed and nothing more, it goes right after (issue 77).
+        pending.behind ? null : (
+          <T variant="caption" color={colors.textSecondary} style={styles.meta}>
+            Tidying…
+          </T>
+        )
       ) : pending.failed || pending.waiting ? (
         <View style={styles.failedLine}>
           <T
