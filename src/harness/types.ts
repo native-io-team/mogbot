@@ -38,6 +38,18 @@ export interface ScenarioStep {
   scroll?: string;
   /** Focus this once it exists, so a following `key` step lands on it. */
   focus?: string;
+  /**
+   * Paste these files (harness URLs, fetched) into this element once it
+   * exists, as a clipboard paste: a screenshot pasted into the message box.
+   */
+  paste?: string;
+  /** What `paste` pastes. */
+  files?: string[];
+  /**
+   * Put the caret in this field once it exists, just after `value` (at the
+   * end without one), as a click there would: the place a paste lands.
+   */
+  caret?: string;
   /** The text `fill` types. */
   value?: string;
   /**

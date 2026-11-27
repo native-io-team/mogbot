@@ -295,6 +295,8 @@ async function runSteps(list?: ScenarioStep[]): Promise<void> {
       step.fill ??
       step.select ??
       step.focus ??
+      step.paste ??
+      step.caret ??
       step.scroll;
     if (!selector) continue;
     const el = await waitFor(selector, undefined, step.text);
@@ -344,6 +346,31 @@ async function runSteps(list?: ScenarioStep[]): Promise<void> {
     } else if (step.focus) {
       el.focus();
       stepLog.push(`focused ${selector}`);
+    } else if (step.paste) {
+      const files = await Promise.all(
+        (step.files ?? []).map(async (url) => {
+          const blob = await (await fetch(url)).blob();
+          return new File([blob], url.split('/').pop() ?? 'file', { type: blob.type });
+        })
+      );
+      const data = new DataTransfer();
+      files.forEach((file) => data.items.add(file));
+      (el as HTMLElement).focus();
+      el.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+      );
+      stepLog.push(`pasted ${files.length} file(s) into ${selector}`);
+      // The images' previews and their markers land a frame or two later.
+      await new Promise((r) => setTimeout(r, 150));
+    } else if (step.caret) {
+      const field = el as HTMLTextAreaElement;
+      const found = step.value ? field.value.indexOf(step.value) : -1;
+      const at = found >= 0 ? found + (step.value ?? '').length : field.value.length;
+      field.focus();
+      field.setSelectionRange(at, at);
+      // As a click there: what tells the field you've put the caret somewhere.
+      field.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      stepLog.push(`caret at ${at} in ${selector}`);
     } else if (step.scroll) {
       el.scrollIntoView({ block: 'center', inline: 'nearest' });
       stepLog.push(`scrolled to ${selector}`);
