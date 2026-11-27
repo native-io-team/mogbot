@@ -5,6 +5,8 @@ order: 9
 
 Every message is a bubble. Yours takes your agent's colour (with writing in near-black or near-white, whichever reads best on that colour) on the right; your agent's is a faint tint of the text colour on the left. Each has a small square corner at the bottom toward whoever spoke. Cards (results, approvals, tables and charts) keep their own frames and are not bubbles.
 
+Only what you're meant to read is a bubble. When another agent writes to this one and its answer is only for that agent, the answer folds into a small centred pill under the agent's message, **Replied to Lead Gen ›**; click or tap it to open the words in place as a quiet line (a long one shows two lines, then **Show more**), and again to fold it. What it did for that answer opens under the pill. When your message and another agent's arrive together, the reply is yours, as a bubble; the agent gets its own answer, shown as **Messaged Lead Gen**. A card it raised for you (an approval) is never folded. A turn that only says "[nothing new]" isn't shown at all, and a routine with nothing new posts nothing; it stays in the routine's own history ("Nothing new"). This needs a computer on 1.1.3 or later.
+
 A reply appears all at once, not word by word: while your agent writes it, the one working line stays at the end of the chat, and when the reply is ready it takes that line's place. The same goes in a room.
 
 The chat keeps your place. At the newest line, it follows what arrives. When something there gets shorter, like a card folding to "Allowed" once you answer it, nothing you're reading moves: the space stays for a moment, the agent's next line fills it, and otherwise it closes gently. Read back up and the line you're on stays put while lines above it are drawn.

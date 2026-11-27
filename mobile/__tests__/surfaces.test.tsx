@@ -317,7 +317,7 @@ describe('errors in the chat', () => {
     } as AgentMessage;
     await render(<MessageRow message={m} agent={agent()} queued={false} onError={() => {}} />);
     expect(screen.getByTestId('peer-row')).toBeTruthy();
-    expect(screen.getByText('To Ops')).toBeTruthy();
+    expect(screen.getByText('Messaged Ops')).toBeTruthy();
     expect(screen.getByText('File these')).toBeTruthy();
   });
 

@@ -112,6 +112,12 @@ export function update(fn: (s: SyncState) => SyncState) {
   useApp.setState((s) => fn(s));
 }
 
+/** Whether the Mac offers `feature` (live when connected, its last word while away). */
+export const useFeature = (feature: string) =>
+  useApp(
+    (s) => !!(s.welcome ? (s.welcome.features ?? []) : (s.served?.features ?? [])).includes(feature)
+  );
+
 /**
  * Whether the Mac serves `method` (and, when given, `feature`), for drawing
  * a card: live when connected, the Mac's last answer while it's away.

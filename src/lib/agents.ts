@@ -845,6 +845,12 @@ export interface AgentMessage {
   replyTo?: ReplyRef;
   /** On a user message sent from a card: that card's message id. The card shows it; other cards open beside it don't. */
   answers?: string;
+  /**
+   * On a `sent_to_agent` line: the turn's own reply to `peer` (it answered
+   * only other agents). Folded as "Replied to <peer>", never a bubble to you.
+   * Absent on lines `message_agent` sent, and from older Macs.
+   */
+  answer?: boolean;
   /** On a `note` (an `error` in older logs): a take-over's terminal closed by itself, its last lines after a blank line; not a turn's failure, so no Retry. */
   takeover?: boolean;
   /**
@@ -2793,7 +2799,8 @@ export function newestPeerGroups(items: ChatItem[]): Set<string> {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i];
     if (item.type !== 'peer-group' || seen.has(item.peer.id)) continue;
-    if (!item.messages.some((m) => m.kind === 'sent_to_agent')) continue;
+    // A reply to the peer's own message is no hand-off of work.
+    if (!item.messages.some((m) => m.kind === 'sent_to_agent' && !m.answer)) continue;
     seen.add(item.peer.id);
     ids.add(item.messages[0].id);
   }
@@ -2863,6 +2870,35 @@ export interface ChatFolding {
   folds?: (roomId: string) => boolean;
 }
 
+/**
+ * Whether a reply is "[nothing new]": the marker alone (any case, a stray
+ * period, quotes), or text opening or ending with it. Worded as the Mac's
+ * `schedule::is_nothing_new`.
+ */
+export function isNothingNew(text: string): boolean {
+  const t = text
+    .trim()
+    .replace(/^[.`"\s]+|[.`"\s]+$/g, '')
+    .toLowerCase();
+  return (
+    t === '[nothing new]' ||
+    t === 'nothing new' ||
+    t.endsWith('[nothing new]') ||
+    t.startsWith('[nothing new]')
+  );
+}
+
+/**
+ * A turn that said only "[nothing new]" (an older Mac, or one that slipped
+ * past the Mac's check): never shown. A card, a result, files or a
+ * timeline keep the line.
+ */
+export function isEmptyTurn(m: AgentMessage): boolean {
+  if (m.kind !== 'agent') return false;
+  if (m.approval || m.result || m.blocks || m.attachments?.length || m.work) return false;
+  return isNothingNew(m.text);
+}
+
 export function buildChatItems(messages: AgentMessage[], folding: ChatFolding = {}): ChatItem[] {
   const items: ChatItem[] = [];
   let lastTs = 0;
@@ -2875,6 +2911,7 @@ export function buildChatItems(messages: AgentMessage[], folding: ChatFolding = 
   const sentOn = sentOnAnswers(messages);
   for (const message of messages) {
     if (sentOn.has(message.id)) continue;
+    if (isEmptyTurn(message)) continue;
     if (
       items.length === 0 ||
       message.ts - lastTs > DIVIDER_GAP_MS ||
@@ -2909,8 +2946,14 @@ export function buildChatItems(messages: AgentMessage[], folding: ChatFolding = 
     }
     // The other assistant's side of an import is the conversation itself:
     // shown in full, never folded away like agents' hand-offs.
+    // A turn's reply to the agent it answered is a row of its own ("Replied
+    // to"), under that agent's message, never folded in with it.
     if (isPeerLine(message) && message.peer && !isConnectorLine(message)) {
-      if (previous?.type === 'peer-group' && previous.peer.id === message.peer.id) {
+      if (
+        previous?.type === 'peer-group' &&
+        previous.peer.id === message.peer.id &&
+        Boolean(previous.messages[0].answer) === Boolean(message.answer)
+      ) {
         previous.messages.push(message);
         continue;
       }
@@ -2973,6 +3016,7 @@ export function approvalSeries(items: ChatItem[]): Map<string, { index: number; 
 
 /** The centred line for a collapsed run of agent-to-agent messages. */
 export function peerGroupLabel(messages: AgentMessage[]): string {
+  if (messages[0].answer) return 'Replied to';
   if (messages.length > 1) return `${messages.length} messages with`;
   return messages[0].kind === 'sent_to_agent' ? 'Messaged' : 'Message from';
 }

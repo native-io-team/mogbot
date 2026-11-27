@@ -67,6 +67,7 @@ import { Blocks } from './blocks/Blocks';
 import { Card, Line, TextAction } from './surfaces';
 import { Button, Icon, T } from './ui';
 import { AgentKey } from './AgentKey';
+import { RepliedRow } from './agentTraffic';
 import { TypingDots } from './TypingDots';
 import {
   ApprovalCard,
@@ -114,6 +115,7 @@ const MessageRowBody = memo(function MessageRowBody({
   liveCopy,
   newestResult = true,
   latestFailure = false,
+  reply = false,
   onAskForChanges,
   onError,
   onLongPress,
@@ -121,6 +123,8 @@ const MessageRowBody = memo(function MessageRowBody({
   message: AgentMessage;
   agent: Agent;
   queued: boolean;
+  /** An answer to another agent: folded as "Replied to …", never a row to you. */
+  reply?: boolean;
   /** The newest change card of the agent's open copy: it offers Keep / Discard. */
   liveCopy?: boolean;
   /** This message carries the newest version of its result card. */
@@ -407,6 +411,8 @@ const MessageRowBody = memo(function MessageRowBody({
       return <Line text={message.text} />;
     case 'sent_to_agent':
     case 'from_agent':
+      if (reply && message.kind === 'sent_to_agent' && message.peer)
+        return <RepliedRow message={message} onError={onError} />;
       if (message.peer) return <PeerRow message={message} />;
       return <SystemLine message={message} />;
     case 'check_in':
@@ -770,7 +776,7 @@ function FailureCard({
 
 /**
  * One agent writing to another: set off from the conversation (the other
- * agent's face, "To Ops" / "From Ops", the words under a rule), so it never
+ * agent's face, "Messaged Ops" / "From Ops", the words under a rule), so it never
  * reads as part of a reply to you. Long briefs fold to four lines.
  */
 function PeerRow({ message }: { message: AgentMessage }) {
@@ -782,7 +788,7 @@ function PeerRow({ message }: { message: AgentMessage }) {
   );
   const [open, setOpen] = useState(false);
   const to = message.kind === 'sent_to_agent';
-  const label = `${to ? 'To' : 'From'} ${peer.name}`;
+  const label = `${to ? 'Messaged' : 'From'} ${peer.name}`;
   const long = message.text.length > 220 || message.text.split('\n').length > 4;
   return (
     <Pressable

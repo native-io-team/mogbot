@@ -331,6 +331,44 @@
   border-radius: var(--radius-lg);
 }
 
+/* "Replied to": the reply opens as a quiet line with a rule, no panel:
+   it is what was said to the other agent, read in passing. */
+.agent-peer[data-answer] .agent-peer__thread {
+  padding: 0 0 0 var(--spacing-md);
+  background: none;
+  border: none;
+  border-left: var(--border-width-emphasis) solid var(--border-default);
+  border-radius: 0;
+}
+
+.agent-peer[data-answer] .agent-peer__text {
+  font-size: var(--font-size-body-sm);
+}
+
+/* "Replied to" is a small tag: a pill, not a card. */
+.agent-peer[data-answer] .agent-peer__line {
+  padding: var(--spacing-xs) var(--spacing-md);
+  border: var(--border-width-default) solid var(--border-subtle);
+  border-radius: var(--radius-999);
+  background: var(--surface-panel);
+}
+
+/* Two lines of the reply, whatever its paragraphs: line-clamp stops at the
+   first paragraph's end, so the box is held to two of its own lines. */
+.agent-peer__text[data-clamped] {
+  max-height: 2lh;
+  overflow: hidden;
+}
+
+.agent-peer__text[data-clamped] > :first-child {
+  margin-top: 0;
+}
+
+.agent-peer__more {
+  align-self: flex-start;
+  font-size: var(--font-size-body-sm);
+}
+
 .agent-peer__message {
   display: flex;
   flex-direction: column;

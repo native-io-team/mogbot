@@ -61,7 +61,7 @@ pub(super) async fn record_reply(
     draft_id: Option<String>,
     text: String,
 ) {
-    let mut message = new_message(agent_id, MessageKind::Agent, text);
+    let mut message = as_answer(new_message(agent_id, MessageKind::Agent, text));
     if let Some(id) = draft_id {
         message.id = id;
     }
@@ -1279,7 +1279,9 @@ pub(super) async fn run_turn(
                 progress_dirty = true;
                 if let Some((id, text)) = drafts.flush() {
                     timing.mark_first_word();
-                    if !quiet {
+                    // A reply to the agents it answers never streams into
+                    // the user's chat as a bubble (`as_answer`).
+                    if !quiet && answering_agent(agent_id).is_none() {
                         emit_draft(app, agent_id, id, text);
                     }
                 }
@@ -1446,7 +1448,7 @@ pub(super) async fn run_turn(
 
     // A reply cut off mid-sentence keeps what it had said, marked as stopped.
     let cut_off = drafts.take().filter(|_| !quiet).map(|(id, text)| {
-        let mut message = new_message(agent_id, MessageKind::Agent, text);
+        let mut message = as_answer(new_message(agent_id, MessageKind::Agent, text));
         message.id = id;
         message.stopped = true;
         said_anything = true;

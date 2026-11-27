@@ -5,6 +5,9 @@ use super::*;
 /// `onward`: for an answer, who the request was asked on behalf of, by the
 /// helper's id (see [`ONWARD`]); the turn's outcome goes to them.
 pub(super) fn compose(batch: &[Inbound], onward: &HashMap<String, Vec<AgentRef>>) -> String {
+    // The user (or the app) and another agent in one prompt: the reply is
+    // the user's, so the agent is answered on its own (`message_agent`).
+    let beside_user = batch.iter().any(|m| m.from.here());
     batch
         .iter()
         // A pick-up's note is said once, in the app's words, to whoever
@@ -23,6 +26,9 @@ pub(super) fn compose(batch: &[Inbound], onward: &HashMap<String, Vec<AgentRef>>
                         .unwrap_or_default(),
                     false => Vec::new(),
                 };
+                if beside_user && !m.reply {
+                    return prompts::from_agent_beside_user(&sender.name, &m.text);
+                }
                 prompts::from_agent(&sender.name, &m.text, m.reply, &back_to)
             }
         })

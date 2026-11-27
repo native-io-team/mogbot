@@ -324,7 +324,7 @@ impl AgentIndex {
             );
             return;
         }
-        if m.kind == MessageKind::Agent && !m.stopped && !m.text.trim().is_empty() {
+        if m.is_reply() && !m.stopped && !m.text.trim().is_empty() {
             push_capped(
                 &mut self.replies,
                 Entry {

@@ -642,6 +642,20 @@ pub struct AgentMessage {
     /// every card before them, as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<String>,
+    /// On a `sent_to_agent` line: the turn's own reply to `peer`, written
+    /// when the turn answered only other agents (the user's chat folds it as
+    /// "Replied to <peer>"). Absent on `message_agent`'s lines. Older builds
+    /// show it as "Messaged <peer>".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub answer: bool,
+}
+
+impl AgentMessage {
+    /// What the agent said as a reply: to the user, or to the agents its turn
+    /// answered ([`AgentMessage::answer`]).
+    pub fn is_reply(&self) -> bool {
+        self.kind == MessageKind::Agent || (self.kind == MessageKind::SentToAgent && self.answer)
+    }
 }
 
 /// A card's message id as a client names it in `answers`: kept when it looks

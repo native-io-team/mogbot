@@ -100,7 +100,7 @@ import {
 } from '../lib/session';
 import { useAccent } from '../lib/accent';
 import { chatKeyFor, conversationsOffered, jumpStep } from '../lib/conversations';
-import { getApp, useApp, useServed } from '../lib/store';
+import { getApp, useApp, useFeature, useServed } from '../lib/store';
 import { replyRefFor } from '../lib/reply';
 import { TASK_WORDS, taskMenuLine } from '@shipstudio/companion-protocol';
 import { onJumpToFirstCard } from '../lib/chatJump';
@@ -347,6 +347,8 @@ export function ChatView({
     [conversations, viewing]
   );
   const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(NO_KEYS);
+  // A Mac that marks its answers to agents folds exactly those (as the desk).
+  const marked = useFeature(MAC_FEATURES.answers);
   const toggleFold = useCallback((rewindId: string) => {
     haptic.select();
     setOpenFolds((open) => {
@@ -358,7 +360,7 @@ export function ChatView({
   }, []);
   const items = useMemo<Item[]>(() => {
     if (!agent) return [];
-    const rows = chatItems(agent, messages, pending, draft);
+    const rows = chatItems(agent, messages, pending, draft, undefined, marked);
     const withSetup = setup && chat?.loaded ? withSetupCard(rows, setupAt, !!chat.more) : rows;
     return foldRewoundItems(withSetup, rewinds, openFolds);
   }, [
@@ -372,6 +374,7 @@ export function ChatView({
     chat?.more,
     rewinds,
     openFolds,
+    marked,
   ]);
   // What came in while this chat was open rises in; the chat as it loads,
   // and older history fetched by scrolling back, hold still.
@@ -1135,6 +1138,7 @@ const ItemView = memo(function ItemView({
         liveCopy={item.message.id === liveCopyCard}
         newestResult={!item.message.result || !!newestResult?.has(item.message.id)}
         latestFailure={item.message.id === latestFailure}
+        reply={item.reply}
         onError={onError}
         onLongPress={onLongPress}
       />

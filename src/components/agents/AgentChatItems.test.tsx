@@ -5,7 +5,7 @@ afterEach(() => {
 });
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { ApprovalCard, ErrorLine, FreshHint, NoteLine } from './AgentChatItems';
+import { ApprovalCard, ErrorLine, FreshHint, NoteLine, PeerGroup } from './AgentChatItems';
 import type { Agent, AgentMessage } from '../../lib/agents';
 import { onSwitcherRequest } from '../../lib/agentAccounts';
 
@@ -373,5 +373,49 @@ describe('Start fresh', () => {
       />
     );
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('Replied to (agent traffic)', () => {
+  const peer = { id: 'lead', name: 'Lead Gen' };
+  const reply: AgentMessage = {
+    id: 'r1',
+    agentId: 'chief',
+    ts: Date.now(),
+    kind: 'sent_to_agent',
+    text: 'Globex and Initech are already in a thread. Skip them.',
+    peer,
+    answer: true,
+  };
+
+  it('folds the reply to an agent as “Replied to <agent>”, opened in place', () => {
+    const { container } = render(<PeerGroup peer={peer} messages={[reply]} onOpenPeer={vi.fn()} />);
+    const toggle = screen.getByRole('button', { name: /Replied to/ });
+    expect(container.querySelector('.agent-peer[data-answer]')).not.toBeNull();
+    expect(screen.getByText('Lead Gen')).toBeTruthy();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText(/Skip them/)).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText(/Skip them/)).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('a long reply opens to two lines, then Show more', () => {
+    const long = { ...reply, text: 'One.\nTwo.\nThree.' };
+    const { container } = render(<PeerGroup peer={peer} messages={[long]} onOpenPeer={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Replied to/ }));
+    expect(container.querySelector('.agent-peer__text[data-clamped]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(container.querySelector('.agent-peer__text[data-clamped]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show less' })).toBeTruthy();
+  });
+
+  it('a line message_agent sent still says Messaged', () => {
+    const sent = { ...reply, answer: undefined };
+    const { container } = render(<PeerGroup peer={peer} messages={[sent]} onOpenPeer={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /Messaged/ })).toBeTruthy();
+    expect(container.querySelector('.agent-peer[data-answer]')).toBeNull();
   });
 });

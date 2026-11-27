@@ -10,6 +10,7 @@
  */
 
 import {
+  MAC_FEATURES,
   boundKeyFor,
   isColorway,
   isKeyIcon,
@@ -259,6 +260,8 @@ export interface MockOptions {
   designColorway?: string;
   /** Agents filed in folders made on the Mac (Website, Design, Ops). */
   folders?: boolean;
+  /** The Chief's chat with agent traffic: replies to Ops, a "[nothing new]" turn, a batch, a card (1.1.3). */
+  agentTraffic?: boolean;
   /** How long a sign-in "on the Mac" takes before the card says it's connected. */
   loginAfterMs?: number;
   /**
@@ -2120,6 +2123,70 @@ export function createMockServer(opts: MockOptions = {}) {
       }
     }
   }
+  if (opts.agentTraffic) {
+    // Designer's four cases (spec-agent-traffic.md), each its own sitting, as a 1.1.3
+    // Mac writes them: a turn that answered only Ops keeps its reply as a
+    // `sent_to_agent` line with `answer`; one that also answered you sent Ops a
+    // message_agent ("Messaged Ops") and gave you the bubble; a routine with nothing
+    // new writes nothing (a leftover agent "[nothing new]" is hidden).
+    const t = Date.now();
+    const ops = { id: 'ops', name: 'Ops' };
+    const at = (h: number, m = 0) => t - h * 3_600_000 + m * 60_000;
+    const line = (id: string, ts: number, kind: AgentMessage['kind'], text: string, extra = {}) =>
+      ({ id, agentId: 'chief', ts, kind, text, ...extra }) as AgentMessage;
+    messages.set('chief', [
+      line(
+        'at_1u',
+        at(16),
+        'user',
+        'Draft intros for the 12 leads from Native OS. Don’t send anything yet.'
+      ),
+      line(
+        'at_1f',
+        at(16, 1),
+        'from_agent',
+        'Globex and Initech are already talking to us. Skip them?',
+        { peer: ops }
+      ),
+      line(
+        'at_1r',
+        at(16, 2),
+        'sent_to_agent',
+        'Globex and Initech are already in a thread. I’ll skip them.',
+        { peer: ops, answer: true }
+      ),
+      line('at_2n', at(12), 'agent', '[nothing new]'),
+      line('at_3u', at(8), 'user', 'Where are the intros?'),
+      line(
+        'at_3f',
+        at(8, 1),
+        'from_agent',
+        'Drafted 10. Globex and Initech left out as you said. Send at 9?',
+        { peer: ops }
+      ),
+      line(
+        'at_3r',
+        at(8, 2),
+        'sent_to_agent',
+        'Yes, 9:00 tomorrow. Keep each under 90 words, open with the thing they posted last week, and leave the Calendly link out of the first line. Check the names against Native OS before they go, and use first names only. If anyone has replied since Monday, take them off the list and tell me who.',
+        { peer: ops }
+      ),
+      line('at_3a', at(8, 3), 'agent', 'I’ve told Ops. 10 intros are waiting for your OK.'),
+      line('at_4f', at(1), 'from_agent', 'Ready to send the 10 intros at 9:00.', { peer: ops }),
+      line('at_4r', at(1, 1), 'sent_to_agent', 'Go ahead once Julian allows it.', {
+        peer: ops,
+        answer: true,
+      }),
+      line('at_4c', at(1, 2), 'approval', '', {
+        approval: {
+          requestId: 'at_send_intros',
+          title: 'Send 10 intros?',
+          detail: 'Ops sends them at 9:00 am. Nothing goes out until you allow it.',
+          status: 'pending',
+        },
+      }),
+    ]);
+  }
   if (opts.sheetMessages) {
     const list = messages.get('design') ?? [];
     const t = Date.now();
@@ -3659,7 +3726,8 @@ export function createMockServer(opts: MockOptions = {}) {
       if (known) return known; // a retried send: the original, not a second copy
       const wanted =
         (p.attachments as
-          { blobId: string; role?: 'video' | 'frame'; durationMs?: number }[] | undefined) ?? [];
+          | { blobId: string; role?: 'video' | 'frame'; durationMs?: number }[]
+          | undefined) ?? [];
       // A video's frames go free of the limit (#101), as on the Mac.
       if (wanted.filter((w) => w.role !== 'frame').length > MAX_ATTACHMENTS) {
         fail({
@@ -5552,7 +5620,10 @@ export function createMockServer(opts: MockOptions = {}) {
               ? (['agents.taskAdd', 'agents.taskDrop', 'agents.taskMove'] as MethodName[])
               : []),
           ],
-          features: realWelcome.features,
+          // --agent-traffic is a 1.1.3 Mac: it marks its answers to agents.
+          features: opts.agentTraffic
+            ? [...(realWelcome.features ?? []), MAC_FEATURES.answers]
+            : realWelcome.features,
           // The zone the mock's parser reads times in: this machine's own.
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         });

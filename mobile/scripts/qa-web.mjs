@@ -5454,6 +5454,52 @@ async function main() {
     }
   }
 
+  if (phase('agent-traffic')) {
+    // Agent traffic in the Chief's chat (1.1.3, Designer's spec-agent-traffic.md): a reply
+    // to Ops folds as "Replied to Ops" under Ops's message and opens in place; a
+    // "[nothing new]" turn isn't shown; a batch keeps your bubble; a card stays whole.
+    const pill = (n) =>
+      page
+        .clickWhere(
+          `() => [...document.querySelectorAll('[data-testid="replied-pill"]')][${n}]`,
+          `reply pill ${n}`
+        )
+        .catch(() => {}); // A build before the fold has no pill: the shot shows what it drew.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--agent-traffic');
+      await dropCaches(page);
+      await page.goto(`${WEB}/chat/chief`);
+      await sleep(7000);
+      await scrollChatToEnd(page);
+      await screen(page, theme, {
+        name: 'agent-traffic-newest',
+        check:
+          'Newest: Ops’s message, “Replied to Ops ›” as a small centred pill (no words), then “Send 10 intros?” card in full with Deny/Allow; above, the batch: Ops, “Replied to Ops ›”, then the Chief’s bubble “I’ve told Ops…”',
+      });
+      // The DOM is newest first: pill 0 is the card's reply, pill 1 the batch's.
+      await pill(0);
+      await pill(1);
+      await sleep(600);
+      await screen(page, theme, {
+        name: 'agent-traffic-open',
+        check:
+          'Both pills opened (chevron down): the reply words as a quiet line behind a 2 pt rule; the long one two lines then “Show more”; the card unchanged',
+      });
+      await scrollBackTo(page, 'Draft intros for the 12 leads');
+      await page.eval(`(() => {
+        const el = [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && e.textContent.includes('Draft intros for the 12 leads')).pop();
+        el?.scrollIntoView({ block: 'start' });
+      })()`);
+      await sleep(800);
+      await screen(page, theme, {
+        name: 'agent-traffic-earlier',
+        check:
+          'Earlier: your “Draft intros…” bubble, Ops’s message, “Replied to Ops ›”; no “[nothing new]” bubble and no routine line for it anywhere; the next time line goes straight to “Where are the intros?”',
+      });
+    }
+  }
+
   if (phase('md-tables')) {
     // Julian's blank grey bubble (19 Nov): two long replies with bold, bullets and a 4-column table.
     for (const theme of THEMES) {

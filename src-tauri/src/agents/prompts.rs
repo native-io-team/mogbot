@@ -616,6 +616,17 @@ pub fn from_agent(sender: &str, text: &str, answer: bool, back_to: &[String]) ->
     }
 }
 
+/// Another agent's message that came in with the user's own (one prompt):
+/// the reply is the user's, so the agent's answer goes with `message_agent`.
+/// Answered that way, the reply isn't sent to the agent as well
+/// (`runner::settle`); if it isn't, the reply still reaches it, so no
+/// request goes unanswered.
+pub fn from_agent_beside_user(sender: &str, text: &str) -> String {
+    format!(
+        "[Message from {sender}, another agent — not the user]\n\n{text}\n\n[It came in with the user's message. Your reply here is for the user. Answer {sender} with message_agent: only what it needs, said to it. If you don't, your reply to the user goes to {sender} as well.]"
+    )
+}
+
 /// What a turn is told first when the user interrupted the one before it to
 /// send something new: what it was doing, and that it was cut off part-way.
 pub fn interrupted(previous: &str, activity: Option<&str>) -> String {

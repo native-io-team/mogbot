@@ -63,6 +63,7 @@ import { agentsStepInScenarios } from './agentsStepIn';
 import { agentsHeavyScenarios } from './agentsHeavy';
 import { agentsCrossoverScenarios } from './agentsCrossover';
 import { agentsTeamSetupScenarios } from './agentsTeamSetup';
+import { agentsTrafficScenarios } from './agentsTraffic';
 import { agentsHeaderScenarios } from './agentsHeader';
 import { agentsAccountsScenarios } from './agentsAccounts';
 import { agentsSidebarFootScenarios } from './agentsSidebarFoot';
@@ -154,6 +155,7 @@ export const scenarios: Scenario[] = [
   ...agentsHeavyScenarios,
   ...agentsCrossoverScenarios,
   ...agentsTeamSetupScenarios,
+  ...agentsTrafficScenarios,
   ...agentsHeaderScenarios,
   ...agentsAccountsScenarios,
   ...agentsSidebarFootScenarios,

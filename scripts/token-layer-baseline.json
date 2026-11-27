@@ -225,6 +225,12 @@
       "reason": "Transitional migration-alias consumer; replace with the canonical semantic role."
     },
     {
+      "path": "src/styles/features/agents-chat-prose.css",
+      "token": "--radius-999",
+      "count": 1,
+      "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
+    },
+    {
       "path": "src/styles/features/agents-chat-reply.css",
       "token": "--font-size-11",
       "count": 2,

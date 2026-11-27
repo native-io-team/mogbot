@@ -714,6 +714,21 @@ fn only_what_the_turn_said_is_an_anchor() {
     assert!(work.doing.is_none());
 }
 
+/// A turn that answered only another agent ends on its reply to it
+/// (`runner::as_answer`): its timeline hangs there, not on a `message_agent`
+/// line it sent on the way.
+#[test]
+fn a_reply_to_an_agent_is_an_anchor_and_a_message_to_one_is_not() {
+    let mut live = Live::default();
+    live.action(call("Read", "r", json!({"file_path": "/a.ts"})), 1);
+    let mut answer = message(MessageKind::SentToAgent, "answer");
+    answer.answer = true;
+    live.message(&answer);
+    live.message(&message(MessageKind::SentToAgent, "handed-on"));
+    let (anchor, _) = settle(live, 9).unwrap();
+    assert_eq!(anchor.id, "answer");
+}
+
 #[test]
 fn a_result_card_is_where_the_turn_ends() {
     // Its own message is a reply: the timeline hangs under it.

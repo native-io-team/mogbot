@@ -280,7 +280,7 @@ pub(super) fn return_results(app: &AppHandle, agent_id: &str, since: i64, error:
     let said: Vec<String> = store::messages(agent_id, 40)
         .unwrap_or_default()
         .into_iter()
-        .filter(|m| m.kind == MessageKind::Agent && m.ts >= since && !m.text.trim().is_empty())
+        .filter(|m| m.is_reply() && m.ts >= since && !m.text.trim().is_empty())
         .map(|m| m.text)
         .collect();
     let text = match (error, said.is_empty()) {

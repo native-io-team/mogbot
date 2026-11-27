@@ -10,11 +10,19 @@
 import { needsOkLine, sentOnAnswers, type Agent, type AgentMessage } from '@shipstudio/companion-protocol';
 import { formatClock, formatDate, workingLine } from './agents';
 import { isImportInterview } from './bars';
+import { replyIds, withoutEmptyTurns } from './agentTraffic';
 import { foldRoomLines, type RoomFold } from './rooms';
 import type { PendingSend } from './sync';
 
 export type Item = (
-  | { kind: 'message'; key: string; message: AgentMessage; grouped: boolean }
+  | {
+      kind: 'message';
+      key: string;
+      message: AgentMessage;
+      grouped: boolean;
+      /** An answer to another agent: folded as "Replied to …" (`lib/agentTraffic`). */
+      reply?: true;
+    }
   | { kind: 'day'; key: string; label: string }
   | { kind: 'pending'; key: string; pending: PendingSend; grouped: boolean }
   | { kind: 'draft'; key: string; text: string }
@@ -126,7 +134,9 @@ export function chatItems(
   // A reply lands whole: the streaming draft is never drawn, and the working
   // row stays until the message itself arrives.
   _draft: { id: string; text: string } | undefined,
-  now = Date.now()
+  now = Date.now(),
+  /** The Mac marks its answers to agents (`MAC_FEATURES.answers`). */
+  marked = false
 ): Item[] {
   const out: Item[] = [];
   // A draft whose text block has ended while a tool runs still says it's
@@ -152,9 +162,11 @@ export function chatItems(
       });
     }
   }
-  // An answer the Chief sent on shows as its "Sent to" line, once.
+  // An answer the Chief sent on shows as its "Sent to" line, once; a "[nothing new]" turn isn't
+  // shown: its result stays in the routine's history.
   const sentOn = sentOnAnswers(messages);
-  const shown = sentOn.size ? messages.filter((m) => !sentOn.has(m.id)) : messages;
+  const visible = withoutEmptyTurns(messages);
+  const shown = sentOn.size ? visible.filter((m) => !sentOn.has(m.id)) : visible;
   const rows = shown.some((m) => m.room) ? foldRoomLines(shown, agent.copy?.id) : shown;
   const last = rows[rows.length - 1];
   out.push(
@@ -167,7 +179,7 @@ export function chatItems(
       now
     )
   );
-  return out.concat(keptItems(messages, rows, agent, now));
+  return out.concat(keptItems(messages, rows, agent, now, marked));
 }
 
 /**
@@ -178,28 +190,30 @@ export function chatItems(
  */
 const kept = new WeakMap<
   AgentMessage[],
-  { copy: string | undefined; day: number; items: Item[] }
+  { copy: string | undefined; day: number; marked: boolean; items: Item[] }
 >();
 
 function keptItems(
   messages: AgentMessage[],
   rows: (AgentMessage | RoomFold)[],
   agent: Agent,
-  now: number
+  now: number,
+  marked: boolean
 ): Item[] {
   const copy = agent.copy?.id;
   const day = dayStart(now);
   const held = kept.get(messages);
-  if (held && held.copy === copy && held.day === day) return held.items;
-  const items = messageItems(rows, undefined, now);
-  kept.set(messages, { copy, day, items });
+  if (held && held.copy === copy && held.day === day && held.marked === marked) return held.items;
+  const items = messageItems(rows, undefined, now, replyIds(messages, marked));
+  kept.set(messages, { copy, day, marked, items });
   return items;
 }
 
 function messageItems(
   rows: (AgentMessage | RoomFold)[],
   skip: string | undefined,
-  now: number
+  now: number,
+  replies: Set<string> = new Set()
 ): Item[] {
   const out: Item[] = [];
   for (let i = rows.length - 1; i >= 0; i--) {
@@ -217,7 +231,13 @@ function messageItems(
     const label = timeLabel(m.ts, prev?.ts, now);
     if (m.id !== skip) {
       const grouped = !label && !!prev && side(prev) === side(m) && m.ts - prev.ts <= RUN_MS;
-      out.push({ kind: 'message', key: messageKey(m), message: m, grouped });
+      out.push({
+        kind: 'message',
+        key: messageKey(m),
+        message: m,
+        grouped,
+        ...(replies.has(m.id) ? { reply: true as const } : {}),
+      });
     }
     if (label) out.push({ kind: 'day', key: `day:${messageKey(m)}`, label });
   }

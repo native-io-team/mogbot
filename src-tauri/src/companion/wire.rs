@@ -458,6 +458,13 @@ pub const MAC_FEATURE_IMPORT_EXPORT: &str = "import.export";
 /// out again on this computer (Whisper, then the names pass), as the desk's.
 pub const MAC_FEATURE_DICTATION: &str = "dictation.transcribe";
 
+/// `welcome.features`: a turn that answered only other agents keeps its
+/// reply as a `sent_to_agent` line with `answer` (`runner::as_answer`), and a
+/// routine with nothing new posts nothing. With it, the app folds exactly the
+/// lines marked `answer` as "Replied to"; without it, an older Mac's replies
+/// are plain `agent` lines.
+pub const MAC_FEATURE_ANSWERS: &str = "chat.answers";
+
 /// Everything `welcome.features` lists.
 pub const MAC_FEATURES: &[&str] = &[
     MAC_FEATURE_REVISE_RESULTS,
@@ -479,6 +486,7 @@ pub const MAC_FEATURES: &[&str] = &[
     MAC_FEATURE_IMPORT_EXPORT,
     MAC_FEATURE_ALERTS,
     MAC_FEATURE_DICTATION,
+    MAC_FEATURE_ANSWERS,
 ];
 
 /// What one connected app said it shows (`hello.features`).

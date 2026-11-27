@@ -375,6 +375,7 @@ pub fn new_message(agent_id: &str, kind: MessageKind, text: impl Into<String>) -
         revises: None,
         reply_to: None,
         answers: None,
+        answer: false,
         takeover: false,
         room: None,
         decide: Vec::new(),
