@@ -168,6 +168,10 @@ export interface ChoicesBlock extends Base {
   ownerName?: string;
   /** A queued decision: "Not now" parks it (`agents.decisionLater`, this card's message id). */
   decision?: string;
+  /** The question's key, made by the Mac (`answered`): an answer is recorded under it, so no chat asks it twice. */
+  key?: string;
+  /** Asked again on purpose: what changed since the user answered. Shown on the card. */
+  reask?: string;
 }
 
 /**

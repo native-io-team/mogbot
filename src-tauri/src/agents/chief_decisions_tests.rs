@@ -220,3 +220,57 @@ fn the_tool_tells_the_chief_one_question_an_example_each_and_its_pick() {
         "{schema}"
     );
 }
+
+// ---- never the same question twice (`answered`) ----
+
+fn answered_book(owner: &str, question: &str, explanation: &str, pick: &str, at: i64) -> answered::Book {
+    let q = answered::asked(owner, question, explanation);
+    answered::Book {
+        entries: vec![answered::Entry {
+            key: q.key,
+            owner: q.owner,
+            owner_name: q.owner_name,
+            words: q.words,
+            refs: q.refs,
+            pick: pick.into(),
+            at,
+            chat: "Native Builder".into(),
+            card: None,
+            device: None,
+        }],
+    }
+}
+
+#[test]
+fn a_question_the_user_already_answered_is_not_queued_again() {
+    let items = parse(&json!({ "items": [item("nb", "Where should staging live?")] }), &team(), ids()).unwrap();
+    let book = answered_book("Native Builder", "Where should staging live?", "Where the staging site lives. Vercel already runs Native App.", "Vercel", 1_000);
+    let (kept, refused) = split_answered(items, &book, 1_000 + 3600 * 1000);
+    assert!(kept.is_empty());
+    assert_eq!(refused.len(), 1);
+    assert!(refused[0].line.starts_with("Already answered: Vercel"), "{}", refused[0].line);
+}
+
+#[test]
+fn a_reask_with_its_reason_is_queued_and_the_rest_are_keyed() {
+    let mut a = item("nb", "Where should staging live?");
+    a["reask"] = json!("Vercel's price changed");
+    let b = item("lead", "Which list first?");
+    let items = parse(&json!({ "items": [a, b] }), &team(), ids()).unwrap();
+    let book = answered_book("Native Builder", "Where should staging live?", "Where the staging site lives. Vercel already runs Native App.", "Vercel", 1_000);
+    let (kept, refused) = split_answered(items, &book, 2_000);
+    assert!(refused.is_empty());
+    assert_eq!(kept.len(), 2);
+    assert!(kept.iter().all(|i| !i.key.is_empty()));
+    assert_eq!(kept[0].reask.as_deref(), Some("Vercel's price changed"));
+    // The reason travels to the card.
+    assert_eq!(message_args(&kept[0])["blocks"][0]["reask"], "Vercel's price changed");
+}
+
+#[test]
+fn another_owner_asking_the_same_words_is_not_a_repeat() {
+    let items = parse(&json!({ "items": [item("lead", "Where should staging live?")] }), &team(), ids()).unwrap();
+    let book = answered_book("Native Builder", "Where should staging live?", "Where the staging site lives. Vercel already runs Native App.", "Vercel", 1_000);
+    let (kept, _) = split_answered(items, &book, 2_000);
+    assert_eq!(kept.len(), 1);
+}

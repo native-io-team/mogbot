@@ -528,6 +528,17 @@ pub struct Choices {
     /// On a queued decision: its id, so Not now parks that one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<String>,
+    /// The question's key, made by the app (`answered::asked`), never taken
+    /// from the agent: what an answer is recorded under, so no chat asks it twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Asking again on purpose: what changed since the user answered. Shown on the card.
+    #[serde(
+        default,
+        deserialize_with = "de_opt_text",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reask: Option<String>,
 }
 
 /// The longest `why`: one short line.

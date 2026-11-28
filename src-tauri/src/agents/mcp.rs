@@ -412,6 +412,18 @@ const TOOLS: &[Tool] = &[
         schema: super::chief_decisions::schema,
     },
     Tool {
+        name: super::answered::TOOL,
+        description: super::answered::DESCRIPTION,
+        main_only: false,
+        schema: super::answered::schema,
+    },
+    Tool {
+        name: super::answered::RECORD_TOOL,
+        description: super::answered::RECORD_DESCRIPTION,
+        main_only: false,
+        schema: super::answered::record_schema,
+    },
+    Tool {
         name: super::page::TOOL,
         description: super::page::DESCRIPTION,
         main_only: false,
@@ -948,6 +960,16 @@ async fn call(
             Ok(t) => text(t),
             Err(e) => error(e),
         },
+        super::answered::TOOL => {
+            let arg_text = |k: &str| args.get(k).and_then(Value::as_str);
+            text(super::answered::render(
+                &super::answered::read(),
+                arg_text("owner"),
+                arg_text("topic"),
+                store::now_ms(),
+            ))
+        }
+        super::answered::RECORD_TOOL => record_answer(caller, turn, args),
         super::page::TOOL => page(app, caller, turn, args).await,
         "create_agent" => create_agent(app, caller, args).await,
         "update_agent" => update_agent(app, caller, args).await,
@@ -1995,6 +2017,26 @@ async fn show(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &
     }
 }
 
+/// `record_answer`: the user answered in words; write it down so no chat asks
+/// again. Only in a turn answering their own typed message (as
+/// `remember_permission` does), with the pick in what they typed.
+fn record_answer(caller: &store::Agent, turn: Option<u64>, args: &Value) -> Value {
+    let said = if super::broker::is_live(&caller.id, turn) {
+        runner::typed_input(&caller.id)
+    } else {
+        None
+    };
+    let pick = args.get("pick").and_then(Value::as_str).unwrap_or("");
+    if let Err(why) = super::answered::typed_pick_ok(said.as_deref(), pick) {
+        return error(why);
+    }
+    let Some(asked) = super::answered::asked_from_args(args, &caller.name) else {
+        return error("Name the question: its `key`, or the `question` and its `owner`.");
+    };
+    super::answered::record(&asked, pick, &caller.name, None, None);
+    text(format!("Written down under {}. Nobody asks that again.", asked.key))
+}
+
 /// `show`'s message: blocks checked (a choice's `owner` against the team),
 /// images copied in from the agent's own folder, the line recorded. Also how
 /// the Chief's queued decisions are posted (`chief_decisions`), with no turn.
@@ -2007,6 +2049,13 @@ pub(crate) async fn post_blocks(
     let mut set = super::blocks::parse(args)?;
     let team = store::list().map_err(|e| e.to_string())?;
     super::blocks::check_owner(&mut set, caller, &team)?;
+    // A key on every question, and no question the user already answered
+    // (`answered`): the chat gets one quiet line, the asker the earlier answer.
+    if let Err(repeat) = super::answered::stamp(&mut set, &caller.name, &super::answered::read(), store::now_ms()) {
+        let note = runner::new_message(&caller.id, MessageKind::Note, repeat.line);
+        let _ = runner::record_quietly(app, note);
+        return Err(repeat.told);
+    }
     set.from_outside = runner::from_outside(&caller.id) && super::broker::is_live(&caller.id, turn);
     let mut message = runner::new_message(&caller.id, MessageKind::Agent, String::new());
     let images = super::blocks::image_paths(&set);

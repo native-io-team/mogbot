@@ -175,6 +175,16 @@ pub(in crate::agents) fn system_prompt_for(
         prompt.push_str("\n\n");
         prompt.push_str(&roster);
     }
+    // What the user has already answered, anywhere: never asked twice
+    // (`answered`). The Chief also carries the latest answers.
+    if let Some(answered) = crate::agents::answered::briefing(
+        &crate::agents::answered::read(),
+        agent.is_main,
+        crate::agents::store::now_ms(),
+    ) {
+        prompt.push_str("\n\n");
+        prompt.push_str(&answered);
+    }
     // Its own open asks, so none drops between turns (`tasks`).
     if let Some(own) = crate::agents::tasks::briefing_for(agent) {
         prompt.push_str("\n\n");
