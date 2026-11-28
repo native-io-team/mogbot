@@ -1434,9 +1434,8 @@ export const AgentChat = memo(function AgentChat({
     // Only once the older lines are in: a reply landing meanwhile isn't it.
     if (!anchor || !el || messages?.[0]?.id === anchor.firstId) return;
     anchorRef.current = null;
-    // Through the row hook: mid-swipe the shift goes into the content, not the
-    // scroll (a write during a swipe is lost), and the hook takes the place
-    // again so it isn't kept a second time.
+    // Through the row hook: it writes the scroll again if a swipe's scrolling
+    // thread puts it back, and takes the place again so it isn't kept twice.
     if (anchor.el.isConnected) anchoring.shift(anchor.el.offsetTop - anchor.offset);
     el.style.overflowAnchor = '';
   }, [messages, anchoring]);

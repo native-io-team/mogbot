@@ -47,6 +47,7 @@ function chat(heights: number[], following = false) {
     },
   });
   scroller.getBoundingClientRect = () => ({ top: 100, bottom: 900 }) as DOMRect;
+  Object.defineProperty(scroller, 'clientHeight', { get: () => 800 });
   const lift = () => parseFloat(content.style.getPropertyValue(LIFT_VAR)) || 0;
   const rows = heights.map((_, i) => {
     const el = document.createElement('div');
@@ -191,7 +192,9 @@ describe('keeping your place while lines above are drawn', () => {
     expect(c.onScreenTop(5)).toBe(before + 16);
   });
 
-  it('mid-swipe, a page of older lines kept in place is kept by the shift too', () => {
+  // A page loads a few screens from the top: as a shift it stood in for tens
+  // of thousands of px of range under steady wheel input.
+  it('mid-swipe, a page of older lines goes into the scroll, not the shift', () => {
     const c = chat(Array<number>(10).fill(120));
     c.scroll(600);
     c.swipe(-8);
@@ -199,10 +202,8 @@ describe('keeping your place while lines above are drawn', () => {
     // 600 px of older lines land above; the chat keeps the place.
     c.resize(0, 720, false);
     c.shift(600);
-    expect(c.scroller.scrollTop).toBe(592);
-    expect(c.onScreenTop(5)).toBe(before);
-    c.quiet();
     expect(c.scroller.scrollTop).toBe(1192);
+    expect(c.lift()).toBe(0);
     expect(c.onScreenTop(5)).toBe(before);
   });
 
@@ -221,6 +222,37 @@ describe('keeping your place while lines above are drawn', () => {
     expect(c.scroller.scrollTop).toBe(0);
     expect(c.lift()).toBe(30);
     expect(c.onScreenTop(1)).toBe(before);
+  });
+
+  // Steady wheel input is never quiet a second: a shift owing the scroll
+  // upward sat at the top with the lines above out of reach.
+  it('mid-scroll near the top, a shift goes into the scroll at once', () => {
+    const c = chat(Array<number>(10).fill(120));
+    c.scroll(600);
+    c.quiet();
+    // Swiping up; line 1 is drawn 1,192 high: kept by the shift (-1,072).
+    c.swipe(-8, () => c.resize(1, 1192, false));
+    expect(c.lift()).toBe(-1072);
+    const before = c.onScreenTop(5);
+    // Still swiping, to within half a screen of the top: no quiet second came.
+    c.swipe(-300);
+    expect(c.lift()).toBe(0);
+    expect(c.scroller.scrollTop).toBe(292 + 1072);
+    expect(c.onScreenTop(5)).toBe(before + 300);
+  });
+
+  it('a write the scrolling thread puts back is written again', () => {
+    const c = chat(Array<number>(10).fill(120));
+    c.scroll(600);
+    c.quiet();
+    c.swipe(-250);
+    const before = c.onScreenTop(5);
+    c.resize(0, 720, false);
+    c.shift(600);
+    // A frame later the thread puts back the position it had, less a step.
+    c.scroll(-608);
+    expect(c.scroller.scrollTop).toBe(942);
+    expect(c.onScreenTop(5)).toBe(before + 8);
   });
 
   it('at rest, a page of older lines kept in place moves the scroll', () => {

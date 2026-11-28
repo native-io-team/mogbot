@@ -33,8 +33,8 @@ export const LIFT_VAR = '--agent-chat-lift';
 export interface RowAnchoring {
   /**
    * Move what's on screen up by `by` px (older lines went in above, `by` tall)
-   * so the reader's place stays put: the scroll, or while a scroll is under
-   * way in WebKit, the content's shift.
+   * so the reader's place stays put. Always the scroll, even mid-swipe: a
+   * write the scrolling thread puts back is written again.
    */
   shift: (by: number) => void;
 }
@@ -137,13 +137,18 @@ export function useRowAnchoring(
     // waiting costs nothing on screen.
     let lift = 0;
     let quiet = 0;
+    // A fold written while the scroll was still under way, until it's seen to hold.
+    let pending: { from: number; by: number; checks: number } | null = null;
     const setLift = (next: number) => {
       lift = next;
       if (lift === 0) content.style.removeProperty(LIFT_VAR);
       else content.style.setProperty(LIFT_VAR, `${lift}px`);
     };
-    const fold = () => {
-      quiet = 0;
+    const fold = (moving = false) => {
+      if (!moving) {
+        window.clearTimeout(quiet);
+        quiet = 0;
+      }
       if (lift === 0) return;
       const was = lift;
       const before = scroller.scrollTop;
@@ -153,15 +158,50 @@ export function useRowAnchoring(
       // take stays as the shift, so nothing on screen moves.
       const applied = before - scroller.scrollTop;
       if (applied !== was) setLift(was - applied);
+      pending = moving && applied !== 0 ? { from: before, by: -applied, checks: 3 } : null;
       take();
+    };
+    // The shift is no stand-in for scroll range: one owing the scroll upward
+    // leaves the lines above it out of reach once the scroll reaches the top
+    // (and one owing it downward, the lines below at the bottom). Under steady
+    // wheel input the scroll is never quiet a second, so it sat at the top
+    // with 165,458 px of older lines owed and nothing to scroll (measured in a
+    // WKWebView, 400 notches of 3 lines). Near that end it folds at once.
+    const nearEnd = () => {
+      if (lift === 0) return false;
+      const screen = scroller.clientHeight;
+      const top = scroller.scrollTop;
+      if (lift < 0) return top < screen / 2;
+      const max = scroller.scrollHeight - screen;
+      return max > 0 && max - top < screen / 2;
+    };
+    // WebKit's scrolling thread can put back the position it had (the write
+    // is lost a frame later, and the rows jump by the whole fold). That looks
+    // like the reader's own scroll to the anchor, so it is checked here, for
+    // the next few scrolls and frames: a scroll back within a quarter of the
+    // fold of where it was (no reader scrolls that far back that fast) goes again.
+    const recheck = () => {
+      if (!pending) return;
+      const now = scroller.scrollTop;
+      if (Math.abs(now - pending.from) < Math.abs(pending.by) / 4) {
+        scroller.scrollTop = now + pending.by;
+        take();
+      }
+      pending = --pending.checks > 0 ? pending : null;
+    };
+    const atEnd = () => {
+      if (quiet && nearEnd()) fold(true);
     };
     const underWay = () => {
       window.clearTimeout(quiet);
       quiet = window.setTimeout(fold, SCROLL_QUIET_MS);
+      atEnd();
     };
     const shift = (by: number) => {
-      if (quiet) setLift(lift - by);
-      else scroller.scrollTop += by;
+      if (quiet) {
+        setLift(lift - by);
+        atEnd();
+      } else scroller.scrollTop += by;
     };
 
     /** Put the anchor back where the scroll alone would have it (no new anchor). */
@@ -193,17 +233,29 @@ export function useRowAnchoring(
     // drawn after it).
     let frame = 0;
     const scrolled = () => {
+      recheck();
       underWay();
       hold();
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(hold);
+      frame = requestAnimationFrame(() => {
+        recheck();
+        hold();
+      });
     };
     scroller.addEventListener('scroll', scrolled, { passive: true });
     // A swipe's first step arrives as a wheel event before its scroll.
     scroller.addEventListener('wheel', underWay, { passive: true });
     take();
+    // A page of older lines goes into the scroll at once, even mid-scroll: it
+    // loads a few screens from the top, and as a shift it stood in for tens of
+    // thousands of px of range (-32,374 px at scrollTop 408, measured in a
+    // WKWebView under steady wheel input). A write the scrolling thread puts
+    // back is written again (recheck).
     shiftRef.current = (by) => {
-      shift(by);
+      const from = scroller.scrollTop;
+      scroller.scrollTop = from + by;
+      const applied = scroller.scrollTop - from;
+      if (quiet && applied !== 0) pending = { from, by: applied, checks: 3 };
       take();
     };
     return () => {
