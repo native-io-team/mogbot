@@ -46,6 +46,28 @@ const chief = () =>
     };
   }));
 
+/** A code block `n` lines long. */
+const code = (i: number, n: number) =>
+  [
+    '```ts',
+    ...Array.from(
+      { length: n },
+      (_, l) => `export const page${i}_${l} = await check('/p/${i}', { width: ${320 + l * 8} });`
+    ),
+    '```',
+  ].join('\n');
+
+// 1.1.3: "I always start scrolling up and it jumps way too high". The same
+// chat with code blocks in it: a reply drawn is anything from 60 px to over
+// a thousand, against the 120 px a row stands in at before it is drawn.
+let codeLog: Record<string, unknown>[] | null = null;
+const chiefWithCode = () =>
+  (codeLog ??= chief().map((m, i) => {
+    if (m.kind !== 'agent' || i % 6 !== 3) return m;
+    const n = [4, 12, 30, 60][((i / 6) % 4) | 0];
+    return { ...m, text: `Here is what I ran for page ${i}:\n\n${code(i, n)}\n\nAll ${n} pass.` };
+  }));
+
 const page = (all: Record<string, unknown>[], args: Record<string, unknown>) => {
   const {
     limit = 150,
@@ -107,5 +129,20 @@ export const agentsLongChatScenarios: Scenario[] = [
     },
     steps: [{ click: '[data-agent-id="chief"]' }, { wait: 800 }],
     ...base,
+  },
+  {
+    // Scrolled up slowly (scripts/chat-scroll-up-check.mjs), what you read
+    // moves by what you scrolled, tick for tick.
+    id: 'agents-long-chat-code',
+    title: 'Agents — the long chat with code blocks, pictures served late',
+    looksRightWhen:
+      'The Chief’s chat opens on its newest line. Scrolling up, the lines move by exactly what you scroll: code blocks of 4 to 60 lines and screenshots come in above without throwing the chat further up.',
+    steps: [{ click: '[data-agent-id="chief"]' }, { wait: 800 }],
+    ...base,
+    commands: {
+      ...base.commands,
+      agents_messages: (args: Record<string, unknown>) =>
+        args.agentId === 'chief' ? page(chiefWithCode(), args) : messagesFor(args),
+    },
   },
 ];
