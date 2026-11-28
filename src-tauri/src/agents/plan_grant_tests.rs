@@ -1028,10 +1028,36 @@ fn an_ended_grant_says_so_and_covers_nothing() {
         why_not("Bash", &step, &t),
         Some(NotCovered::Lapsed { .. })
     ));
-    // A day on, it's forgotten.
-    grant("someone-else", &a_post_plan(), NOW + 25 * 60 * 60 * 1000);
-    let t = turn_for(id, &m, NOW + 25 * 60 * 60 * 1000);
-    assert_eq!(why_not("Bash", &step, &t), None);
+}
+
+#[test]
+fn an_ended_grant_is_remembered_for_a_day_then_forgotten() {
+    let m = mac();
+    let (id, other) = ("plan-test-window", "plan-test-window-other");
+    grant(id, &a_post_plan(), NOW);
+    // Another grant made just after the first ended: the first is still
+    // remembered, and a step it listed says the allowance ran out.
+    let after = NOW + LIFETIME_MS + 1;
+    grant(other, &a_post_plan(), after);
+    let step = bash("gh issue create --title x --body y");
+    assert!(matches!(
+        why_not("Bash", &step, &turn_for(id, &m, after)),
+        Some(NotCovered::Lapsed { .. })
+    ));
+    // The forgetting itself, on a list of its own (the real one is shared).
+    let mut mine = vec![Grant {
+        id: "g".into(),
+        title: "t".into(),
+        holders: vec![id.into()],
+        slots: Vec::new(),
+        made: Vec::new(),
+        expires_at: NOW + LIFETIME_MS,
+        granted_at: NOW,
+    }];
+    prune(&mut mine, NOW + LIFETIME_MS + LAPSED_KEPT_MS - 1);
+    assert_eq!(mine.len(), 1);
+    prune(&mut mine, NOW + LIFETIME_MS + LAPSED_KEPT_MS);
+    assert!(mine.is_empty());
 }
 
 #[test]

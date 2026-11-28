@@ -200,12 +200,16 @@ fn with_grants<T>(f: impl FnOnce(&mut Vec<Grant>) -> T) -> T {
     f(&mut g)
 }
 
+/// An ended grant stays a while, only so a step can say "the allowance ran
+/// out" ([`why_not`]); it never covers anything.
+fn prune(grants: &mut Vec<Grant>, now: i64) {
+    grants.retain(|x| x.expires_at + LAPSED_KEPT_MS > now);
+}
+
 /// The user allowed `plan` for `agent_id`: a grant from `now`.
 pub fn grant(agent_id: &str, plan: &Plan, now: i64) {
     with_grants(|g| {
-        // An ended grant stays a while, only so a step can say "the allowance
-        // ran out" ([`why_not`]); it never covers anything.
-        g.retain(|x| x.expires_at + LAPSED_KEPT_MS > now);
+        prune(g, now);
         g.push(Grant {
             id: store::new_id(),
             title: title_of(&plan.actions),
