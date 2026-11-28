@@ -80,6 +80,12 @@ const FLAT = {
   marginHorizontal: 0,
 } as const;
 
+/**
+ * Finished work (a result card, short or whole, and a project copy's card) is
+ * one flat card, as the desk's: its surface and hairline, no raised shadow.
+ */
+export const FINISHED_FLAT = { boxShadow: 'none' } as const;
+
 export function Card({
   icon,
   tone,

@@ -28,7 +28,7 @@ import { CARD_TITLE_SCALE, space } from '../lib/theme';
 import { useColors } from '../lib/appearance';
 import { folderName } from '../lib/agents';
 import { drivenLine } from '../lib/bars';
-import { Card, offlineNote, useActionShare } from './surfaces';
+import { Card, FINISHED_FLAT, offlineNote, useActionShare } from './surfaces';
 import { Button, T } from './ui';
 import { pairedComputer } from '../lib/computer';
 
@@ -278,6 +278,8 @@ export function CopyCard(props: CopyProps) {
       source={parts.source}
       note={parts.note}
       actions={parts.actions}
+      style={FINISHED_FLAT}
+      testID="copy-card"
     />
   );
 }

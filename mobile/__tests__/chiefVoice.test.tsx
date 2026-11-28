@@ -8,6 +8,7 @@
  */
 import type { AgentMessage, ChoicesBlock, ResultCard } from '@shipstudio/companion-protocol';
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import { Blocks } from '../src/components/blocks/Blocks';
 import { exampleLine, pickFirst } from '../src/components/blocks/BlockAsk';
 import { ReportsRow } from '../src/components/reports';
@@ -24,6 +25,7 @@ import {
 import { call } from '../src/lib/session';
 import { useApp } from '../src/lib/store';
 import { chatItems } from '../src/lib/timeline';
+import { space } from '../src/lib/theme';
 import { agent, msg } from './helpers';
 
 jest.mock('react-native-reanimated', () => {
@@ -191,6 +193,14 @@ describe('the "N agents reported" row', () => {
     expect(screen.queryByTestId('reports-list')).toBeNull();
   });
 
+  it('sits the keys a full step in; the chevron, with its own side bearing, matches it', async () => {
+    await render(<ReportsRow fold={fold} />);
+    const pill = StyleSheet.flatten(screen.getByTestId('reports-toggle').props.style);
+    // Measured on the Simulator: 8 pt either side, seen (shots/chief-flat).
+    expect(pill.paddingLeft).toBe(space.sm);
+    expect(pill.paddingRight).toBe(space.tight);
+  });
+
   it('opens to a line per agent, and a line opens that agent', async () => {
     await render(<ReportsRow fold={fold} />);
     await fireEvent.press(screen.getByTestId('reports-toggle'));
@@ -327,6 +337,15 @@ describe('finished work in the Chief’s chat', () => {
     expect(screen.getByTestId('result-finished')).toBeTruthy();
     expect(screen.getByText('Finished')).toBeTruthy();
     expect(screen.getByText('10 drafted, 2 skipped.')).toBeTruthy();
+  });
+
+  it('short or whole, it is one flat card: no shadow', async () => {
+    await show(chief);
+    expect(StyleSheet.flatten(screen.getByTestId('result-finished').props.style).boxShadow).toBe(
+      'none'
+    );
+    await fireEvent.press(screen.getByTestId('result-finished-open'));
+    expect(StyleSheet.flatten(screen.getByTestId('result-m1').props.style).boxShadow).toBe('none');
   });
 
   it('Open draws the whole card in its place', async () => {

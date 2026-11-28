@@ -50,7 +50,7 @@ import { Attachments } from './attachments';
 import { Compare } from './compare';
 import { Markdown, MarkdownSurface } from './Markdown';
 import { useCopyParts, type CopyProps } from './copy';
-import { Card, Line, offlineNote, TextAction } from './surfaces';
+import { Card, FINISHED_FLAT, Line, offlineNote, TextAction } from './surfaces';
 import { Button, Icon, T } from './ui';
 import type { SFName } from '../lib/icons';
 import { useComputer } from '../lib/computer';
@@ -348,6 +348,7 @@ export function ResultCardView({
         glide={false}
         accessibilityLabel={`${RESULT_STATUS_LABEL.finished}: ${card.title}`}
         testID="result-finished"
+        style={FINISHED_FLAT}
         actions={
           <Button
             title="Open"
@@ -446,7 +447,7 @@ export function ResultCardView({
           </>
         ) : undefined
       }
-      style={!newest && { opacity: 0.85 }}
+      style={[FINISHED_FLAT, !newest && { opacity: 0.85 }]}
       accessibilityLabel={`Result: ${card.title}`}
       testID={`result-${message.id}`}
     >

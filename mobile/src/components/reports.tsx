@@ -112,8 +112,10 @@ const useStyles = makeStyles((colors) => ({
     alignItems: 'center',
     gap: space.tight,
     paddingVertical: space['2xs'],
-    paddingLeft: space.xs,
-    paddingRight: space.sm,
+    // The same visible inset either side (8 pt): the keys sit 8 in, and the
+    // chevron's own glyph carries about 2 pt of side bearing, so 6 pads it.
+    paddingLeft: space.sm,
+    paddingRight: space.tight,
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceControl,
   },
