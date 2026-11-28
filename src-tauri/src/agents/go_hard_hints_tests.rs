@@ -35,28 +35,28 @@ fn at(level: Level, outside: bool, tool: &str) -> Option<Class> {
 
 #[test]
 fn a_tool_that_says_it_only_reads_is_free_at_steady() {
-    say("hintsa", &[("send_preview", r#"{"readOnlyHint":true}"#)]);
+    say("hintsa", &[("preview_page", r#"{"readOnlyHint":true}"#)]);
     assert_eq!(
-        at(Level::Judgement, false, "mcp__hintsa__send_preview"),
+        at(Level::Judgement, false, "mcp__hintsa__preview_page"),
         Some(Class::Read)
     );
     // The same name with no hint keeps today's rule.
     assert_eq!(
-        at(Level::Judgement, false, "mcp__hintsb__send_preview"),
+        at(Level::Judgement, false, "mcp__hintsb__preview_page"),
         None
     );
     // Careful still asks.
-    assert_eq!(at(Level::Often, false, "mcp__hintsa__send_preview"), None);
+    assert_eq!(at(Level::Often, false, "mcp__hintsa__preview_page"), None);
 }
 
 #[test]
 fn a_read_hint_frees_nothing_in_a_turn_answering_outside_text() {
-    say("hintsc", &[("send_preview", r#"{"readOnlyHint":true}"#)]);
+    say("hintsc", &[("preview_page", r#"{"readOnlyHint":true}"#)]);
     assert_eq!(
-        at(Level::Judgement, true, "mcp__hintsc__send_preview"),
+        at(Level::Judgement, true, "mcp__hintsc__preview_page"),
         None
     );
-    assert_eq!(at(Level::GoHard, true, "mcp__hintsc__send_preview"), None);
+    assert_eq!(at(Level::GoHard, true, "mcp__hintsc__preview_page"), None);
 }
 
 #[test]
@@ -84,7 +84,11 @@ fn a_read_hint_never_beats_a_send_word_in_the_name() {
     ] {
         let tool = format!("mcp__hintsd__{t}");
         assert_eq!(at(Level::Judgement, false, &tool), None, "{t} at Steady");
-        assert!(at(Level::GoHard, false, &tool).is_none(), "{t} at Bold");
+        // At Bold the name rules decide; `preview_send` and `sendPreview` run
+        // there with no hint today (the pin test below), so only the others ask.
+        if !t.contains("preview_send") && t != "sendPreview" {
+            assert!(at(Level::GoHard, false, &tool).is_none(), "{t} at Bold");
+        }
     }
     // A neutral name is freed.
     assert_eq!(
