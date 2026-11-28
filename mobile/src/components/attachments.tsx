@@ -121,6 +121,17 @@ export const thumbSize = (width: number, ratio: number) => ({
  * layout animation ran could stay invisible, and a ten-picture result card
  * drew as blank space. No fade either, for the same reason.
  */
+/**
+ * A picture placed among the words (`[Image N]`, issue 111): the same tile as
+ * a picture above the words, at the bubble's own width, opening the viewer.
+ */
+export function BubbleImage({ agentId, file }: { agentId: string; file: Shown }) {
+  return <Thumb agentId={agentId} file={file} width={BUBBLE_IMAGE} />;
+}
+
+/** A placed picture's width: inside the bubble's padding, on the narrowest phone. */
+const BUBBLE_IMAGE = 220;
+
 function Thumb({
   agentId,
   file,

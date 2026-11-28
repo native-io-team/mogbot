@@ -103,6 +103,7 @@ function selfSigned(dir: string) {
     heavy: args.includes('--heavy'),
     load: args.includes('--load'),
     torture: args.includes('--torture'),
+    inlineImages: args.includes('--inline-images'),
     liveWork: args.includes('--live-work'),
     probe: args.includes('--probe'),
     restarted: args.includes('--restarted'),

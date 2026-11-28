@@ -278,6 +278,8 @@ export interface MockOptions {
   load?: boolean;
   /** The chat torture set (dev/mock-torture.ts) and its `/dev/torture` driver. */
   torture?: boolean;
+  /** A sent message with pictures among its words (issue 111). */
+  inlineImages?: boolean;
   /**
    * What agents are doing, live: QA 2 running the site's Cypress tests for
    * five and a half minutes (its output streaming, using the CPU), Finance
@@ -1500,6 +1502,29 @@ export function createMockServer(opts: MockOptions = {}) {
         },
       }
     );
+    if (opts.inlineImages) {
+      // Issue 111: pictures put among the words, as the desk sends them
+      // ([Image N] where each sits), with a file that stays above.
+      const iid = 'site_inline_1';
+      site.push({
+        id: iid,
+        agentId: 'site',
+        ts: at - 60_000,
+        kind: 'user',
+        text: 'This is the hero on a phone now:\n[Image 1]\nand this is the menu page I want it to feel like:\n[Image 2]\nThe brief is attached. Match the spacing, keep our colours.',
+        attachments: [
+          attach(
+            'site',
+            iid,
+            'Brief.pdf',
+            'application/pdf',
+            pdf('Hero brief', ['Spacing as the menu page'])
+          ),
+          attach('site', iid, 'hero-now.png', 'image/png', siteScreenshot()),
+          attach('site', iid, 'menu-page.png', 'image/png', cafePage(1, true)),
+        ],
+      });
+    }
     site.sort((a, b) => a.ts - b.ts);
     agent('site')!.lastActivityAt = at - 2 * 60_000;
     const design = messages.get('design')!;

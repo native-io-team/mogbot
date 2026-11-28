@@ -54,7 +54,8 @@ import {
   PRESSED,
 } from '../lib/theme';
 import { makeStyles, useColors } from '../lib/appearance';
-import { Attachments } from './attachments';
+import { Attachments, BubbleImage } from './attachments';
+import { inlineImages, type Segment } from '../lib/inlineImages';
 import { LocalLinks } from './localLinks';
 import { useReveal } from '../lib/reveal';
 import { BubbleSize, Markdown } from './Markdown';
@@ -186,15 +187,17 @@ const MessageRowBody = memo(function MessageRowBody({
     );
   }
   switch (message.kind) {
-    case 'user':
+    case 'user': {
+      // Pictures put among the words sit there; the rest stay above (issue 111).
+      const placed = inlineImages(message.text, message.attachments ?? []);
       return (
         <View style={styles.userRow}>
-          {!!message.attachments?.length && (
+          {!!placed.rest.length && (
             <Attachments
               // A room's own line has no agent: its files are in every
               // member's home, so the member drawing it serves them.
               agentId={message.agentId || agent.id}
-              attachments={message.attachments}
+              attachments={placed.rest}
               align="right"
               onError={onError}
             />
@@ -223,7 +226,23 @@ const MessageRowBody = memo(function MessageRowBody({
                   </T>
                 </View>
               )}
-              <Bubble text={message.text} ink={look.ink} />
+              <Bubble
+                text={message.text}
+                ink={look.ink}
+                pictures={
+                  placed.segments
+                    ? {
+                        segments: placed.segments,
+                        draw: (n) => (
+                          <BubbleImage
+                            agentId={message.agentId || agent.id}
+                            file={placed.image(n)}
+                          />
+                        ),
+                      }
+                    : undefined
+                }
+              />
             </Pressable>
           )}
           {!!viaLabel(message.via) && (
@@ -260,6 +279,7 @@ const MessageRowBody = memo(function MessageRowBody({
           )}
         </View>
       );
+    }
     case 'agent': {
       // Blocks (`show`): drawn from data; the text is their plain version.
       const set = readBlocks(message);
@@ -478,8 +498,32 @@ export const MessageRow = memo(function MessageRow(props: MessageRowProps) {
 });
 
 /** Your words, with any quoted passages set off above them. */
-function Bubble({ text, ink }: { text: string; ink: string }) {
+function Bubble({
+  text,
+  ink,
+  pictures,
+}: {
+  text: string;
+  ink: string;
+  /** Pictures placed among the words (`[Image N]`, issue 111): drawn where each marker sits. */
+  pictures?: { segments: Segment[]; draw: (n: number) => ReactNode };
+}) {
   const styles = useStyles();
+  if (pictures) {
+    return (
+      <View style={{ gap: space.sm }}>
+        {pictures.segments.map((s, i) =>
+          s.kind === 'image' ? (
+            <View key={`image-${s.n}`} testID={`bubble-image:${s.n}`}>
+              {pictures.draw(s.n)}
+            </View>
+          ) : (
+            <Bubble key={i} text={s.text} ink={ink} />
+          )
+        )}
+      </View>
+    );
+  }
   const parts = splitQuotes(text);
   if (parts.length === 1 && parts[0].kind === 'text') {
     return (
@@ -834,15 +878,14 @@ export function PendingRow({ pending }: { pending: PendingSend }) {
   const look = useUserBubble(pendingAgent);
   const dim = pending.failed || pending.waiting || pending.tidying;
   const slow = useSlow(pending.ts);
+  const shown = (pending.attachments ?? []).map((a) => ({ ...a, path: '', localUri: a.uri }));
+  // While it sends, pictures already sit where the words put them (issue 111).
+  const placed = inlineImages(pending.text, shown);
   return (
     <View style={styles.userRow}>
-      {!!pending.attachments?.length && (
+      {!!placed.rest.length && (
         <View style={dim && { opacity: 0.6 }}>
-          <Attachments
-            agentId={pending.agentId}
-            align="right"
-            attachments={pending.attachments.map((a) => ({ ...a, path: '', localUri: a.uri }))}
-          />
+          <Attachments agentId={pending.agentId} align="right" attachments={placed.rest} />
         </View>
       )}
       {!!pending.replyTo && !!pending.text && (
@@ -850,7 +893,18 @@ export function PendingRow({ pending }: { pending: PendingSend }) {
       )}
       {!!pending.text && (
         <View style={[styles.userBubble, { backgroundColor: look.fill }, dim && { opacity: 0.6 }]}>
-          <Bubble text={pending.text} ink={look.ink} />
+          <Bubble
+            text={pending.text}
+            ink={look.ink}
+            pictures={
+              placed.segments
+                ? {
+                    segments: placed.segments,
+                    draw: (n) => <BubbleImage agentId={pending.agentId} file={placed.image(n)} />,
+                  }
+                : undefined
+            }
+          />
         </View>
       )}
       {pending.refused && !!pending.reason && (
