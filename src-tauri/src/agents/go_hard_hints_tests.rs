@@ -212,3 +212,37 @@ fn a_name_with_send_after_another_word_is_not_a_send_by_name_today() {
     assert!(at(Level::GoHard, false, "mcp__hintsnone__preview_send").is_some());
     assert!(at(Level::GoHard, false, "mcp__hintsnone__send_preview").is_none());
 }
+
+#[test]
+fn a_read_hint_never_frees_a_message_channel_name() {
+    say(
+        "hintsm",
+        &[
+            ("email_draft", r#"{"readOnlyHint":true}"#),
+            ("email_reply", r#"{"readOnlyHint":true}"#),
+            ("message_post", r#"{"readOnlyHint":true}"#),
+            ("dm_open", r#"{"readOnlyHint":true}"#),
+            ("text_contact", r#"{"readOnlyHint":true}"#),
+            ("get_message", r#"{"readOnlyHint":true}"#),
+            ("search_email", r#"{"readOnlyHint":true}"#),
+        ],
+    );
+    for t in [
+        "email_draft",
+        "email_reply",
+        "message_post",
+        "dm_open",
+        "text_contact",
+    ] {
+        let tool = format!("mcp__hintsm__{t}");
+        assert_eq!(at(Level::Judgement, false, &tool), None, "{t} at Steady");
+    }
+    // Reading mail, named as a read, stays free.
+    for t in ["get_message", "search_email"] {
+        assert_eq!(
+            at(Level::Judgement, false, &format!("mcp__hintsm__{t}")),
+            Some(Class::Read),
+            "{t}"
+        );
+    }
+}

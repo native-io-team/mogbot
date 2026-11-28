@@ -4727,6 +4727,30 @@ pub fn hinted_read(tool: &str) -> bool {
         // Any word of the name, not only its verb: `preview_send` and
         // `sendPreview` have a send in them, whichever the name rules see.
         && !tool_words(tool).iter().any(|w| SENDS_SPENDS_DELETES.contains(&w.as_str()))
+        && !names_a_message_channel(tool)
+}
+
+/// Words that name a channel people are written to. `email_draft`, `dm_open`
+/// and `text_contact` read as a noun, so the name rules let them by, but a
+/// server's "read-only" must not free them. A read verb in front
+/// (`get_message`, `search_email`) keeps them readable: that is reading mail.
+const MESSAGE_CHANNELS: &[&str] = &[
+    "email", "emails", "mail", "message", "messages", "msg", "dm", "dms", "text", "texts", "sms",
+    "chat", "draft", "drafts",
+];
+
+fn names_a_message_channel(tool: &str) -> bool {
+    const READ_VERBS: &[&str] = &[
+        "get", "list", "search", "fetch", "read", "find", "query", "view", "count",
+    ];
+    let words = tool_words(tool);
+    if words
+        .first()
+        .is_some_and(|w| READ_VERBS.contains(&w.as_str()))
+    {
+        return false;
+    }
+    words.iter().any(|w| MESSAGE_CHANNELS.contains(&w.as_str()))
 }
 
 /// [`connector_asks`] by the tool's name alone: what a tool with no hint gets.
