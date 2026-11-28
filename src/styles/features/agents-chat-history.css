@@ -20,6 +20,13 @@
   contain-intrinsic-size: auto var(--agents-chat-row-estimate);
 }
 
+/* Lines near the place, by where they are painted, are drawn ahead
+   (useRowAnchoring, WebKit): a shift or a page of older lines landing in a
+   frame's last layout otherwise brought skipped lines on screen blank. */
+.agent-chat__messages > [data-near] {
+  content-visibility: visible;
+}
+
 /* That skipping turns on paint containment, which clips every line to its own
    box, always, on screen or not: a card's shadow (approval, result, error, a
    reply's page, chart or metric) stopped in a hard line at the row's edge,

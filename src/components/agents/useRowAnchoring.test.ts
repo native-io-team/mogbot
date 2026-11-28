@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { LIFT_VAR, SCROLL_QUIET_MS, useRowAnchoring } from './useRowAnchoring';
+import { LIFT_VAR, NEAR_ATTR, SCROLL_QUIET_MS, useRowAnchoring } from './useRowAnchoring';
 
 let report: (() => void) | null = null;
 const Real = globalThis.ResizeObserver;
@@ -79,6 +79,7 @@ function chat(heights: number[], following = false) {
       );
     },
     onScreenTop: (i: number) => rows[i].getBoundingClientRect().top,
+    row: (i: number) => rows[i],
     /** The reader scrolls by `by`; lines are drawn (`draw`) before anything else sees it. */
     scroll(by: number, draw?: () => void) {
       scrollTop += by;
@@ -279,6 +280,38 @@ describe('keeping your place while lines above are drawn', () => {
     c.scroll(-608);
     expect(c.scroller.scrollTop).toBe(942);
     expect(c.onScreenTop(5)).toBe(before + 8);
+  });
+
+  // WebKit decides which skipped lines to draw before a frame's last layout: a
+  // shift or a page of older lines landing in that layout brought lines it
+  // had judged far on screen, painted blank for a frame (the whole chat column),
+  // then at their real height, moved. Lines near the place, by where they are
+  // painted, are drawn ahead.
+  it('lines within a screen and a half of the view, where they are painted, are drawn ahead', () => {
+    const c = chat(Array<number>(60).fill(120));
+    const drawnAhead = () =>
+      Array.from({ length: 60 }, (_, i) => i).filter((i) => c.row(i).hasAttribute(NEAR_ATTR));
+    // The view is 100..900; a screen and a half (1,200) past it each way.
+    const expected = () =>
+      Array.from({ length: 60 }, (_, i) => i).filter(
+        (i) => c.onScreenTop(i) + 120 >= 100 - 1200 && c.onScreenTop(i) <= 900 + 1200
+      );
+    c.scroll(1800);
+    expect(drawnAhead()).toEqual(expected());
+    expect(drawnAhead()).not.toContain(0);
+    expect(drawnAhead()).not.toContain(59);
+    // Mid-swipe a line above is drawn 1,192 high: kept by the shift (-1,072),
+    // and the lines drawn ahead follow where the shift paints them.
+    c.quiet();
+    c.swipe(-8, () => c.resize(10, 1192, false));
+    c.resize(10, 1192);
+    expect(c.lift()).toBe(-1072);
+    expect(drawnAhead()).toEqual(
+      Array.from({ length: 60 }, (_, i) => i).filter(
+        (i) =>
+          c.onScreenTop(i) + (i === 10 ? 1192 : 120) >= 100 - 1200 && c.onScreenTop(i) <= 900 + 1200
+      )
+    );
   });
 
   it('at rest, a page of older lines kept in place moves the scroll', () => {

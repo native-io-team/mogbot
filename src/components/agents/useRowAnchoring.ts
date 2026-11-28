@@ -30,6 +30,12 @@ export const SCROLL_QUIET_MS = 1000;
 /** The content's shift while a scroll is under way (features/agents-chat.css). */
 export const LIFT_VAR = '--agent-chat-lift';
 
+/** Marks a line drawn ahead, near the place (features/agents-chat-history.css). */
+export const NEAR_ATTR = 'data-near';
+
+/** How far past the view, in screens, lines are drawn ahead. */
+export const NEAR_SCREENS = 1.5;
+
 export interface RowAnchoring {
   /**
    * Move what's on screen up by `by` px (older lines went in above, `by` tall)
@@ -100,7 +106,46 @@ export function useRowAnchoring(
     };
     content.addEventListener('contentvisibilityautostatechange', onSkip, true);
     let anchor: { el: Element; top: number; scrollTop: number } | null = null;
+    // The lines around the place, by where they are painted (the shift
+    // included), are drawn ahead of WebKit's own word (NEAR_ATTR,
+    // agents-chat-history.css). WebKit decides which skipped lines to draw
+    // before the frame's last layout: a shift or a page of older lines moved
+    // in that layout brought lines on screen it had judged far, and the frame
+    // was painted with them blank (the whole chat column for a frame, 13 times
+    // in 4 WKWebView runs), and a frame later at their real height, moved
+    // (one-frame jumps of 200-540 px and back). Drawn a screen and a half
+    // ahead, a line has its real height before it can come into view.
+    let near = new Set<Element>();
+    const markNear = () => {
+      const from = anchor?.el;
+      if (!from?.isConnected) return;
+      const box = scroller.getBoundingClientRect();
+      const reach = scroller.clientHeight * NEAR_SCREENS;
+      const lo = box.top - reach;
+      const hi = box.top + scroller.clientHeight + reach;
+      const next = new Set<Element>();
+      for (let row: Element | null = from; row; row = row.previousElementSibling) {
+        if (row.getBoundingClientRect().bottom < lo) break;
+        next.add(row);
+      }
+      for (let row = from.nextElementSibling; row; row = row.nextElementSibling) {
+        if (row.getBoundingClientRect().top > hi) break;
+        next.add(row);
+      }
+      for (const row of near) if (!next.has(row)) row.removeAttribute(NEAR_ATTR);
+      for (const row of next) {
+        if (near.has(row)) continue;
+        row.setAttribute(NEAR_ATTR, '');
+        // Drawn now, whatever WebKit said of it while it was skipped.
+        skipped.set(row, false);
+      }
+      near = next;
+    };
     const take = () => {
+      takeAnchor();
+      markNear();
+    };
+    const takeAnchor = () => {
       const edge = scroller.getBoundingClientRect().top;
       anchor = null;
       let first: Element | null = null;
@@ -270,6 +315,7 @@ export function useRowAnchoring(
       cancelAnimationFrame(frame);
       window.clearTimeout(quiet);
       if (lift !== 0) fold();
+      for (const row of near) row.removeAttribute(NEAR_ATTR);
       content.removeEventListener('contentvisibilityautostatechange', onSkip, true);
       scroller.removeEventListener('scroll', scrolled);
       scroller.removeEventListener('wheel', underWay);

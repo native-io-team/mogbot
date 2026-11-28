@@ -994,7 +994,13 @@ a shift the scroll couldn't take, the place gone off the top). Older lines put i
 they load a few screens from the top; a write the thread puts back (the
 scroll lands within a quarter of it of where it was) is written again, for
 the next three scrolls or frames. At the very top (or bottom) a quiet fold
-lets go of what the scroll can't take, so no gap stays above the first line. Checked with
+lets go of what the scroll can't take, so no gap stays above the first line.
+Rows within a screen and a half of the view, by where they are painted (the
+shift included), are drawn ahead (`data-near`, `content-visibility: visible`):
+WebKit picks the skipped rows it draws before a frame's last layout, so a shift
+or a page of older lines landing in that layout brought rows on screen blank
+for a frame (the whole chat column) and then moved them as they got their real
+height (one-frame jumps of 200-540 px and back). Checked with
 `agents-long-chat-code` and real wheel and trackpad events in a WKWebView
 (evidence 113/scroll-up).
 A row whose element is unchanged keeps its guarded element
