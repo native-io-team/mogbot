@@ -138,6 +138,8 @@ export interface ChoiceOption {
   recommended?: boolean;
   /** One short line on why it's the pick (the Chief's queued decisions). */
   why?: string;
+  /** One short line showing what picking it looks like, drawn as "Example: …" under the option. The Mac puts the pick first and an "Other" option last. */
+  example?: string;
 }
 
 /** One page of a multi-question choice. */

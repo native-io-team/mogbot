@@ -28,7 +28,7 @@ use super::store::{self, Agent, AgentMessage, AgentRef, MessageKind};
 
 pub const TOOL: &str = "queue_decisions";
 
-pub const DESCRIPTION: &str = "Line up decisions only the user can make, for other agents' work: the app shows them ONE at a time (\"1 of 5\"), each as your plain words, the real pictures, then one question with your pick first. Use it whenever you bring the user more than a passing yes/no on someone else's work. Each item: `owner` (the agent whose work it is, from list_agents; never yourself), `explanation` (two or three plain sentences: what it is, a concrete example, why it matters now; no jargon), `pictures` (optional, up to 4: files in your own folder (copy a teammate's shot there first), each {path, label}, e.g. the screenshot the owner shared), `question` (one short question), `options` (2-4: {label, description (\"Example: …\", one line), why (one short line, on your pick only), recommended (true on your pick)}). Exactly one option is your pick, with a `why`; the app puts it first and marks it \"Chief's pick\". The user's tap, or what they type or dictate on the card, goes straight to the owner as their own words, and your chat shows \"Sent to <agent>\"; don't relay it yourself. \"Not now\" parks a question and never picks: nothing is sent, published or spent until they pick. After queueing, end your turn with no more text.";
+pub const DESCRIPTION: &str = "Line up decisions only the user can make, for other agents' work: the app shows them ONE at a time (\"1 of 5\"), each as your plain words, the real pictures, then one question with your pick first. Use it whenever you bring the user more than a passing yes/no on someone else's work. Each item: `owner` (the agent whose work it is, from list_agents; never yourself), `explanation` (two or three plain sentences: what it is, a concrete example, why it matters now; no jargon), `pictures` (optional, up to 4: files in your own folder (copy a teammate's shot there first), each {path, label}, e.g. the screenshot the owner shared), `question` (ONE short question per item: never two decisions in one card), `options` (2-4: {label, example (one line showing what picking it looks like; EVERY option has one), why (one short line, on your pick only), recommended (true on your pick)}). Exactly one option is your pick, with a `why`; the app puts it first and marks it \"Chief's pick\", and adds an \"Other\" box last, so don't write an Other option yourself. The user's tap, or what they type or dictate on the card, goes straight to the owner as their own words, and your chat shows \"Sent to <agent>\"; don't relay it yourself. \"Not now\" parks a question and never picks: nothing is sent, published or spent until they pick. After queueing, end your turn with no more text.";
 
 pub fn schema() -> Value {
     json!({
@@ -66,10 +66,11 @@ pub fn schema() -> Value {
                                     "label": { "type": "string" },
                                     "reply": { "type": "string", "description": "What picking it sends the owner, as the user; default the label." },
                                     "description": { "type": "string" },
+                                    "example": { "type": "string", "description": "One line showing what picking it looks like. Every option has one." },
                                     "why": { "type": "string" },
                                     "recommended": { "type": "boolean" }
                                 },
-                                "required": ["label"]
+                                "required": ["label", "example"]
                             }
                         }
                     },
@@ -181,7 +182,24 @@ pub fn parse(args: &Value, team: &[Agent], mut new_id: impl FnMut() -> String) -
         if pictures.len() > MAX_PICTURES {
             return Err(at(format!("at most {MAX_PICTURES} `pictures`.")));
         }
-        let options = raw.get("options").cloned().unwrap_or(Value::Null);
+        let mut options = raw.get("options").cloned().unwrap_or(Value::Null);
+        // The older shape put the example in `description` ("Example: …").
+        if let Some(list) = options.as_array_mut() {
+            for o in list {
+                let Some(map) = o.as_object_mut() else { continue };
+                if map.get("example").is_none() {
+                    let moved = map
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .and_then(|d| d.trim().strip_prefix("Example:"))
+                        .map(|e| e.trim().to_string());
+                    if let Some(e) = moved {
+                        map.remove("description");
+                        map.insert("example".into(), Value::String(e));
+                    }
+                }
+            }
+        }
         if options.as_array().is_some_and(|o| o.len() > 4) {
             return Err(at("2 to 4 `options`: the user picks one.".into()));
         }
@@ -192,6 +210,11 @@ pub fn parse(args: &Value, team: &[Agent], mut new_id: impl FnMut() -> String) -
             return Err(at("`options` didn't read as a choice.".into()));
         };
         let mut options = choices.options;
+        if let Some(n) = options.iter().position(|o| o.example.as_deref().is_none_or(|e| e.trim().is_empty())) {
+            return Err(at(format!(
+                "options[{n}] needs an `example`: one line showing what picking it looks like. Every option has one."
+            )));
+        }
         let pick = options
             .iter()
             .position(|o| o.recommended)

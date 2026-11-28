@@ -188,7 +188,8 @@ const TOOLS: &[Tool] = &[
             "type": "object",
             "properties": {
                 "agent": { "type": "string", "description": "The agent's name (or id)." },
-                "message": { "type": "string" }
+                "message": { "type": "string" },
+                "summary": { "type": "string", "description": "Optional: what this says in about 40 characters (\"Drafted 10 intros, 2 skipped\"). The Chief's chat shows it on one line when you report back; left out, the message's first sentence is used." }
             },
             "required": ["agent", "message"]
         }),
@@ -1739,7 +1740,9 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
     let mut sent = runner::new_message(&caller.id, MessageKind::SentToAgent, body);
     sent.peer = Some(peer(&target));
     let _ = runner::record(app, sent);
-    let _ = runner::record(app, received_line(caller, &target, body, answer));
+    let mut received = received_line(caller, &target, body, answer);
+    received.summary = super::report_summary::of(arg(args, "summary"), body);
+    let _ = runner::record(app, received);
     // Sent from a turn answering outside text: the taint goes with it, so
     // the recipient can't be talked into what the sender couldn't do.
     let outside = runner::from_outside(&caller.id);
