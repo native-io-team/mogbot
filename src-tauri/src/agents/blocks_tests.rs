@@ -795,3 +795,74 @@ fn an_option_keeps_its_example_and_it_is_one_short_line() {
         assert!(e.contains("example"), "{e}");
     }
 }
+
+// ---- never the same question twice (`answered`) ----
+
+fn set_of(q: &str, intro: &str) -> BlockSet {
+    parse(&json!({
+        "text": intro,
+        "blocks": [{ "kind": "choices", "question": q, "options": ["Yes", "No"], "key": "agent-wrote/this" }]
+    }))
+    .unwrap()
+}
+
+fn choices_key(set: &BlockSet) -> Option<String> {
+    set.items.iter().find_map(|b| match &b.body {
+        Body::Choices(c) => c.key.clone(),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_choices_block_gets_the_apps_key_not_the_agents() {
+    let mut set = set_of("Where should staging live?", "");
+    super::super::answered::stamp(&mut set, "Native Builder", &Default::default(), 1_000).unwrap();
+    let key = choices_key(&set).unwrap();
+    assert!(key.starts_with("native-builder/"), "{key}");
+}
+
+#[test]
+fn a_choices_block_the_user_already_answered_is_refused_unless_it_says_what_changed() {
+    use super::super::answered as a;
+    let q = a::asked("Native Builder", "Where should staging live?", "");
+    let book = a::Book {
+        entries: vec![a::Entry {
+            key: q.key.clone(),
+            owner: q.owner.clone(),
+            owner_name: q.owner_name.clone(),
+            words: q.words.clone(),
+            refs: q.refs.clone(),
+            pick: "Vercel".into(),
+            at: 1_000,
+            chat: "Chief of Staff".into(),
+            card: None,
+            device: None,
+        }],
+    };
+    let mut again = set_of("Where should staging live?", "");
+    let repeat = a::stamp(&mut again, "Native Builder", &book, 2_000).unwrap_err();
+    assert!(repeat.line.starts_with("Already answered: Vercel"), "{}", repeat.line);
+    let mut with_reason = parse(&json!({
+        "blocks": [{ "kind": "choices", "question": "Where should staging live?", "options": ["Yes", "No"], "reask": "the price changed" }]
+    }))
+    .unwrap();
+    assert!(a::stamp(&mut with_reason, "Native Builder", &book, 2_000).is_ok());
+    assert!(choices_key(&with_reason).is_some());
+}
+
+#[test]
+fn an_answer_is_recorded_under_the_key_the_ask_was_stamped_with() {
+    use super::super::answered as a;
+    let mut set = set_of("Where should staging live? #111", "The staging site");
+    a::stamp(&mut set, "Native Builder", &Default::default(), 1_000).unwrap();
+    let stamped = choices_key(&set).unwrap();
+    let on_card = set
+        .items
+        .iter()
+        .find_map(|b| match &b.body {
+            Body::Choices(c) => Some(a::asked_on_card(c, "Native Builder", "The staging site")),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(on_card.key, stamped);
+}

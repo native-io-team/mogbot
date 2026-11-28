@@ -134,7 +134,20 @@ const FOLLOW_UP = card(
 
 const TYPED = 'Lead with Globex, mention their June launch';
 
-function chiefChat(state: 'flow' | 'first') {
+function chiefChat(state: 'flow' | 'first' | 'answered' | 'repeat') {
+  if (state === 'answered' || state === 'repeat') {
+    const base = [
+      msg('user', 'What needs me today?', 3000),
+      msg('note', '1 of 3', 2999),
+      STAGING,
+      msg('user', 'Vercel', 2998, { answers: 'card1' }),
+      sent(NATIVE, 'Vercel', 2998),
+      msg('user', 'What is open for Native App?', 4),
+    ];
+    return state === 'answered'
+      ? base
+      : [...base, msg('note', 'Already answered: Vercel (2 days ago, in Chief of Staff)', 3)];
+  }
   if (state === 'first') {
     return [msg('user', 'What needs me today?', 11), msg('note', '1 of 3', 10), STAGING];
   }
@@ -158,7 +171,7 @@ function scenario(
   id: string,
   title: string,
   looksRightWhen: string,
-  state: 'flow' | 'first',
+  state: 'flow' | 'first' | 'answered' | 'repeat',
   extra: Partial<Scenario> = {}
 ): Scenario {
   const chief = chiefChat(state);
@@ -199,5 +212,17 @@ export const agentsChiefFlowScenarios: Scenario[] = [
     'The first card after Not now: still open (its options still selectable), a quiet “Parked” where Not now was, Choose beside it. Nothing was sent: no user bubble, no Sent line.',
     'first',
     { steps: [{ click: '.agent-chief-choice__actions button', text: 'Not now' }] }
+  ),
+  scenario(
+    'agents-answered-before',
+    'Agents — a question answered days ago, nothing repeated',
+    'The Chief’s chat: the staging card answered (Vercel ticked), the quiet Sent line, then the user’s next message. No second card.',
+    'answered'
+  ),
+  scenario(
+    'agents-answered-line',
+    'Agents — a repeat refused, one quiet line',
+    'The same chat, then one quiet note line: “Already answered: Vercel (2 days ago, in Chief of Staff)”. No new card; the line is the same weight as “Sent to …”.',
+    'repeat'
   ),
 ];

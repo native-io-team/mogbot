@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
+use super::answered;
 use super::blocks::{self, Body, Choice};
 use super::store::{self, Agent, AgentMessage, AgentRef, MessageKind};
 
@@ -56,6 +57,7 @@ pub fn schema() -> Value {
                             }
                         },
                         "question": { "type": "string" },
+                        "reask": { "type": "string", "description": "Only to ask something the user already answered, on purpose: what has changed since. Shown on the card. Check answered_questions first." },
                         "options": {
                             "type": "array",
                             "minItems": 2,
@@ -126,6 +128,12 @@ pub struct Item {
     /// The message its card is on, once shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<String>,
+    /// Its question's key, made by the app (`answered`), never the Chief's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
+    /// Asking again on purpose: what changed since the user answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reask: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -242,9 +250,34 @@ pub fn parse(args: &Value, team: &[Agent], mut new_id: impl FnMut() -> String) -
             of,
             state: State::Queued,
             card: None,
+            key: String::new(),
+            reask: Some(text_of(raw, "reask").to_string()).filter(|r| !r.is_empty()),
         });
     }
     Ok(out)
+}
+
+/// Drop the items whose question the user already answered (unless the item
+/// says what changed with `reask`), and give the rest their key. Pure: `book`
+/// is what was answered. Returns what stays and what was refused.
+pub fn split_answered(items: Vec<Item>, book: &answered::Book, now: i64) -> (Vec<Item>, Vec<answered::Repeat>) {
+    let mut kept = Vec::with_capacity(items.len());
+    let mut refused = Vec::new();
+    for mut item in items {
+        let q = answered::asked(&item.owner.name, &item.question, &item.explanation);
+        if item.reask.is_none() {
+            if let Some(hit) = answered::similar(book, &q, now) {
+                refused.push(answered::Repeat {
+                    line: answered::already_line(hit, now),
+                    told: answered::refusal(hit, now),
+                });
+                continue;
+            }
+        }
+        item.key = q.key;
+        kept.push(item);
+    }
+    (kept, refused)
 }
 
 /// Add checked items behind the ones already waiting. Refused past
@@ -314,6 +347,7 @@ pub fn message_args(item: &Item) -> Value {
         "options": item.options,
         "owner": item.owner.id,
         "decision": item.id,
+        "reask": item.reask,
     }));
     json!({ "text": item.explanation, "blocks": list })
 }
@@ -393,12 +427,25 @@ pub async fn queue(app: &AppHandle, chief: &Agent, args: &Value) -> Result<Strin
     }
     let team = store::list().map_err(|e| e.to_string())?;
     let items = parse(args, &team, store::new_id)?;
+    // Never the same question twice: what the user already answered, in any
+    // chat, isn't queued again; the chat gets one quiet line for each.
+    let (items, refused) = split_answered(items, &answered::read(), store::now_ms());
+    for repeat in &refused {
+        let note = super::runner::new_message(&chief.id, MessageKind::Note, repeat.line.clone());
+        let _ = super::runner::record_quietly(app, note);
+    }
+    if items.is_empty() {
+        return Err(refused.iter().map(|r| r.told.clone()).collect::<Vec<_>>().join("\n"));
+    }
     let count = items.len();
     change(&chief.id, |q| add(q, items))??;
     let shown = show_next(app, chief).await?;
     Ok(match shown {
         true => format!("Queued {count}. The first is on screen; the rest follow one at a time as the user answers. End your turn now."),
         false => format!("Queued {count} behind the question on screen. End your turn now."),
+    } + &match refused.len() {
+        0 => String::new(),
+        n => format!(" {n} not asked: already answered. {}", refused.iter().map(|r| r.line.clone()).collect::<Vec<_>>().join("; ")),
     })
 }
 

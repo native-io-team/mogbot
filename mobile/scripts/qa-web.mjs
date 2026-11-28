@@ -1386,6 +1386,14 @@ const PROBE = [
       'The Chief’s 3 of 3: “CHIEF · FOR LEAD GEN”, the user’s own words ticked on the card, no bubble repeating them, then the quiet “Sent to Lead Gen: “Lead with Globex, mention their June launch””',
   },
   {
+    name: 'probe-chief-already-answered',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    act: scrollToIncludes('Already answered'),
+    check:
+      'The Vercel question answered and “Sent to Native App: “Vercel””, the user’s “What is open for Native App?”, then one quiet line in the same weight: “Already answered: Vercel (2 days ago, in Chief of Staff)”. No new card.',
+  },
+  {
     name: 'probe-chief-decision-parked',
     route: '/chat/chief',
     ready: 'Chief of Staff',

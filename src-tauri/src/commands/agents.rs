@@ -761,6 +761,16 @@ pub(crate) async fn send_in(
     // A pick, or words typed or dictated on a card the Chief asked for
     // another agent (`chief_decisions`): the user's own words go to that agent, not
     // to the Chief, and the Chief's chat says where they went.
+    // Whatever card it answers, the answer is written down once for every
+    // chat (`answered`), so nobody asks the same thing again.
+    if let Some(card) = message.answers.clone() {
+        let (of, at, pick, chat) = (agent_id.clone(), card, said.clone(), recipient.name.clone());
+        let _ = tokio::task::spawn_blocking(move || {
+            let log = store::messages(&of, usize::MAX).ok()?;
+            agents::answered::record_from_log(&log, &at, &pick, &chat).then_some(())
+        })
+        .await;
+    }
     if recipient.is_main && message.attachments.is_empty() {
         if let Some(card) = message.answers.clone() {
             let (of, at) = (agent_id.clone(), card.clone());

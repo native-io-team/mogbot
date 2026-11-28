@@ -88,3 +88,10 @@ the computer and the phone.
 Before work that needs something only you have (a figure, which client, a login, a choice), an agent
 checks what it already knows, then asks you one specific question. It doesn't fill the gap with
 something plausible, and it says so when it goes ahead on an assumption.
+
+
+## You are never asked the same thing twice
+
+Once you answer a question, in any chat or on your phone, your team remembers it for a month. An agent that
+is about to ask it again is told what you said and carries on. If something has really changed, the agent
+says what, on the card. A question about a new change or issue is a new question.
