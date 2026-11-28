@@ -62,6 +62,9 @@
   /* The "N agents reported" pill's left padding: the keys' 2 px ring sits 12 px
      in, matching the chevron glyph's 12 px on the right (edge to visible edge). */
   --agents-reports-pill-start: 14px;
+  /* Turned down (the list open), the chevron's ink is wider and reached 10.29 px
+     from the right edge; moved back so it sits 12 px in, as it does closed. */
+  --agents-reports-chevron-open-shift: -1.7px;
   --size-new-agent-width: 560px;
   --size-new-agent-field: 40px;
   --size-new-agent-dot: 28px;

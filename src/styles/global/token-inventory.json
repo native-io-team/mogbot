@@ -685,6 +685,14 @@
       "consumerCount": 1
     },
     {
+      "name": "--agents-reports-chevron-open-shift",
+      "definitionFile": "src/styles/global/tokens-components.css",
+      "layer": "components",
+      "owner": "global/component",
+      "status": "canonical",
+      "consumerCount": 1
+    },
+    {
       "name": "--size-new-agent-width",
       "definitionFile": "src/styles/global/tokens-components.css",
       "layer": "components",
