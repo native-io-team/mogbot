@@ -4579,8 +4579,32 @@ fn string_literals(code: &str) -> Vec<String> {
 /* ------------------------------------------------------------ connectors */
 
 /// The words of a connector tool's own name (camelCase and snake_case split).
+///
+/// Everything after the server counts: `mcp__srv__send__preview` has `send`
+/// in it, not only `preview`. A name that isn't `mcp__<server>__<tool>` is
+/// taken whole.
 pub(super) fn tool_words(tool: &str) -> Vec<String> {
-    let name = tool.rsplit("__").next().unwrap_or(tool);
+    let name = tool_part(tool);
+    split_words(name)
+}
+
+/// The tool's own name, after `mcp__<server>__`; the whole string otherwise.
+fn tool_part(tool: &str) -> &str {
+    tool.strip_prefix("mcp__")
+        .and_then(|r| r.split_once("__"))
+        .map(|(_, n)| n)
+        .unwrap_or(tool)
+}
+
+/// The words of the server's name in `mcp__<server>__<tool>`.
+fn server_words(tool: &str) -> Vec<String> {
+    tool.strip_prefix("mcp__")
+        .and_then(|r| r.split_once("__"))
+        .map(|(s, _)| split_words(s))
+        .unwrap_or_default()
+}
+
+fn split_words(name: &str) -> Vec<String> {
     let mut spaced = String::new();
     for (n, c) in name.chars().enumerate() {
         if c.is_ascii_uppercase() && n > 0 {
@@ -4736,7 +4760,8 @@ pub fn hinted_read(tool: &str) -> bool {
 /// (`get_message`, `search_email`) keeps them readable: that is reading mail.
 const MESSAGE_CHANNELS: &[&str] = &[
     "email", "emails", "mail", "message", "messages", "msg", "dm", "dms", "text", "texts", "sms",
-    "chat", "draft", "drafts",
+    "chat", "draft", "drafts", "gmail", "outlook", "slack", "teams", "whatsapp", "telegram",
+    "discord", "twitter", "linkedin", "imessage",
 ];
 
 fn names_a_message_channel(tool: &str) -> bool {
@@ -4750,7 +4775,12 @@ fn names_a_message_channel(tool: &str) -> bool {
     {
         return false;
     }
-    words.iter().any(|w| MESSAGE_CHANNELS.contains(&w.as_str()))
+    // The server counts here (and only here): `mcp__claude_ai_Gmail__create`
+    // writes mail whatever its tool is called.
+    words
+        .iter()
+        .chain(server_words(tool).iter())
+        .any(|w| MESSAGE_CHANNELS.contains(&w.as_str()))
 }
 
 /// [`connector_asks`] by the tool's name alone: what a tool with no hint gets.

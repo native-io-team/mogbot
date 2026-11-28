@@ -246,3 +246,33 @@ fn a_read_hint_never_frees_a_message_channel_name() {
         );
     }
 }
+
+#[test]
+fn a_send_word_before_a_double_underscore_still_counts() {
+    say("hintss", &[("send__preview", r#"{"readOnlyHint":true}"#)]);
+    assert_eq!(
+        at(Level::Judgement, false, "mcp__hintss__send__preview"),
+        None
+    );
+}
+
+#[test]
+fn a_read_hint_never_frees_a_tool_on_a_message_server() {
+    say(
+        "claude_ai_Gmail",
+        &[
+            ("create", r#"{"readOnlyHint":true}"#),
+            ("get_thread", r#"{"readOnlyHint":true}"#),
+        ],
+    );
+    say("tweets", &[("create", r#"{"readOnlyHint":true}"#)]);
+    assert_eq!(
+        at(Level::Judgement, false, "mcp__claude_ai_Gmail__create"),
+        None
+    );
+    assert_eq!(at(Level::Judgement, false, "mcp__tweets__create"), None);
+    assert_eq!(
+        at(Level::Judgement, false, "mcp__claude_ai_Gmail__get_thread"),
+        Some(Class::Read)
+    );
+}
