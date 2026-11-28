@@ -1,8 +1,8 @@
 /**
  * The Chief's decisions, one at a time (`agents/chief_decisions.rs`; mocks
  * 121-chief-flow-*): a quiet "1 of 3", the Chief's plain words, the real
- * pictures, then one card "Chief · for <agent>" with its pick first, marked,
- * and why. A pick, or the user's own words, go to that agent; the Chief's
+ * pictures, then one card "Chief needs a choice · for <agent>" with its pick
+ * first, selected and marked, and why. A pick, or the user's own words, go to that agent; the Chief's
  * chat says "Sent to <agent>". Not now parks one and sends nothing.
  */
 
@@ -167,7 +167,7 @@ function scenario(
     title,
     looksRightWhen,
     openSelector: AGENTS_TAB,
-    requires: '.agent-block-choices__for',
+    requires: '.agent-chief-choice__eyebrow',
     commands: {
       agents_overview: overview(),
       agents_messages: (args: Record<string, unknown>) =>
@@ -182,7 +182,7 @@ export const agentsChiefFlowScenarios: Scenario[] = [
   scenario(
     'agents-chief-flow',
     'Agents — the Chief’s decisions, one at a time',
-    'The Chief’s chat: a quiet “1 of 3”, the Chief’s words, then a card headed “CHIEF · FOR NATIVE APP”, its question, Vercel first with “Chief’s pick”, its example and “Why: Native App already runs there.”, shown answered (Vercel ticked), no “Vercel” bubble; a quiet line “Sent to Native App: “Vercel””. Then “2 of 3”, the words, three pictures with their captions, and an open card “CHIEF · FOR ACME SITE” with A first marked “Chief’s pick” and its why, B and C under it, Other, the line “Not now keeps this open. Nothing is sent, published or spent until you pick.” and a quiet Not now. Then “3 of 3” for Lead Gen, its card ticked with the user’s own words, their bubble, and “Sent to Lead Gen: …”. The typed answer keeps the user’s bubble above its Sent line; a tapped one (Vercel) shows only the Sent line. The three pictures are the same height, each a real page, their captions on one line. No accent fills; both themes legible.',
+    'The Chief’s chat: a quiet “1 of 3”, the Chief’s words, then a card headed “CHIEF NEEDS A CHOICE · FOR NATIVE APP” and its question, shown answered (Vercel ticked), no “Vercel” bubble; a quiet line “Sent to Native App: “Vercel””. Then “2 of 3”, the words, three pictures with their captions, and an open card “CHIEF NEEDS A CHOICE · FOR ACME SITE”, “Pick one. Chief’s pick is first.”, radio rows with A first, selected, marked “Chief’s pick”, its example and its why, B and C under it, the “Other: type your own answer” field last, then a quiet Not now and a neutral Choose at the right. Then “3 of 3” for Lead Gen, its card ticked with the user’s own words, their bubble, and “Sent to Lead Gen: …”. The typed answer keeps the user’s bubble above its Sent line; a tapped one (Vercel) shows only the Sent line. The three pictures are the same height, each a real page, their captions on one line. No accent fills; both themes legible.',
     'flow',
     // Tall, so every item is in one picture, as in the mock.
     { viewport: { width: 1280, height: 2300 } }
@@ -190,14 +190,14 @@ export const agentsChiefFlowScenarios: Scenario[] = [
   scenario(
     'agents-chief-flow-first',
     'Agents — the Chief’s first queued decision, open',
-    'Only “1 of 3” and the first card, open: “CHIEF · FOR NATIVE APP”, Vercel first with “Chief’s pick” and its why, Netlify, Other, the Not now line and a quiet Not now button at the right.',
+    'Only “1 of 3” and the first card, open: “CHIEF NEEDS A CHOICE · FOR NATIVE APP”, the question, “Pick one. Chief’s pick is first.”, Vercel first and selected with “Chief’s pick”, its example and why, Netlify, the Other field last, a quiet Not now and a neutral Choose at the right.',
     'first'
   ),
   scenario(
     'agents-chief-flow-parked',
     'Agents — Not now on the Chief’s question',
-    'The first card after Not now: still open (its options still tappable), the Not now line, and a quiet “Parked” where the button was. Nothing was sent: no user bubble, no Sent line.',
+    'The first card after Not now: still open (its options still selectable), a quiet “Parked” where Not now was, Choose beside it. Nothing was sent: no user bubble, no Sent line.',
     'first',
-    { steps: [{ click: '.agent-block-choices__later button', text: 'Not now' }] }
+    { steps: [{ click: '.agent-chief-choice__actions button', text: 'Not now' }] }
   ),
 ];

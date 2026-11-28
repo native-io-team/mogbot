@@ -67,16 +67,19 @@ Reminders don't go out in quiet hours, in "Save my limits", while you are drivin
 ## Decisions come one at a time
 
 When other agents need you to decide something, your Chief of Staff brings them to you one at a time:
-"1 of 3", a few plain sentences with an example, the real screenshots, then one question with the
-Chief's pick first, marked "Chief's pick", and a line on why. The card says who it is for ("Chief ·
-for Lead Gen").
+"1 of 3", a few plain sentences with an example, the real screenshots, then one card headed **Chief
+needs a choice** (with "· for Lead Gen" when it asks for another agent): the question, "Pick one.
+Chief's pick is first.", and each option as a row with a round button and an "Example: …" line
+under it. The Chief's pick is first, marked "Chief's pick", and already selected; **Other** is
+always last, a field to type or dictate your own answer.
 
-Tap an option, or type or dictate your own answer on the card, and it goes straight to that agent as
-your own words. The Chief's chat shows a quiet "Sent to Lead Gen: …" line (a tap shows only that
-line; your own typed words also stay as your message), and the next question appears. Until you answer, nothing on the card is filled in; the Chief's pick is only
-marked. **Not now** keeps a question open and moves on: nothing is sent, published or spent until
-you pick. Cards other agents ask (a send, a push) also show in the Chief's chat, labelled "for" that
-agent, and are answered there for it.
+Pick a row (or type in Other) and press **Choose**: the answer goes straight to that agent as your
+own words. The Chief's chat shows a quiet "Sent to Lead Gen: …" line (a pick shows only that line;
+your own typed words also stay as your message), and the next question appears. Nothing is sent
+until you press Choose, even with the pick selected. **Not now** keeps a question open and moves
+on: nothing is sent, published or spent until you pick. Cards other agents ask (a send, a push)
+also show in the Chief's chat, labelled "for" that agent, and are answered there for it. A question
+from any other agent, or several questions on one card, keeps the usual card, where a tap answers.
 
 ## Agents ask instead of guessing
 

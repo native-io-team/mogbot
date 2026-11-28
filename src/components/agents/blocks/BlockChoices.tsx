@@ -24,13 +24,22 @@ import {
 } from '../../../../packages/companion-protocol/src/blocks';
 import type { Answering } from './blockReply';
 import { BlockQuestions } from './BlockQuestions';
+import { BlockChiefChoice } from './BlockChiefChoice';
 
-export function BlockChoices({ block, answering }: { block: ChoicesBlock; answering: Answering }) {
-  return block.questions?.length ? (
-    <BlockQuestions questions={block.questions} answering={answering} />
-  ) : (
-    <OneChoice block={block} answering={answering} />
-  );
+export function BlockChoices({
+  block,
+  answering,
+  chief,
+}: {
+  block: ChoicesBlock;
+  answering: Answering;
+  /** In the Chief's own chat: one question is the Chief's choice card. */
+  chief?: boolean;
+}) {
+  if (block.questions?.length)
+    return <BlockQuestions questions={block.questions} answering={answering} />;
+  if (chief) return <BlockChiefChoice block={block} answering={answering} />;
+  return <OneChoice block={block} answering={answering} />;
 }
 
 /** The words under a queued decision: what Not now does, and doesn't. */

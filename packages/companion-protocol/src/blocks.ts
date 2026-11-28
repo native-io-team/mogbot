@@ -138,6 +138,12 @@ export interface ChoiceOption {
   recommended?: boolean;
   /** One short line on why it's the pick (the Chief's queued decisions). */
   why?: string;
+  /**
+   * A concrete case of what picking it means ("Globex gets it Tuesday at 9:00
+   * am"), shown as "Example: …" under the label. Without one the
+   * description stands there as written.
+   */
+  example?: string;
 }
 
 /** One page of a multi-question choice. */

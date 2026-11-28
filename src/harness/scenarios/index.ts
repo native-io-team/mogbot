@@ -48,6 +48,7 @@ import { agentsInlineComposerScenarios } from './agentsInlineComposer';
 import { agentsRequestsScenarios } from './agentsRequests';
 import { agentsChiefCopiesScenarios } from './agentsChiefCopies';
 import { agentsChiefFlowScenarios } from './agentsChiefFlow';
+import { agentsChiefVoiceScenarios } from './agentsChiefVoice';
 import { agentsUsageScenarios } from './agentsUsage';
 import { agentsUsageViewScenarios } from './agentsUsageView';
 import { agentsLoginsScenarios } from './agentsLogins';
@@ -141,6 +142,7 @@ export const scenarios: Scenario[] = [
   ...agentsRequestsScenarios,
   ...agentsChiefCopiesScenarios,
   ...agentsChiefFlowScenarios,
+  ...agentsChiefVoiceScenarios,
   ...agentsUsageScenarios,
   ...agentsUsageViewScenarios,
   ...agentsLoginsScenarios,

@@ -339,9 +339,9 @@ export const agentsFirstWinScenarios: Scenario[] = [
     id: 'agents-first-win-site-preview',
     title: 'Agents — a client brief’s site, handed back with Preview',
     looksRightWhen:
-      'The brief, then one result card “Northwind Bakery: first draft”: its summary, Not verified up front, “It says it checked”, and quiet Preview and Ask for changes actions, neither in the accent. The window stays on the chat: Preview opens the project only when pressed.',
+      'The brief, then, in the Chief’s chat, the short FINISHED card “Northwind Bakery: first draft” with its summary and two buttons at its lower right: a quiet Preview and an outlined Open, neither in the accent. The window stays on the chat: Preview opens the project only when pressed. (Open draws the whole card: Not verified, “It says it checked”, Ask for changes.)',
     command: 'agents.open',
-    requires: '.agent-result',
+    requires: '.agent-finished',
     commands: {
       agents_messages: (args: Record<string, unknown>) =>
         args.agentId === 'chief' ? SITE_HANDED_BACK : [],

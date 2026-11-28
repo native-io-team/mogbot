@@ -45,6 +45,7 @@ import { TextButton } from '../primitives/TextButton';
 import { AgentComposer, LiveSecretHint } from './AgentComposer';
 import { AgentRequestsBar } from './AgentRequests';
 import { AgentKey } from './AgentKey';
+import { ReportsRow } from './AgentReportsRow';
 import { GO_BACK_MENU, type AgentActions } from './AgentActions';
 import { TakeoverBanner, TakeoverTerminal } from './AgentTakeover';
 import { AgentLine, ConversationBar, ConversationBars } from './AgentCard';
@@ -1040,8 +1041,9 @@ export const AgentChat = memo(function AgentChat({
     return buildChatItems(listed, {
       unfolded: liveCopyCard,
       folds: (roomId) => !roomsLoaded || rooms.has(roomId),
+      reports: agent.isMain,
     });
-  }, [listed, liveCopyCard, roomsLoaded, roomIds]);
+  }, [listed, liveCopyCard, roomsLoaded, roomIds, agent.isMain]);
   // The lines in the DOM: from `mountFrom` on (all of them when null).
   const [mountFrom, setMountFrom] = useState<string | null>(() => newestFrom(items, MOUNT_PAGE));
   const startIndex = useMemo(() => mountStart(items, mountFrom), [items, mountFrom]);
@@ -2015,6 +2017,17 @@ export const AgentChat = memo(function AgentChat({
               messages={item.messages}
               arrived={arrived}
               onOpenRoom={onOpenAgent}
+            />
+          );
+        }
+        if (item.type === 'reports') {
+          return (
+            <ReportsRow
+              key={item.messages[0].id}
+              messages={item.messages}
+              onOpenPeer={onOpenAgent}
+              arrived={arrived}
+              reveal={Boolean(jumpTo && item.messages.some((p) => p.id === jumpTo))}
             />
           );
         }

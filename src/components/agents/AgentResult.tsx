@@ -477,6 +477,7 @@ export const ResultCardView = memo(function ResultCardView({
       <WorkTimeline work={work} agent={agent} messageId={message.id} ownerId={message.agentId} />
     ));
   const [opened, setOpened] = useState(false);
+  const [full, setFull] = useState(false);
   const [asking, setAsking] = useState(false);
   const chat = useContext(ResultChatContext);
   const versions = newest ? chat?.versionsOf(card.id) : undefined;
@@ -523,6 +524,41 @@ export const ResultCardView = memo(function ResultCardView({
       ? () => (inline ? setAsking(true) : onAskForChanges(refOf(card)))
       : null;
   const canPreview = Boolean(card.project && (preview || onPreview) && !children && newest);
+  // The Chief's chat: finished work arrives as a short card, FINISHED, its
+  // title and one line, and Open draws the whole card (files, checks, Ask
+  // for changes) in its place.
+  if (agent.isMain && !children && status === 'finished' && !full) {
+    return (
+      <div
+        className="agent-chat__row agent-chat__row--agent agent-chat__row--card agent-chat__row--result"
+        data-arrived={arrived || undefined}
+        data-message-ids={message.id}
+      >
+        <article className="agent-finished" aria-label={`Finished: ${card.title}`}>
+          <p className="agent-finished__eyebrow">{RESULT_STATUS_LABEL.finished}</p>
+          <h3 className="agent-finished__title">{card.title}</h3>
+          {card.summary && <p className="agent-finished__summary">{card.summary}</p>}
+          <div className="agent-finished__actions">
+            {/* A site or app keeps Preview here: it shouldn't take two presses. */}
+            {canPreview && (
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  preview ? preview.open(message.agentId, message.id) : onPreview?.(card.project!)
+                }
+              >
+                Preview
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => setFull(true)}>
+              Open
+            </Button>
+          </div>
+        </article>
+        {footer}
+      </div>
+    );
+  }
   return (
     <div
       className="agent-chat__row agent-chat__row--agent agent-chat__row--card agent-chat__row--result"
