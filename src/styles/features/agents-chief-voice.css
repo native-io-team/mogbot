@@ -1,0 +1,340 @@
+/* The Chief as the one voice (designs/chief-one-voice, the 120 mocks): in the
+   Chief's chat, agent traffic is one "N agents reported" row, finished work
+   is a short FINISHED card, and a question is the choice card. */
+
+/* ------------------------------------------- "5 agents reported" */
+
+.agent-reports {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+}
+
+.agent-reports__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  max-width: 100%;
+  height: var(--size-control-standard);
+  /* One visible inset both ends: the keys sit 12px in, and so does the
+     chevron's ink (its 12px box carries about 6px of air of its own). */
+  padding: 0 var(--spacing-tight) 0 var(--agents-reports-pill-start);
+  font: inherit;
+  font-size: var(--font-size-body-md);
+  line-height: var(--line-height-compact);
+  color: var(--text-secondary);
+  cursor: pointer;
+  background: var(--surface-control);
+  border: none;
+  border-radius: var(--radius-pill);
+  transition:
+    color var(--transition-interaction-fast),
+    background-color var(--transition-interaction-fast);
+}
+
+.agent-reports__toggle:hover {
+  color: var(--text-primary);
+  background: var(--surface-control-hover);
+}
+
+.agent-reports__toggle:focus-visible,
+.agent-reports__line:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* Keys overlap a little, each ringed in the pill's own fill. */
+.agent-reports__keys {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.agent-reports__keys > .agent-key {
+  margin-inline-end: calc(var(--spacing-xs) * -1.25);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 var(--border-width-emphasis) var(--surface-control);
+}
+
+.agent-reports__keys > .agent-key:last-child {
+  margin-inline-end: 0;
+}
+
+.agent-reports__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-reports__chevron {
+  flex: none;
+  color: var(--text-quiet);
+  transition: transform var(--transition-interaction-fast);
+}
+
+.agent-reports__toggle[aria-expanded='true'] .agent-reports__chevron {
+  transform: rotate(90deg);
+}
+
+.agent-reports__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-tight);
+  width: min(560px, 100%);
+  margin: var(--spacing-sm) 0 0;
+  padding: var(--spacing-2xs) 0 var(--spacing-2xs) var(--spacing-md);
+  list-style: none;
+  border-left: var(--border-width-emphasis) solid var(--border-default);
+}
+
+/* Key, name, what it reported: the names line up in one column. */
+.agent-reports__line {
+  display: grid;
+  grid-template-columns: var(--spacing-lg) minmax(0, 84px) minmax(0, 1fr) auto;
+  gap: var(--spacing-sm);
+  align-items: center;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  font-size: var(--font-size-body-lg);
+  line-height: var(--line-height-compact);
+  text-align: start;
+  cursor: pointer;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+}
+
+.agent-reports__line:disabled {
+  cursor: default;
+}
+
+.agent-reports__name {
+  overflow: hidden;
+  font-weight: var(--font-weight-label);
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-reports__summary {
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-reports__line .agent-peer__state {
+  font-size: var(--font-size-body-sm);
+  white-space: nowrap;
+}
+
+.agent-reports__line:hover:not(:disabled) .agent-reports__summary {
+  color: var(--text-primary);
+}
+
+/* ------------------------------------------- FINISHED and the choice card */
+
+/* Opened, the result card keeps the short card's look: flat, one border,
+   no shadow, its status the same small grey word over the title. */
+.agent-result[data-flat] {
+  width: min(600px, 100%);
+  padding: var(--spacing-md) var(--spacing-lg);
+  background: var(--surface-control);
+  border: var(--border-width-default) solid var(--border-default);
+  box-shadow: none;
+}
+
+.agent-result[data-flat] > .agent-card__title {
+  align-items: flex-start;
+}
+
+.agent-result[data-flat] .agent-card__title-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.agent-result[data-flat] .agent-result__flat-title {
+  font-size: var(--font-size-subhead-lg);
+  font-weight: var(--font-weight-heading);
+  line-height: var(--line-height-compact);
+  color: var(--text-primary);
+}
+
+.agent-result[data-flat] .agent-result__summary {
+  font-size: var(--font-size-body-lg);
+  color: var(--text-secondary);
+}
+
+.agent-finished,
+.agent-chief-choice {
+  display: flex;
+  flex-direction: column;
+  width: min(600px, 100%);
+  padding: var(--spacing-md) var(--spacing-lg);
+  background: var(--surface-control);
+  border: var(--border-width-default) solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+.agent-finished__eyebrow,
+.agent-chief-choice__eyebrow {
+  margin: 0;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-compact);
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.agent-finished__title,
+.agent-chief-choice__question {
+  margin: var(--spacing-xs) 0 0;
+  font-size: var(--font-size-subhead-lg);
+  font-weight: var(--font-weight-heading);
+  line-height: var(--line-height-compact);
+  color: var(--text-primary);
+}
+
+.agent-finished__summary,
+.agent-chief-choice__hint {
+  display: -webkit-box;
+  margin: var(--spacing-xs) 0 0;
+  overflow: hidden;
+  font-size: var(--font-size-body-lg);
+  line-height: var(--line-height-help);
+  color: var(--text-secondary);
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.agent-finished__actions,
+.agent-chief-choice__actions {
+  display: flex;
+  gap: var(--spacing-sm);
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: var(--spacing-md);
+}
+
+.agent-chief-choice__options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-md);
+}
+
+.agent-chief-choice__option {
+  display: flex;
+  gap: var(--agents-chief-choice-inset);
+  align-items: flex-start;
+  padding: var(--agents-chief-choice-inset) var(--spacing-md);
+  cursor: pointer;
+  border: var(--border-width-default) solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  transition: border-color var(--transition-interaction-fast);
+}
+
+.agent-chief-choice__option:hover {
+  border-color: var(--border-default);
+}
+
+.agent-chief-choice__option[data-selected] {
+  border-color: var(--border-strong);
+}
+
+.agent-chief-choice__option[data-other] {
+  align-items: center;
+  padding-block: var(--spacing-sm);
+}
+
+/* A plain radio, drawn neutral: answers are never the accent. */
+.agent-chief-choice__radio {
+  position: relative;
+  flex: none;
+  width: var(--spacing-lg);
+  height: var(--spacing-lg);
+  margin: var(--spacing-2xs) 0 0;
+  appearance: none;
+  cursor: pointer;
+  border: var(--border-width-emphasis) solid var(--border-strong);
+  border-radius: var(--radius-pill);
+}
+
+.agent-chief-choice__option[data-other] .agent-chief-choice__radio {
+  margin-top: 0;
+}
+
+.agent-chief-choice__radio:checked {
+  border-color: var(--text-primary);
+}
+
+.agent-chief-choice__radio:checked::after {
+  position: absolute;
+  inset: var(--spacing-2xs);
+  content: '';
+  background: var(--text-primary);
+  border-radius: var(--radius-pill);
+}
+
+.agent-chief-choice__radio:focus-visible,
+.agent-chief-choice__other:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.agent-chief-choice__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+}
+
+.agent-chief-choice__label {
+  font-size: var(--font-size-subhead);
+  font-weight: var(--font-weight-label);
+  line-height: var(--line-height-compact);
+  color: var(--text-primary);
+}
+
+.agent-chief-choice__pick {
+  display: inline-block;
+  margin-inline-start: var(--spacing-tight);
+  padding: 0 var(--spacing-tight);
+  font-size: var(--font-size-badge);
+  font-weight: var(--font-weight-label);
+  line-height: var(--line-height-control);
+  vertical-align: 1px;
+  color: var(--text-secondary);
+  background: var(--surface-recessed);
+  border-radius: var(--radius-pill);
+}
+
+.agent-chief-choice__example {
+  font-size: var(--font-size-body-md);
+  line-height: var(--line-height-compact);
+  color: var(--text-muted);
+}
+
+.agent-chief-choice__other {
+  flex: 1;
+  min-width: 0;
+  height: var(--size-control-standard);
+  padding: 0 var(--agents-chief-choice-inset);
+  font: inherit;
+  font-size: var(--font-size-body-lg);
+  color: var(--text-primary);
+  background: transparent;
+  border: var(--border-width-default) solid var(--border-default);
+  border-radius: var(--radius-control);
+}
+
+.agent-chief-choice__other::placeholder {
+  color: var(--text-muted);
+}
+
+.agent-chief-choice .agent-block-choices__answer {
+  margin-top: var(--spacing-sm);
+}

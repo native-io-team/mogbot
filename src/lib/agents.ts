@@ -845,6 +845,8 @@ export interface AgentMessage {
   replyTo?: ReplyRef;
   /** On a user message sent from a card: that card's message id. The card shows it; other cards open beside it don't. */
   answers?: string;
+  /** On a `from_agent` line: what it says in about 40 characters, made on the Mac, for the Chief's "N agents reported" row. Older Macs omit it: the first sentence of `text` stands in (`reportSummary`). */
+  summary?: string;
   /**
    * On a `sent_to_agent` line: the turn's own reply to `peer` (it answered
    * only other agents). Folded as "Replied to <peer>", never a bubble to you.
@@ -2852,7 +2854,12 @@ export type ChatItem =
   | { type: 'peer-group'; peer: AgentRef; messages: AgentMessage[] }
   | { type: 'day'; ts: number }
   /** What this agent said in a room, folded into one line that opens the room. */
-  | { type: 'room'; roomId: string; messages: AgentMessage[] };
+  | { type: 'room'; roomId: string; messages: AgentMessage[] }
+  /**
+   * The Chief's chat: every line between agents since your last message, as
+   * one "N agents reported" row (`ChatFolding.reports`).
+   */
+  | { type: 'reports'; messages: AgentMessage[] };
 
 const isPeerLine = (m: AgentMessage) => m.kind === 'sent_to_agent' || m.kind === 'from_agent';
 
@@ -2868,6 +2875,12 @@ export interface ChatFolding {
   unfolded?: string | null;
   /** Whether lines from this room fold; a room that is gone doesn't. */
   folds?: (roomId: string) => boolean;
+  /**
+   * The Chief's chat: lines between agents since your last message fold into
+   * one "N agents reported" row instead of a row per agent. The Chief brings
+   * you the decisions and the finished work; the traffic stays one quiet row.
+   */
+  reports?: boolean;
 }
 
 /**
@@ -2909,6 +2922,8 @@ export function buildChatItems(messages: AgentMessage[], folding: ChatFolding = 
   let dayEnd = 0;
   // An answer the Chief sent on shows as its "Sent to" line, once.
   const sentOn = sentOnAnswers(messages);
+  // The Chief's one row of agent traffic since your last message, while open.
+  let reports: { type: 'reports'; messages: AgentMessage[] } | null = null;
   for (const message of messages) {
     if (sentOn.has(message.id)) continue;
     if (isEmptyTurn(message)) continue;
@@ -2919,6 +2934,9 @@ export function buildChatItems(messages: AgentMessage[], folding: ChatFolding = 
       message.ts >= dayEnd
     ) {
       items.push({ type: 'day', ts: message.ts });
+      // A new day or a long gap starts a new row: traffic from hours ago
+      // doesn't take in what just came.
+      reports = null;
     }
     lastTs = message.ts;
     if (lastTs < dayStart || lastTs >= dayEnd) {
@@ -2949,6 +2967,14 @@ export function buildChatItems(messages: AgentMessage[], folding: ChatFolding = 
     // A turn's reply to the agent it answered is a row of its own ("Replied
     // to"), under that agent's message, never folded in with it.
     if (isPeerLine(message) && message.peer && !isConnectorLine(message)) {
+      if (folding.reports) {
+        if (reports) reports.messages.push(message);
+        else {
+          reports = { type: 'reports', messages: [message] };
+          items.push(reports);
+        }
+        continue;
+      }
       if (
         previous?.type === 'peer-group' &&
         previous.peer.id === message.peer.id &&
@@ -2960,9 +2986,70 @@ export function buildChatItems(messages: AgentMessage[], folding: ChatFolding = 
       items.push({ type: 'peer-group', peer: message.peer, messages: [message] });
       continue;
     }
+    if (message.kind === 'user') reports = null;
     items.push({ type: 'message', message });
   }
   return items;
+}
+
+/** One agent on the Chief's "N agents reported" row: who, and what it reported. */
+export interface ReportLine {
+  peer: AgentRef;
+  /** Its newest report's summary; for an agent only messaged, what was asked. */
+  summary: string;
+  /** It sent something back (not only messaged by the Chief). */
+  reported: boolean;
+}
+
+/** Each agent on a reports row, in the order they first appear. */
+export function reportLines(messages: AgentMessage[]): ReportLine[] {
+  const byPeer = new Map<string, { peer: AgentRef; from?: AgentMessage; to?: AgentMessage }>();
+  for (const m of messages) {
+    if (!m.peer) continue;
+    const entry = byPeer.get(m.peer.id) ?? { peer: m.peer };
+    if (m.kind === 'from_agent') entry.from = m;
+    else entry.to = m;
+    byPeer.set(m.peer.id, entry);
+  }
+  return [...byPeer.values()].map(({ peer, from, to }) => ({
+    peer,
+    reported: Boolean(from),
+    summary: from
+      ? reportSummary(from)
+      : `${to?.answer ? 'Replied' : 'Asked'}: ${reportSummary(to!)}`,
+  }));
+}
+
+/** "5 agents reported", "Lead Gen reported", or "Messaged 2 agents" when none has yet. */
+export function reportsLabel(lines: ReportLine[]): string {
+  const reported = lines.filter((l) => l.reported);
+  if (reported.length === 1) return `${reported[0].peer.name} reported`;
+  if (reported.length > 1) return `${reported.length} agents reported`;
+  return lines.length === 1 ? `Messaged ${lines[0].peer.name}` : `Messaged ${lines.length} agents`;
+}
+
+/** Longest a summary on a reports row runs before it is cut. */
+export const REPORT_SUMMARY_MAX = 40;
+
+/**
+ * What a line between agents says, in a few words: the Mac's `summary`, else
+ * its first sentence, markdown dropped, cut at a word near 40 characters.
+ */
+export function reportSummary(m: Pick<AgentMessage, 'text' | 'summary'>): string {
+  const given = m.summary?.trim();
+  if (given) return given;
+  const plain = m.text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*(#+|[-*>]|\d+\.)\s+/gm, '')
+    .replace(/[*_`~]/g, '')
+    .trim();
+  const first = (/^[^\n]*?[.!?](?=\s|$)/.exec(plain)?.[0] ?? plain.split('\n')[0]).trim();
+  const sentence = first.replace(/[.!]$/, '');
+  if (sentence.length <= REPORT_SUMMARY_MAX) return sentence;
+  const cut = sentence.slice(0, REPORT_SUMMARY_MAX);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > REPORT_SUMMARY_MAX / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:]+$/, '')}…`;
 }
 
 /** "Today 2:01 PM", "Yesterday 9:12 AM", "Mon, Nov 2 4:00 PM". */

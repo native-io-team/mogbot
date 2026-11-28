@@ -104,6 +104,7 @@ function selfSigned(dir: string) {
     load: args.includes('--load'),
     torture: args.includes('--torture'),
     inlineImages: args.includes('--inline-images'),
+    chiefVoice: args.includes('--chief-voice'),
     liveWork: args.includes('--live-work'),
     probe: args.includes('--probe'),
     restarted: args.includes('--restarted'),

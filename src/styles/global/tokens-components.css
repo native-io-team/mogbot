@@ -57,6 +57,11 @@
   --agents-reply-line-height: 32px;
   --agents-reply-cancel: 26px;
   --agents-user-bubble-max: 560px;
+  /* The Chief's choice card: an option row's inner gap and padding (the 120 mocks). */
+  --agents-chief-choice-inset: 10px;
+  /* The "N agents reported" pill's left padding: the keys' 2 px ring sits 12 px
+     in, matching the chevron glyph's 12 px on the right (edge to visible edge). */
+  --agents-reports-pill-start: 14px;
   --size-new-agent-width: 560px;
   --size-new-agent-field: 40px;
   --size-new-agent-dot: 28px;

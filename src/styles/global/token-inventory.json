@@ -410,7 +410,7 @@
       "layer": "components",
       "owner": "global/component",
       "status": "canonical",
-      "consumerCount": 25
+      "consumerCount": 27
     },
     {
       "name": "--size-control-large",
@@ -667,6 +667,22 @@
       "owner": "global/component",
       "status": "canonical",
       "consumerCount": 2
+    },
+    {
+      "name": "--agents-chief-choice-inset",
+      "definitionFile": "src/styles/global/tokens-components.css",
+      "layer": "components",
+      "owner": "global/component",
+      "status": "canonical",
+      "consumerCount": 3
+    },
+    {
+      "name": "--agents-reports-pill-start",
+      "definitionFile": "src/styles/global/tokens-components.css",
+      "layer": "components",
+      "owner": "global/component",
+      "status": "canonical",
+      "consumerCount": 1
     },
     {
       "name": "--size-new-agent-width",
@@ -5826,7 +5842,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 3
+      "consumerCount": 4
     },
     {
       "name": "--surface-app",
@@ -5850,7 +5866,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 319
+      "consumerCount": 323
     },
     {
       "name": "--surface-control-hover",
@@ -5858,7 +5874,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 42
+      "consumerCount": 43
     },
     {
       "name": "--surface-selected",
@@ -5874,7 +5890,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 85
+      "consumerCount": 86
     },
     {
       "name": "--surface-terminal-input",
@@ -5930,7 +5946,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 688
+      "consumerCount": 697
     },
     {
       "name": "--text-secondary",
@@ -5938,7 +5954,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 647
+      "consumerCount": 652
     },
     {
       "name": "--text-muted",
@@ -5946,7 +5962,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 1030
+      "consumerCount": 1033
     },
     {
       "name": "--text-faint",
@@ -5962,7 +5978,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 0
+      "consumerCount": 1
     },
     {
       "name": "--text-terminal",
@@ -6026,7 +6042,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 431
+      "consumerCount": 436
     },
     {
       "name": "--border-subtle",
@@ -6034,7 +6050,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 231
+      "consumerCount": 232
     },
     {
       "name": "--border-strong",
@@ -6042,7 +6058,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 79
+      "consumerCount": 81
     },
     {
       "name": "--border-control",
@@ -6066,7 +6082,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 402
+      "consumerCount": 406
     },
     {
       "name": "--border-width-emphasis",
@@ -6074,7 +6090,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 59
+      "consumerCount": 62
     },
     {
       "name": "--accent-selected",
@@ -6106,7 +6122,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 100
+      "consumerCount": 102
     },
     {
       "name": "--focus-ring-width",
@@ -6114,7 +6130,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 60
+      "consumerCount": 62
     },
     {
       "name": "--focus-ring-offset",
@@ -6122,7 +6138,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 34
+      "consumerCount": 36
     },
     {
       "name": "--accent-success",
@@ -6426,7 +6442,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 21
+      "consumerCount": 23
     },
     {
       "name": "--font-size-subhead",
@@ -6434,7 +6450,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 86
+      "consumerCount": 87
     },
     {
       "name": "--font-size-body-lg",
@@ -6442,7 +6458,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 178
+      "consumerCount": 182
     },
     {
       "name": "--font-size-body-md",
@@ -6450,7 +6466,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 357
+      "consumerCount": 359
     },
     {
       "name": "--font-size-body-sm",
@@ -6458,7 +6474,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 573
+      "consumerCount": 574
     },
     {
       "name": "--font-size-control",
@@ -6474,7 +6490,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 66
+      "consumerCount": 67
     },
     {
       "name": "--font-size-button",
@@ -6506,7 +6522,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 104
+      "consumerCount": 105
     },
     {
       "name": "--font-size-3xl",
@@ -6570,7 +6586,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 209
+      "consumerCount": 212
     },
     {
       "name": "--font-weight-heading",
@@ -6578,7 +6594,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 75
+      "consumerCount": 77
     },
     {
       "name": "--font-weight-title",
@@ -6610,7 +6626,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 13
+      "consumerCount": 14
     },
     {
       "name": "--line-height-compact",
@@ -6618,7 +6634,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 92
+      "consumerCount": 99
     },
     {
       "name": "--line-height-help",
@@ -6626,7 +6642,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 129
+      "consumerCount": 130
     },
     {
       "name": "--line-height-reading",
@@ -6642,7 +6658,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 67
+      "consumerCount": 71
     },
     {
       "name": "--transition-interaction",
@@ -6970,7 +6986,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 323
+      "consumerCount": 328
     },
     {
       "name": "--spacing-xs",
@@ -6978,7 +6994,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 870
+      "consumerCount": 874
     },
     {
       "name": "--spacing-sm",
@@ -6986,7 +7002,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 1087
+      "consumerCount": 1094
     },
     {
       "name": "--spacing-md",
@@ -6994,7 +7010,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 710
+      "consumerCount": 716
     },
     {
       "name": "--spacing-lg",
@@ -7002,7 +7018,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 345
+      "consumerCount": 350
     },
     {
       "name": "--spacing-xl",
@@ -7026,7 +7042,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 49
+      "consumerCount": 53
     },
     {
       "name": "--text-underline-offset",
@@ -7042,7 +7058,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 162
+      "consumerCount": 163
     },
     {
       "name": "--radius-card",
@@ -7050,7 +7066,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 217
+      "consumerCount": 218
     },
     {
       "name": "--radius-sm",
@@ -7058,7 +7074,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 217
+      "consumerCount": 219
     },
     {
       "name": "--radius-lg",
@@ -7066,7 +7082,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 83
+      "consumerCount": 84
     },
     {
       "name": "--radius-pill",
@@ -7074,7 +7090,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 105
+      "consumerCount": 109
     },
     {
       "name": "--radius-bubble",
@@ -7506,7 +7522,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 319
+      "consumerCount": 323
     },
     {
       "name": "--surface-control-hover",
@@ -7514,7 +7530,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 42
+      "consumerCount": 43
     },
     {
       "name": "--surface-selected",
@@ -7546,7 +7562,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 85
+      "consumerCount": 86
     },
     {
       "name": "--surface-terminal-input",
@@ -7586,7 +7602,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 688
+      "consumerCount": 697
     },
     {
       "name": "--text-secondary",
@@ -7594,7 +7610,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 647
+      "consumerCount": 652
     },
     {
       "name": "--text-quiet",
@@ -7602,7 +7618,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 0
+      "consumerCount": 1
     },
     {
       "name": "--text-muted",
@@ -7610,7 +7626,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 1030
+      "consumerCount": 1033
     },
     {
       "name": "--text-faint",
@@ -7682,7 +7698,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 431
+      "consumerCount": 436
     },
     {
       "name": "--border-subtle",
@@ -7690,7 +7706,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 231
+      "consumerCount": 232
     },
     {
       "name": "--border-strong",
@@ -7698,7 +7714,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 79
+      "consumerCount": 81
     },
     {
       "name": "--border-control",

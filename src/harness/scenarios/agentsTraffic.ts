@@ -5,10 +5,14 @@
  * "Replied to <agent>" under the agent's message; a routine with nothing new
  * posts nothing. `-before` is the same chat as an older Mac wrote it: the
  * reply a plain bubble to you, the routine's "Checked · nothing new" line.
+ *
+ * In Acme Site's chat: the Chief's own chat folds all agent traffic into one
+ * "N agents reported" row (agentsChiefVoice.ts), so "Replied to" is shown
+ * where it still is the design, in any other agent's chat.
  */
 
 import type { Scenario } from '../types';
-import { msg, overview } from './agents';
+import { AGENTS_TAB, msg, overview } from './agents';
 
 const LEAD = { id: 'leadgen', name: 'Lead Gen' };
 const ASK = 'Draft intros for the 12 leads from Native OS. Don’t send anything yet.';
@@ -81,13 +85,15 @@ const scene = (
   id,
   title,
   looksRightWhen,
-  command: 'agents.open',
+  openSelector: AGENTS_TAB,
   requires: '.agent-chat__header',
   commands: {
     agents_overview: overview(),
-    agents_messages: (args: Record<string, unknown>) => (args.agentId === 'chief' ? chat : []),
+    agents_messages: (args: Record<string, unknown>) =>
+      args.agentId === 'acme' ? chat.map((m) => ({ ...m, agentId: 'acme' })) : [],
   },
   ...extra,
+  steps: [{ click: '[data-agent-id="acme"]' }, { wait: 300 }, ...(extra.steps ?? [])],
 });
 
 const BEFORE =
@@ -96,14 +102,14 @@ const BEFORE =
 export const agentsTrafficScenarios: Scenario[] = [
   scene(
     'agents-traffic-replied-before',
-    'Agents — Chief answers Lead Gen only (before)',
-    `${BEFORE} Your request, “Message from Lead Gen”, then the Chief’s answer to Lead Gen as a bubble to you: “Globex and Initech are already in a thread. Skip them.”`,
+    'Agents — Acme Site answers Lead Gen only (before)',
+    `${BEFORE} Your request, “Message from Lead Gen”, then Acme Site’s answer to Lead Gen as a bubble to you: “Globex and Initech are already in a thread. Skip them.”`,
     replied(false)
   ),
   scene(
     'agents-traffic-replied',
-    'Agents — Chief answers Lead Gen only: Replied to Lead Gen',
-    'Your request, then “Message from Lead Gen” and under it a small centred pill “› Replied to Lead Gen”. No bubble from the Chief: the answer was for Lead Gen.',
+    'Agents — Acme Site answers Lead Gen only: Replied to Lead Gen',
+    'Your request, then “Message from Lead Gen” and under it a small centred pill “› Replied to Lead Gen”. No bubble from Acme Site: the answer was for Lead Gen.',
     replied(true)
   ),
   scene(
@@ -123,13 +129,13 @@ export const agentsTrafficScenarios: Scenario[] = [
   scene(
     'agents-traffic-batch-before',
     'Agents — you and Lead Gen in one turn (before)',
-    `${BEFORE} Two Chief bubbles: the answer meant for Lead Gen, then the one meant for you.`,
+    `${BEFORE} Two Acme Site bubbles: the answer meant for Lead Gen, then the one meant for you.`,
     batch(false)
   ),
   scene(
     'agents-traffic-batch',
     'Agents — you and Lead Gen in one turn',
-    '“Message from Lead Gen”, then the pill “Replied to Lead Gen”, then one Chief bubble for you: “I’ve told Lead Gen. 10 intros are waiting for your OK.”',
+    '“Message from Lead Gen”, then the pill “Replied to Lead Gen”, then one Acme Site bubble for you: “I’ve told Lead Gen. 10 intros are waiting for your OK.”',
     batch(true)
   ),
   scene(

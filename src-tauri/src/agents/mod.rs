@@ -170,6 +170,7 @@ pub mod reach;
 pub mod recipe;
 pub mod remember;
 pub mod reply;
+pub mod report_summary;
 pub mod repo_trust;
 pub mod results;
 pub mod review;
@@ -302,6 +303,7 @@ fn greet(agent_id: &str) {
         revises: None,
         reply_to: None,
         answers: None,
+        summary: None,
         answer: false,
         takeover: false,
         room: None,

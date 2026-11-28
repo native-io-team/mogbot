@@ -737,9 +737,10 @@ export const agentsProjectScenarios: Scenario[] = [
     id: 'agents-chief-audit',
     title: 'Agents — what the Chief did, and how its delegations are going',
     looksRightWhen:
-      'The Chief’s chat: quiet centred notes “Created Finance · …”, “Created Acme Site · … · works in acme-marketing”, “Deleted Social Posts” (no link) and “Updated Acme Site’s instructions”, each agent name a link. The newest line with each agent carries its live state after a dot: Finance amber “needs your OK”, Acme Site the pixel loader and “reading src/components/Footer.tsx”, Lead Gen red “didn’t finish”. Older lines with the same agent carry none.',
+      'The Chief’s chat: quiet centred notes “Created Finance · …”, “Created Acme Site · … · works in acme-marketing”, “Deleted Social Posts” (no link) and “Updated Acme Site’s instructions”, each agent name a link. Its delegations are one centred “agents reported” / “Messaged” row (the Chief’s chat folds agent traffic), opened: a line per agent, each with what was said and, when it needs a look, its live state: Finance amber “needs your OK”, Acme Site “reading src/components/Footer.tsx”, Lead Gen red “didn’t finish”.',
     command: 'agents.open',
     requires: '.agent-peer__state[data-state="failed"]',
+    afterCommand: [{ click: '.agent-reports__toggle' }, { wait: 400 }],
     commands: {
       agents_overview: auditTeam(),
       agents_messages: (args: Record<string, unknown>) => {

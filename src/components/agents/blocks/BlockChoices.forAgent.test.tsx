@@ -7,7 +7,9 @@ import { NOT_NOW_LINE } from './BlockChoices';
 import type { Agent } from '../../../lib/agents';
 import type { Block } from '../../../../packages/companion-protocol/src/blocks';
 
-const chief = { id: 'chief', name: 'Chief of Staff', isMain: true } as Agent;
+// Not the Chief's own chat: there a single question is the choice card
+// (BlockChiefChoice.test.tsx). Elsewhere the list card keeps these.
+const chief = { id: 'chief', name: 'Chief of Staff', isMain: false } as Agent;
 
 /** A queued decision as the Mac posts it (`decisions::message_args`). */
 const decision: Block = {
@@ -48,7 +50,7 @@ afterEach(() => {
   clearMocks();
 });
 
-describe('The Chief’s question for another agent', () => {
+describe('A question for another agent, outside the Chief’s own chat', () => {
   it('says who it is for, marks the Chief’s pick and says why', () => {
     draw(decision);
     expect(screen.getByText('Chief · for Native Builder')).toBeTruthy();

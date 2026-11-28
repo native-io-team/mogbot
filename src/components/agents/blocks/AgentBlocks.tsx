@@ -218,6 +218,9 @@ function BlockView({
         </Panel>
       );
     case 'choices':
+      // The Chief's one question is a card of its own, eyebrow and all.
+      if (agent.isMain && !block.questions?.length && !section)
+        return <BlockChoices block={block} answering={answering} chief />;
       return (
         <Panel block={block} bare>
           <BlockChoices block={block} answering={answering} />

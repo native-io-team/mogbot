@@ -32,8 +32,8 @@ fn item(owner: &str, question: &str) -> Value {
         "explanation": "Where the staging site lives. Vercel already runs Native App.",
         "question": question,
         "options": [
-            { "label": "Netlify", "description": "Example: works, but needs a second login." },
-            { "label": "Vercel", "description": "Example: each push gives a preview link.", "why": "Native App already runs there.", "recommended": true }
+            { "label": "Netlify", "example": "Works, but needs a second login." },
+            { "label": "Vercel", "example": "Each push gives a preview link.", "why": "Native App already runs there.", "recommended": true }
         ]
     })
 }
@@ -105,8 +105,8 @@ fn queued_decisions_show_one_at_a_time_in_order() {
 fn not_now_never_answers_even_a_send() {
     let mut v = item("lead", "Send the follow-up to Globex now?");
     v["options"] = json!([
-        { "label": "Send it", "reply": "Send the follow-up now.", "why": "They asked yesterday.", "recommended": true },
-        { "label": "Hold it" }
+        { "label": "Send it", "reply": "Send the follow-up now.", "example": "The email goes out now.", "why": "They asked yesterday.", "recommended": true },
+        { "label": "Hold it", "example": "Nothing goes out." }
     ]);
     let mut q = Queue::default();
     add(&mut q, parse(&json!({ "items": [v] }), &team(), ids()).unwrap()).unwrap();
@@ -169,4 +169,54 @@ fn only_the_chiefs_choices_name_an_owner() {
     assert_eq!(c.owner.as_deref(), Some("lead"));
     let mut nobody = blocks::parse(&json!({ "blocks": [{ "kind": "choices", "question": "Q?", "options": ["A", "B"], "owner": "Nobody" }] })).unwrap();
     assert!(blocks::check_owner(&mut nobody, &t[0], &t).is_err());
+}
+
+/// "An example for every option": the Chief's prompt says so and the app
+/// holds it, naming the option that has none.
+#[test]
+fn every_option_needs_an_example() {
+    let t = team();
+    let mut bare = item("lead", "Q?");
+    bare["options"][0]["example"] = Value::Null;
+    let e = parse(&json!({ "items": [bare] }), &t, ids()).unwrap_err();
+    assert!(e.contains("options[1]") && e.contains("`example`"), "{e}");
+    let kept = parse(&json!({ "items": [item("lead", "Q?")] }), &t, ids()).unwrap();
+    assert_eq!(
+        kept[0].options[0].example.as_deref(),
+        Some("Each push gives a preview link.")
+    );
+    assert_eq!(
+        kept[0].options[1].example.as_deref(),
+        Some("Works, but needs a second login.")
+    );
+}
+
+/// The shape the Chief used before: "Example: …" in `description` still
+/// reads, as the example.
+#[test]
+fn an_old_example_in_the_description_moves_to_example() {
+    let mut old = item("lead", "Q?");
+    old["options"][0] =
+        json!({ "label": "Netlify", "description": "Example: works, but needs a second login." });
+    let it = &parse(&json!({ "items": [old] }), &team(), ids()).unwrap()[0];
+    let netlify = it.options.iter().find(|o| o.label == "Netlify").unwrap();
+    assert_eq!(
+        netlify.example.as_deref(),
+        Some("works, but needs a second login.")
+    );
+    assert_eq!(netlify.description, None);
+}
+
+/// The Chief's tool says the three things the card needs: one question per
+/// item, an example on every option, its pick first.
+#[test]
+fn the_tool_tells_the_chief_one_question_an_example_each_and_its_pick() {
+    assert!(DESCRIPTION.contains("ONE short question per item"));
+    assert!(DESCRIPTION.contains("EVERY option has one"));
+    assert!(DESCRIPTION.contains("pick first"));
+    let schema = schema().to_string();
+    assert!(
+        schema.contains(r#""required":["label","example"]"#),
+        "{schema}"
+    );
 }

@@ -18,7 +18,7 @@ import { inFlight } from '../src/lib/once';
 import { useApp } from '../src/lib/store';
 import * as session from '../src/lib/session';
 import type { WelcomeFrame } from '@shipstudio/companion-protocol';
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { agent } from './helpers';
 
 // Reanimated's own mock needs its native module; the card only needs views and entering presets.
@@ -414,6 +414,12 @@ describe('CopyCard: Keep / Discard on the phone', () => {
     expect(screen.getByText('On a copy of Acme Site · Acme Site itself is unchanged')).toBeTruthy();
     const answers = screen.getAllByRole('button').map((b) => b.props.accessibilityLabel as string);
     expect(answers).toEqual(['Discard', 'Keep changes']);
+  });
+
+  it('is flat, as finished work is: no shadow, its answers kept', async () => {
+    await render(<CopyCard agent={withCopy()} copy={COPY} project={PROJECT} onError={() => {}} />);
+    expect(StyleSheet.flatten(screen.getByTestId('copy-card').props.style).boxShadow).toBe('none');
+    expect(screen.getByLabelText('Keep changes')).toBeTruthy();
   });
 
   it('shows what stopped the last Keep from the agent’s copy, so a remount keeps it', async () => {

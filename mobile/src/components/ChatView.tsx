@@ -153,6 +153,7 @@ import { LinkProblem } from './ConnectionPill';
 import { Line } from './surfaces';
 import { ConversationPage } from './ConversationPage';
 import { pageOf } from '../lib/page';
+import { ReportsRow } from './reports';
 import { RoomFoldRow } from './RoomRow';
 import { TeamSetupCard } from './TeamSetupCard';
 import { PathContext } from './Markdown';
@@ -1150,6 +1151,8 @@ const ItemView = memo(function ItemView({
       <DraftRow id={item.key} text={item.text} />
     ) : item.kind === 'room' ? (
       <RoomFoldRow fold={item.fold} />
+    ) : item.kind === 'reports' ? (
+      <ReportsRow fold={item.fold} />
     ) : item.kind === 'rewound' ? (
       <RewoundRow item={item} onToggle={onToggleFold} />
     ) : item.kind === 'rewound-end' ? (

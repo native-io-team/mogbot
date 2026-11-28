@@ -37,8 +37,16 @@ function useLastOutcome(agent: Agent): AgentMessage | null {
   return fetched?.key === key ? fetched.line : null;
 }
 
-export function AgentPeerStatus({ agent }: { agent: Agent }) {
+export function AgentPeerStatus({
+  agent,
+  quietWhenIdle,
+}: {
+  agent: Agent;
+  /** Say nothing while it's idle (the Chief's reports row: only what needs a look). */
+  quietWhenIdle?: boolean;
+}) {
   const state = peerState(agent, useLastOutcome(agent));
+  if (quietWhenIdle && state.kind === 'idle') return null;
   return (
     <span className="agent-peer__state" data-state={state.kind}>
       {/* Working is said in words: a loader here left an empty slot whenever it

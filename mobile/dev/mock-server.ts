@@ -280,6 +280,8 @@ export interface MockOptions {
   torture?: boolean;
   /** A sent message with pictures among its words (issue 111). */
   inlineImages?: boolean;
+  /** The Chief's one voice (1.1.3): a reports row, a finished card, a choice card. */
+  chiefVoice?: boolean;
   /**
    * What agents are doing, live: QA 2 running the site's Cypress tests for
    * five and a half minutes (its output streaming, using the CPU), Finance
@@ -2213,6 +2215,116 @@ export function createMockServer(opts: MockOptions = {}) {
           title: 'Send 10 intros?',
           detail: 'Ops sends them at 9:00 am. Nothing goes out until you allow it.',
           status: 'pending',
+        },
+      }),
+    ]);
+  }
+  if (opts.chiefVoice) {
+    // Chief, one voice (1.1.3 mocks 120-chief-one-voice): you asked, five agents
+    // reported (one "5 agents reported" row with their summaries), and only the
+    // finished work and the one decision reach you as cards.
+    const t = Date.now();
+    const base = agentBase(t);
+    const crew: [string, string, string][] = [
+      ['lead', 'Lead Gen', 'teal'],
+      ['mail', 'Mail', 'amber'],
+      ['scout', 'Scout', 'blue'],
+      ['builder', 'Builder', 'orange'],
+    ];
+    for (const [id, name, color] of crew) {
+      if (!agents.some((a) => a.id === id)) agents.push(base(id, name, name, color as never, {}));
+    }
+    const say = (id: string, dt: number, kind: AgentMessage['kind'], text: string, extra = {}) =>
+      ({
+        id,
+        agentId: 'chief',
+        ts: t - 12 * 60_000 + dt * 1000,
+        kind,
+        text,
+        ...extra,
+      }) as AgentMessage;
+    const from = (id: string, dt: number, peer: [string, string], text: string, summary?: string) =>
+      say(id, dt, 'from_agent', text, {
+        peer: { id: peer[0], name: peer[1] },
+        ...(summary ? { summary } : {}),
+      });
+    messages.set('chief', [
+      say('cv_u', 0, 'user', 'Get the Lead Gen intros ready and check the calendar.'),
+      from(
+        'cv_1',
+        20,
+        ['lead', 'Lead Gen'],
+        'Drafted 10 intros. Skipped Globex and Initech: they are already in a thread with us.',
+        'Drafted 10 intros, 2 skipped'
+      ),
+      from(
+        'cv_2',
+        40,
+        ['mail', 'Mail'],
+        'Three replies came in overnight, none urgent.',
+        '3 replies in'
+      ),
+      // No summary from this Mac line: the first sentence stands in.
+      from(
+        'cv_3',
+        60,
+        ['scout', 'Scout'],
+        'Found 30 agencies. The list is in the sheet, sorted by size.'
+      ),
+      from(
+        'cv_4',
+        80,
+        ['design', 'Designer'],
+        'Specs ready for review. Both themes are in the folder.',
+        'Specs ready for review'
+      ),
+      from(
+        'cv_5',
+        100,
+        ['builder', 'Builder'],
+        'Build passed on the release branch.',
+        'Build passed'
+      ),
+      say('cv_done', 120, 'agent', 'Lead Gen intros are ready.', {
+        result: {
+          id: 'res_cv',
+          version: 1,
+          title: 'Lead Gen intros are ready',
+          summary: '10 drafted, 2 skipped: Globex and Initech are already in a thread.',
+          items: [],
+        },
+      }),
+      say('cv_q', 140, 'agent', 'When should the 10 intros go out?', {
+        blocks: {
+          v: 1,
+          items: [
+            {
+              kind: 'choices',
+              summary:
+                'When should the 10 intros go out? 9:00 am their time, Monday, or tomorrow at 3 pm.',
+              question: 'When should the 10 intros go out?',
+              decision: 'cv_q',
+              options: [
+                // Out of order on purpose: the phone puts the pick first.
+                {
+                  label: 'Hold until Monday',
+                  reply: 'Hold the intros until Monday',
+                  example: 'Sent Monday at 9:00 am, after the weekend.',
+                },
+                {
+                  label: '9:00 am their time',
+                  reply: 'Send the intros at 9:00 am their time',
+                  recommended: true,
+                  example: 'Globex gets it Tuesday at 9:00 am, their morning.',
+                },
+                {
+                  label: 'Tomorrow at 3 pm',
+                  reply: 'Send the intros tomorrow at 3 pm',
+                  example: 'Sent tomorrow afternoon, your time.',
+                },
+              ],
+            },
+          ],
         },
       }),
     ]);

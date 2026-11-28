@@ -65,7 +65,7 @@ import { REPLY } from '@shipstudio/companion-protocol';
 import { replyRefFor } from '../lib/reply';
 import { ReplyPill, SwipeReply, useReplyActions } from './Reply';
 import { Blocks } from './blocks/Blocks';
-import { Card, Line, TextAction } from './surfaces';
+import { Card, FINISHED_FLAT, Line, TextAction } from './surfaces';
 import { Button, Icon, T } from './ui';
 import { AgentKey } from './AgentKey';
 import { RepliedRow } from './agentTraffic';
@@ -606,6 +606,9 @@ function SessionCard({
   return (
     <Card
       icon={reply ? 'terminal' : 'photo'}
+      // A task's reply or its preview picture is finished work: flat, like a result card.
+      style={FINISHED_FLAT}
+      testID="session-card"
       // What it is in the title, where in the source: the same as every card.
       title={reply ? tab : message.text || 'Preview'}
       meta={formatClock(message.ts)}
