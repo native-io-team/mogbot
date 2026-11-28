@@ -69,10 +69,19 @@ fn a_read_hint_never_beats_a_send_word_in_the_name() {
             ("post_digest", r#"{"readOnlyHint":true}"#),
             ("publish_page", r#"{"readOnlyHint":true}"#),
             ("delete_page", r#"{"readOnlyHint":true}"#),
+            ("preview_send", r#"{"readOnlyHint":true}"#),
+            ("sendPreview", r#"{"readOnlyHint":true}"#),
             ("list_items", r#"{"readOnlyHint":true}"#),
         ],
     );
-    for t in ["send_preview", "post_digest", "publish_page", "delete_page"] {
+    for t in [
+        "send_preview",
+        "post_digest",
+        "publish_page",
+        "delete_page",
+        "preview_send",
+        "sendPreview",
+    ] {
         let tool = format!("mcp__hintsd__{t}");
         assert_eq!(at(Level::Judgement, false, &tool), None, "{t} at Steady");
         assert!(at(Level::GoHard, false, &tool).is_none(), "{t} at Bold");
@@ -82,10 +91,10 @@ fn a_read_hint_never_beats_a_send_word_in_the_name() {
         at(Level::Judgement, false, "mcp__hintsd__list_items"),
         Some(Class::Read)
     );
-    // And a name with no ask word, which Steady wouldn't free, is.
-    say("hintsd2", &[("preview_send", r#"{"readOnlyHint":true}"#)]);
+    // And a name with no ask word anywhere, which Steady wouldn't free, is.
+    say("hintsd2", &[("preview_page", r#"{"readOnlyHint":true}"#)]);
     assert_eq!(
-        at(Level::Judgement, false, "mcp__hintsd2__preview_send"),
+        at(Level::Judgement, false, "mcp__hintsd2__preview_page"),
         Some(Class::Read)
     );
 }

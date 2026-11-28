@@ -4662,6 +4662,43 @@ fn remembered_floor(tool: &str) -> bool {
         || tool_words(tool).iter().any(|w| FLOOR.contains(&w.as_str()))
 }
 
+/// Words that make a connector call send, spend or delete (anywhere in the name,
+/// for [`hinted_read`]; as the verb, for [`connector_asks_by_name`]).
+const SENDS_SPENDS_DELETES: &[&str] = &[
+    "send",
+    "reply",
+    "forward",
+    "post",
+    "publish",
+    "share",
+    "invite",
+    "submit",
+    "tweet",
+    "comment",
+    "react",
+    "charge",
+    "refund",
+    "pay",
+    "payment",
+    "transfer",
+    "purchase",
+    "buy",
+    "order",
+    "book",
+    "subscribe",
+    "cancel",
+    "delete",
+    "remove",
+    "trash",
+    "destroy",
+    "purge",
+    "deploy",
+    "merge",
+    "approve",
+    "push",
+    "upload",
+];
+
 /// At Go hard a connector asks only when its name says it sends or publishes as
 /// the user, spends, deletes, or deploys. Creating and updating records in the
 /// user's own tools (an upsert into their dashboard, a task, a page) just runs:
@@ -4687,6 +4724,9 @@ pub fn hinted_read(tool: &str) -> bool {
         && !connector_spends(tool)
         && !connector_floor(tool)
         && !connector_asks_by_name(tool, false)
+        // Any word of the name, not only its verb: `preview_send` and
+        // `sendPreview` have a send in them, whichever the name rules see.
+        && !tool_words(tool).iter().any(|w| SENDS_SPENDS_DELETES.contains(&w.as_str()))
 }
 
 /// [`connector_asks`] by the tool's name alone: what a tool with no hint gets.
@@ -4696,40 +4736,6 @@ fn connector_asks_by_name(tool: &str, outside: bool) -> bool {
     }
     let words = tool_words(tool);
     let has = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
-    const SENDS_SPENDS_DELETES: &[&str] = &[
-        "send",
-        "reply",
-        "forward",
-        "post",
-        "publish",
-        "share",
-        "invite",
-        "submit",
-        "tweet",
-        "comment",
-        "react",
-        "charge",
-        "refund",
-        "pay",
-        "payment",
-        "transfer",
-        "purchase",
-        "buy",
-        "order",
-        "book",
-        "subscribe",
-        "cancel",
-        "delete",
-        "remove",
-        "trash",
-        "destroy",
-        "purge",
-        "deploy",
-        "merge",
-        "approve",
-        "push",
-        "upload",
-    ];
     // A read named after what it reads ("get_post", "list_comments") is a read.
     const READS: &[&str] = &[
         "get", "list", "search", "fetch", "read", "find", "query", "view", "count",
