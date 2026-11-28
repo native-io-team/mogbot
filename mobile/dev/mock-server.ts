@@ -234,6 +234,11 @@ export interface MockOptions {
   replies?: boolean;
   /** `--slow-tidy`: dictation.transcribe takes 20 s, so a sent message stays "Tidying…" (issue 77 shots). */
   slowTidy?: boolean;
+  /**
+   * `--lose-answer-reply`: the first answer to each card is taken, then the
+   * link drops before the reply goes (issue 112 shots).
+   */
+  loseAnswerReply?: boolean;
   /** The Designer's chat ends on two long replies with a table, bold and bullets (Julian's blank-bubble report, 19 Nov). */
   mdTables?: boolean;
   /** The task list: `rich` has all four groups, `empty` nothing (default: one doing, one waiting). */
@@ -3461,6 +3466,8 @@ export function createMockServer(opts: MockOptions = {}) {
     { word: 'Bradford', learned: true, heardAs: ['Bradfurd'] },
   ];
   let tasksRead = 0;
+  /** Cards whose first answer's reply was dropped (`--lose-answer-reply`). */
+  const lostReplies = new Set<string>();
   const methods: Partial<Record<MethodName, Handler>> = {
     // Paths in a reply (`--reply-paths`): the Mac's check, and an image fetched as a file.
     ...(opts.replyPaths
@@ -3790,20 +3797,42 @@ export function createMockServer(opts: MockOptions = {}) {
       p.agentId === 'fin'
         ? 'Its command is still running but isn’t using the CPU, and its last progress was 5 min ago. It may be waiting on something, like a server or the network.'
         : 'Still going: running the Cypress tests is using the CPU right now.',
-    'agents.answerApproval': (p) => {
+    'agents.answerApproval': (p, c) => {
       const list = messages.get(String(p.agentId)) ?? [];
       const card = list.find((m) => m.approval?.requestId === p.requestId);
       // As the Mac does (`answer_card`): gone or already answered.
       if (!agent(String(p.agentId)) || !card?.approval)
         return fail({ type: 'Other', message: 'That request no longer exists.' });
-      if (card.approval.status !== 'pending')
-        return fail({ type: 'Other', message: 'That request was already answered.' });
+      // `answer_gate::already`, with the answer that won (`answered_word`).
+      if (card.approval.status !== 'pending') {
+        const a = card.approval;
+        const word =
+          a.choice ??
+          (a.status === 'allowed'
+            ? a.alwaysAllowed
+              ? 'Always allowed'
+              : 'Allowed'
+            : a.status === 'denied'
+              ? a.note
+                ? `Denied ("${a.note}")`
+                : 'Denied'
+              : 'Closed');
+        return fail({ type: 'Other', message: `Already answered: ${word}.`, expected: true });
+      }
       // As the Mac does: an import is read and imported there, never allowed from here.
       if (card.approval.connector?.kind === 'review' && p.allow) {
         return fail({
           type: 'Other',
           message: 'Review this import on your Mac: each agent’s instructions are shown there.',
         });
+      }
+      // `--lose-answer-reply`: the link drops as the answer lands (27 Nov 16:43:10
+      // UTC on a real Mac): taken, but neither its reply nor the card's change
+      // reaches the phone.
+      const lose = !!opts.loseAnswerReply && !lostReplies.has(String(p.requestId));
+      if (lose) {
+        lostReplies.add(String(p.requestId));
+        c.ws.terminate();
       }
       const picked =
         typeof p.choice === 'number' ? card.approval.prompt?.options[p.choice] : undefined;
@@ -3834,7 +3863,7 @@ export function createMockServer(opts: MockOptions = {}) {
       });
       settle(String(p.agentId));
       turns.get(String(p.agentId))?.onApproval?.(Boolean(p.allow));
-      return null;
+      return lose ? new Promise(() => {}) : null;
     },
     // The values go nowhere: not logged, not kept. Only that a secret exists.
     'agents.saveSecret': (p) => {

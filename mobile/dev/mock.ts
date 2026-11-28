@@ -90,6 +90,7 @@ function selfSigned(dir: string) {
     catchUpSingle: args.includes('--catchup-single'),
     replies: args.includes('--replies'),
     slowTidy: args.includes('--slow-tidy'),
+    loseAnswerReply: args.includes('--lose-answer-reply'),
     mdTables: args.includes('--md-tables'),
     headerStates: args.includes('--header-states'),
     statesB: args.includes('--states-b'),
