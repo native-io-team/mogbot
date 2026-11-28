@@ -677,6 +677,14 @@
       "consumerCount": 3
     },
     {
+      "name": "--agents-reports-pill-start",
+      "definitionFile": "src/styles/global/tokens-components.css",
+      "layer": "components",
+      "owner": "global/component",
+      "status": "canonical",
+      "consumerCount": 1
+    },
+    {
       "name": "--size-new-agent-width",
       "definitionFile": "src/styles/global/tokens-components.css",
       "layer": "components",
@@ -7002,7 +7010,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 717
+      "consumerCount": 716
     },
     {
       "name": "--spacing-lg",

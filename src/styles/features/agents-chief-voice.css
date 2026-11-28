@@ -19,7 +19,7 @@
   height: var(--size-control-standard);
   /* One visible inset both ends: the keys sit 12px in, and so does the
      chevron's ink (its 12px box carries about 6px of air of its own). */
-  padding: 0 var(--spacing-tight) 0 var(--spacing-md);
+  padding: 0 var(--spacing-tight) 0 var(--agents-reports-pill-start);
   font: inherit;
   font-size: var(--font-size-body-md);
   line-height: var(--line-height-compact);
