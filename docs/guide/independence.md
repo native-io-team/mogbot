@@ -98,7 +98,9 @@ far back it is. **Review** on the "needs your OK" bar does the same.
 - Answer from the computer, the phone, or by typing "yes" or "approve it" in the chat when there's
   exactly one card open.
 - A card can be answered once. If you answer on the phone and the computer at the same moment, only the
-  first answer counts and the other says "Already answered".
+  first answer counts and the other says "Already answered". If the phone loses its connection
+  just as you tap, it asks your computer again once it's back, and a card your computer already
+  took your answer for shows that answer, never an error.
 - The app records where each answer came from (this Mac, your phone, your phone's lock screen, another agent
   you made an admin, the app at your independence level, or a rule you made) beside the answer.
 - A card that offers **Always allow** says in one line what it would cover ("Every future command starting
