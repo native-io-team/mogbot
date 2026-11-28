@@ -81,7 +81,8 @@ const FLAT = {
 } as const;
 
 /**
- * Finished work (a result card, short or whole, and a project copy's card) is
+ * Finished work (a result card, short or whole, a project copy's card, and a
+ * project task's reply or preview picture) is
  * one flat card, as the desk's: its surface and hairline, no raised shadow.
  */
 export const FINISHED_FLAT = { boxShadow: 'none' } as const;
