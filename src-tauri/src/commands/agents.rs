@@ -767,13 +767,7 @@ pub(crate) async fn send_in(
         let (of, at, pick, chat) = (agent_id.clone(), card, said.clone(), recipient.name.clone());
         let _ = tokio::task::spawn_blocking(move || {
             let log = store::messages(&of, usize::MAX).ok()?;
-            let asked = log
-                .iter()
-                .rev()
-                .find(|m| m.id == at && m.kind == store::MessageKind::Agent)
-                .and_then(|m| agents::answered::from_card(m, &chat))?;
-            agents::answered::record(&asked, &pick, &chat, Some(&at), None);
-            Some(())
+            agents::answered::record_from_log(&log, &at, &pick, &chat).then_some(())
         })
         .await;
     }

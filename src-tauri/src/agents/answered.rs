@@ -141,8 +141,7 @@ fn is_ref_like(w: &str) -> bool {
 pub fn refs_of(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let lower = text.to_lowercase();
-    let mut chars = lower.char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
+    for (i, c) in lower.char_indices() {
         if c == '#' {
             let digits: String = lower[i + 1..]
                 .chars()
@@ -466,6 +465,22 @@ pub fn from_card(message: &store::AgentMessage, asker: &str) -> Option<Asked> {
         super::blocks::Body::Choices(c) => Some(asked_on_card(c, asker, &intro)),
         _ => None,
     })
+}
+
+/// The user answered `card` in `log` with `pick`: write it down under the key
+/// the card was asked with. Whether the card asked anything (an approval or a
+/// plain message asks nothing and writes nothing).
+pub fn record_from_log(log: &[store::AgentMessage], card: &str, pick: &str, chat: &str) -> bool {
+    let Some(asked) = log
+        .iter()
+        .rev()
+        .find(|m| m.id == card && m.kind == store::MessageKind::Agent)
+        .and_then(|m| from_card(m, chat))
+    else {
+        return false;
+    };
+    record(&asked, pick, chat, Some(card), None);
+    true
 }
 
 /// `record_answer` needs the user's own typed words in this turn: the one

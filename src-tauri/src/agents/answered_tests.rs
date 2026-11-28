@@ -245,3 +245,69 @@ fn a_record_answer_call_names_its_question_by_key_or_by_words() {
     );
     assert!(asked_from_args(&serde_json::json!({}), "Chief").is_none());
 }
+
+fn card_message(chat: &str, question: &str) -> store::AgentMessage {
+    let mut m = super::super::runner::new_message(chat, store::MessageKind::Agent, "");
+    m.blocks = Some(serde_json::json!({
+        "v": 1,
+        "items": [{ "kind": "choices", "question": question, "options": [{ "label": "Yes", "reply": "Yes" }, { "label": "No", "reply": "No" }] }]
+    }));
+    m
+}
+
+#[test]
+fn an_answer_on_a_card_is_written_down_for_every_chat() {
+    let _serial = store::tests_lock();
+    let dir = tempfile::tempdir().unwrap();
+    store::set_root_for_tests(Some(dir.path().to_path_buf()));
+    let card = card_message("a1", "Where should staging live?");
+    let log = vec![card.clone()];
+    assert!(record_from_log(&log, &card.id, "Vercel", "Chief of Staff"));
+    let book = read();
+    store::set_root_for_tests(None);
+    assert_eq!(book.entries.len(), 1);
+    assert_eq!(book.entries[0].pick, "Vercel");
+    assert_eq!(book.entries[0].chat, "Chief of Staff");
+    assert_eq!(book.entries[0].card.as_deref(), Some(card.id.as_str()));
+}
+
+#[test]
+fn a_message_that_asks_nothing_writes_nothing() {
+    let _serial = store::tests_lock();
+    let dir = tempfile::tempdir().unwrap();
+    store::set_root_for_tests(Some(dir.path().to_path_buf()));
+    let plain = super::super::runner::new_message("a1", store::MessageKind::Agent, "hello");
+    let ok = record_from_log(&[plain.clone()], &plain.id, "yes", "Chief");
+    let missing = record_from_log(&[], "nope", "yes", "Chief");
+    let book = read();
+    store::set_root_for_tests(None);
+    assert!(!ok && !missing && book.entries.is_empty());
+}
+
+/// `send_in` must call it for every card it answers, before the Chief's own
+/// branch: the one place every device's answer passes.
+#[test]
+fn send_in_records_every_answered_card() {
+    let src = include_str!("../commands/agents.rs");
+    let at = src
+        .find("agents::answered::record_from_log(")
+        .expect("send_in records the answer");
+    let chief = src
+        .find("if recipient.is_main && message.attachments.is_empty()")
+        .expect("the Chief's branch");
+    assert!(
+        at < chief,
+        "the answer is written before the Chief's branch can return"
+    );
+    // Inside the `if let Some(card) = message.answers` block that opens it:
+    // the opener is the nearest one before the call, and nothing closes it in between.
+    let opener = "if let Some(card) = message.answers.clone() {";
+    let open = src[..at]
+        .rfind(opener)
+        .expect("only for a message that answers a card");
+    let between = &src[open..at];
+    assert!(
+        !between.lines().any(|l| l == "    }"),
+        "the record sits beside the answered branch, not inside it"
+    );
+}
