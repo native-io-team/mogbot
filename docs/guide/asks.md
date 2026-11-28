@@ -68,8 +68,10 @@ Reminders don't go out in quiet hours, in "Save my limits", while you are drivin
 
 When other agents need you to decide something, your Chief of Staff brings them to you one at a time:
 "1 of 3", a few plain sentences with an example, the real screenshots, then one question with the
-Chief's pick first, marked "Chief's pick", and a line on why. The card says who it is for ("Chief ·
-for Lead Gen").
+Chief's pick first, marked "Chief's pick", and a line on why. Each option has a one-line example of
+what picking it looks like, and "Other" (type your own) is always last. The card says who it is for
+("Chief · for Lead Gen"). When several agents report back, the Chief's chat folds them into one
+"3 agents reported" row with a few words from each.
 
 Tap an option, or type or dictate your own answer on the card, and it goes straight to that agent as
 your own words. The Chief's chat shows a quiet "Sent to Lead Gen: …" line (a tap shows only that
