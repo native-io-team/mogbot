@@ -69,7 +69,11 @@ describe('finished work in the Chief’s chat', () => {
     expect(screen.getByText('10 drafted, 2 skipped.')).toBeTruthy();
     expect(screen.queryByText('Every intro names the agency')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open' }));
-    expect(screen.getByRole('article', { name: 'Result: Lead Gen intros are ready' })).toBeTruthy();
+    const opened = screen.getByRole('article', { name: 'Result: Lead Gen intros are ready' });
+    // Opened, the same flat look: the status a word over the title, no pill, no kind tile.
+    expect(opened.hasAttribute('data-flat')).toBe(true);
+    expect(opened.querySelector('.agent-finished__eyebrow')?.textContent).toBe('Finished');
+    expect(opened.querySelector('.agent-result__status, .agent-result__kind')).toBeNull();
   });
 
   it('partway work, and other agents’ results, are the full card as before', () => {
@@ -82,5 +86,9 @@ describe('finished work in the Chief’s chat', () => {
       <ResultCardView message={message} card={card} agent={{ ...chief, isMain: false }} newest />
     );
     expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+    // Another agent's chat keeps its card with the status pill.
+    const theirs = screen.getByRole('article', { name: 'Result: Lead Gen intros are ready' });
+    expect(theirs.hasAttribute('data-flat')).toBe(false);
+    expect(theirs.querySelector('.agent-result__status')).toBeTruthy();
   });
 });

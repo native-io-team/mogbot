@@ -527,6 +527,9 @@ export const ResultCardView = memo(function ResultCardView({
   // The Chief's chat: finished work arrives as a short card, FINISHED, its
   // title and one line, and Open draws the whole card (files, checks, Ask
   // for changes) in its place.
+  // The Chief's chat draws every result card flat, as the short card is: no
+  // shadow, its status a small grey word over the title, never a pill.
+  const flat = agent.isMain && !children;
   if (agent.isMain && !children && status === 'finished' && !full) {
     return (
       <div
@@ -573,15 +576,29 @@ export const ResultCardView = memo(function ResultCardView({
           unverified: (shown.notVerified?.length ?? 0) > 0,
           status,
           'copy-inside': Boolean(children) || undefined,
+          flat: flat || undefined,
         }}
         aria-label={`Result: ${card.title}`}
-        icon={<span className="agent-result__kind">{kindIcon(card, Boolean(children))}</span>}
-        title={card.title}
+        icon={
+          !flat && <span className="agent-result__kind">{kindIcon(card, Boolean(children))}</span>
+        }
+        title={
+          flat ? (
+            <>
+              <span className="agent-finished__eyebrow">{RESULT_STATUS_LABEL[status]}</span>
+              <span className="agent-result__flat-title">{card.title}</span>
+            </>
+          ) : (
+            card.title
+          )
+        }
         meta={
           <span className="agent-result__meta">
-            <StatusPill tone={STATUS_TONE[status]} className="agent-result__status">
-              {RESULT_STATUS_LABEL[status]}
-            </StatusPill>
+            {!flat && (
+              <StatusPill tone={STATUS_TONE[status]} className="agent-result__status">
+                {RESULT_STATUS_LABEL[status]}
+              </StatusPill>
+            )}
             {switcher ? (
               <SegmentedControl
                 size="compact"
