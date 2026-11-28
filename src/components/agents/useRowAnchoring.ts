@@ -32,11 +32,6 @@ export const LIFT_VAR = '--agent-chat-lift';
 
 export interface RowAnchoring {
   /**
-   * Call right after keeping a place yourself, so that move isn't taken for
-   * the reader's and kept a second time.
-   */
-  settle: () => void;
-  /**
    * Move what's on screen up by `by` px (older lines went in above, `by` tall)
    * so the reader's place stays put: the scroll, or while a scroll is under
    * way in WebKit, the content's shift.
@@ -60,7 +55,6 @@ export function useRowAnchoring(
   followingRef?: RefObject<boolean>,
   enabled = !browserAnchorsScroll()
 ): RowAnchoring {
-  const settleRef = useRef<() => void>(() => {});
   const shiftRef = useRef<(by: number) => void>((by) => {
     const scroller = scrollRef.current;
     if (scroller) scroller.scrollTop += by;
@@ -152,8 +146,13 @@ export function useRowAnchoring(
       quiet = 0;
       if (lift === 0) return;
       const was = lift;
+      const before = scroller.scrollTop;
       setLift(0);
       scroller.scrollTop -= was;
+      // The browser stops at the top (or the bottom): what the scroll could not
+      // take stays as the shift, so nothing on screen moves.
+      const applied = before - scroller.scrollTop;
+      if (applied !== was) setLift(was - applied);
       take();
     };
     const underWay = () => {
@@ -165,7 +164,6 @@ export function useRowAnchoring(
       else scroller.scrollTop += by;
     };
 
-    /** Put the anchor back where the reader's scroll alone would have it. */
     /** Put the anchor back where the scroll alone would have it (no new anchor). */
     const keep = () => {
       const was = anchor;
@@ -204,13 +202,11 @@ export function useRowAnchoring(
     // A swipe's first step arrives as a wheel event before its scroll.
     scroller.addEventListener('wheel', underWay, { passive: true });
     take();
-    settleRef.current = take;
     shiftRef.current = (by) => {
       shift(by);
       take();
     };
     return () => {
-      settleRef.current = () => {};
       shiftRef.current = (by) => {
         scroller.scrollTop += by;
       };
@@ -224,7 +220,6 @@ export function useRowAnchoring(
       resizes.disconnect();
     };
   }, [scrollRef, contentRef, followingRef, enabled]);
-  const settle = useCallback(() => settleRef.current(), []);
   const shift = useCallback((by: number) => shiftRef.current(by), []);
-  return useRef({ settle, shift }).current;
+  return useRef({ shift }).current;
 }

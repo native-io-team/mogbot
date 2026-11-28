@@ -41,8 +41,9 @@ function chat(heights: number[], following = false) {
   let scrollTop = 0;
   Object.defineProperty(scroller, 'scrollTop', {
     get: () => scrollTop,
+    // A browser stops at the top: a write above 0 lands at 0.
     set: (v: number) => {
-      scrollTop = v;
+      scrollTop = Math.max(0, v);
     },
   });
   scroller.getBoundingClientRect = () => ({ top: 100, bottom: 900 }) as DOMRect;
@@ -62,7 +63,6 @@ function chat(heights: number[], following = false) {
   return {
     scroller,
     lift,
-    settle: () => result.current.settle(),
     shift: (by: number) => result.current.shift(by),
     /** The reader stops: no wheel or scroll for a moment. */
     quiet: () => vi.advanceTimersByTime(SCROLL_QUIET_MS + 10),
@@ -160,8 +160,7 @@ describe('keeping your place while lines above are drawn', () => {
     // scroll by as much to keep the place, then says so.
     c.quiet();
     c.resize(0, 720, false);
-    c.scroller.scrollTop += 600;
-    c.settle();
+    c.shift(600);
     c.scroller.dispatchEvent(new Event('scroll'));
     c.quiet();
     expect(c.scroller.scrollTop).toBe(1200);
@@ -205,6 +204,23 @@ describe('keeping your place while lines above are drawn', () => {
     c.quiet();
     expect(c.scroller.scrollTop).toBe(1192);
     expect(c.onScreenTop(5)).toBe(before);
+  });
+
+  it('a shift folded at the top keeps what the scroll could not take, so nothing moves', () => {
+    const c = chat(Array<number>(10).fill(120));
+    c.scroll(50);
+    c.quiet();
+    // Swiping up at the top: the scroll is at 50, and a line above shrinks by
+    // 80 in the same layout. The place is kept by the content's shift (+80).
+    c.swipe(0, () => c.resize(0, 40, false));
+    expect(c.lift()).toBe(80);
+    const before = c.onScreenTop(1);
+    // The swipe stops: 50 of the 80 can go into the scroll (to 0, the top),
+    // the other 30 stays as the shift.
+    c.quiet();
+    expect(c.scroller.scrollTop).toBe(0);
+    expect(c.lift()).toBe(30);
+    expect(c.onScreenTop(1)).toBe(before);
   });
 
   it('at rest, a page of older lines kept in place moves the scroll', () => {
