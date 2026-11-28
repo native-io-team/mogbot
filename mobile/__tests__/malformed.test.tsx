@@ -6,7 +6,7 @@
 
 import type { AgentMessage, CompanionEvent } from '@shipstudio/companion-protocol';
 import { render, screen } from '@testing-library/react-native';
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { MessageRow } from '../src/components/chat';
 import { ROW_ERROR, RowBoundary, rowResetKey } from '../src/components/RowBoundary';
 import { applyEvent, confirmSend, emptySync, mergePage } from '../src/lib/sync';
@@ -248,4 +248,24 @@ describe('a row', () => {
     expect(screen.getByText('Still here')).toBeTruthy();
     restore();
   });
+});
+
+describe('a project task’s picture or reply', () => {
+  it.each(['screenshot', 'reply'] as const)(
+    'a %s is flat finished work: no shadow',
+    async (event) => {
+      const m = {
+        id: 'ss1',
+        agentId: 'a1',
+        ts: 1,
+        kind: 'session',
+        text: 'Phone',
+        session: { project: '/Users/you/ShipStudio/acme-site', event },
+      } as AgentMessage;
+      await render(<MessageRow message={m} agent={agent()} queued={false} onError={() => {}} />);
+      expect(StyleSheet.flatten(screen.getByTestId('session-card').props.style).boxShadow).toBe(
+        'none'
+      );
+    }
+  );
 });

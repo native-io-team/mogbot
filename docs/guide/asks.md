@@ -80,7 +80,8 @@ your own typed words also stay as your message), and the next question appears. 
 until you press Choose, even with the pick selected. **Not now** keeps a question open and moves
 on: nothing is sent, published or spent until you pick. Cards other agents ask (a send, a push)
 also show in the Chief's chat, labelled "for" that agent, and are answered there for it. A question
-from any other agent, or several questions on one card, keeps the usual card, where a tap answers.
+from any other agent, or several questions on one card, keeps the usual card, where a tap answers. This is the same on
+the computer and the phone.
 
 ## Agents ask instead of guessing
 

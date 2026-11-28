@@ -446,6 +446,9 @@ function RoomItemView({
         )}
       </View>
     ) : null;
+  } else if (item.kind === 'reports') {
+    // Only the Chief's own chat folds agent traffic; a room never does.
+    body = null;
   } else if (item.kind === 'day') {
     body = <DaySeparator label={item.label} />;
   } else if (item.kind === 'pending') {
