@@ -40,7 +40,7 @@ import {
   useState,
 } from 'react';
 import {
-  type FlatList,
+  FlatList,
   type LayoutChangeEvent,
   Platform,
   Pressable,
@@ -100,6 +100,7 @@ import {
 } from '../lib/session';
 import { useAccent } from '../lib/accent';
 import { chatKeyFor, conversationsOffered, jumpStep } from '../lib/conversations';
+import { useKeepPlace } from '../lib/keepPlace';
 import { getApp, useApp, useFeature, useServed } from '../lib/store';
 import { replyRefFor } from '../lib/reply';
 import { TASK_WORDS, taskMenuLine } from '@shipstudio/companion-protocol';
@@ -284,6 +285,7 @@ export function ChatView({
   // A finger on the list, or its fling still running: only that lets go.
   const touch = useRef<Touch>(UNTOUCHED);
   const [listHeight, setListHeight] = useState(0);
+  const keep = useKeepPlace(list, follow.pinned, listHeight);
   // The pin and the list together: the room a card is measured against, the
   // same whether the pin shows or not.
   const [roomHeight, setRoomHeight] = useState(0);
@@ -853,9 +855,12 @@ export function ChatView({
               <PathContext.Provider value={openPath}>
                 <GalleryContext.Provider value={gallery}>
                   <PaneContext.Provider value={pane}>
-                    <Animated.FlatList
+                    <FlatList
                       ref={list}
                       inverted
+                      // Reading back, a message on screen that grows (a picture
+                      // loading) keeps what's above it in place (lib/keepPlace).
+                      CellRendererComponent={keep.Cell}
                       data={items}
                       keyExtractor={(i) => i.key}
                       // No itemLayoutAnimation: on iOS a row's glide left the pictures
@@ -938,6 +943,7 @@ export function ChatView({
                         touch.current = touched(touch.current, 'momentumEnd');
                       }}
                       onScroll={(e) => {
+                        keep.scrolled(e.nativeEvent.contentOffset.y);
                         scrollGuard.movedAt.set(Date.now());
                         // The offset and its inset from the same instant (lib/follow).
                         const inset = insetFor(
