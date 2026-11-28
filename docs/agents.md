@@ -7687,9 +7687,19 @@ Julian, 26 Nov: the Chief gives you simple stuff with images and multiple choice
 lines up what only the user can decide about other agents' work with `queue_decisions` (Chief only,
 refused in a turn answering outside text): per item an `owner` (another agent, by name or id, never
 the Chief), a plain `explanation` (at most 600 characters), up to 4 `pictures` from its own folder
-({path, label}), one `question` and 2-4 `options`. Options go through `blocks`' own choice checks;
+({path, label}), ONE `question` per item and 2-4 `options`. Options go through `blocks`' own choice checks;
 exactly one is `recommended` and carries a `why` (one line, at most `blocks::MAX_WHY` = 120
-characters); the app moves it first and drops `why` from the others. At most 8 per call and 12 open.
+characters); the app moves it first and drops `why` from the others. Every option has an `example`
+(one line, at most `blocks::MAX_EXAMPLE` = 140 characters: what picking it looks like; an older
+"Example: …" in `description` is moved over, a missing one is refused by name), drawn as "Example: …"
+under the option. Any `choices` block comes out pick first and an option called "Other" last,
+whatever order it arrived in (`blocks::order_options`). At most 8 per call and 12 open.
+
+**One row for reports.** A `from_agent` line carries a `summary` of about 40 characters for the
+Chief's "N agents reported" row ("Drafted 10 intros, 2 skipped"): the one the agent gave
+`message_agent` (its optional `summary`), else the message's first sentence trimmed at a word with a
+"…" (`report_summary.rs`; made once when the line is recorded, so desk and phone show the same
+words). Older lines have none: clients fall back to the first sentence of `text`.
 
 The queue is `chief-decisions.json` in the Chief's folder, changed under one lock. One item is on screen at
 a time (`next_to_show`): a quiet note "k of n" (none for a lone item), then one message posted
