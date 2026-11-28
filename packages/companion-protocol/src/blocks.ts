@@ -141,7 +141,8 @@ export interface ChoiceOption {
   /**
    * A concrete case of what picking it means ("Globex gets it Tuesday at 9:00
    * am"), shown as "Example: …" under the label. Without one the
-   * description stands there as written.
+   * description stands there as written. The Mac puts the pick first and an
+   * "Other" option last.
    */
   example?: string;
 }

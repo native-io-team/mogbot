@@ -54,7 +54,7 @@ pub const DESCRIPTION: &str = "Answer with UI, not just prose: post a message wi
 - checklist: `items` [{text, done, note}].\n\
 - steps: `items` [{title, detail, status: done|current|todo|failed, when}].\n\
 - comparison: `options` (2-3) [{name, summary, pros, cons, facts [{label, value}], recommended, reply (what Pick this sends; default \"Let's go with <name>.\")}].\n\
-- choices: `question`; `options` (2-6): labels, or {label, reply, description (one line), recommended}. Several related decisions at once: `questions` (1-4) instead, each {question, header (1-2 words), options, multi (pick any)}; shown one page each, answered in one message. Write questions that stand alone; the user can also type another answer.\n\
+- choices: `question`; `options` (2-6): labels, or {label, reply, description (one line), example (one line: what picking it looks like, shown as \"Example: …\"), recommended}. The app shows your recommended option first and an \"Other\" option last, whatever order you write them in. Several related decisions at once: `questions` (1-4) instead, each {question, header (1-2 words), options, multi (pick any)}; shown one page each, answered in one message. Write questions that stand alone; the user can also type another answer.\n\
 - form: `fields` (up to 8) [{id, label, type: text|long_text|choice|date|number, options (choice), required, placeholder}]; `submit` (the button's words).\n\
 - links: `items` [{url, label, note}] (the domain is shown; nothing is fetched).\n\
 - callout: `tone` info|warning|success; `text`.\n\
@@ -449,6 +449,11 @@ pub struct Choice {
     /// decisions put it under their pick: "Why: Native App already runs there").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    /// One short line showing what picking it looks like, drawn under the
+    /// option as "Example: …". Every option of the Chief's queued decisions
+    /// has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub example: Option<String>,
 }
 
 impl<'de> Deserialize<'de> for Choice {
@@ -465,6 +470,8 @@ impl<'de> Deserialize<'de> for Choice {
             recommended: bool,
             #[serde(default, deserialize_with = "de_opt_text")]
             why: Option<String>,
+            #[serde(default, deserialize_with = "de_opt_text")]
+            example: Option<String>,
         }
         match Value::deserialize(d)? {
             Value::Object(map) => {
@@ -476,6 +483,10 @@ impl<'de> Deserialize<'de> for Choice {
                     description: f.description.filter(|t| !t.trim().is_empty()),
                     recommended: f.recommended,
                     why: f.why.filter(|t| !t.trim().is_empty()),
+                    example: f
+                        .example
+                        .map(|t| t.trim().to_string())
+                        .filter(|t| !t.is_empty()),
                 })
             }
             other => Ok(Choice {
@@ -484,6 +495,7 @@ impl<'de> Deserialize<'de> for Choice {
                 description: None,
                 recommended: false,
                 why: None,
+                example: None,
             }),
         }
     }
@@ -520,6 +532,22 @@ pub struct Choices {
 
 /// The longest `why`: one short line.
 pub const MAX_WHY: usize = 120;
+
+/// The longest `example`: one short line.
+pub const MAX_EXAMPLE: usize = 140;
+
+/// Whether an option is the "Other" one the user types into.
+fn is_other(label: &str) -> bool {
+    let l = label.trim().to_lowercase();
+    l.strip_prefix("other")
+        .is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_alphanumeric()))
+}
+
+/// The order the user sees, whatever order the agent wrote: the pick first,
+/// "Other" last, the rest as they came.
+pub fn order_options(options: &mut [Choice]) {
+    options.sort_by_key(|o| (is_other(&o.label), !o.recommended));
+}
 
 /// A choices block that names an `owner` must name another agent on the
 /// team, and only the Chief's may: the answer goes there as the user's own
@@ -856,7 +884,14 @@ fn check_options(options: &mut [Choice], what: &str) -> Result<(), String> {
             }
             too_long(w, MAX_WHY, &format!("{what}[{i}].why"))?;
         }
+        if let Some(e) = &o.example {
+            if e.contains('\n') {
+                return Err(format!("{what}[{i}].example is one line."));
+            }
+            too_long(e, MAX_EXAMPLE, &format!("{what}[{i}].example"))?;
+        }
     }
+    order_options(options);
     if options.iter().filter(|o| o.recommended).count() > 1 {
         return Err(format!("only one of `{what}` can be `recommended`."));
     }

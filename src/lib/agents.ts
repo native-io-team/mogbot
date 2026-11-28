@@ -845,6 +845,8 @@ export interface AgentMessage {
   replyTo?: ReplyRef;
   /** On a user message sent from a card: that card's message id. The card shows it; other cards open beside it don't. */
   answers?: string;
+  /** On a `from_agent` line: what it says in about 40 characters, made on the Mac, for the Chief's "N agents reported" row. Older Macs omit it: use the first sentence of `text`. */
+  summary?: string;
   /**
    * On a `sent_to_agent` line: the turn's own reply to `peer` (it answered
    * only other agents). Folded as "Replied to <peer>", never a bubble to you.

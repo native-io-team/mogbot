@@ -71,7 +71,8 @@ When other agents need you to decide something, your Chief of Staff brings them 
 needs a choice** (with "· for Lead Gen" when it asks for another agent): the question, "Pick one.
 Chief's pick is first.", and each option as a row with a round button and an "Example: …" line
 under it. The Chief's pick is first, marked "Chief's pick", and already selected; **Other** is
-always last, a field to type or dictate your own answer.
+always last, a field to type or dictate your own answer. When several agents report back, the
+Chief's chat folds them into one "3 agents reported" row with a few words from each.
 
 Pick a row (or type in Other) and press **Choose**: the answer goes straight to that agent as your
 own words. The Chief's chat shows a quiet "Sent to Lead Gen: …" line (a pick shows only that line;
