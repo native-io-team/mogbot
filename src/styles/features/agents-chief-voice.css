@@ -74,7 +74,9 @@
 }
 
 .agent-reports__toggle[aria-expanded='true'] .agent-reports__chevron {
-  transform: rotate(90deg);
+  /* Moved, then turned: the ink sits 12 px in from the right edge open too
+     (the shift is painted only, so the pill's width doesn't change). */
+  transform: translateX(var(--agents-reports-chevron-open-shift)) rotate(90deg);
 }
 
 .agent-reports__list {
