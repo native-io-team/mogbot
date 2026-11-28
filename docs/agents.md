@@ -6042,8 +6042,10 @@ check-in tick is a loop inside the app. So:
   runs once, late, and doesn't backfill. A turn that panics is handled the
   same way as one the app quit during: what it had done is kept and it is
   picked up once in the same conversation; panicking again ends on an
-  Interrupted line with Continue. What you were typing in a chat, and where
-  you had read to, come back as they were (`src/lib/chatRestore.ts`).
+  Interrupted line with Continue. What you were typing in a chat comes back as
+  it was (`src/lib/chatRestore.ts`); the chat itself opens on its newest line
+  (1.1.3: putting back where you had read to opened chats far up, with rows
+  below never drawn, and Jump to latest landed short of them).
 - **The Mac sleeps.** Everything, the agent's process included, is frozen
   with it, and carries on when it wakes. If its connection dropped meanwhile
   the turn can end in an error, shown with Retry like any other. A turn that

@@ -9,7 +9,7 @@ Only what you're meant to read is a bubble. When another agent writes to this on
 
 A reply appears all at once, not word by word: while your agent writes it, the one working line stays at the end of the chat, and when the reply is ready it takes that line's place. The same goes in a room.
 
-The chat keeps your place. At the newest line, it follows what arrives. When something there gets shorter, like a card folding to "Allowed" once you answer it, nothing you're reading moves: the space stays for a moment, the agent's next line fills it, and otherwise it closes gently. Read back up and the line you're on stays put while lines above it are drawn.
+A chat always opens on its newest line, whether you come back to it from another chat or after a restart. **Jump to latest** (the arrow that shows once you've read up) takes you there in one click and stays there while pictures and long replies finish loading, until you scroll. The chat keeps your place while you're in it. At the newest line, it follows what arrives. When something there gets shorter, like a card folding to "Allowed" once you answer it, nothing you're reading moves: the space stays for a moment, the agent's next line fills it, and otherwise it closes gently. Read back up and the line you're on stays put while lines above it are drawn.
 
 ## The header on your phone
 

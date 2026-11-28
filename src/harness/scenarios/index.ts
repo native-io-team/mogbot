@@ -43,6 +43,7 @@ import { agentsNestedListScenarios } from './agentsNestedList';
 import { agentsStartersScenarios } from './agentsStarters';
 import { agentsStressScenarios } from './agentsStress';
 import { agentsTortureScenarios } from './agentsTorture';
+import { agentsLongChatScenarios } from './agentsLongChat';
 import { agentsVideoScenarios } from './agentsVideo';
 import { agentsInlineComposerScenarios } from './agentsInlineComposer';
 import { agentsRequestsScenarios } from './agentsRequests';
@@ -136,6 +137,7 @@ export const scenarios: Scenario[] = [
   ...agentsStartersScenarios,
   ...agentsStressScenarios,
   ...agentsTortureScenarios,
+  ...agentsLongChatScenarios,
   ...agentsVideoScenarios,
   ...agentsInlineComposerScenarios,
   ...agentsRequestsScenarios,

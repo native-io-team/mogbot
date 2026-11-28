@@ -84,6 +84,15 @@ function agentsDemoPreviewPlugin(): Plugin {
 
   return {
     name: 'shipstudio-harness-agents-demo-preview',
+    // `?late=<ms>` serves a demo picture that much later, so a scene can show
+    // rows growing after the chat has scrolled (agents-long-chat). Loopback only.
+    configureServer(server) {
+      server.middlewares.use('/harness/agents-demo', (req, _res, next) => {
+        const late = Number(new URL(req.url ?? '/', 'http://x').searchParams.get('late'));
+        if (late > 0) setTimeout(next, Math.min(late, 10_000));
+        else next();
+      });
+    },
     configurePreviewServer(server) {
       server.middlewares.use('/harness/agents-demo', (req, res, next) => {
         const rel = decodeURIComponent((req.url ?? '/').split('?')[0]);

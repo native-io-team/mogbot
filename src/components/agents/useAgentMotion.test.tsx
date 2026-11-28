@@ -171,6 +171,46 @@ describe('useFollowBottom: something shrinking at the bottom', () => {
     expect(s.top()).toBe(before);
   });
 
+  // 1.1.3: "I have to click Jump to latest like 10 times to get to the bottom."
+  it('Jump to latest from far up: one click lands on the bottom and stays as rows below grow', () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockReturnValue(5000);
+    const s = chat(20_000);
+    const atBottom = { current: false };
+    const { result } = renderHook(() =>
+      useFollowBottom({ current: s.el }, { current: s.content }, atBottom)
+    );
+    resize([{ target: s.content, contentRect: { height: 20_000 } }]);
+    s.el.scrollTop = 0;
+    // The reader wheeled up a moment before the click.
+    s.el.dispatchEvent(new WheelEvent('wheel'));
+    result.current.toBottom();
+    expect(atBottom.current).toBe(true);
+    expect(s.top()).toBe(20_000 - 400);
+    // The lines it lands among are drawn at their real height, then a picture loads.
+    s.setHeight(20_900);
+    expect(s.top()).toBe(20_900 - 400);
+    s.setHeight(21_250);
+    expect(s.top()).toBe(21_250 - 400);
+  });
+
+  it('Jump to latest from a screen away glides, and lands even if the glide is dropped', () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockReturnValue(5000);
+    const s = chat(2000);
+    const atBottom = { current: false };
+    const { result } = renderHook(() =>
+      useFollowBottom({ current: s.el }, { current: s.content }, atBottom)
+    );
+    s.el.scrollTop = 1100;
+    const glide = vi.fn();
+    s.el.scrollTo = glide as unknown as typeof s.el.scrollTo;
+    result.current.toBottom();
+    expect(glide).toHaveBeenCalledWith({ top: 1600, behavior: 'smooth' });
+    vi.advanceTimersByTime(600);
+    expect(s.top()).toBe(1600);
+  });
+
   it('holds nothing when the reader is up the chat, or for a new page', () => {
     vi.spyOn(performance, 'now').mockReturnValue(5000);
     const s = chat();

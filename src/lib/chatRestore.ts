@@ -1,7 +1,9 @@
 /**
  * What a chat leaves for the next launch, per agent or room: what you were
- * typing and hadn't sent, and where you had read to. A quit, a crash or an
- * update reopens the chat with both as they were.
+ * typing and hadn't sent. A quit, a crash or an update reopens the chat with
+ * it as it was. Where you had read to is not kept: a chat always opens on its
+ * newest line (1.1.3: one put back far up read as "way up high", and the rows
+ * under it, never drawn, made Jump to latest land short again and again).
  *
  * In memory for the life of the window (an agent opening a project switches
  * the window away from Agents and back), and in this window's localStorage
@@ -10,17 +12,12 @@
  */
 
 const DRAFTS_KEY = 'shipstudio.agents.drafts';
-const PLACES_KEY = 'shipstudio.agents.readTo';
+/** Where older builds kept the place read to: cleared once, never read. */
+const OLD_PLACES_KEY = 'shipstudio.agents.readTo';
 /** Kept for this many chats at most, the most recently changed. */
 const MAX_KEPT = 60;
 /** How soon a change reaches storage; a page hide writes it at once. */
 export const SAVE_MS = 300;
-
-/** Where a chat was read to: the line at the top of the view, and how far below the view's top edge it sat. */
-export interface ReadTo {
-  id: string;
-  offset: number;
-}
 
 type Kept<T> = Record<string, { v: T; at: number }>;
 
@@ -84,15 +81,8 @@ function keeper<T>(key: string, valid: (v: unknown) => v is T) {
 }
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
-const isReadTo = (v: unknown): v is ReadTo =>
-  !!v &&
-  typeof v === 'object' &&
-  typeof (v as ReadTo).id === 'string' &&
-  typeof (v as ReadTo).offset === 'number' &&
-  Number.isFinite((v as ReadTo).offset);
 
 const drafts = keeper(DRAFTS_KEY, isText);
-const places = keeper(PLACES_KEY, isReadTo);
 
 /** Unsent composer text for an agent's or a room's chat (`key`), or ''. */
 export function unsentDraft(key: string): string {
@@ -104,23 +94,17 @@ export function keepDraft(key: string, text: string) {
   drafts.set(key, text ? text : undefined);
 }
 
-/** Where `key`'s chat was read to, or null: it was at the newest line. */
-export function readTo(key: string): ReadTo | null {
-  return places.get(key) ?? null;
-}
-
-/** Remember where `key`'s chat is read to; null when it's at the newest line. */
-export function keepReadTo(key: string, at: ReadTo | null) {
-  places.set(key, at ?? undefined);
-}
-
 /** Write anything waiting, now: the window is going. */
 export function flushChatRestore() {
   drafts.flush();
-  places.flush();
 }
 
 if (typeof window !== 'undefined') {
+  try {
+    localStorage.removeItem(OLD_PLACES_KEY);
+  } catch {
+    /* storage off: nothing to clear */
+  }
   window.addEventListener('pagehide', flushChatRestore);
   window.addEventListener('beforeunload', flushChatRestore);
   document.addEventListener('visibilitychange', () => {
@@ -131,5 +115,4 @@ if (typeof window !== 'undefined') {
 /** Tests only: drop what was read, as a fresh launch would. */
 export function resetChatRestoreForTests() {
   drafts.reset();
-  places.reset();
 }
