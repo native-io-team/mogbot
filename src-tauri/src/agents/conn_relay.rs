@@ -359,11 +359,20 @@ pub async fn relay(
         return builder.body(full(listed)).unwrap_or_else(|_| fail());
     }
     let (tx, rx) = tokio::sync::mpsc::channel(16);
+    // A tool list passes through, and its hints are kept (`tool_hints`).
+    let listing = (rpc_method.as_deref() == Some("tools/list")).then(|| key.to_string());
     tokio::spawn(async move {
+        let mut seen: Vec<u8> = Vec::new();
         while let Ok(Some(chunk)) = upstream.chunk().await {
+            if listing.is_some() && seen.len() + chunk.len() <= super::tool_hints::LIST_MAX {
+                seen.extend_from_slice(&chunk);
+            }
             if tx.send(Ok(hyper::body::Frame::data(chunk))).await.is_err() {
                 return; // the engine went away
             }
+        }
+        if let (Some(server), Ok(body)) = (listing, std::str::from_utf8(&seen)) {
+            super::tool_hints::observe(&server, body);
         }
     });
     builder

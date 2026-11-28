@@ -106,7 +106,12 @@ pub fn auto(chosen: Level, outside: bool, tool: &str, input: &Value, ctx: &Ctx) 
     if level == Level::Often {
         return None;
     }
-    let class = classify(tool, input, ctx);
+    // A tool's own "read-only" hint frees nothing for outside text.
+    let class = if outside && tool.starts_with("mcp__") && super::go_hard::hinted_read(tool) {
+        Class::Ask
+    } else {
+        classify(tool, input, ctx)
+    };
     allows(level, class).then_some(class)
 }
 
@@ -528,6 +533,9 @@ pub fn classify(tool: &str, input: &Value, ctx: &Ctx) -> Class {
         "WebSearch" | "WebFetch" | "web_search" => Class::Read,
         // Reading a claude.ai artifact is reading a page; publishing one asks.
         t if artifact_read(t, input) == Some(true) => Class::Read,
+        // A connector tool that says it only reads (`tool_hints`), when nothing
+        // else makes it more (`go_hard::hinted_read`).
+        t if t.starts_with("mcp__") && super::go_hard::hinted_read(t) => Class::Read,
         // Connectors, payments, anything else.
         _ => Class::Ask,
     }

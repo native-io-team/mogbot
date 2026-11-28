@@ -93,6 +93,12 @@ far back it is. **Review** on the "needs your OK" bar does the same.
   offers **Always allow reading your Gmail**: every read of that app stops asking, while sending,
   changing or deleting anything there still asks each time. On the phone it sits on its own line
   under Allow.
+- An app can say which of its own tools only read and which may destroy something. A tool that
+  says it only reads runs without asking at Steady and above (never when the agent is answering
+  text from outside), and one that says it may destroy asks at Bold, like a delete. These hints
+  never loosen the rest: money, passwords and keys, and deleting for good still ask, and so does
+  a tool the app is known to charge for. An app that says nothing is judged by its tool's name,
+  as before. The app is only read for this when it's one you connected through a login card.
 - A card for one of your apps lists what it will send as plain lines (To, Subject, then the
   text), each value exactly as it goes, never as code.
 - Answer from the computer, the phone, or by typing "yes" or "approve it" in the chat when there's

@@ -4656,7 +4656,10 @@ fn remembered_floor(tool: &str) -> bool {
         "login",
         "sudo",
     ];
-    connector_asks(tool, false) || tool_words(tool).iter().any(|w| FLOOR.contains(&w.as_str()))
+    // By name, so a "read-only" hint never loosens what a remembered rule can't cover.
+    connector_asks_by_name(tool, false)
+        || super::tool_hints::destructive(tool)
+        || tool_words(tool).iter().any(|w| FLOOR.contains(&w.as_str()))
 }
 
 /// At Go hard a connector asks only when its name says it sends or publishes as
@@ -4665,6 +4668,32 @@ fn remembered_floor(tool: &str) -> bool {
 /// asking for those is the "asks for everything" the owner rejected. A turn
 /// answering outside text still asks for any write.
 fn connector_asks(tool: &str, outside: bool) -> bool {
+    // What the tool says about itself (`tool_hints`): "destructive" asks like a
+    // delete; "read-only" frees a call the name would have asked for, never
+    // in a turn answering outside text and never below the floor.
+    if super::tool_hints::destructive(tool) {
+        return true;
+    }
+    let by_name = connector_asks_by_name(tool, outside);
+    if by_name && !outside && hinted_read(tool) {
+        return false;
+    }
+    by_name
+}
+
+/// A tool that says it only reads, and that nothing else makes more than a
+/// read: not a known-spend tool, not a money word, not at Unleashed's floor
+/// (credentials, deleting, deploying, keys), not "destructive".
+pub fn hinted_read(tool: &str) -> bool {
+    super::tool_hints::read_only(tool)
+        && !super::tool_hints::destructive(tool)
+        && !paid_tool(tool)
+        && !connector_spends(tool)
+        && !connector_floor(tool)
+}
+
+/// [`connector_asks`] by the tool's name alone: what a tool with no hint gets.
+fn connector_asks_by_name(tool: &str, outside: bool) -> bool {
     if paid_tool(tool) {
         return true;
     }
@@ -4825,6 +4854,9 @@ mod full_send_tests;
 #[path = "go_hard_review_tests.rs"]
 mod review_tests;
 
+#[cfg(test)]
+#[path = "go_hard_hints_tests.rs"]
+mod hints_tests;
 #[cfg(test)]
 #[path = "go_hard_words_tests.rs"]
 mod words_tests;

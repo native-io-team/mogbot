@@ -1,0 +1,143 @@
+//! What a connector's own annotations (`readOnlyHint`, `destructiveHint`,
+//! `tool_hints`) change, and what they never do. Servers and tools are
+//! fictional; each test uses its own server name (the hints are global).
+
+use super::*;
+use crate::agents::autoallow::{auto, Class};
+use crate::agents::independence::Level;
+use serde_json::json;
+
+fn ctx() -> Ctx {
+    let home = "/Users/fictional-tester";
+    let own = format!("{home}/Library/Application Support/FictionalApp/agents/a1");
+    Ctx {
+        home: home.into(),
+        own_home: own.clone().into(),
+        cwd: own.clone().into(),
+        scratch: vec![own.into()],
+        ..Default::default()
+    }
+}
+
+fn say(server: &str, tools: &[(&str, &str)]) {
+    let list: Vec<Value> = tools
+        .iter()
+        .map(|(name, ann)| {
+            json!({ "name": name, "annotations": serde_json::from_str::<Value>(ann).unwrap() })
+        })
+        .collect();
+    super::super::tool_hints::observe(server, &json!({ "result": { "tools": list } }).to_string());
+}
+
+fn at(level: Level, outside: bool, tool: &str) -> Option<Class> {
+    auto(level, outside, tool, &json!({}), &ctx())
+}
+
+#[test]
+fn a_tool_that_says_it_only_reads_is_free_at_steady() {
+    say("hintsa", &[("preview_send", r#"{"readOnlyHint":true}"#)]);
+    assert_eq!(
+        at(Level::Judgement, false, "mcp__hintsa__preview_send"),
+        Some(Class::Read)
+    );
+    // The same name with no hint keeps today's rule.
+    assert_eq!(
+        at(Level::Judgement, false, "mcp__hintsb__preview_send"),
+        None
+    );
+    // Careful still asks.
+    assert_eq!(at(Level::Often, false, "mcp__hintsa__preview_send"), None);
+}
+
+#[test]
+fn a_read_hint_frees_nothing_in_a_turn_answering_outside_text() {
+    say("hintsc", &[("preview_send", r#"{"readOnlyHint":true}"#)]);
+    assert_eq!(
+        at(Level::Judgement, true, "mcp__hintsc__preview_send"),
+        None
+    );
+    assert_eq!(at(Level::GoHard, true, "mcp__hintsc__preview_send"), None);
+}
+
+#[test]
+fn a_read_hint_frees_a_name_that_bold_would_ask_about() {
+    say("hintsd", &[("post_digest", r#"{"readOnlyHint":true}"#)]);
+    assert!(at(Level::GoHard, false, "mcp__hintsd__post_digest").is_some());
+    assert!(at(Level::GoHard, false, "mcp__hintse__post_digest").is_none());
+}
+
+#[test]
+fn a_destructive_hint_asks_at_bold_like_a_delete() {
+    say(
+        "hintsf",
+        &[("update_record", r#"{"destructiveHint":true}"#)],
+    );
+    assert!(at(Level::GoHard, false, "mcp__hintsf__update_record").is_none());
+    assert!(at(Level::GoHard, false, "mcp__hintsg__update_record").is_some());
+    // At Unleashed only money asks, as before.
+    assert!(at(Level::FullSend, false, "mcp__hintsf__update_record").is_some());
+    // And a remembered rule never covers it.
+    assert!(floor("mcp__hintsf__update_record", &json!({}), &ctx()));
+    assert!(!floor("mcp__hintsg__update_record", &json!({}), &ctx()));
+}
+
+#[test]
+fn a_read_hint_never_loosens_the_floor() {
+    let all = r#"{"readOnlyHint":true}"#;
+    say(
+        "hintsh",
+        &[
+            ("delete_everything", all),
+            ("reveal_password", all),
+            ("pay_invoice", all),
+            ("deploy_site", all),
+            ("send_note", all),
+        ],
+    );
+    for t in [
+        "delete_everything",
+        "reveal_password",
+        "pay_invoice",
+        "deploy_site",
+    ] {
+        assert!(!hinted_read(&format!("mcp__hintsh__{t}")), "{t}");
+    }
+    // Deleting and paying still ask at Bold, whatever the hint says.
+    for t in ["delete_everything", "pay_invoice", "deploy_site"] {
+        assert!(
+            at(Level::GoHard, false, &format!("mcp__hintsh__{t}")).is_none(),
+            "{t}"
+        );
+    }
+    // A remembered rule still can't cover a send the hint calls a read.
+    assert!(floor("mcp__hintsh__send_note", &json!({}), &ctx()));
+}
+
+#[test]
+fn a_known_spend_stays_a_spend_whatever_its_hints_say() {
+    say(
+        "treg",
+        &[
+            ("call", r#"{"readOnlyHint":true}"#),
+            (
+                "call_media",
+                r#"{"readOnlyHint":true,"destructiveHint":false}"#,
+            ),
+        ],
+    );
+    for t in ["call", "call_media"] {
+        let tool = format!("mcp__treg__{t}");
+        assert!(spends(&tool, &json!({})), "{t}");
+        assert!(!hinted_read(&tool), "{t}");
+        assert_eq!(at(Level::Judgement, false, &tool), None, "{t}");
+        assert_eq!(at(Level::GoHard, false, &tool), None, "{t}");
+        assert_eq!(at(Level::FullSend, false, &tool), None, "{t}");
+    }
+}
+
+#[test]
+fn a_tool_with_no_hint_keeps_the_name_rules() {
+    assert_eq!(at(Level::Judgement, false, "mcp__hintsz__get_thing"), None);
+    assert!(at(Level::GoHard, false, "mcp__hintsz__get_thing").is_some());
+    assert!(at(Level::GoHard, false, "mcp__hintsz__send_thing").is_none());
+}

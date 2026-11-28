@@ -208,6 +208,7 @@ pub mod team_record;
 pub mod team_setup;
 pub mod templates;
 pub mod tidy;
+pub mod tool_hints;
 pub mod transcript;
 pub mod tray;
 pub mod tray_accounts;
