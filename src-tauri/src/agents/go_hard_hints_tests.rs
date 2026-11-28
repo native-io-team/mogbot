@@ -35,28 +35,28 @@ fn at(level: Level, outside: bool, tool: &str) -> Option<Class> {
 
 #[test]
 fn a_tool_that_says_it_only_reads_is_free_at_steady() {
-    say("hintsa", &[("preview_send", r#"{"readOnlyHint":true}"#)]);
+    say("hintsa", &[("send_preview", r#"{"readOnlyHint":true}"#)]);
     assert_eq!(
-        at(Level::Judgement, false, "mcp__hintsa__preview_send"),
+        at(Level::Judgement, false, "mcp__hintsa__send_preview"),
         Some(Class::Read)
     );
     // The same name with no hint keeps today's rule.
     assert_eq!(
-        at(Level::Judgement, false, "mcp__hintsb__preview_send"),
+        at(Level::Judgement, false, "mcp__hintsb__send_preview"),
         None
     );
     // Careful still asks.
-    assert_eq!(at(Level::Often, false, "mcp__hintsa__preview_send"), None);
+    assert_eq!(at(Level::Often, false, "mcp__hintsa__send_preview"), None);
 }
 
 #[test]
 fn a_read_hint_frees_nothing_in_a_turn_answering_outside_text() {
-    say("hintsc", &[("preview_send", r#"{"readOnlyHint":true}"#)]);
+    say("hintsc", &[("send_preview", r#"{"readOnlyHint":true}"#)]);
     assert_eq!(
-        at(Level::Judgement, true, "mcp__hintsc__preview_send"),
+        at(Level::Judgement, true, "mcp__hintsc__send_preview"),
         None
     );
-    assert_eq!(at(Level::GoHard, true, "mcp__hintsc__preview_send"), None);
+    assert_eq!(at(Level::GoHard, true, "mcp__hintsc__send_preview"), None);
 }
 
 #[test]
@@ -140,4 +140,15 @@ fn a_tool_with_no_hint_keeps_the_name_rules() {
     assert_eq!(at(Level::Judgement, false, "mcp__hintsz__get_thing"), None);
     assert!(at(Level::GoHard, false, "mcp__hintsz__get_thing").is_some());
     assert!(at(Level::GoHard, false, "mcp__hintsz__send_thing").is_none());
+}
+
+/// Not about hints: what the name rules do today with a name that has `send`
+/// in it but not as its verb. `preview_send` reads as "a preview", so a
+/// connector tool of that name runs at Bold with no hint at all. The hint
+/// tests above use `send_preview` (a name the rules do ask about) so they show
+/// the hint changing the answer; this pins the other fact so it isn't lost.
+#[test]
+fn a_name_with_send_after_another_word_is_not_a_send_by_name_today() {
+    assert!(at(Level::GoHard, false, "mcp__hintsnone__preview_send").is_some());
+    assert!(at(Level::GoHard, false, "mcp__hintsnone__send_preview").is_none());
 }
