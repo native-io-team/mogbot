@@ -7,10 +7,16 @@
  * together (`grouped`). Pure, so it's tested.
  */
 
-import { needsOkLine, sentOnAnswers, type Agent, type AgentMessage } from '@shipstudio/companion-protocol';
+import {
+  needsOkLine,
+  sentOnAnswers,
+  type Agent,
+  type AgentMessage,
+} from '@shipstudio/companion-protocol';
 import { formatClock, formatDate, workingLine } from './agents';
 import { isImportInterview } from './bars';
 import { replyIds, withoutEmptyTurns } from './agentTraffic';
+import { foldReports, isReportsFold, type ReportsFold } from './reports';
 import { foldRoomLines, type RoomFold } from './rooms';
 import type { PendingSend } from './sync';
 
@@ -29,6 +35,8 @@ export type Item = (
   | { kind: 'working'; key: string; label: string; needsOk?: true }
   /** What the agent said in a room, folded into one line that opens the room. */
   | { kind: 'room'; key: string; fold: RoomFold }
+  /** The Chief's chat: every line between agents since your last message, one row (`lib/reports`). */
+  | { kind: 'reports'; key: string; fold: ReportsFold }
   /** "Setting up your team", where it was posted in the Chief's chat. */
   | { kind: 'setup'; key: typeof SETUP_KEY }
   /** What a rewind passed over, as one row that opens to show it (`lib/goBack`). */
@@ -190,7 +198,7 @@ export function chatItems(
  */
 const kept = new WeakMap<
   AgentMessage[],
-  { copy: string | undefined; day: number; marked: boolean; items: Item[] }
+  { copy: string | undefined; day: number; marked: boolean; main: boolean; items: Item[] }
 >();
 
 function keptItems(
@@ -203,14 +211,30 @@ function keptItems(
   const copy = agent.copy?.id;
   const day = dayStart(now);
   const held = kept.get(messages);
-  if (held && held.copy === copy && held.day === day && held.marked === marked) return held.items;
-  const items = messageItems(rows, undefined, now, replyIds(messages, marked));
-  kept.set(messages, { copy, day, marked, items });
+  const main = !!agent.isMain;
+  if (
+    held &&
+    held.copy === copy &&
+    held.day === day &&
+    held.marked === marked &&
+    held.main === main
+  )
+    return held.items;
+  // The Chief's chat: the traffic between agents is one "N agents reported" row.
+  const shownRows = main
+    ? foldReports(
+        rows,
+        (r) => ('count' in r ? r.last.ts : r.ts),
+        (ts, prevTs) => prevTs !== undefined && timeLabel(ts, prevTs, now) !== null
+      )
+    : rows;
+  const items = messageItems(shownRows, undefined, now, replyIds(messages, marked));
+  kept.set(messages, { copy, day, marked, main, items });
   return items;
 }
 
 function messageItems(
-  rows: (AgentMessage | RoomFold)[],
+  rows: (AgentMessage | RoomFold | ReportsFold)[],
   skip: string | undefined,
   now: number,
   replies: Set<string> = new Set()
@@ -219,8 +243,16 @@ function messageItems(
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i];
     const before = rows[i - 1];
+    const tsOf = (r: AgentMessage | RoomFold | ReportsFold) => ('count' in r ? r.last.ts : r.ts);
+    if (isReportsFold(row)) {
+      const label = timeLabel(row.ts, before ? tsOf(before) : undefined, now);
+      const key = `reports:${row.reports[0].id}`;
+      out.push({ kind: 'reports', key, fold: row });
+      if (label) out.push({ kind: 'day', key: `day:${key}`, label });
+      continue;
+    }
     if ('count' in row) {
-      const prevTs = before ? ('count' in before ? before.last.ts : before.ts) : undefined;
+      const prevTs = before ? tsOf(before) : undefined;
       const label = timeLabel(row.last.ts, prevTs, now);
       out.push({ kind: 'room', key: `room:${row.last.id}`, fold: row });
       if (label) out.push({ kind: 'day', key: `day:${row.last.id}`, label });
@@ -229,8 +261,10 @@ function messageItems(
     const m = row;
     const prev = before && 'count' in before ? before.last : before;
     const label = timeLabel(m.ts, prev?.ts, now);
+    // After a reports row: never "grouped" with it (it's the agents' side).
+    const prevSide = prev && !isReportsFold(prev) ? side(prev) : 'them';
     if (m.id !== skip) {
-      const grouped = !label && !!prev && side(prev) === side(m) && m.ts - prev.ts <= RUN_MS;
+      const grouped = !label && !!prev && prevSide === side(m) && m.ts - prev.ts <= RUN_MS;
       out.push({
         kind: 'message',
         key: messageKey(m),

@@ -10,6 +10,7 @@ import {
   formReply,
   missingFields,
   pickedReply,
+  type ChoiceOption,
   type ChoicesBlock,
   type ComparisonBlock,
   type FormBlock,
@@ -34,6 +35,7 @@ import {
   tapSlop,
   type,
 } from '../../lib/theme';
+import { Card } from '../surfaces';
 import { Button, Icon, T } from '../ui';
 
 /** Whether and how this block may answer. */
@@ -56,11 +58,229 @@ export const NOT_NOW_LINE =
 
 /* ---- Choices ------------------------------------------------------------------- */
 
-export function BlockChoices({ block, answering }: { block: ChoicesBlock; answering: Answering }) {
-  return block.questions?.length ? (
-    <BlockQuestionsText block={block} answering={answering} />
-  ) : (
-    <OneChoice block={block} answering={answering} />
+export function BlockChoices({
+  block,
+  answering,
+  chief,
+}: {
+  block: ChoicesBlock;
+  answering: Answering;
+  /** In the Chief's own chat: one question is the Chief's choice card. */
+  chief?: boolean;
+}) {
+  if (block.questions?.length) return <BlockQuestionsText block={block} answering={answering} />;
+  if (chief) return <ChiefChoice block={block} answering={answering} />;
+  return <OneChoice block={block} answering={answering} />;
+}
+
+export const CHIEF_CHOICE_EYEBROW = 'Chief needs a choice';
+export const CHIEF_PICK = 'Chief’s pick';
+
+/** The Chief's pick first, the rest in the order given (the Mac sorts too; an older one may not). */
+export function pickFirst(options: readonly ChoiceOption[]): ChoiceOption[] {
+  const pick = options.findIndex((o) => o.recommended);
+  if (pick <= 0) return [...options];
+  return [options[pick], ...options.slice(0, pick), ...options.slice(pick + 1)];
+}
+
+/** The line under an option: its example, else its description as written. */
+export function exampleLine(option: ChoiceOption): string | null {
+  const example = option.example?.trim();
+  if (example) return `Example: ${example}`;
+  return option.description?.trim() || null;
+}
+
+const OTHER = -1;
+
+/**
+ * The Chief's choice card (1.1.3, the desk's `BlockChiefChoice`): one
+ * question, the Chief's pick first and already selected, each option a radio
+ * row with an "Example: …" line under it, and "Other" as a field of its own,
+ * always last. Choose sends what's selected as your message; Not now parks a
+ * queued decision (nothing picked, sent, published or spent).
+ */
+function ChiefChoice({ block, answering }: { block: ChoicesBlock; answering: Answering }) {
+  const colors = useColors();
+  const styles = useStyles();
+  const options = pickFirst(block.options);
+  const hasPick = options[0]?.recommended === true;
+  const [selected, setSelected] = useState<number | null>(hasPick ? 0 : null);
+  const [other, setOther] = useState('');
+  const [parked, setParked] = useState(false);
+  const eyebrow = block.ownerName
+    ? `${CHIEF_CHOICE_EYEBROW} · for ${block.ownerName}`
+    : CHIEF_CHOICE_EYEBROW;
+  const head = (
+    <View style={styles.chiefHead}>
+      <T variant="caption" color={colors.textMuted} style={styles.kicker}>
+        {eyebrow}
+      </T>
+      {!!block.question && (
+        <T variant="headline" color={colors.textStrong} accessibilityRole="header">
+          {block.question}
+        </T>
+      )}
+    </View>
+  );
+
+  if (answering.answer != null) {
+    const picked = pickedReply(
+      options.map((o) => o.reply),
+      answering.answer
+    );
+    return (
+      <Card icon="questionmark.circle" title={block.question ?? ''} hideHead testID="chief-choice">
+        {head}
+        <View style={styles.chiefAnswer} testID="chief-choice-answer">
+          <Icon name="checkmark" size={iconSize.body} color={colors.textStrong} />
+          <T variant="subhead" color={colors.textStrong} style={styles.flex}>
+            {picked >= 0 ? options[picked].label : answering.answer}
+          </T>
+        </View>
+      </Card>
+    );
+  }
+
+  const reply =
+    selected === OTHER
+      ? other.trim()
+      : selected != null
+        ? (options[selected]?.reply.trim() ?? '')
+        : '';
+  const choose = () => {
+    if (answering.live && reply) answering.reply(reply);
+  };
+  const notNow = async () => {
+    if (!answering.later) return;
+    try {
+      await answering.later();
+      setParked(true);
+    } catch {
+      // The card stays as it was; nothing was sent either way.
+    }
+  };
+  const off = !answering.live;
+  return (
+    <Card
+      icon="questionmark.circle"
+      title={block.question ?? ''}
+      hideHead
+      testID="chief-choice"
+      actions={
+        off ? undefined : (
+          <>
+            {!!block.decision &&
+              (parked ? (
+                <T variant="small" color={colors.textMuted} testID="block-parked">
+                  Parked
+                </T>
+              ) : (
+                !!answering.later && (
+                  <Button
+                    title="Not now"
+                    variant="ghost"
+                    onPress={() => void notNow()}
+                    testID="block-not-now"
+                  />
+                )
+              ))}
+            <Button
+              title="Choose"
+              variant="answer"
+              disabled={!reply}
+              onPress={choose}
+              testID="chief-choose"
+            />
+          </>
+        )
+      }
+    >
+      {head}
+      <T variant="small" color={colors.textSecondary}>
+        {hasPick ? 'Pick one. Chief’s pick is first.' : 'Pick one.'}
+      </T>
+      <View style={styles.choices} accessibilityRole="radiogroup">
+        {options.map((o, i) => {
+          const on = selected === i;
+          const line = exampleLine(o);
+          return (
+            <Pressable
+              key={o.label + i}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on, disabled: off }}
+              disabled={off}
+              onPress={() => setSelected(i)}
+              style={({ pressed }) => [
+                styles.option,
+                styles.row,
+                on && styles.optionOn,
+                pressed && PRESSED,
+              ]}
+              testID="chief-option"
+            >
+              <View style={[styles.radio, on && styles.radioOn]}>
+                {on && <View style={styles.radioDot} testID="chief-option-dot" />}
+              </View>
+              <View style={[styles.flex, styles.optionText]}>
+                <View style={styles.optionHead}>
+                  <T variant="subhead" color={colors.textStrong} style={styles.shrink}>
+                    {o.label}
+                  </T>
+                  {o.recommended && i === 0 && (
+                    <View style={styles.tag} testID="chief-pick">
+                      <T variant="caption" color={colors.textPrimary}>
+                        {CHIEF_PICK}
+                      </T>
+                    </View>
+                  )}
+                </View>
+                {!!line && (
+                  <T variant="small" color={colors.textSecondary}>
+                    {line}
+                  </T>
+                )}
+                {!!o.why && (
+                  <T variant="small" color={colors.textSecondary}>
+                    {`Why: ${o.why}`}
+                  </T>
+                )}
+              </View>
+            </Pressable>
+          );
+        })}
+        <Pressable
+          accessibilityRole="radio"
+          accessibilityLabel="Other"
+          accessibilityState={{ checked: selected === OTHER, disabled: off }}
+          disabled={off}
+          onPress={() => setSelected(OTHER)}
+          style={[
+            styles.option,
+            styles.row,
+            styles.otherRow,
+            selected === OTHER && styles.optionOn,
+          ]}
+          testID="chief-other"
+        >
+          <View style={[styles.radio, styles.otherRadio, selected === OTHER && styles.radioOn]}>
+            {selected === OTHER && <View style={styles.radioDot} />}
+          </View>
+          <TextInput
+            value={other}
+            onChangeText={setOther}
+            onFocus={() => setSelected(OTHER)}
+            editable={!off}
+            placeholder="Other: type your own answer"
+            placeholderTextColor={colors.textMuted}
+            style={[styles.input, styles.flex]}
+            returnKeyType="send"
+            onSubmitEditing={choose}
+            accessibilityLabel="Other: your own answer"
+            testID="chief-other-input"
+          />
+        </Pressable>
+      </View>
+    </Card>
   );
 }
 
@@ -661,6 +881,12 @@ const useStyles = makeStyles((colors) => ({
     backgroundColor: colors.textStrong,
   },
   later: { alignSelf: 'flex-end' },
+  chiefHead: { gap: space['2xs'] },
+  chiefAnswer: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  optionText: { gap: space['2xs'] },
+  shrink: { flexShrink: 1 },
+  otherRow: { alignItems: 'center', paddingVertical: space.sm },
+  otherRadio: { marginTop: 0 },
   optionHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   tag: {
     paddingHorizontal: space.sm,

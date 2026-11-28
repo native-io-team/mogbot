@@ -71,6 +71,12 @@ When other agents need you to decide something, your Chief of Staff brings them 
 Chief's pick first, marked "Chief's pick", and a line on why. The card says who it is for ("Chief ·
 for Lead Gen").
 
+In the Chief's own chat each question is one card, **Chief needs a choice**: the question, "Pick one.
+Chief's pick is first.", and the options as rows you select, the Chief's pick first, already
+selected and marked "Chief's pick", with an "Example: …" line under each. **Other** is always the
+last row, a field for your own words. **Choose** sends what is selected; **Not now** parks it. This
+is the same on the computer and the phone.
+
 Tap an option, or type or dictate your own answer on the card, and it goes straight to that agent as
 your own words. The Chief's chat shows a quiet "Sent to Lead Gen: …" line (a tap shows only that
 line; your own typed words also stay as your message), and the next question appears. Until you answer, nothing on the card is filled in; the Chief's pick is only

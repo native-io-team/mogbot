@@ -27,6 +27,8 @@ import {
   linkKind,
   listedItems,
   MAC_FEATURES,
+  RESULT_STATUS_LABEL,
+  resultStatus,
   supersededLine,
   type Agent,
   type AgentMessage,
@@ -49,7 +51,7 @@ import { Compare } from './compare';
 import { Markdown, MarkdownSurface } from './Markdown';
 import { useCopyParts, type CopyProps } from './copy';
 import { Card, Line, offlineNote, TextAction } from './surfaces';
-import { Icon, T } from './ui';
+import { Button, Icon, T } from './ui';
 import type { SFName } from '../lib/icons';
 import { useComputer } from '../lib/computer';
 
@@ -316,7 +318,9 @@ export function ResultCardView({
   onError: (t: string) => void;
 }) {
   const comp = useComputer();
+  const colors = useColors();
   const [opened, setOpened] = useState(false);
+  const [full, setFull] = useState(false);
   const parts = useCopyParts(copy ?? null);
   const connected = useLinkLive();
   const canWatch = useCanWatch();
@@ -330,6 +334,46 @@ export function ResultCardView({
         onPress={() => setOpened(true)}
         pressHint="Shows this earlier version"
       />
+    );
+  }
+  // The Chief's chat: finished work arrives as a short card, FINISHED, its
+  // title and one line; Open draws the whole card (files, checks, Ask for
+  // changes) in its place. A project copy keeps its answers in view.
+  if (agent.isMain && !children && !copy && resultStatus(card, newest) === 'finished' && !full) {
+    return (
+      <Card
+        icon="doc.text"
+        title={card.title}
+        hideHead
+        glide={false}
+        accessibilityLabel={`${RESULT_STATUS_LABEL.finished}: ${card.title}`}
+        testID="result-finished"
+        actions={
+          <Button
+            title="Open"
+            variant="secondary"
+            onPress={() => {
+              haptic.light();
+              setFull(true);
+            }}
+            testID="result-finished-open"
+          />
+        }
+      >
+        <View style={styles.finishedHead}>
+          <T variant="caption" color={colors.textMuted} style={styles.eyebrow}>
+            {RESULT_STATUS_LABEL.finished}
+          </T>
+          <T variant="headline" color={colors.textStrong} accessibilityRole="header">
+            {card.title}
+          </T>
+          {!!card.summary && (
+            <T variant="small" color={colors.textSecondary}>
+              {card.summary}
+            </T>
+          )}
+        </View>
+      </Card>
     );
   }
   // A text action, as Review changes is: not an answer, so it never sits
@@ -415,6 +459,8 @@ export function ResultCardView({
 
 const useStyles = makeStyles((colors) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.tight },
+  finishedHead: { gap: space['2xs'] },
+  eyebrow: { textTransform: 'uppercase', letterSpacing: space['3xs'] },
   textActions: {
     flexBasis: '100%',
     flexDirection: 'row',

@@ -22,7 +22,7 @@ import { StyleSheet, View } from 'react-native';
 import { haptic } from '../../lib/haptics';
 import { useBlockReplies } from '../../lib/blocks';
 import { call } from '../../lib/session';
-import { useServed } from '../../lib/store';
+import { useApp, useServed } from '../../lib/store';
 import { makeStyles, useColors } from '../../lib/appearance';
 import type { SFName } from '../../lib/icons';
 import { iconSize, space } from '../../lib/theme';
@@ -58,6 +58,7 @@ export function Blocks({ message, set }: { message: AgentMessage; set: BlockSet 
   const answer = replies?.answerOf(message.id) ?? said;
   const outside = !!set.fromOutside;
   const canPark = useServed('agents.decisionLater');
+  const chief = useApp((s) => !!s.overview?.agents.find((a) => a.id === message.agentId)?.isMain);
   const answering: Answering = {
     live: !!replies && answer == null,
     answer,
@@ -71,8 +72,7 @@ export function Blocks({ message, set }: { message: AgentMessage; set: BlockSet 
     // Not now on the Chief's queued decision: parked on the Mac, nothing sent.
     ...(replies && canPark
       ? {
-          later: () =>
-            call('agents.decisionLater', { agentId: message.agentId, card: message.id }),
+          later: () => call('agents.decisionLater', { agentId: message.agentId, card: message.id }),
         }
       : {}),
   };
@@ -87,7 +87,13 @@ export function Blocks({ message, set }: { message: AgentMessage; set: BlockSet 
         ) : run.length > 1 ? (
           <Page key={i} blocks={run} agentId={message.agentId} answering={answering} />
         ) : (
-          <BlockView key={i} block={run[0]} agentId={message.agentId} answering={answering} />
+          <BlockView
+            key={i}
+            block={run[0]}
+            agentId={message.agentId}
+            answering={answering}
+            chief={chief}
+          />
         )
       )}
       {outside && asks && (
@@ -160,10 +166,13 @@ function BlockView({
   block,
   agentId,
   answering,
+  chief,
 }: {
   block: Block;
   agentId: string;
   answering: Answering;
+  /** A block on its own in the Chief's chat: one question is its choice card. */
+  chief?: boolean;
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -180,7 +189,7 @@ function BlockView({
       return (
         <View style={styles.bare}>
           {!!title && <Heading text={title} />}
-          <BlockChoices block={block} answering={answering} />
+          <BlockChoices block={block} answering={answering} chief={chief} />
         </View>
       );
     case 'links':
