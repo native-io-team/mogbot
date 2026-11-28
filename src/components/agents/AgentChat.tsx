@@ -233,7 +233,6 @@ import {
 } from '../../lib/teamSetup';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { composerDraft, setComposerDraft } from '../../lib/composerDraft';
-import { useChatReadTo } from './useChatReadTo';
 import { useAccentScope } from '../../lib/accent';
 import { AccentScopeProvider } from '../../contexts/AccentScopeContext';
 import { guardRow, useGuardedRows } from './AgentsErrorBoundary';
@@ -1336,7 +1335,7 @@ export const AgentChat = memo(function AgentChat({
   const newestArrived = arrivedAt(items.length - 1);
 
   const messagesRef = useRef<HTMLDivElement>(null);
-  const { follow, isGliding, readerScrolled } = useFollowBottom(
+  const { follow, isGliding, readerScrolled, toBottom } = useFollowBottom(
     scrollRef,
     messagesRef,
     atBottomRef
@@ -1489,22 +1488,6 @@ export const AgentChat = memo(function AgentChat({
     return () => window.clearTimeout(step);
   }, [atBottom, mountedCount]);
 
-  // After a restart the chat opens where you had read to (once).
-  const indexOf = useCallback((id: string) => itemIndexOf(items, id), [items]);
-  const { onScrolled } = useChatReadTo({
-    chatKey: agent.id,
-    ready: messages !== undefined,
-    scrollRef,
-    messagesRef,
-    atBottomRef,
-    setAtBottom,
-    indexOf,
-    startIndex,
-    mountFrom: setMountFrom,
-    skip: !!jumpTo,
-    lastKey,
-  });
-
   const onScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el || isGliding()) return;
@@ -1517,20 +1500,10 @@ export const AgentChat = memo(function AgentChat({
     }
     atBottomRef.current = bottom;
     setAtBottom(bottom);
-    onScrolled();
     if (el.scrollTop >= el.clientHeight * LOAD_AHEAD_SCREENS) return;
     if (startIndex > 0) revealEarlier();
     else if (hasOlder) loadEarlier();
-  }, [
-    isGliding,
-    readerScrolled,
-    follow,
-    hasOlder,
-    loadEarlier,
-    startIndex,
-    revealEarlier,
-    onScrolled,
-  ]);
+  }, [isGliding, readerScrolled, follow, hasOlder, loadEarlier, startIndex, revealEarlier]);
 
   // A search hit: bring its line to the middle and flash it. A line older
   // than what's loaded loads back to it first (once); one that's gone just stops.
@@ -1620,9 +1593,14 @@ export const AgentChat = memo(function AgentChat({
     row.addEventListener('animationend', clear);
   }, [setupReveal, setupHere, setupAt, startIndex, items, hasOlder, chatKey]);
 
+  // Jump to latest: one click lands on the newest line and stays there while
+  // what's above and below settles (rows drawn at their real height, pictures
+  // loading), until the reader scrolls. A plain smooth scroll aimed at the
+  // height it read at the click: rows growing under it left it short, WebKit
+  // dropped it when anything moved, and it took a click per screen (1.1.3).
   const scrollToBottom = () => {
-    const el = scrollRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: scrollMotion() });
+    toBottom();
+    setAtBottom(true);
   };
 
   const staged = attachments.items;

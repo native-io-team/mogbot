@@ -206,6 +206,28 @@ export function useFollowBottom(
     []
   );
 
+  /**
+   * Jump to latest: following again, from wherever the reader was. Far up it
+   * lands at once (a glide over thousands of pixels is a blur, and WebKit
+   * drops one when anything moves under it); a screen or two away it glides.
+   * Either way what grows after it (rows drawn at their real height, pictures
+   * loading, a long reply) keeps it on the bottom through the observer below,
+   * until the reader scrolls. The reader's last wheel was before the click,
+   * so it no longer counts against following.
+   */
+  const toBottom = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    (atBottomRef as { current: boolean }).current = true;
+    lastInput.current = -Infinity;
+    if (el.scrollHeight - el.clientHeight - el.scrollTop > el.clientHeight * 2) {
+      glideUntil.current = 0;
+      el.scrollTop = el.scrollHeight;
+    } else {
+      follow(true);
+    }
+  }, [scrollRef, atBottomRef, follow]);
+
   const isGliding = useCallback(() => performance.now() < glideUntil.current, []);
   /**
    * Whether a scroll could be the reader's. A scroll nobody asked for (the
@@ -329,7 +351,7 @@ export function useFollowBottom(
     };
   }, [scrollRef, contentRef, atBottomRef, follow, readerScrolled]);
 
-  return { follow, isGliding, readerScrolled };
+  return { follow, isGliding, readerScrolled, toBottom };
 }
 
 /**
