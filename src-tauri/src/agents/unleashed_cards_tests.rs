@@ -77,6 +77,7 @@ fn an_unleashed_turn_that_read_a_page_then_sends_pushes_and_installs_raises_no_c
         target: "linkedin.com".into(),
         summary: "Post the overnight site note".into(),
         text: None,
+        channel: None,
     };
     post.text = Some(words.into());
     let now = store::now_ms();

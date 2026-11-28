@@ -47,6 +47,9 @@ pub const DESCRIPTION: &str = "Before outward actions you already know you'll do
 /// (Social Posts, 2026-11-16) and every action after it asked again.
 pub const LIFETIME_MS: i64 = 60 * 60 * 1000;
 
+/// How long an ended plan is remembered, to say why a step asks again.
+const LAPSED_KEPT_MS: i64 = 24 * 60 * 60 * 1000;
+
 /// However busy it is, a plan ends this long after the user's OK.
 pub const LONGEST_MS: i64 = 8 * 60 * 60 * 1000;
 
@@ -115,6 +118,11 @@ pub struct PlanAction {
     /// sends for the exact text (`outward`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Where it goes out, named by the agent: "Gmail", "X", "Slack",
+    /// "LinkedIn", "GitHub", "Chrome". Shown on the card and in the grant's
+    /// title; never what a step is matched on (kind and target are).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
 }
 
 /// What a plan card carries (`Approval::plan`).
@@ -140,6 +148,7 @@ pub fn schema() -> Value {
                         "kind": { "type": "string", "enum": kinds },
                         "target": { "type": "string", "description": "Where, as its bare name: the repo (owner/repo), the project's name (fisher-farms-site), the channel, the site or address. Not a sentence." },
                         "summary": { "type": "string", "description": "What it does, in a few words the user reads on the card, said to them (\"your site\", never their name)." },
+                        "channel": { "type": "string", "description": "Where it goes out, in a word or two: Gmail, X, Slack, LinkedIn, GitHub, Chrome." },
                         "text": { "type": "string", "description": "For a send, post, comment, email, issue or pull request: everything it will send (title and body), word for word. Required to cover it when the user OKs exact text; the call must send exactly these words. For an email (target is the address), start the text with `Subject: …` and, if any, `CC: …` lines, then a blank line and the body: the card shows it as a draft the user can edit, discard, send or open in Gmail." }
                     },
                     "required": ["kind", "target", "summary"]
@@ -163,6 +172,9 @@ struct Slot {
 struct Grant {
     /// So the user can take one back ("What it does on its own").
     id: String,
+    /// What it's for, in the spec's words ("Post to x.com · X"): what the
+    /// card and "Covered by" both say.
+    title: String,
     holders: Vec<String>,
     slots: Vec<Slot>,
     /// Calls already made under it: the same call again (a retry) is covered.
@@ -182,9 +194,12 @@ fn with_grants<T>(f: impl FnOnce(&mut Vec<Grant>) -> T) -> T {
 /// The user allowed `plan` for `agent_id`: a grant from `now`.
 pub fn grant(agent_id: &str, plan: &Plan, now: i64) {
     with_grants(|g| {
-        g.retain(|x| x.expires_at > now);
+        // An ended grant stays a while, only so a step can say "the allowance
+        // ran out" ([`why_not`]); it never covers anything.
+        g.retain(|x| x.expires_at + LAPSED_KEPT_MS > now);
         g.push(Grant {
             id: store::new_id(),
+            title: title_of(&plan.actions),
             holders: vec![agent_id.to_string()],
             slots: plan
                 .actions
@@ -216,6 +231,37 @@ pub fn carry(from: &str, to: &str, now: i64) -> bool {
     })
 }
 
+/// What a grant is called: the outcome in the spec's pattern, "<Action> to
+/// <Target>", with the channel after a dot, and "and N more" past the first.
+fn title_of(actions: &[PlanAction]) -> String {
+    let Some(a) = actions.first() else {
+        return String::new();
+    };
+    let verb = match a.kind {
+        Kind::Push => "Push to",
+        Kind::PullRequest => "Open a pull request on",
+        Kind::Merge => "Merge on",
+        Kind::Issue => "Open an issue on",
+        Kind::Comment => "Comment on",
+        Kind::Release => "Release on",
+        Kind::Deploy => "Deploy",
+        Kind::Publish => "Publish to",
+        Kind::Post => "Post to",
+        Kind::Send => "Send to",
+        Kind::Request => "Send a request to",
+        Kind::Github => "Change on",
+    };
+    let mut t = format!("{verb} {}", a.target);
+    if let Some(c) = a.channel.as_deref() {
+        t.push_str(" · ");
+        t.push_str(c);
+    }
+    if actions.len() > 1 {
+        t.push_str(&format!(" and {} more", actions.len() - 1));
+    }
+    t
+}
+
 /// Whether `agent_id` holds a live plan.
 pub fn holds(agent_id: &str, now: i64) -> bool {
     with_grants(|g| {
@@ -229,6 +275,8 @@ pub fn holds(agent_id: &str, now: i64) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct Held {
     pub id: String,
+    /// What it's for, as the card and "Covered by" say it.
+    pub title: String,
     /// Each listed action's summary, and whether it was done already (a
     /// retry of a done action is still covered).
     pub actions: Vec<(String, bool)>,
@@ -245,6 +293,7 @@ pub fn held_by(agent_id: &str, now: i64) -> Vec<Held> {
             .filter(|x| x.expires_at > now && x.holders.iter().any(|h| h == agent_id))
             .map(|x| Held {
                 id: x.id.clone(),
+                title: x.title.clone(),
                 actions: x
                     .slots
                     .iter()
@@ -453,6 +502,12 @@ pub fn parse(args: &Value) -> Result<Plan, String> {
             target: target.chars().take(200).collect(),
             summary: summary.chars().take(200).collect(),
             text: text.map(str::to_string),
+            channel: a
+                .get("channel")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .map(|c| c.chars().take(40).collect()),
         });
     }
     let why = args
@@ -830,7 +885,22 @@ pub(super) struct Turn<'a> {
 /// Whether a plan covers this call: the summaries of what it covers,
 /// marked used. `None` leaves the call to the usual decision.
 pub(super) fn cover(tool: &str, input: &Value, turn: &Turn) -> Option<Vec<String>> {
-    with_grants(|grants| cover_in(grants, tool, input, turn))
+    cover_named(tool, input, turn).map(|(_, lines)| lines)
+}
+
+/// [`cover`], with the title of the grant that covers it: "Covered by:
+/// Post to x.com · X". The app's check, never the agent's word.
+pub(super) fn cover_named(tool: &str, input: &Value, turn: &Turn) -> Option<(String, Vec<String>)> {
+    with_grants(|grants| {
+        let lines = cover_in(grants, tool, input, turn)?;
+        let title = grants
+            .iter()
+            .filter(|g| g.expires_at > turn.now && g.holders.iter().any(|h| h == turn.holder))
+            .find(|g| g.made.iter().any(|(t, i)| t == tool && i == input))
+            .map(|g| g.title.clone())
+            .unwrap_or_default();
+        Some((title, lines))
+    })
 }
 
 fn cover_in(grants: &mut [Grant], tool: &str, input: &Value, turn: &Turn) -> Option<Vec<String>> {
@@ -917,6 +987,139 @@ fn cover_in(grants: &mut [Grant], tool: &str, input: &Value, turn: &Turn) -> Opt
         texts.as_ref(),
     )?;
     Some(commit(grants, &[slot], made, turn.now))
+}
+
+/* ------------------------------------------- why a step still asks */
+
+/// Why a step the grants don't cover asks, in the spec's two cases. The
+/// card says it; the agent's own words never decide it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NotCovered {
+    /// A grant for this step ended: "Allowance ran out after an hour".
+    Lapsed { title: String },
+    /// The agent holds a live grant, and this step isn't in it: "Not part of
+    /// what you allowed". `allowed` is each listed action's summary.
+    Outside { title: String, allowed: Vec<String> },
+}
+
+/// The outward calls a step makes: a command's outward parts, or the one a
+/// browser step or connector tool makes. Nothing for local work.
+fn calls_of(tool: &str, input: &Value, turn: &Turn) -> Vec<Call> {
+    if tool == "Bash" {
+        let command = input.get("command").and_then(Value::as_str).unwrap_or("");
+        return bash_parts(command, turn.ctx)
+            .into_iter()
+            .filter_map(|(_, p)| match p {
+                Part::Outward(c) => Some(c),
+                _ => None,
+            })
+            .collect();
+    }
+    if tool.starts_with(super::browser_gate::SERVER) || super::browser_gate::is_own_browser(tool) {
+        let Some((verb, host)) = turn.browser.clone() else {
+            return Vec::new();
+        };
+        return browser_kind(verb)
+            .map(|kind| Call {
+                kind,
+                places: vec![host],
+            })
+            .into_iter()
+            .collect();
+    }
+    if tool.starts_with("mcp__") {
+        return connector_call(tool, input).into_iter().collect();
+    }
+    Vec::new()
+}
+
+/// Why `turn.holder`'s grants don't cover this step, when they don't. Call
+/// it only after [`cover`] said no. `None`: nothing outward in it (local
+/// work never asks about a grant), no grant was ever held, or every outward
+/// part is listed and something else (the floor, the level) is why it asks.
+pub(super) fn why_not(tool: &str, input: &Value, turn: &Turn) -> Option<NotCovered> {
+    let calls = calls_of(tool, input, turn);
+    if calls.is_empty() {
+        return None;
+    }
+    with_grants(|grants| {
+        let held = |g: &&Grant| g.holders.iter().any(|h| h == turn.holder);
+        let listed = |g: &Grant, c: &Call| g.slots.iter().any(|s| matches(&s.action, c, None));
+        // The newest live grant it holds.
+        if let Some(g) = grants
+            .iter()
+            .filter(held)
+            .filter(|g| g.expires_at > turn.now)
+            .last()
+        {
+            if calls.iter().any(|c| !listed(g, c)) {
+                return Some(NotCovered::Outside {
+                    title: g.title.clone(),
+                    allowed: g.slots.iter().map(|s| s.action.summary.clone()).collect(),
+                });
+            }
+            return None;
+        }
+        grants
+            .iter()
+            .filter(held)
+            .filter(|g| g.expires_at <= turn.now)
+            .filter(|g| calls.iter().all(|c| listed(g, c)))
+            .last()
+            .map(|g| NotCovered::Lapsed {
+                title: g.title.clone(),
+            })
+    })
+}
+
+/// The user's "Allow these too" on an outside-grant card: this one step
+/// joins the live grant, for the rest of its hour (it doesn't extend it).
+/// One step only, so a later outside step asks again. Called only from the
+/// user's own answer to the card. Refused for a turn answering outside text,
+/// for an agent holding no live grant, and for a step with nothing outward in
+/// it. The floor stays out on its own: a kind is never money, credentials
+/// or a delete, and the rest of a line is still judged when the step runs
+/// ([`cover`]).
+pub(super) fn widen_one(
+    tool: &str,
+    input: &Value,
+    turn: &Turn,
+    summary: &str,
+    text: Option<&str>,
+    outside_text: bool,
+) -> Result<usize, &'static str> {
+    if outside_text {
+        return Err("Not while answering text from outside this app.");
+    }
+    let calls = calls_of(tool, input, turn);
+    if calls.is_empty() {
+        return Err("Nothing outward in that step.");
+    }
+    with_grants(|grants| {
+        let g = grants
+            .iter_mut()
+            .filter(|g| g.expires_at > turn.now && g.holders.iter().any(|h| h == turn.holder))
+            .last()
+            .ok_or("That agent holds no allowance.")?;
+        let mut added = 0;
+        for c in calls {
+            if g.slots.iter().any(|s| matches(&s.action, &c, None)) {
+                continue;
+            }
+            g.slots.push(Slot {
+                action: PlanAction {
+                    kind: c.kind,
+                    target: c.places.first().cloned().unwrap_or_default(),
+                    summary: summary.chars().take(200).collect(),
+                    text: text.map(str::to_string),
+                    channel: None,
+                },
+                used: false,
+            });
+            added += 1;
+        }
+        Ok(added)
+    })
 }
 
 fn browser_kind(verb: &str) -> Option<Kind> {

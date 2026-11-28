@@ -408,6 +408,7 @@ fn a_chat_yes_counts_only_on_the_users_message_alone() {
                 target: "shippy".into(),
                 summary: "Redeploy shippy's production".into(),
                 text: None,
+                channel: None,
             }],
             why: None,
         };
