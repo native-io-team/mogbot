@@ -212,12 +212,13 @@ describe('keeping your place while lines above are drawn', () => {
     c.scroll(50);
     c.quiet();
     // Swiping up at the top: the scroll is at 50, and a line above shrinks by
-    // 80 in the same layout. The place is kept by the content's shift (+80).
+    // 80 in the same layout. Near the top the shift goes into the scroll at
+    // once: 50 of the 80 (to 0, the top); the other 30 stay the shift.
     c.swipe(0, () => c.resize(0, 40, false));
-    expect(c.lift()).toBe(80);
+    expect(c.scroller.scrollTop).toBe(0);
+    expect(c.lift()).toBe(30);
     const before = c.onScreenTop(1);
-    // The swipe stops: 50 of the 80 go into the scroll (to 0, the top); the
-    // other 30 would be a gap above the first line, so it goes.
+    // The swipe stops: the 30 would be a gap above the first line, so it goes.
     c.quiet();
     expect(c.scroller.scrollTop).toBe(0);
     expect(c.lift()).toBe(0);
@@ -243,6 +244,27 @@ describe('keeping your place while lines above are drawn', () => {
     expect(c.lift()).toBe(0);
     expect(c.scroller.scrollTop).toBe(292 + 1072);
     expect(c.onScreenTop(5)).toBe(before + 300);
+  });
+
+  // Trackpad strokes with short rests are never quiet a second either: lines
+  // above drawn shorter than their estimate piled up a shift owing the scroll
+  // upward (9,109 px at scrollTop 988), the place gone off the top.
+  it('mid-swipe, a shift the scroll could not take near the top goes into it at once', () => {
+    const c = chat([1200, ...Array<number>(9).fill(120)]);
+    c.scroll(1500);
+    c.quiet();
+    // Swiping up; line 0, at its estimate, is drawn 700 shorter: kept by the shift.
+    c.swipe(-8, () => c.resize(0, 500, false));
+    expect(c.lift()).toBe(700);
+    const before = c.onScreenTop(5);
+    // Still swiping: 1,192 of scroll still holds it.
+    c.swipe(-300);
+    expect(c.lift()).toBe(700);
+    // Down to where the scroll would have under half a screen left once it took it.
+    c.swipe(-150);
+    expect(c.lift()).toBe(0);
+    expect(c.scroller.scrollTop).toBe(1042 - 700);
+    expect(c.onScreenTop(5)).toBe(before + 450);
   });
 
   it('a write the scrolling thread puts back is written again', () => {

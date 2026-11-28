@@ -986,10 +986,11 @@ during a trackpad swipe WebKit's scrolling thread owns the position, and a
 write was undone for two frames by the swipe's next step, so what you read
 jumped by the whole change (up to about 1,070 px for a code block) and back.
 Once the scroll has been quiet a second the shift goes into `scrollTop` in one step: a write made while the thread still moves is lost, and the rows then jump by the whole shift.
-The shift is no stand-in for scroll range: within half a screen of the end it
-owes the scroll, it goes into `scrollTop` at once (steady wheel input is never
-quiet a second, and the chat sat at the top with the lines above out of
-reach). Older lines put in above (`shift`) always go into `scrollTop`, since
+The shift is no stand-in for scroll range: within half a screen of either end,
+or once the scroll would be there after taking it, it goes into `scrollTop` at
+once (steady wheel input is never quiet a second, and the chat sat at the top
+with the lines above out of reach; trackpad strokes with short rests piled up
+a shift the scroll couldn't take, the place gone off the top). Older lines put in above (`shift`) always go into `scrollTop`, since
 they load a few screens from the top; a write the thread puts back (the
 scroll lands within a quarter of it of where it was) is written again, for
 the next three scrolls or frames. At the very top (or bottom) a quiet fold

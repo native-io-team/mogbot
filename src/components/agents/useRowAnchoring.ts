@@ -164,19 +164,21 @@ export function useRowAnchoring(
       pending = moving && applied !== 0 ? { from: before, by: -applied, checks: 3 } : null;
       take();
     };
-    // The shift is no stand-in for scroll range: one owing the scroll upward
-    // leaves the lines above it out of reach once the scroll reaches the top
-    // (and one owing it downward, the lines below at the bottom). Under steady
-    // wheel input the scroll is never quiet a second, so it sat at the top
-    // with 165,458 px of older lines owed and nothing to scroll (measured in a
-    // WKWebView, 400 notches of 3 lines). Near that end it folds at once.
+    // The shift is no stand-in for scroll range. Near either end of the scroll
+    // it folds at once, and so does one the scroll couldn't take there: the
+    // fold moves the scroll by -lift. Under steady wheel input the scroll is
+    // never quiet a second: a shift owing it downward sat at the top with
+    // 165,458 px of older lines out of reach (400 notches of 3 lines), and
+    // trackpad strokes with 0.3 s rests piled up one owing it upward, lines
+    // above drawn shorter than their estimate, to 9,109 px at scrollTop 988:
+    // the place was gone off the top, and the next page showed it as a
+    // 33-line jump (both measured in a WKWebView).
     const nearEnd = () => {
       if (lift === 0) return false;
       const screen = scroller.clientHeight;
-      const top = scroller.scrollTop;
-      if (lift < 0) return top < screen / 2;
       const max = scroller.scrollHeight - screen;
-      return max > 0 && max - top < screen / 2;
+      const edge = (at: number) => at < screen / 2 || (max > 0 && max - at < screen / 2);
+      return edge(scroller.scrollTop) || edge(scroller.scrollTop - lift);
     };
     // WebKit's scrolling thread can put back the position it had (the write
     // is lost a frame later, and the rows jump by the whole fold). That looks
