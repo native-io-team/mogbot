@@ -992,7 +992,8 @@ quiet a second, and the chat sat at the top with the lines above out of
 reach). Older lines put in above (`shift`) always go into `scrollTop`, since
 they load a few screens from the top; a write the thread puts back (the
 scroll lands within a quarter of it of where it was) is written again, for
-the next three scrolls or frames. Checked with
+the next three scrolls or frames. At the very top (or bottom) a quiet fold
+lets go of what the scroll can't take, so no gap stays above the first line. Checked with
 `agents-long-chat-code` and real wheel and trackpad events in a WKWebView
 (evidence 113/scroll-up).
 A row whose element is unchanged keeps its guarded element

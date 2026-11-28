@@ -154,10 +154,13 @@ export function useRowAnchoring(
       const before = scroller.scrollTop;
       setLift(0);
       scroller.scrollTop -= was;
-      // The browser stops at the top (or the bottom): what the scroll could not
-      // take stays as the shift, so nothing on screen moves.
+      // The browser stops at the top (or the bottom). Mid-scroll what the scroll
+      // could not take stays as the shift until the scroll is quiet; once
+      // quiet it goes: at the end there is nothing past it to keep the place
+      // against, and kept it was a gap above the first line for as long as the
+      // reader stayed there.
       const applied = before - scroller.scrollTop;
-      if (applied !== was) setLift(was - applied);
+      if (applied !== was && moving) setLift(was - applied);
       pending = moving && applied !== 0 ? { from: before, by: -applied, checks: 3 } : null;
       take();
     };

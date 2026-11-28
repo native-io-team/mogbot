@@ -207,7 +207,7 @@ describe('keeping your place while lines above are drawn', () => {
     expect(c.onScreenTop(5)).toBe(before);
   });
 
-  it('a shift folded at the top keeps what the scroll could not take, so nothing moves', () => {
+  it('a shift folded at the top lets go of what the scroll could not take: no gap stays above', () => {
     const c = chat(Array<number>(10).fill(120));
     c.scroll(50);
     c.quiet();
@@ -216,12 +216,16 @@ describe('keeping your place while lines above are drawn', () => {
     c.swipe(0, () => c.resize(0, 40, false));
     expect(c.lift()).toBe(80);
     const before = c.onScreenTop(1);
-    // The swipe stops: 50 of the 80 can go into the scroll (to 0, the top),
-    // the other 30 stays as the shift.
+    // The swipe stops: 50 of the 80 go into the scroll (to 0, the top); the
+    // other 30 would be a gap above the first line, so it goes.
     c.quiet();
     expect(c.scroller.scrollTop).toBe(0);
-    expect(c.lift()).toBe(30);
-    expect(c.onScreenTop(1)).toBe(before);
+    expect(c.lift()).toBe(0);
+    expect(c.onScreenTop(0)).toBe(100);
+    expect(c.onScreenTop(1)).toBe(before - 30);
+    // And stays gone.
+    c.quiet();
+    expect(c.lift()).toBe(0);
   });
 
   // Steady wheel input is never quiet a second: a shift owing the scroll
