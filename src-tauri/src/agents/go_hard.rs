@@ -4579,8 +4579,32 @@ fn string_literals(code: &str) -> Vec<String> {
 /* ------------------------------------------------------------ connectors */
 
 /// The words of a connector tool's own name (camelCase and snake_case split).
+///
+/// Everything after the server counts: `mcp__srv__send__preview` has `send`
+/// in it, not only `preview`. A name that isn't `mcp__<server>__<tool>` is
+/// taken whole.
 pub(super) fn tool_words(tool: &str) -> Vec<String> {
-    let name = tool.rsplit("__").next().unwrap_or(tool);
+    let name = tool_part(tool);
+    split_words(name)
+}
+
+/// The tool's own name, after `mcp__<server>__`; the whole string otherwise.
+fn tool_part(tool: &str) -> &str {
+    tool.strip_prefix("mcp__")
+        .and_then(|r| r.split_once("__"))
+        .map(|(_, n)| n)
+        .unwrap_or(tool)
+}
+
+/// The words of the server's name in `mcp__<server>__<tool>`.
+fn server_words(tool: &str) -> Vec<String> {
+    tool.strip_prefix("mcp__")
+        .and_then(|r| r.split_once("__"))
+        .map(|(s, _)| split_words(s))
+        .unwrap_or_default()
+}
+
+fn split_words(name: &str) -> Vec<String> {
     let mut spaced = String::new();
     for (n, c) in name.chars().enumerate() {
         if c.is_ascii_uppercase() && n > 0 {
@@ -4656,8 +4680,48 @@ fn remembered_floor(tool: &str) -> bool {
         "login",
         "sudo",
     ];
-    connector_asks(tool, false) || tool_words(tool).iter().any(|w| FLOOR.contains(&w.as_str()))
+    // By name, so a "read-only" hint never loosens what a remembered rule can't cover.
+    connector_asks_by_name(tool, false)
+        || super::tool_hints::destructive(tool)
+        || tool_words(tool).iter().any(|w| FLOOR.contains(&w.as_str()))
 }
+
+/// Words that make a connector call send, spend or delete (anywhere in the name,
+/// for [`hinted_read`]; as the verb, for [`connector_asks_by_name`]).
+const SENDS_SPENDS_DELETES: &[&str] = &[
+    "send",
+    "reply",
+    "forward",
+    "post",
+    "publish",
+    "share",
+    "invite",
+    "submit",
+    "tweet",
+    "comment",
+    "react",
+    "charge",
+    "refund",
+    "pay",
+    "payment",
+    "transfer",
+    "purchase",
+    "buy",
+    "order",
+    "book",
+    "subscribe",
+    "cancel",
+    "delete",
+    "remove",
+    "trash",
+    "destroy",
+    "purge",
+    "deploy",
+    "merge",
+    "approve",
+    "push",
+    "upload",
+];
 
 /// At Go hard a connector asks only when its name says it sends or publishes as
 /// the user, spends, deletes, or deploys. Creating and updating records in the
@@ -4665,45 +4729,68 @@ fn remembered_floor(tool: &str) -> bool {
 /// asking for those is the "asks for everything" the owner rejected. A turn
 /// answering outside text still asks for any write.
 fn connector_asks(tool: &str, outside: bool) -> bool {
+    // What the tool says about itself (`tool_hints`): "destructive" asks like a
+    // delete. A "read-only" hint never frees a call the name asks about: the
+    // server's word is untrusted (it is only used by `hinted_read`, for names
+    // that have no ask word at all).
+    super::tool_hints::destructive(tool) || connector_asks_by_name(tool, outside)
+}
+
+/// A tool that says it only reads, whose name has no send, post, publish,
+/// delete, money or credential word, and that nothing else makes more than a
+/// read: not a known-spend tool, not a money word, not at Unleashed's floor
+/// (credentials, deleting, deploying, keys), not "destructive". A server's
+/// hint is untrusted, so it can free only what the name rules already let by.
+pub fn hinted_read(tool: &str) -> bool {
+    super::tool_hints::read_only(tool)
+        && !super::tool_hints::destructive(tool)
+        && !paid_tool(tool)
+        && !connector_spends(tool)
+        && !connector_floor(tool)
+        && !connector_asks_by_name(tool, false)
+        // Any word of the name, not only its verb: `preview_send` and
+        // `sendPreview` have a send in them, whichever the name rules see.
+        && !tool_words(tool).iter().any(|w| SENDS_SPENDS_DELETES.contains(&w.as_str()))
+        && !names_a_message_channel(tool)
+}
+
+/// Words that name a channel people are written to. `email_draft`, `dm_open`
+/// and `text_contact` read as a noun, so the name rules let them by, but a
+/// server's "read-only" must not free them. A read verb in front
+/// (`get_message`, `search_email`) keeps them readable: that is reading mail.
+const MESSAGE_CHANNELS: &[&str] = &[
+    "email", "emails", "mail", "message", "messages", "msg", "dm", "dms", "text", "texts", "sms",
+    "chat", "draft", "drafts", "gmail", "outlook", "slack", "teams", "whatsapp", "telegram",
+    "discord", "twitter", "tweet", "tweets", "bluesky", "mastodon", "threads", "reddit",
+    "linkedin", "imessage",
+];
+
+fn names_a_message_channel(tool: &str) -> bool {
+    const READ_VERBS: &[&str] = &[
+        "get", "list", "search", "fetch", "read", "find", "query", "view", "count",
+    ];
+    let words = tool_words(tool);
+    if words
+        .first()
+        .is_some_and(|w| READ_VERBS.contains(&w.as_str()))
+    {
+        return false;
+    }
+    // The server counts here (and only here): `mcp__claude_ai_Gmail__create`
+    // writes mail whatever its tool is called.
+    words
+        .iter()
+        .chain(server_words(tool).iter())
+        .any(|w| MESSAGE_CHANNELS.contains(&w.as_str()))
+}
+
+/// [`connector_asks`] by the tool's name alone: what a tool with no hint gets.
+fn connector_asks_by_name(tool: &str, outside: bool) -> bool {
     if paid_tool(tool) {
         return true;
     }
     let words = tool_words(tool);
     let has = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
-    const SENDS_SPENDS_DELETES: &[&str] = &[
-        "send",
-        "reply",
-        "forward",
-        "post",
-        "publish",
-        "share",
-        "invite",
-        "submit",
-        "tweet",
-        "comment",
-        "react",
-        "charge",
-        "refund",
-        "pay",
-        "payment",
-        "transfer",
-        "purchase",
-        "buy",
-        "order",
-        "book",
-        "subscribe",
-        "cancel",
-        "delete",
-        "remove",
-        "trash",
-        "destroy",
-        "purge",
-        "deploy",
-        "merge",
-        "approve",
-        "push",
-        "upload",
-    ];
     // A read named after what it reads ("get_post", "list_comments") is a read.
     const READS: &[&str] = &[
         "get", "list", "search", "fetch", "read", "find", "query", "view", "count",
@@ -4825,6 +4912,9 @@ mod full_send_tests;
 #[path = "go_hard_review_tests.rs"]
 mod review_tests;
 
+#[cfg(test)]
+#[path = "go_hard_hints_tests.rs"]
+mod hints_tests;
 #[cfg(test)]
 #[path = "go_hard_words_tests.rs"]
 mod words_tests;
