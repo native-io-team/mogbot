@@ -97,7 +97,7 @@ pub fn auto(chosen: Level, outside: bool, tool: &str, input: &Value, ctx: &Ctx) 
         if asks {
             return None;
         }
-        return Some(match classify(tool, input, ctx) {
+        return Some(match classify_for_turn(tool, input, ctx, outside) {
             Class::Read => Class::Read,
             _ => Class::Change,
         });
@@ -106,13 +106,15 @@ pub fn auto(chosen: Level, outside: bool, tool: &str, input: &Value, ctx: &Ctx) 
     if level == Level::Often {
         return None;
     }
-    // A tool's own "read-only" hint frees nothing for outside text.
-    let class = if outside && tool.starts_with("mcp__") && super::go_hard::hinted_read(tool) {
-        Class::Ask
-    } else {
-        classify(tool, input, ctx)
-    };
+    let class = classify_for_turn(tool, input, ctx, outside);
     allows(level, class).then_some(class)
+}
+
+/// [`classify`], with a tool's own "read-only" hint set aside in a turn
+/// answering outside text: after outside text a hint changes nothing, at any
+/// level, so the call is classed as it would be on a server with no hints.
+fn classify_for_turn(tool: &str, input: &Value, ctx: &Ctx, outside: bool) -> Class {
+    classify_with(tool, input, ctx, !outside)
 }
 
 /// Where the agent is, for resolving what a call touches.
@@ -492,6 +494,12 @@ pub fn artifact_read(tool: &str, input: &Value) -> Option<bool> {
 
 /// The class of one call an engine asked about.
 pub fn classify(tool: &str, input: &Value, ctx: &Ctx) -> Class {
+    classify_with(tool, input, ctx, true)
+}
+
+/// [`classify`]; `hints` says whether a connector tool's own read-only hint
+/// counts (`go_hard::hinted_read`).
+fn classify_with(tool: &str, input: &Value, ctx: &Ctx, hints: bool) -> Class {
     let field = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").trim();
     let path = |k: &str| {
         let raw = field(k);
@@ -535,7 +543,7 @@ pub fn classify(tool: &str, input: &Value, ctx: &Ctx) -> Class {
         t if artifact_read(t, input) == Some(true) => Class::Read,
         // A connector tool that says it only reads (`tool_hints`), when nothing
         // else makes it more (`go_hard::hinted_read`).
-        t if t.starts_with("mcp__") && super::go_hard::hinted_read(t) => Class::Read,
+        t if hints && t.starts_with("mcp__") && super::go_hard::hinted_read(t) => Class::Read,
         // Connectors, payments, anything else.
         _ => Class::Ask,
     }

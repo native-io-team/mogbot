@@ -50,13 +50,36 @@ fn a_tool_that_says_it_only_reads_is_free_at_steady() {
 }
 
 #[test]
-fn a_read_hint_frees_nothing_in_a_turn_answering_outside_text() {
-    say("hintsc", &[("preview_page", r#"{"readOnlyHint":true}"#)]);
+fn after_outside_text_a_hint_changes_nothing() {
+    // The same tools on a server that says it reads and on one that says
+    // nothing: with outside text the answers match at every level.
+    say(
+        "hintsc",
+        &[
+            ("preview_page", r#"{"readOnlyHint":true}"#),
+            ("list_items", r#"{"readOnlyHint":true}"#),
+            ("update_record", r#"{"destructiveHint":true}"#),
+        ],
+    );
+    for t in ["preview_page", "list_items", "update_record"] {
+        for level in [
+            Level::Often,
+            Level::Judgement,
+            Level::GoHard,
+            Level::FullSend,
+        ] {
+            assert_eq!(
+                at(level, true, &format!("mcp__hintsc__{t}")),
+                at(level, true, &format!("mcp__hintsnohints__{t}")),
+                "{t} at {level:?} with outside text"
+            );
+        }
+    }
+    // Steady frees nothing for outside text, hint or not.
     assert_eq!(
         at(Level::Judgement, true, "mcp__hintsc__preview_page"),
         None
     );
-    assert_eq!(at(Level::GoHard, true, "mcp__hintsc__preview_page"), None);
 }
 
 #[test]
