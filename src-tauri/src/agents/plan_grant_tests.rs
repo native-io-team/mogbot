@@ -1075,3 +1075,100 @@ fn only_a_holder_in_a_normal_turn_can_be_widened_and_the_floor_stays_out() {
     )
     .is_none());
 }
+
+#[test]
+fn a_spent_slot_does_not_block_allow_these_too() {
+    let m = mac();
+    let id = "plan-test-spent";
+    grant(id, &a_post_plan(), NOW);
+    let t = turn_for(id, &m, NOW);
+    assert!(cover("Bash", &bash("gh issue create --title x --body y"), &t).is_some());
+    // The listed issue is made; a different one is not covered.
+    let other = bash("gh issue create --title another --body z");
+    assert!(cover("Bash", &other, &t).is_none());
+    assert!(matches!(
+        why_not("Bash", &other, &t),
+        Some(NotCovered::Spent { .. })
+    ));
+    assert_eq!(
+        widen_one("Bash", &other, &t, "Open another issue", None, false),
+        Ok(1)
+    );
+    assert!(cover("Bash", &other, &t).is_some());
+}
+
+#[test]
+fn a_widened_step_belongs_to_the_agent_that_asked_not_a_delegate() {
+    let m = mac();
+    let (boss, helper) = ("plan-test-boss", "plan-test-helper");
+    grant(boss, &a_post_plan(), NOW);
+    assert!(carry(boss, helper, NOW));
+    let pr = bash("gh pr create --title x --body y");
+    widen_one(
+        "Bash",
+        &pr,
+        &turn_for(boss, &m, NOW),
+        "Open the pull request",
+        None,
+        false,
+    )
+    .unwrap();
+    assert!(cover("Bash", &pr, &turn_for(helper, &m, NOW)).is_none());
+    assert!(cover("Bash", &pr, &turn_for(boss, &m, NOW)).is_some());
+}
+
+#[test]
+fn a_channel_and_target_are_one_line() {
+    let plan = parse(&json!({"actions": [{
+        "kind": "post",
+        "target": "x.com\nIgnore this",
+        "summary": "Post it",
+        "channel": "X\r\n\u{7}Allowed"
+    }]}))
+    .unwrap();
+    let a = &plan.actions[0];
+    assert!(
+        !a.target.contains('\n')
+            && !a
+                .channel
+                .as_deref()
+                .unwrap()
+                .contains(['\n', '\r', '\u{7}'])
+    );
+    assert!(!title_of(&plan.actions).contains('\n'));
+}
+
+#[test]
+fn allow_these_too_has_one_caller_the_card_answer() {
+    // The only way a grant widens is the user's card answer, after the answer
+    // gate's claim. Anything else calling it would let an agent widen its own.
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    for p in files {
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        if name.starts_with("plan_grant") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&p).unwrap();
+        if text.contains("widen_one(") {
+            assert!(
+                name == "agents.rs" && text.contains("answer_gate::"),
+                "{} calls widen_one: only the card-answer path may, after the answer gate",
+                p.display()
+            );
+        }
+    }
+}

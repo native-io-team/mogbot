@@ -3084,6 +3084,7 @@ pub fn on_its_own_fixture() -> Value {
         team_rules: vec![rule("t1", "ls", Some("all of you can"))],
         plans: vec![crate::agents::plan_grant::Held {
             id: "g1".into(),
+            title: "Push to acme/site".into(),
             actions: vec![("Push fix/copy".into(), false)],
             holders: vec![AGENT.into()],
             expires_at: 1_762_203_600_000,
@@ -3273,6 +3274,7 @@ pub fn plan_card() -> crate::agents::store::AgentMessage {
         target: target.into(),
         summary: summary.into(),
         text: None,
+        channel: None,
     };
     let plan = Plan {
         actions: vec![

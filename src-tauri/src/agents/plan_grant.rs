@@ -166,6 +166,15 @@ pub fn schema() -> Value {
 struct Slot {
     action: PlanAction,
     used: bool,
+    /// A slot added by "Allow these too" belongs to the agent whose step it
+    /// was: a delegate holding the same grant (`carry`) doesn't get it.
+    only: Option<String>,
+}
+
+impl Slot {
+    fn visible_to(&self, holder: &str) -> bool {
+        self.only.as_deref().is_none_or(|h| h == holder)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -207,6 +216,7 @@ pub fn grant(agent_id: &str, plan: &Plan, now: i64) {
                 .map(|a| Slot {
                     action: a.clone(),
                     used: false,
+                    only: None,
                 })
                 .collect(),
             made: Vec::new(),
@@ -229,6 +239,17 @@ pub fn carry(from: &str, to: &str, now: i64) -> bool {
         }
         carried
     })
+}
+
+/// Text with no control characters or line breaks: a name or a channel is
+/// one line wherever it's shown.
+fn clean(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// What a grant is called: the outcome in the spec's pattern, "<Action> to
@@ -346,7 +367,8 @@ pub fn covers_typed(agent_id: &str, host: &str, typed: &[String], now: i64) -> b
                 continue;
             }
             let hit = g.slots.iter().any(|s| {
-                matches!(s.action.kind, Post | Send | Comment | Request)
+                s.visible_to(agent_id)
+                    && matches!(s.action.kind, Post | Send | Comment | Request)
                     && target_ok(&s.action.target, &[host.to_string()])
                     && s.action
                         .text
@@ -499,13 +521,13 @@ pub fn parse(args: &Value) -> Result<Plan, String> {
         }
         actions.push(PlanAction {
             kind,
-            target: target.chars().take(200).collect(),
+            target: clean(target).chars().take(200).collect(),
             summary: summary.chars().take(200).collect(),
             text: text.map(str::to_string),
             channel: a
                 .get("channel")
                 .and_then(Value::as_str)
-                .map(str::trim)
+                .map(clean)
                 .filter(|c| !c.is_empty())
                 .map(|c| c.chars().take(40).collect()),
         });
@@ -816,7 +838,11 @@ fn find(
     let live = |g: &Grant| g.expires_at > now && g.holders.iter().any(|h| h == holder);
     for (gi, g) in grants.iter().enumerate().filter(|(_, g)| live(g)) {
         for (si, s) in g.slots.iter().enumerate() {
-            if !s.used && !taken.contains(&(gi, si)) && matches(&s.action, call, texts) {
+            if !s.used
+                && s.visible_to(holder)
+                && !taken.contains(&(gi, si))
+                && matches(&s.action, call, texts)
+            {
                 return Some((gi, si));
             }
         }
@@ -830,7 +856,7 @@ fn find(
             if let Some(si) = g
                 .slots
                 .iter()
-                .position(|s| s.used && matches(&s.action, call, texts))
+                .position(|s| s.used && s.visible_to(holder) && matches(&s.action, call, texts))
             {
                 return Some((gi, si));
             }
@@ -844,10 +870,14 @@ fn commit(
     picked: &[(usize, usize)],
     made: (String, Value),
     now: i64,
-) -> Vec<String> {
+) -> (String, Vec<String>) {
     let mut lines = Vec::new();
+    let mut title = String::new();
     for &(gi, si) in picked {
         let g = &mut grants[gi];
+        if title.is_empty() {
+            title = g.title.clone();
+        }
         // In use: good for another hour, never past the longest.
         g.expires_at = g
             .expires_at
@@ -860,7 +890,7 @@ fn commit(
             g.made.push(made.clone());
         }
     }
-    lines
+    (title, lines)
 }
 
 /// What the evaluation of a call needs to know about the turn.
@@ -890,20 +920,19 @@ pub(super) fn cover(tool: &str, input: &Value, turn: &Turn) -> Option<Vec<String
 
 /// [`cover`], with the title of the grant that covers it: "Covered by:
 /// Post to x.com · X". The app's check, never the agent's word.
+#[allow(dead_code, reason = "wired with the grant cards")]
 pub(super) fn cover_named(tool: &str, input: &Value, turn: &Turn) -> Option<(String, Vec<String>)> {
-    with_grants(|grants| {
-        let lines = cover_in(grants, tool, input, turn)?;
-        let title = grants
-            .iter()
-            .filter(|g| g.expires_at > turn.now && g.holders.iter().any(|h| h == turn.holder))
-            .find(|g| g.made.iter().any(|(t, i)| t == tool && i == input))
-            .map(|g| g.title.clone())
-            .unwrap_or_default();
-        Some((title, lines))
-    })
+    with_grants(|grants| cover_in(grants, tool, input, turn))
 }
 
-fn cover_in(grants: &mut [Grant], tool: &str, input: &Value, turn: &Turn) -> Option<Vec<String>> {
+/// The grant that covered the call names itself: the one whose slot was
+/// picked, never a guess from what else it made.
+fn cover_in(
+    grants: &mut [Grant],
+    tool: &str,
+    input: &Value,
+    turn: &Turn,
+) -> Option<(String, Vec<String>)> {
     let made = (tool.to_string(), input.clone());
     if tool == "Bash" {
         let command = input.get("command").and_then(Value::as_str)?;
@@ -1000,6 +1029,8 @@ pub enum NotCovered {
     /// The agent holds a live grant, and this step isn't in it: "Not part of
     /// what you allowed". `allowed` is each listed action's summary.
     Outside { title: String, allowed: Vec<String> },
+    /// The grant lists it and its slot was used already: "Used already".
+    Spent { title: String },
 }
 
 /// The outward calls a step makes: a command's outward parts, or the one a
@@ -1037,35 +1068,68 @@ fn calls_of(tool: &str, input: &Value, turn: &Turn) -> Vec<Call> {
 /// it only after [`cover`] said no. `None`: nothing outward in it (local
 /// work never asks about a grant), no grant was ever held, or every outward
 /// part is listed and something else (the floor, the level) is why it asks.
+#[allow(dead_code, reason = "wired with the grant cards")]
 pub(super) fn why_not(tool: &str, input: &Value, turn: &Turn) -> Option<NotCovered> {
     let calls = calls_of(tool, input, turn);
     if calls.is_empty() {
         return None;
     }
     with_grants(|grants| {
-        let held = |g: &&Grant| g.holders.iter().any(|h| h == turn.holder);
-        let listed = |g: &Grant, c: &Call| g.slots.iter().any(|s| matches(&s.action, c, None));
-        // The newest live grant it holds.
-        if let Some(g) = grants
+        let mine: Vec<&Grant> = grants
             .iter()
-            .filter(held)
+            .filter(|g| g.holders.iter().any(|h| h == turn.holder))
+            .collect();
+        let live: Vec<&Grant> = mine
+            .iter()
+            .copied()
             .filter(|g| g.expires_at > turn.now)
-            .last()
-        {
-            if calls.iter().any(|c| !listed(g, c)) {
-                return Some(NotCovered::Outside {
-                    title: g.title.clone(),
-                    allowed: g.slots.iter().map(|s| s.action.summary.clone()).collect(),
-                });
+            .collect();
+        // How a grant stands for a call: not listed, listed but spent, or
+        // listed with a slot still to use.
+        let stand = |g: &Grant, c: &Call| {
+            let mut spent = false;
+            for s in g
+                .slots
+                .iter()
+                .filter(|s| s.visible_to(turn.holder) && matches(&s.action, c, None))
+            {
+                if !s.used {
+                    return Some(false);
+                }
+                spent = true;
             }
-            return None;
+            spent.then_some(true)
+        };
+        if let Some(newest) = live.last() {
+            // A grant that lists every part of the step: nothing outside it.
+            let mut spent_in: Option<&Grant> = None;
+            for g in &live {
+                let stands: Vec<Option<bool>> = calls.iter().map(|c| stand(g, c)).collect();
+                if stands.iter().all(Option::is_some) {
+                    if stands.iter().all(|s| *s == Some(false)) {
+                        return None;
+                    }
+                    spent_in = Some(g);
+                }
+            }
+            return Some(match spent_in {
+                Some(g) => NotCovered::Spent {
+                    title: g.title.clone(),
+                },
+                None => NotCovered::Outside {
+                    title: newest.title.clone(),
+                    allowed: newest
+                        .slots
+                        .iter()
+                        .filter(|s| s.visible_to(turn.holder))
+                        .map(|s| s.action.summary.clone())
+                        .collect(),
+                },
+            });
         }
-        grants
-            .iter()
-            .filter(held)
-            .filter(|g| g.expires_at <= turn.now)
-            .filter(|g| calls.iter().all(|c| listed(g, c)))
-            .last()
+        mine.iter()
+            .rev()
+            .find(|g| g.expires_at <= turn.now && calls.iter().all(|c| stand(g, c).is_some()))
             .map(|g| NotCovered::Lapsed {
                 title: g.title.clone(),
             })
@@ -1073,13 +1137,19 @@ pub(super) fn why_not(tool: &str, input: &Value, turn: &Turn) -> Option<NotCover
 }
 
 /// The user's "Allow these too" on an outside-grant card: this one step
-/// joins the live grant, for the rest of its hour (it doesn't extend it).
-/// One step only, so a later outside step asks again. Called only from the
-/// user's own answer to the card. Refused for a turn answering outside text,
-/// for an agent holding no live grant, and for a step with nothing outward in
-/// it. The floor stays out on its own: a kind is never money, credentials
-/// or a delete, and the rest of a line is still judged when the step runs
-/// ([`cover`]).
+/// joins the live grant, for the rest of its hour (it doesn't extend it),
+/// for the agent whose step it is (a delegate holding the grant doesn't
+/// get it). One step only, so a later outside step asks again.
+///
+/// Call it only from the user's own answer to the card, after the answer
+/// gate's claim (`answer_gate`), with `outside_text` from the turn
+/// (`runner::from_outside`); a source test pins that single call site.
+/// Refused for a turn answering outside text, for an agent holding no live
+/// grant, and for a step with nothing outward in it. A step a slot is
+/// still waiting for adds nothing; a spent slot doesn't block it. The floor
+/// stays out on its own: a kind is never money, credentials or a delete,
+/// and the rest of a line is still judged when the step runs ([`cover`]).
+#[allow(dead_code, reason = "wired with the grant cards")]
 pub(super) fn widen_one(
     tool: &str,
     input: &Value,
@@ -1096,25 +1166,35 @@ pub(super) fn widen_one(
         return Err("Nothing outward in that step.");
     }
     with_grants(|grants| {
-        let g = grants
-            .iter_mut()
-            .filter(|g| g.expires_at > turn.now && g.holders.iter().any(|h| h == turn.holder))
-            .last()
-            .ok_or("That agent holds no allowance.")?;
+        let mine =
+            |g: &Grant| g.expires_at > turn.now && g.holders.iter().any(|h| h == turn.holder);
+        if !grants.iter().any(mine) {
+            return Err("That agent holds no allowance.");
+        }
         let mut added = 0;
         for c in calls {
-            if g.slots.iter().any(|s| matches(&s.action, &c, None)) {
+            // Waiting for it in any grant it holds: nothing to add.
+            let waiting = grants.iter().filter(|g| mine(g)).any(|g| {
+                g.slots
+                    .iter()
+                    .any(|s| !s.used && s.visible_to(turn.holder) && matches(&s.action, &c, None))
+            });
+            if waiting {
                 continue;
             }
+            let Some(g) = grants.iter_mut().rev().find(|g| mine(g)) else {
+                continue;
+            };
             g.slots.push(Slot {
                 action: PlanAction {
                     kind: c.kind,
                     target: c.places.first().cloned().unwrap_or_default(),
-                    summary: summary.chars().take(200).collect(),
+                    summary: clean(summary).chars().take(200).collect(),
                     text: text.map(str::to_string),
                     channel: None,
                 },
                 used: false,
+                only: Some(turn.holder.to_string()),
             });
             added += 1;
         }
