@@ -717,3 +717,81 @@ fn what_a_turn_showed_is_kept_per_agent_until_cleared() {
     clear_shown(id);
     assert!(!restates_shown(id, "Here's your usage."));
 }
+
+fn labels(set: &BlockSet) -> Vec<String> {
+    let Body::Choices(c) = &set.items[0].body else {
+        panic!("not choices")
+    };
+    c.options.iter().map(|o| o.label.clone()).collect()
+}
+
+/// The pick goes first and "Other" last, whatever order the agent wrote.
+#[test]
+fn choices_put_the_pick_first_and_other_last_whatever_order_arrives() {
+    let set = one(json!({
+        "kind": "choices", "question": "When?",
+        "options": [
+            { "label": "Other: type a time" },
+            { "label": "Tomorrow", "example": "Ships Friday." },
+            { "label": "Monday", "example": "Ships next week.", "recommended": true },
+            { "label": "Thursday" }
+        ]
+    }))
+    .unwrap();
+    assert_eq!(
+        labels(&set),
+        ["Monday", "Tomorrow", "Thursday", "Other: type a time"]
+    );
+    // Several questions: each page in its own order.
+    let set = one(json!({
+        "kind": "choices",
+        "questions": [{ "question": "Where?", "options": [
+            { "label": "Other" }, { "label": "A" }, { "label": "B", "recommended": true }
+        ]}]
+    }))
+    .unwrap();
+    let Body::Choices(c) = &set.items[0].body else {
+        panic!()
+    };
+    let got: Vec<&str> = c.questions[0]
+        .options
+        .iter()
+        .map(|o| o.label.as_str())
+        .collect();
+    assert_eq!(got, ["B", "A", "Other"]);
+}
+
+/// "Otherwise" isn't "Other"; an option the agent didn't mark leaves the order alone.
+#[test]
+fn only_a_real_other_goes_last_and_no_pick_means_no_reorder() {
+    let set = one(json!({
+        "kind": "choices", "question": "Q?",
+        "options": [{ "label": "Otherwise stop" }, { "label": "Other" }, { "label": "Go" }]
+    }))
+    .unwrap();
+    assert_eq!(labels(&set), ["Otherwise stop", "Go", "Other"]);
+}
+
+/// An `example` is one short line, kept on the option the clients read.
+#[test]
+fn an_option_keeps_its_example_and_it_is_one_short_line() {
+    let set = one(json!({
+        "kind": "choices", "question": "Q?",
+        "options": [{ "label": "A", "example": "  Sends it today.  " }, { "label": "B" }]
+    }))
+    .unwrap();
+    assert_eq!(
+        stored(&set)["items"][0]["options"][0]["example"],
+        "Sends it today."
+    );
+    assert!(stored(&set)["items"][0]["options"][1]
+        .get("example")
+        .is_none());
+    let long = "x".repeat(MAX_EXAMPLE + 1);
+    for bad in [json!("two\nlines"), json!(long)] {
+        let e = one(json!({ "kind": "choices", "question": "Q?",
+            "options": [{ "label": "A", "example": bad }, { "label": "B" }] }))
+        .unwrap_err();
+        assert!(e.contains("example"), "{e}");
+    }
+}

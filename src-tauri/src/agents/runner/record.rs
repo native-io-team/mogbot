@@ -110,6 +110,7 @@ pub(super) fn record_as(
     tag: Tag,
 ) -> Result<AgentMessage, CommandError> {
     let mut message = store::localized(super::secrets::redact_message(message));
+    crate::agents::report_summary::fill(&mut message);
     tag_room(&mut message, tag);
     // Which conversation it was said in, so the UI that's told places it
     // where the log does (`conversations::stamped`).
@@ -375,6 +376,7 @@ pub fn new_message(agent_id: &str, kind: MessageKind, text: impl Into<String>) -
         revises: None,
         reply_to: None,
         answers: None,
+        summary: None,
         answer: false,
         takeover: false,
         room: None,

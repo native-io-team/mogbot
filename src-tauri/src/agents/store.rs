@@ -642,6 +642,12 @@ pub struct AgentMessage {
     /// every card before them, as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<String>,
+    /// On a `from_agent` line: what it says in about 40 characters, for the
+    /// Chief's "N agents reported" row ("Drafted 10 intros, 2 skipped"). The
+    /// agent's own when `message_agent` gave one, else the first sentence
+    /// (`agents/report_summary.rs`). Older builds show the text alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
     /// On a `sent_to_agent` line: the turn's own reply to `peer`, written
     /// when the turn answered only other agents (the user's chat folds it as
     /// "Replied to <peer>"). Absent on `message_agent`'s lines. Older builds
