@@ -4761,7 +4761,8 @@ pub fn hinted_read(tool: &str) -> bool {
 const MESSAGE_CHANNELS: &[&str] = &[
     "email", "emails", "mail", "message", "messages", "msg", "dm", "dms", "text", "texts", "sms",
     "chat", "draft", "drafts", "gmail", "outlook", "slack", "teams", "whatsapp", "telegram",
-    "discord", "twitter", "linkedin", "imessage",
+    "discord", "twitter", "tweet", "tweets", "bluesky", "mastodon", "threads", "reddit",
+    "linkedin", "imessage",
 ];
 
 fn names_a_message_channel(tool: &str) -> bool {
