@@ -1744,7 +1744,9 @@ export function createMockServer(opts: MockOptions = {}) {
         ]),
         // Typed (or dictated) on the card: the user's own words, sent on to Lead Gen.
         { id: 'chief_dec_u3', agentId: 'chief', ts: t0 + 800, kind: 'user', text: 'Lead with Globex, mention their June launch', answers: 'chief_dec_3' },
-        step(900, 'Sent to Lead Gen: “Lead with Globex, mention their June launch”', { peer: { id: 'lead', name: 'Lead Gen' } })
+        step(900, 'Sent to Lead Gen: “Lead with Globex, mention their June launch”', { peer: { id: 'lead', name: 'Lead Gen' } }),
+        // A repeat the Mac refused (`agents/answered.rs`): one quiet line, no new card.
+        step(1000, 'Already answered: Vercel (2 days ago, in Chief of Staff)')
       );
       log.sort((a, b) => a.ts - b.ts);
     }
