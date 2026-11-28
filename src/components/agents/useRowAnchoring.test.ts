@@ -282,6 +282,30 @@ describe('keeping your place while lines above are drawn', () => {
     expect(c.onScreenTop(5)).toBe(before + 8);
   });
 
+  // Mid-swipe the thread put a page's write back for one to three frames, and
+  // those frames painted the new page's undrawn top: the whole column blank.
+  it("mid-swipe, the box holds still for the page's write, then scrolls again; at rest it never stops", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => frames.push(cb));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    const tick = () => frames.splice(0).forEach((cb) => cb(0));
+    const c = chat(Array<number>(10).fill(120));
+    c.scroll(600);
+    c.swipe(-8);
+    tick();
+    c.resize(0, 720, false);
+    c.shift(600);
+    expect(c.scroller.style.overflowY).toBe('hidden');
+    expect(c.scroller.scrollTop).toBe(1192);
+    tick();
+    expect(c.scroller.style.overflowY).toBe('hidden');
+    tick();
+    expect(c.scroller.style.overflowY).toBe('');
+    c.quiet();
+    c.shift(120);
+    expect(c.scroller.style.overflowY).toBe('');
+  });
+
   // WebKit decides which skipped lines to draw before a frame's last layout: a
   // shift or a page of older lines landing in that layout brought lines it
   // had judged far on screen, painted blank for a frame (the whole chat column),

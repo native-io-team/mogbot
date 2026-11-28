@@ -301,8 +301,22 @@ export function useRowAnchoring(
     // thousands of px of range (-32,374 px at scrollTop 408, measured in a
     // WKWebView under steady wheel input). A write the scrolling thread puts
     // back is written again (recheck).
+    //
+    // Mid-swipe the scrolling thread still put it back for one to three
+    // frames, painting the top of the new page, never drawn: the whole chat
+    // column blank (2 of 4 page writes per trackpad run, measured in a
+    // WKWebView). For the frame of the write the box doesn't scroll, so the
+    // thread lets go of it: the swipe's glide ends there and the write holds.
+    let unhold = 0;
     shiftRef.current = (by) => {
       const from = scroller.scrollTop;
+      if (quiet) {
+        scroller.style.overflowY = 'hidden';
+        cancelAnimationFrame(unhold);
+        unhold = requestAnimationFrame(() => {
+          unhold = requestAnimationFrame(() => scroller.style.removeProperty('overflow-y'));
+        });
+      }
       scroller.scrollTop = from + by;
       const applied = scroller.scrollTop - from;
       if (quiet && applied !== 0) pending = { from, by: applied, checks: 3 };
@@ -313,6 +327,8 @@ export function useRowAnchoring(
         scroller.scrollTop += by;
       };
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(unhold);
+      scroller.style.removeProperty('overflow-y');
       window.clearTimeout(quiet);
       if (lift !== 0) fold();
       for (const row of near) row.removeAttribute(NEAR_ATTR);
