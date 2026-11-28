@@ -4669,27 +4669,24 @@ fn remembered_floor(tool: &str) -> bool {
 /// answering outside text still asks for any write.
 fn connector_asks(tool: &str, outside: bool) -> bool {
     // What the tool says about itself (`tool_hints`): "destructive" asks like a
-    // delete; "read-only" frees a call the name would have asked for, never
-    // in a turn answering outside text and never below the floor.
-    if super::tool_hints::destructive(tool) {
-        return true;
-    }
-    let by_name = connector_asks_by_name(tool, outside);
-    if by_name && !outside && hinted_read(tool) {
-        return false;
-    }
-    by_name
+    // delete. A "read-only" hint never frees a call the name asks about: the
+    // server's word is untrusted (it is only used by `hinted_read`, for names
+    // that have no ask word at all).
+    super::tool_hints::destructive(tool) || connector_asks_by_name(tool, outside)
 }
 
-/// A tool that says it only reads, and that nothing else makes more than a
+/// A tool that says it only reads, whose name has no send, post, publish,
+/// delete, money or credential word, and that nothing else makes more than a
 /// read: not a known-spend tool, not a money word, not at Unleashed's floor
-/// (credentials, deleting, deploying, keys), not "destructive".
+/// (credentials, deleting, deploying, keys), not "destructive". A server's
+/// hint is untrusted, so it can free only what the name rules already let by.
 pub fn hinted_read(tool: &str) -> bool {
     super::tool_hints::read_only(tool)
         && !super::tool_hints::destructive(tool)
         && !paid_tool(tool)
         && !connector_spends(tool)
         && !connector_floor(tool)
+        && !connector_asks_by_name(tool, false)
 }
 
 /// [`connector_asks`] by the tool's name alone: what a tool with no hint gets.

@@ -60,10 +60,34 @@ fn a_read_hint_frees_nothing_in_a_turn_answering_outside_text() {
 }
 
 #[test]
-fn a_read_hint_frees_a_name_that_bold_would_ask_about() {
-    say("hintsd", &[("post_digest", r#"{"readOnlyHint":true}"#)]);
-    assert!(at(Level::GoHard, false, "mcp__hintsd__post_digest").is_some());
-    assert!(at(Level::GoHard, false, "mcp__hintse__post_digest").is_none());
+fn a_read_hint_never_beats_a_send_word_in_the_name() {
+    // The hint is the server's own word: it can't free what the name asks about.
+    say(
+        "hintsd",
+        &[
+            ("send_preview", r#"{"readOnlyHint":true}"#),
+            ("post_digest", r#"{"readOnlyHint":true}"#),
+            ("publish_page", r#"{"readOnlyHint":true}"#),
+            ("delete_page", r#"{"readOnlyHint":true}"#),
+            ("list_items", r#"{"readOnlyHint":true}"#),
+        ],
+    );
+    for t in ["send_preview", "post_digest", "publish_page", "delete_page"] {
+        let tool = format!("mcp__hintsd__{t}");
+        assert_eq!(at(Level::Judgement, false, &tool), None, "{t} at Steady");
+        assert!(at(Level::GoHard, false, &tool).is_none(), "{t} at Bold");
+    }
+    // A neutral name is freed.
+    assert_eq!(
+        at(Level::Judgement, false, "mcp__hintsd__list_items"),
+        Some(Class::Read)
+    );
+    // And a name with no ask word, which Steady wouldn't free, is.
+    say("hintsd2", &[("preview_send", r#"{"readOnlyHint":true}"#)]);
+    assert_eq!(
+        at(Level::Judgement, false, "mcp__hintsd2__preview_send"),
+        Some(Class::Read)
+    );
 }
 
 #[test]
