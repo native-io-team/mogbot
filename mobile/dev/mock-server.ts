@@ -1706,6 +1706,10 @@ export function createMockServer(opts: MockOptions = {}) {
         ]),
         { id: 'chief_dec_u1', agentId: 'chief', ts: t0 + 200, kind: 'user', text: 'Vercel', answers: 'chief_dec_1' },
         step(300, 'Sent to Native App: “Vercel”', { peer: { id: 'native', name: 'Native App' } }),
+        // The user's next message, then a repeat the Mac refused (`agents/answered.rs`):
+        // one quiet line, no new card, right under the Vercel answer it points at.
+        { id: 'chief_dec_u1b', agentId: 'chief', ts: t0 + 330, kind: 'user', text: 'What is open for Native App?' },
+        step(360, 'Already answered: Vercel (2 days ago, in Chief of Staff)'),
         step(400, '2 of 3'),
         decision(
           'chief_dec_2',
@@ -1744,9 +1748,7 @@ export function createMockServer(opts: MockOptions = {}) {
         ]),
         // Typed (or dictated) on the card: the user's own words, sent on to Lead Gen.
         { id: 'chief_dec_u3', agentId: 'chief', ts: t0 + 800, kind: 'user', text: 'Lead with Globex, mention their June launch', answers: 'chief_dec_3' },
-        step(900, 'Sent to Lead Gen: “Lead with Globex, mention their June launch”', { peer: { id: 'lead', name: 'Lead Gen' } }),
-        // A repeat the Mac refused (`agents/answered.rs`): one quiet line, no new card.
-        step(1000, 'Already answered: Vercel (2 days ago, in Chief of Staff)')
+        step(900, 'Sent to Lead Gen: “Lead with Globex, mention their June launch”', { peer: { id: 'lead', name: 'Lead Gen' } })
       );
       log.sort((a, b) => a.ts - b.ts);
     }

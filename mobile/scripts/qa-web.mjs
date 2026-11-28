@@ -1391,7 +1391,7 @@ const PROBE = [
     ready: 'Chief of Staff',
     act: scrollToIncludes('Already answered'),
     check:
-      'After the Sent to Lead Gen line, one more quiet line in the same weight: “Already answered: Vercel (2 days ago, in Chief of Staff)”. No new card.',
+      'The Vercel question answered and “Sent to Native App: “Vercel””, the user’s “What is open for Native App?”, then one quiet line in the same weight: “Already answered: Vercel (2 days ago, in Chief of Staff)”. No new card.',
   },
   {
     name: 'probe-chief-decision-parked',
