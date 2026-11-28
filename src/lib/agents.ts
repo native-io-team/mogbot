@@ -845,7 +845,7 @@ export interface AgentMessage {
   replyTo?: ReplyRef;
   /** On a user message sent from a card: that card's message id. The card shows it; other cards open beside it don't. */
   answers?: string;
-  /** On a `from_agent` line: what it says in about 40 characters, made on the Mac, for the Chief's "N agents reported" row. Older Macs omit it: use the first sentence of `text`. */
+  /** On a `from_agent` line: what it says in about 40 characters, made on the Mac, for the Chief's "N agents reported" row. Older Macs omit it: the first sentence of `text` stands in (`reportSummary`). */
   summary?: string;
   /**
    * On a `sent_to_agent` line: the turn's own reply to `peer` (it answered
@@ -853,13 +853,6 @@ export interface AgentMessage {
    * Absent on lines `message_agent` sent, and from older Macs.
    */
   answer?: boolean;
-  /**
-   * On a `from_agent` line: a few words on what the agent reported ("Drafted
-   * 10 intros, 2 skipped"), the Mac's. The Chief's "N agents reported" row
-   * lists it; absent from older Macs, where the first sentence stands in
-   * (`reportSummary`).
-   */
-  summary?: string;
   /** On a `note` (an `error` in older logs): a take-over's terminal closed by itself, its last lines after a blank line; not a turn's failure, so no Retry. */
   takeover?: boolean;
   /**

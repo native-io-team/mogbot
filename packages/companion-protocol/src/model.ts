@@ -1587,8 +1587,6 @@ export interface AgentMessage {
   summary?: string;
   /** On a `sent_to_agent` line: the turn's own reply to `peer` (it answered only other agents), folded as "Replied to <peer>". Older Macs omit it. */
   answer?: boolean;
-  /** On a `from_agent` line: a few words on what the agent reported, for the Chief's "N agents reported" row. Older Macs omit it. */
-  summary?: string;
   /** On a `note` (an `error` from older Macs): a take-over's terminal closed by itself; not a turn's failure. */
   takeover?: boolean;
   /**
