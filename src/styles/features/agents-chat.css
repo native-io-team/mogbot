@@ -450,6 +450,10 @@
   /* Room left by something shrinking at the bottom, held for a moment so the
      lines on screen don't drop (useFollowBottom sets it, then eases it away). */
   --agent-chat-hold: 0px; /* css-ok: a length the hook sets, none at rest */
+  /* The shift that keeps the place while a scroll is under way (useRowAnchoring
+     sets it, then folds it into the scroll). Painted only: no layout moves. */
+  position: relative;
+  top: var(--agent-chat-lift, 0);
   display: flex;
   flex-direction: column;
   width: 100%;

@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { useRowAnchoring } from './useRowAnchoring';
+import { LIFT_VAR, SCROLL_QUIET_MS, useRowAnchoring } from './useRowAnchoring';
 
 let report: (() => void) | null = null;
 const Real = globalThis.ResizeObserver;
@@ -24,12 +24,14 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.ResizeObserver = Real;
   report = null;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
 /**
  * A scroller 800 high with its top edge at 100, over rows of these heights,
- * laid out one under another; a row's place on screen follows the scroll.
+ * laid out one under another; a row's place on screen follows the scroll and
+ * the content's shift while a scroll is under way.
  */
 function chat(heights: number[], following = false) {
   const scroller = document.createElement('div');
@@ -44,10 +46,11 @@ function chat(heights: number[], following = false) {
     },
   });
   scroller.getBoundingClientRect = () => ({ top: 100, bottom: 900 }) as DOMRect;
+  const lift = () => parseFloat(content.style.getPropertyValue(LIFT_VAR)) || 0;
   const rows = heights.map((_, i) => {
     const el = document.createElement('div');
     el.getBoundingClientRect = () => {
-      const top = 100 - scrollTop + heights.slice(0, i).reduce((a, b) => a + b, 0);
+      const top = 100 - scrollTop + lift() + heights.slice(0, i).reduce((a, b) => a + b, 0);
       return { top, bottom: top + heights[i], height: heights[i] } as DOMRect;
     };
     content.append(el);
@@ -58,7 +61,16 @@ function chat(heights: number[], following = false) {
   );
   return {
     scroller,
-    settle: () => result.current(),
+    lift,
+    settle: () => result.current.settle(),
+    shift: (by: number) => result.current.shift(by),
+    /** The reader stops: no wheel or scroll for a moment. */
+    quiet: () => vi.advanceTimersByTime(SCROLL_QUIET_MS + 10),
+    /** A trackpad swipe's step: a wheel event, then the scroll it makes. */
+    swipe(by: number, draw?: () => void) {
+      scroller.dispatchEvent(new Event('wheel'));
+      this.scroll(by, draw);
+    },
     /** What the browser says of a line: skipped at its estimate, or drawn. */
     skip(i: number, skipped = true) {
       rows[i].dispatchEvent(
@@ -80,6 +92,8 @@ function chat(heights: number[], following = false) {
 }
 
 describe('keeping your place while lines above are drawn', () => {
+  beforeEach(() => vi.useFakeTimers());
+
   it('a line above, drawn shorter as the reader scrolls up and never reported, moves nothing they read', () => {
     // Ten lines at their 120 estimate; the reader is at line 5's top.
     const c = chat(Array<number>(10).fill(120));
@@ -94,6 +108,7 @@ describe('keeping your place while lines above are drawn', () => {
     const c = chat(Array<number>(10).fill(120));
     c.scroll(600);
     const before = c.onScreenTop(5);
+    c.quiet();
     c.resize(1, 300);
     expect(c.onScreenTop(5)).toBe(before);
     expect(c.scroller.scrollTop).toBe(780);
@@ -116,6 +131,7 @@ describe('keeping your place while lines above are drawn', () => {
   it('nothing moves while the chat follows its newest line', () => {
     const c = chat(Array<number>(10).fill(120), true);
     c.scroll(600);
+    c.quiet();
     c.resize(1, 300);
     expect(c.scroller.scrollTop).toBe(600);
   });
@@ -142,11 +158,64 @@ describe('keeping your place while lines above are drawn', () => {
     const before = c.onScreenTop(5);
     // A page of older lines lands above (600 px), and the chat moves the
     // scroll by as much to keep the place, then says so.
+    c.quiet();
     c.resize(0, 720, false);
     c.scroller.scrollTop += 600;
     c.settle();
     c.scroller.dispatchEvent(new Event('scroll'));
+    c.quiet();
     expect(c.scroller.scrollTop).toBe(1200);
+    expect(c.onScreenTop(5)).toBe(before);
+  });
+
+  // 1.1.3, "I always start scrolling up and it jumps way too high": during a
+  // trackpad swipe WebKit's scrolling thread owns the position, and a scroll
+  // written then was undone for two frames by the swipe's next step: what you
+  // read jumped by the whole height a line above had changed by, and back.
+  it('mid-swipe, a line above drawn taller keeps the place without writing the scroll', () => {
+    const c = chat(Array<number>(10).fill(120));
+    c.scroll(600);
+    c.quiet();
+    const before = c.onScreenTop(5);
+    // Swiping up 8 px a step; in that same layout line 1 is drawn 1,192 high.
+    c.swipe(-8, () => c.resize(1, 1192, false));
+    c.resize(1, 1192);
+    expect(c.onScreenTop(5)).toBe(before + 8);
+    expect(c.scroller.scrollTop).toBe(592);
+    expect(c.lift()).toBe(-1072);
+    c.swipe(-8);
+    expect(c.onScreenTop(5)).toBe(before + 16);
+    // The swipe ends: the shift goes into the scroll in one step, and nothing on screen moves.
+    c.quiet();
+    expect(c.lift()).toBe(0);
+    expect(c.scroller.scrollTop).toBe(584 + 1072);
+    expect(c.onScreenTop(5)).toBe(before + 16);
+  });
+
+  it('mid-swipe, a page of older lines kept in place is kept by the shift too', () => {
+    const c = chat(Array<number>(10).fill(120));
+    c.scroll(600);
+    c.swipe(-8);
+    const before = c.onScreenTop(5);
+    // 600 px of older lines land above; the chat keeps the place.
+    c.resize(0, 720, false);
+    c.shift(600);
+    expect(c.scroller.scrollTop).toBe(592);
+    expect(c.onScreenTop(5)).toBe(before);
+    c.quiet();
+    expect(c.scroller.scrollTop).toBe(1192);
+    expect(c.onScreenTop(5)).toBe(before);
+  });
+
+  it('at rest, a page of older lines kept in place moves the scroll', () => {
+    const c = chat(Array<number>(10).fill(120));
+    c.scroll(600);
+    c.quiet();
+    const before = c.onScreenTop(5);
+    c.resize(0, 720, false);
+    c.shift(600);
+    expect(c.scroller.scrollTop).toBe(1200);
+    expect(c.lift()).toBe(0);
     expect(c.onScreenTop(5)).toBe(before);
   });
 });

@@ -22,12 +22,31 @@ export const browserAnchorsScroll = (): boolean =>
   CSS.supports('overflow-anchor', 'auto');
 
 /**
+ * How long after the last wheel or scroll event a scroll still counts as
+ * under way (a trackpad swipe's momentum sends one every frame).
+ */
+export const SCROLL_QUIET_MS = 1000;
+
+/** The content's shift while a scroll is under way (features/agents-chat.css). */
+export const LIFT_VAR = '--agent-chat-lift';
+
+export interface RowAnchoring {
+  /**
+   * Call right after keeping a place yourself, so that move isn't taken for
+   * the reader's and kept a second time.
+   */
+  settle: () => void;
+  /**
+   * Move what's on screen up by `by` px (older lines went in above, `by` tall)
+   * so the reader's place stays put: the scroll, or while a scroll is under
+   * way in WebKit, the content's shift.
+   */
+  shift: (by: number) => void;
+}
+
+/**
  * Watch the rows of `contentRef` (its children, as they come and go) and, when
  * any changes height, keep the first row wholly on screen where it was.
- *
- * Returns `settle`: call it right after moving the scroll yourself to keep a
- * place (older lines put in above), so that move isn't taken for the
- * reader's and kept a second time.
  */
 export function useRowAnchoring(
   scrollRef: RefObject<HTMLElement | null>,
@@ -40,8 +59,12 @@ export function useRowAnchoring(
    */
   followingRef?: RefObject<boolean>,
   enabled = !browserAnchorsScroll()
-): () => void {
+): RowAnchoring {
   const settleRef = useRef<() => void>(() => {});
+  const shiftRef = useRef<(by: number) => void>((by) => {
+    const scroller = scrollRef.current;
+    if (scroller) scroller.scrollTop += by;
+  });
   useEffect(() => {
     const scroller = scrollRef.current;
     const content = contentRef.current;
@@ -66,10 +89,19 @@ export function useRowAnchoring(
     // comes (`contentvisibilityautostatechange`); a line it hasn't spoken of
     // counts as drawn, as before.
     const skipped = new WeakMap<Element, boolean>();
+    // Set once `keep` exists below: a line drawn above the place changes its
+    // height at once, and the place is kept in that event (its reads lay out
+    // now), so the frame that paints it is already held. Only the place already
+    // kept is checked there: a line just drawn is not taken as the anchor until
+    // its height is reported (WebKit reports the height
+    // to the observer a frame later, and the line jumped for that frame).
+    let holdNow = (): void => {};
     const onSkip = (event: Event) => {
       const row = event.target;
       if (row instanceof Element && row.parentElement === content) {
-        skipped.set(row, (event as Event & { skipped: boolean }).skipped);
+        const isSkipped = (event as Event & { skipped: boolean }).skipped;
+        skipped.set(row, isSkipped);
+        if (!isSkipped) holdNow();
       }
     };
     content.addEventListener('contentvisibilityautostatechange', onSkip, true);
@@ -95,17 +127,60 @@ export function useRowAnchoring(
         };
       }
     };
+
+    // While a scroll is under way, the place is kept by shifting the content
+    // (a margin above the lines), never by writing the scroll. During a
+    // trackpad swipe WebKit's scrolling thread owns the position: a scroll
+    // written from here held for that frame, then the swipe's next step,
+    // taken from where the thread still had it, put back the old one for two
+    // frames before the write reached it. What you read jumped by the whole
+    // height a line above had changed by (up to 1,076 px for a code block,
+    // 74 times in 50,000 px of swiping, measured in a WKWebView), and back.
+    // Once the scroll has been quiet a second the shift goes into the scroll in
+    // one step, which then holds. A second, not a moment: a write made while
+    // the thread still moves is lost (the rows then jump by the whole shift,
+    // measured as 532 px at a 150 ms quiet), and the shift is painted only, so
+    // waiting costs nothing on screen.
+    let lift = 0;
+    let quiet = 0;
+    const setLift = (next: number) => {
+      lift = next;
+      if (lift === 0) content.style.removeProperty(LIFT_VAR);
+      else content.style.setProperty(LIFT_VAR, `${lift}px`);
+    };
+    const fold = () => {
+      quiet = 0;
+      if (lift === 0) return;
+      const was = lift;
+      setLift(0);
+      scroller.scrollTop -= was;
+      take();
+    };
+    const underWay = () => {
+      window.clearTimeout(quiet);
+      quiet = window.setTimeout(fold, SCROLL_QUIET_MS);
+    };
+    const shift = (by: number) => {
+      if (quiet) setLift(lift - by);
+      else scroller.scrollTop += by;
+    };
+
     /** Put the anchor back where the reader's scroll alone would have it. */
-    const hold = () => {
+    /** Put the anchor back where the scroll alone would have it (no new anchor). */
+    const keep = () => {
       const was = anchor;
       if (followingRef?.current !== true && was?.el.isConnected) {
         const expected = was.top + (was.scrollTop - scroller.scrollTop);
         const moved = was.el.getBoundingClientRect().top - expected;
-        if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
+        if (Math.abs(moved) >= 1) shift(moved);
       }
+    };
+    const hold = () => {
+      keep();
       take();
     };
-    const resizes = new ResizeObserver(hold);
+    holdNow = keep;
+    const resizes = new ResizeObserver(() => hold());
     const watch = (row: Element) => resizes.observe(row);
     for (const row of content.children) watch(row);
     const rows = new MutationObserver((mutations) => {
@@ -120,21 +195,36 @@ export function useRowAnchoring(
     // drawn after it).
     let frame = 0;
     const scrolled = () => {
+      underWay();
       hold();
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(hold);
     };
     scroller.addEventListener('scroll', scrolled, { passive: true });
+    // A swipe's first step arrives as a wheel event before its scroll.
+    scroller.addEventListener('wheel', underWay, { passive: true });
     take();
     settleRef.current = take;
+    shiftRef.current = (by) => {
+      shift(by);
+      take();
+    };
     return () => {
       settleRef.current = () => {};
+      shiftRef.current = (by) => {
+        scroller.scrollTop += by;
+      };
       cancelAnimationFrame(frame);
+      window.clearTimeout(quiet);
+      if (lift !== 0) fold();
       content.removeEventListener('contentvisibilityautostatechange', onSkip, true);
       scroller.removeEventListener('scroll', scrolled);
+      scroller.removeEventListener('wheel', underWay);
       rows.disconnect();
       resizes.disconnect();
     };
   }, [scrollRef, contentRef, followingRef, enabled]);
-  return useCallback(() => settleRef.current(), []);
+  const settle = useCallback(() => settleRef.current(), []);
+  const shift = useCallback((by: number) => shiftRef.current(by), []);
+  return useRef({ settle, shift }).current;
 }

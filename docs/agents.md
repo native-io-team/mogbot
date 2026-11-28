@@ -976,6 +976,19 @@ scanned for its `"id"`, never parsed, so a page far back costs its own lines
 plus a byte scan, not a parse of everything after it. On the desk a chat
 mounts its newest 150 rows and more as you scroll up; back at the newest line
 for 2 s, the rows mounted on the way up are let go again (they stay loaded).
+Rows out of view are skipped (`content-visibility: auto`) at a 120 px
+estimate until drawn. Chromium keeps your place as they get their real height
+(scroll anchoring); WebKit has none, so `useRowAnchoring` keeps the first row
+wholly on screen where your own scroll put it. While a wheel or trackpad
+scroll is under way (an event in the last second) it does that by shifting the
+content (`--agent-chat-lift`, a relative top offset: painted only), never by writing `scrollTop`:
+during a trackpad swipe WebKit's scrolling thread owns the position, and a
+write was undone for two frames by the swipe's next step, so what you read
+jumped by the whole change (up to about 1,070 px for a code block) and back.
+Once the scroll has been quiet a second the shift goes into `scrollTop` in one step: a write made while the thread still moves is lost, and the rows then jump by the whole shift. Older
+lines put in above keep the place the same way (`shift`). Checked with
+`agents-long-chat-code` and real wheel and trackpad events in a WKWebView
+(evidence 113/scroll-up).
 A row whose element is unchanged keeps its guarded element
 (`useGuardedRows`), so a new line re-renders only itself, not every row's
 boundary. The phone merges a page in one pass (`upsertAll`). Measured with
