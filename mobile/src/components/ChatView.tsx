@@ -167,6 +167,7 @@ import { Starters } from './Starters';
 import { ChiefStarters, chiefGreetingOnly } from './ChiefStarters';
 import { Button, Dot, Icon, IconButton, useRipple, T } from './ui';
 import { useComputer } from '../lib/computer';
+import { indexRetryController } from '../lib/indexRetry';
 
 const NONE: never[] = [];
 /** The header's buttons are the system's own bar buttons (round glass on iOS 26). */
@@ -275,6 +276,16 @@ export function ChatView({
   const live = useLinkLive();
   const macName = useApp((s) => s.credentials?.name) ?? comp.your;
   const list = useRef<FlatList<Item>>(null);
+  // On screen now (a pushed photo viewer or a route away takes it off), and a retry still waiting.
+  const onScreen = useRef(false);
+  // Made on the first try, in a handler (never during render): see retryFor.
+  const retries = useRef<ReturnType<typeof indexRetryController> | null>(null);
+  const retryFor = () =>
+    (retries.current ??= indexRetryController(
+      () => list.current,
+      () => onScreen.current
+    ));
+  useEffect(() => () => retries.current?.cancel(), []);
   // Following the newest line, or let go to read back (lib/follow.ts).
   const [follow, setFollow] = useState<Follow>(FOLLOWING);
   const [far, setFar] = useState(false);
@@ -304,8 +315,13 @@ export function ChatView({
   // On screen: the Mac clears its unread and holds this agent's alerts.
   useFocusEffect(
     useCallback(() => {
+      onScreen.current = true;
       setOpenChat(id);
-      return () => setOpenChat(null);
+      return () => {
+        onScreen.current = false;
+        retries.current?.cancel();
+        setOpenChat(null);
+      };
     }, [id])
   );
 
@@ -893,19 +909,12 @@ export function ChatView({
                         // where it was wanted. Always centring here put a tall card's
                         // Deny · Allow below the pane: the chat "scrolled above the card".
                         const viewPosition = wantedPosition.current;
+                        if (!onScreen.current) return;
                         list.current?.scrollToOffset({
                           offset: info.averageItemLength * info.index,
                           animated: false,
                         });
-                        setTimeout(
-                          () =>
-                            list.current?.scrollToIndex({
-                              index: info.index,
-                              viewPosition,
-                              animated: true,
-                            }),
-                          120
-                        );
+                        retryFor().run(info.index, viewPosition);
                       }}
                       renderScrollComponent={renderScroll}
                       contentContainerStyle={[
