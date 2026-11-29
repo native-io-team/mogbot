@@ -699,3 +699,17 @@ fn a_call_carrying_a_known_secret_goes_to_a_card_even_on_the_rule() {
     assert!(!leaks);
     assert!(clear);
 }
+
+#[test]
+fn a_token_shaped_value_no_agent_saved_also_goes_to_a_card() {
+    // Read from a cloned repo's .env or ~/.aws: the app never saw it.
+    let s = scope(RuleKind::GhRepoAction, REPO, None);
+    for key in [
+        "ghp_Zq8Lm3Vt0Xc7Rb2Nw5Ys9Hd4Jf1Ke6Ua8Gp",
+        "AKIAZQ8LM3VT0XC7RB2N",
+    ] {
+        let leaking = gh(&format!("gh issue comment 4 -R {REPO} --body 'found {key}'"));
+        assert!(!s.matches("Bash", &leaking), "{key}");
+    }
+    assert!(s.matches("Bash", &comment(REPO)));
+}

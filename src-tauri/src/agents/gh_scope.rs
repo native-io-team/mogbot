@@ -9,6 +9,10 @@
 //! turn answering outside text, and never reaches `close`, `merge`, `delete`,
 //! `gh api`, another repo or one that can't be named on the command line.
 //!
+//! `GH_HOST` is not covered: a `GH_HOST=` prefix on the command goes to a
+//! card (the command must start with `gh`), and an inherited one is the
+//! user's own setup, which the gate can't see.
+//!
 //! The repo comes from `-R/--repo` only. A command that leaves it to the
 //! working folder's `origin` matches nothing, so nothing is guessed.
 
