@@ -5803,11 +5803,6 @@ async function main() {
         'Run a command',
         'Approval ask: the title, the command, Allow and Deny stacked 48 tall, no chips',
       ],
-      [
-        'card-approval-gh-repo',
-        'Comment on an issue',
-        'A high-risk card for one repo’s issue comments: the danger icon, and “Always allow comment on issues in native-io-team/mogbot…” offered under Allow and Deny',
-      ],
       ['card-folded-expired', 'Send an email', 'Answered: Expired, a muted line with its glyph'],
       ['card-secret', 'Bank login', 'A key (secret) pending: masked field, Save, Not now'],
       [
@@ -5834,6 +5829,21 @@ async function main() {
         await scrollToIncludes(text)(page).catch(() => {});
         await sleep(700);
         await screen(page, theme, { name, check });
+      }
+      // A high-risk card whose Always is scoped to one repo's issue comments: it lives in the mock's
+      // Designer chat (the fixtures chat is the Mac's own output).
+      if (wanted('card-approval-gh-repo')) {
+        await page.goto(`${WEB}/chat/design`);
+        await sleep(7000);
+        await scrollToIncludes('Comment on an issue')(page).catch(() => {});
+        await sleep(700);
+        await screen(page, theme, {
+          name: 'card-approval-gh-repo',
+          check:
+            'A high-risk card for one repo’s issue comments: the danger icon, and “Always allow comment on issues in native-io-team/mogbot…” offered under Allow and Deny',
+        });
+        await page.goto(`${WEB}/chat/fixtures`);
+        await sleep(7000);
       }
       // The same approval with its details open, and an answered line opened on tap.
       await scrollToIncludes('Run a command')(page).catch(() => {});
