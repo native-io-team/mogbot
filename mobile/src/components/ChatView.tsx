@@ -562,6 +562,7 @@ export function ChatView({
     // Found again when it fires: a row above it (the working line) can come
     // or go in between, and a stale index scrolled to the wrong row.
     const timer = setTimeout(() => {
+      if (!onScreen.current) return;
       const index = itemsRef.current.findIndex((i) => i.key === cardId);
       if (index < 0) return;
       wantedPosition.current = 0;
@@ -574,6 +575,7 @@ export function ChatView({
   useEffect(() => {
     if (targetIndex < 0) return;
     const timer = setTimeout(() => {
+      if (!onScreen.current) return;
       wantedPosition.current = 0.5;
       list.current?.scrollToIndex({ index: targetIndex, viewPosition: 0.5, animated: true });
     }, 60);
