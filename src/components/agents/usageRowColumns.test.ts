@@ -47,3 +47,29 @@ describe('the account name at Settings width', () => {
     expect(rule).toContain('text-overflow: clip;');
   });
 });
+
+/** The rules inside the narrow container query (max-width: 34rem). */
+function narrow(): string {
+  const at = css.indexOf('@container usage-panel (max-width: 34rem)');
+  const next = css.indexOf('@container', at + 1);
+  return at < 0 ? '' : css.slice(at, next < 0 ? undefined : next);
+}
+
+describe('the account rows below 34rem', () => {
+  // Hunt H-25: at 400 px the name column was empty in every row; Designer: the
+  // name on its own line, the whole row wide, its figures on a line under it.
+  it('gives the name a line of its own and puts the figures under it', () => {
+    const q = narrow();
+    expect(q).toContain("'cap who'");
+    expect(q).toContain("'. figures'");
+    expect(q).toContain('grid-template-columns: var(--usage-cap-size) minmax(0, 1fr);');
+    const at = q.indexOf('.usage-row__figures {');
+    const rule = q.slice(at, q.indexOf('}', at));
+    expect(rule).toContain('flex-wrap: wrap;');
+  });
+
+  it('keeps the figures as the row’s own columns when wide', () => {
+    const at = css.indexOf('.usage-row__figures {');
+    expect(css.slice(at, css.indexOf('}', at))).toContain('display: contents;');
+  });
+});

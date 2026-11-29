@@ -649,6 +649,27 @@ export const agentsUsageScenarios: Scenario[] = [
       }),
     },
   },
+  // H-25 and H-26: the Accounts section at 400 px, with a Sign in row.
+  {
+    id: 'settings-agents-usage-400-accounts',
+    title: 'Settings — Accounts & usage at 400 px: the Accounts section',
+    looksRightWhen:
+      'Each row: its place and the account’s name on the first line, the whole row wide (cut with “…” only if longer than that); under it the % used, the state pill and the refill, and “Use this one now” or “Sign in” at the right of that line. The header: “Accounts” on its own line, the Add buttons under it at the left.',
+    command: 'settings.page.accounts',
+    requires: '.usage-panel .usage-row',
+    clipSelector: 'section[aria-labelledby="usage-accounts"]',
+    viewport: { width: 400, height: 2000 },
+    commands: {
+      agents_overview: overview(),
+      agents_desktop_settings: DESKTOP_SETTINGS,
+      ...usageCommands({
+        ...FULL_INVENTORY,
+        accounts: FULL_INVENTORY.accounts.map((a) =>
+          a.id === 'a2personal' ? { ...a, signedIn: false, windows: [] } : a
+        ),
+      }),
+    },
+  },
   {
     id: 'settings-agents-usage-runout',
     title: 'Settings — Agents → Usage: Claude runs out on every account at this pace',

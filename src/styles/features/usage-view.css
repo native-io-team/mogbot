@@ -813,6 +813,11 @@
   white-space: nowrap;
 }
 
+/* The figures are the row's own columns until the row narrows (H-25). */
+.usage-row__figures {
+  display: contents;
+}
+
 .usage-row__bar {
   position: relative;
   display: block;
@@ -983,29 +988,69 @@
   }
 }
 
-/* Narrow: the bar and refill give way; name, room and state stay. */
+/* Narrow (H-25, Designer): the name gets a line of its own, the whole row
+   wide; % used, the pill and the refill go under it on a line that wraps,
+   clear of the action at its right. Cut only if longer than the full row. */
 @container usage-panel (max-width: 34rem) {
-  .usage-row {
-    grid-template-columns: var(--usage-cap-size) minmax(0, 1fr) max-content max-content;
+  .usage-row,
+  .usage-rows__list:has(.usage-row__action) .usage-row {
+    grid-template-columns: var(--usage-cap-size) minmax(0, 1fr);
+    grid-template-areas:
+      'cap who'
+      '. figures';
+    row-gap: var(--spacing-xs);
   }
 
-  .usage-rows__list:has(.usage-row__action) .usage-row {
-    grid-template-columns:
-      var(--usage-cap-size) minmax(0, 1fr) max-content max-content
-      var(--usage-row-action-width);
+  .usage-row .usage-cap {
+    grid-area: cap;
+  }
+
+  .usage-row__who {
+    grid-area: who;
+  }
+
+  .usage-row__detail[data-empty] {
+    display: none;
+  }
+
+  .usage-row__figures {
+    display: flex;
+    flex-wrap: wrap;
+    grid-area: figures;
+    gap: var(--spacing-xs) var(--spacing-md);
+    align-items: center;
+    min-width: 0;
+  }
+
+  .usage-row__item:has(.usage-row__action) .usage-row__figures {
+    padding-right: calc(var(--usage-row-action-width) + var(--spacing-md));
+  }
+
+  .usage-row__left {
+    text-align: left;
+  }
+
+  .usage-row__left:empty {
+    display: none;
+  }
+
+  .usage-rows__list:has(.usage-row__action) .usage-row__refill {
+    display: flex;
   }
 
   .usage-row__bar,
-  .usage-row__refill,
-  .usage-row__chevron {
+  .usage-row__chevron,
+  .usage-rows__list:has(.usage-row__action) .usage-row__slot {
     display: none;
   }
 
   .usage-row__action {
+    top: auto;
     right: var(--spacing-lg);
+    bottom: var(--spacing-md);
+    transform: none;
   }
 
-  /* Too narrow to wrap: one line, cut, as before. */
   .usage-row__name-text {
     text-overflow: ellipsis;
     white-space: nowrap;

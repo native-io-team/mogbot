@@ -254,7 +254,11 @@ export function AccountRow({
             <Icon size={13} aria-hidden />
             <span className="usage-row__name-text">{k.name}</span>
           </span>
-          <span className="usage-row__detail" title={secondFull || undefined}>
+          <span
+            className="usage-row__detail"
+            title={secondFull || undefined}
+            data-empty={second ? undefined : true}
+          >
             {/* Always a second line, so every row is the same height. */}
             {second || '\u00a0'}
           </span>
@@ -267,26 +271,30 @@ export function AccountRow({
             />
           )}
         </span>
-        {/* Signed out, the pill says it once. */}
-        <span className="usage-row__left">
-          {k.state === 'off' ? '' : roomWords(k).split(' · ')[0]}
-          {k.state !== 'off' && roomWords(k).includes(' · ') && (
-            <span className="usage-row__asof">{roomWords(k).split(' · ')[1]}</span>
-          )}
-        </span>
-        <span className="usage-row__state">
-          {/* The row says it short; its refill chip says when, its page in full. */}
-          <StatusPill tone={PILL[k.state]}>
-            {startsHere ? NEW_WORK_PILL : k.state === 'out' ? OUT_OF_USAGE : k.stateLabel}
-          </StatusPill>
-        </span>
-        <span className="usage-row__refill">
-          {refill && (
-            <span className="usage-chip" title={`Refills ${k.refillLimit?.resetsAt ?? ''}`}>
-              <ResetIcon size={11} aria-hidden />
-              {refill}
-            </span>
-          )}
+        {/* Its figures: columns of the row when wide (display: contents), one
+            line under the name that wraps when narrow (H-25). */}
+        <span className="usage-row__figures">
+          {/* Signed out, the pill says it once. */}
+          <span className="usage-row__left">
+            {k.state === 'off' ? '' : roomWords(k).split(' · ')[0]}
+            {k.state !== 'off' && roomWords(k).includes(' · ') && (
+              <span className="usage-row__asof">{roomWords(k).split(' · ')[1]}</span>
+            )}
+          </span>
+          <span className="usage-row__state">
+            {/* The row says it short; its refill chip says when, its page in full. */}
+            <StatusPill tone={PILL[k.state]}>
+              {startsHere ? NEW_WORK_PILL : k.state === 'out' ? OUT_OF_USAGE : k.stateLabel}
+            </StatusPill>
+          </span>
+          <span className="usage-row__refill">
+            {refill && (
+              <span className="usage-chip" title={`Refills ${k.refillLimit?.resetsAt ?? ''}`}>
+                <ResetIcon size={11} aria-hidden />
+                {refill}
+              </span>
+            )}
+          </span>
         </span>
         {/* The action column, held open on every row of a list that has an
             action, so the columns line up whichever rows carry one. */}
