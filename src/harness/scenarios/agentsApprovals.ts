@@ -175,4 +175,21 @@ export const agentsApprovalScenarios: Scenario[] = [
       alwaysNote: 'Can’t be always allowed: pushing is asked every time.',
     })
   ),
+  scenario(
+    'agents-approval-always-gh-repo',
+    'Always allow for one repo’s issue comments',
+    'A high-risk card for `gh issue comment` in one repo; Always allow is offered beside Allow, with the repo named in its label (`gh_repo_action`). Its tooltip names what stops asking and where to revoke it.',
+    card({
+      title: 'Comment on an issue',
+      tool: 'Bash',
+      detail: 'gh issue comment 77 -R native-io-team/mogbot -b "Fixed in the next build."',
+      input: { command: 'gh issue comment 77 -R native-io-team/mogbot -b "Fixed in the next build."' },
+      risk: 'high',
+      always: {
+        kind: 'gh_repo_action',
+        value: 'native-io-team/mogbot',
+        label: 'comment on issues in native-io-team/mogbot',
+      },
+    })
+  ),
 ];

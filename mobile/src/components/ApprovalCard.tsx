@@ -422,7 +422,7 @@ export function ApprovalCard({
         found it, so every repeat read asked again). Still a deliberate second
         step: it opens the sheet that says exactly what it covers.
       */}
-      {!!approval.always && !noAlways && !consent && !gate && !crossover && !risky && (
+      {!!approval.always && !noAlways && !consent && !gate && !crossover && (!risky || approval.always.kind === 'gh_repo_action') && (
         <Button
           title={`Always allow ${approval.always.label}…`}
           variant="ghost"
