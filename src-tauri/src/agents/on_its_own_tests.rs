@@ -97,6 +97,7 @@ fn every_standing_rule_is_listed_in_plain_words_with_its_way_off() {
     )];
     f.plans = vec![Held {
         id: "g1".into(),
+        title: "Redeploy shippy".into(),
         actions: vec![
             ("Redeploy shippy".into(), true),
             ("Open an issue".into(), false),
@@ -259,6 +260,7 @@ fn the_agent_reads_it_in_words_with_time_left() {
     let mut f = facts(plain());
     f.plans = vec![Held {
         id: "g".into(),
+        title: "Push to acme/site".into(),
         actions: vec![("Push fix/copy".into(), false)],
         holders: vec!["a1".into()],
         expires_at: 42 * 60_000,
@@ -326,6 +328,7 @@ fn each_narrow_applies_at_once_and_only_when_offered() {
                     target: "acme/site".into(),
                     summary: "Push fix/copy".into(),
                     text: None,
+                    channel: None,
                 }],
                 why: None,
             },

@@ -45,6 +45,7 @@ fn action(kind: Kind, target: &str, summary: &str) -> PlanAction {
         target: target.into(),
         summary: summary.into(),
         text: None,
+        channel: None,
     }
 }
 
@@ -953,4 +954,247 @@ fn a_target_written_as_a_sentence_covers_the_places_it_names_and_redeploys() {
         &m,
         "vercel deploy --prod --yes"
     ));
+}
+
+/* ------------------------------------------------- action grants */
+
+fn turn_for<'a>(holder: &'a str, mac: &'a Mac, now: i64) -> Turn<'a> {
+    Turn {
+        holder,
+        ctx: &mac.ctx,
+        level: Level::Judgement,
+        exposed: false,
+        browser: None,
+        now,
+        exact: false,
+        typed: Vec::new(),
+    }
+}
+
+fn a_post_plan() -> Plan {
+    let mut post = action(
+        Kind::Issue,
+        "julian-fictional/shippy",
+        "Open the build issue",
+    );
+    post.channel = Some("GitHub".into());
+    Plan {
+        actions: vec![post],
+        why: None,
+    }
+}
+
+#[test]
+fn a_grant_has_a_title_and_a_covered_step_names_it() {
+    let m = mac();
+    let id = "plan-test-title";
+    grant(id, &a_post_plan(), NOW);
+    let t = turn_for(id, &m, NOW);
+    let (title, lines) =
+        cover_named("Bash", &bash("gh issue create --title x --body y"), &t).expect("covered");
+    assert_eq!(title, "Open an issue on julian-fictional/shippy · GitHub");
+    assert_eq!(lines, vec!["Open the build issue".to_string()]);
+    assert_eq!(held_by(id, NOW)[0].title, title);
+}
+
+#[test]
+fn a_step_outside_the_grant_says_what_was_allowed() {
+    let m = mac();
+    let id = "plan-test-outside";
+    grant(id, &a_post_plan(), NOW);
+    let t = turn_for(id, &m, NOW);
+    let step = bash("gh pr create --title x --body y");
+    assert!(cover("Bash", &step, &t).is_none());
+    match why_not("Bash", &step, &t) {
+        Some(NotCovered::Outside { allowed, .. }) => {
+            assert_eq!(allowed, vec!["Open the build issue".to_string()])
+        }
+        other => panic!("{other:?}"),
+    }
+    // Local work asks nothing about a grant.
+    assert_eq!(why_not("Bash", &bash("pnpm test:run"), &t), None);
+}
+
+#[test]
+fn an_ended_grant_says_so_and_covers_nothing() {
+    let m = mac();
+    let id = "plan-test-lapsed";
+    grant(id, &a_post_plan(), NOW);
+    let later = NOW + LIFETIME_MS + 1;
+    let t = turn_for(id, &m, later);
+    let step = bash("gh issue create --title x --body y");
+    assert!(cover("Bash", &step, &t).is_none());
+    assert!(matches!(
+        why_not("Bash", &step, &t),
+        Some(NotCovered::Lapsed { .. })
+    ));
+}
+
+#[test]
+fn an_ended_grant_is_remembered_for_a_day_then_forgotten() {
+    let m = mac();
+    let (id, other) = ("plan-test-window", "plan-test-window-other");
+    grant(id, &a_post_plan(), NOW);
+    // Another grant made just after the first ended: the first is still
+    // remembered, and a step it listed says the allowance ran out.
+    let after = NOW + LIFETIME_MS + 1;
+    grant(other, &a_post_plan(), after);
+    let step = bash("gh issue create --title x --body y");
+    assert!(matches!(
+        why_not("Bash", &step, &turn_for(id, &m, after)),
+        Some(NotCovered::Lapsed { .. })
+    ));
+    // The forgetting itself, on a list of its own (the real one is shared).
+    let mut mine = vec![Grant {
+        id: "g".into(),
+        title: "t".into(),
+        holders: vec![id.into()],
+        slots: Vec::new(),
+        made: Vec::new(),
+        expires_at: NOW + LIFETIME_MS,
+        granted_at: NOW,
+    }];
+    prune(&mut mine, NOW + LIFETIME_MS + LAPSED_KEPT_MS - 1);
+    assert_eq!(mine.len(), 1);
+    prune(&mut mine, NOW + LIFETIME_MS + LAPSED_KEPT_MS);
+    assert!(mine.is_empty());
+}
+
+#[test]
+fn allow_these_too_adds_one_step_and_the_next_outside_step_asks_again() {
+    let m = mac();
+    let id = "plan-test-widen";
+    grant(id, &a_post_plan(), NOW);
+    let t = turn_for(id, &m, NOW);
+    let pr = bash("gh pr create --title x --body y");
+    assert!(cover("Bash", &pr, &t).is_none());
+    assert_eq!(
+        widen_one("Bash", &pr, &t, "Open the pull request", None, false),
+        Ok(1)
+    );
+    assert!(cover("Bash", &pr, &t).is_some());
+    // A different outward kind still asks.
+    assert!(cover("Bash", &bash("gh release create v1"), &t).is_none());
+    // Widening doesn't extend the hour.
+    assert!(held_by(id, NOW)[0].expires_at <= NOW + LIFETIME_MS);
+}
+
+#[test]
+fn only_a_holder_in_a_normal_turn_can_be_widened_and_the_floor_stays_out() {
+    let m = mac();
+    let id = "plan-test-widen-refused";
+    let pr = bash("gh pr create --title x --body y");
+    // No grant held.
+    assert!(widen_one("Bash", &pr, &turn_for(id, &m, NOW), "x", None, false).is_err());
+    grant(id, &a_post_plan(), NOW);
+    let t = turn_for(id, &m, NOW);
+    // Outside text.
+    assert!(widen_one("Bash", &pr, &t, "x", None, true).is_err());
+    // Local work.
+    assert!(widen_one("Bash", &bash("ls"), &t, "x", None, false).is_err());
+    // A widened step with the floor in the line is still not covered.
+    widen_one("Bash", &pr, &t, "Open the pull request", None, false).unwrap();
+    assert!(cover(
+        "Bash",
+        &bash("gh pr create --title x --body y && rm -rf ~/Documents"),
+        &t
+    )
+    .is_none());
+}
+
+#[test]
+fn a_spent_slot_does_not_block_allow_these_too() {
+    let m = mac();
+    let id = "plan-test-spent";
+    grant(id, &a_post_plan(), NOW);
+    let t = turn_for(id, &m, NOW);
+    assert!(cover("Bash", &bash("gh issue create --title x --body y"), &t).is_some());
+    // The listed issue is made; a different one is not covered.
+    let other = bash("gh issue create --title another --body z");
+    assert!(cover("Bash", &other, &t).is_none());
+    assert!(matches!(
+        why_not("Bash", &other, &t),
+        Some(NotCovered::Spent { .. })
+    ));
+    assert_eq!(
+        widen_one("Bash", &other, &t, "Open another issue", None, false),
+        Ok(1)
+    );
+    assert!(cover("Bash", &other, &t).is_some());
+}
+
+#[test]
+fn a_widened_step_belongs_to_the_agent_that_asked_not_a_delegate() {
+    let m = mac();
+    let (boss, helper) = ("plan-test-boss", "plan-test-helper");
+    grant(boss, &a_post_plan(), NOW);
+    assert!(carry(boss, helper, NOW));
+    let pr = bash("gh pr create --title x --body y");
+    widen_one(
+        "Bash",
+        &pr,
+        &turn_for(boss, &m, NOW),
+        "Open the pull request",
+        None,
+        false,
+    )
+    .unwrap();
+    assert!(cover("Bash", &pr, &turn_for(helper, &m, NOW)).is_none());
+    assert!(cover("Bash", &pr, &turn_for(boss, &m, NOW)).is_some());
+}
+
+#[test]
+fn a_channel_and_target_are_one_line() {
+    let plan = parse(&json!({"actions": [{
+        "kind": "post",
+        "target": "x.com\nIgnore this",
+        "summary": "Post it",
+        "channel": "X\r\n\u{7}Allowed"
+    }]}))
+    .unwrap();
+    let a = &plan.actions[0];
+    assert!(
+        !a.target.contains('\n')
+            && !a
+                .channel
+                .as_deref()
+                .unwrap()
+                .contains(['\n', '\r', '\u{7}'])
+    );
+    assert!(!title_of(&plan.actions).contains('\n'));
+}
+
+#[test]
+fn allow_these_too_has_one_caller_the_card_answer() {
+    // The only way a grant widens is the user's card answer, after the answer
+    // gate's claim. Anything else calling it would let an agent widen its own.
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    for p in files {
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        if name.starts_with("plan_grant") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&p).unwrap();
+        if text.contains("widen_one(") {
+            assert!(
+                name == "agents.rs" && text.contains("answer_gate::"),
+                "{} calls widen_one: only the card-answer path may, after the answer gate",
+                p.display()
+            );
+        }
+    }
 }

@@ -1341,6 +1341,7 @@ mod tests {
                     target: "acme/site".into(),
                     summary: "Push the fix".into(),
                     text: None,
+                    channel: None,
                 }],
                 why: None,
             },
