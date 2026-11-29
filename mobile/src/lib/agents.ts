@@ -292,6 +292,10 @@ export function describeScope(scope: PermissionScope, agentName: string, revocab
     const revoke = revocable ? ` Revoke it any time from ${agentName}’s sheet.` : '';
     return `${agentName} can go on ${scope.label} without asking. Sending, changing or deleting anything there still asks every time.${revoke}`;
   }
+  if (scope.kind === 'gh_repo_action') {
+    const revoke = revocable ? ` Revoke it any time from ${agentName}’s sheet.` : '';
+    return `${agentName} can ${scope.label} without asking, even after reading outside content. Closing, merging, pushing, deleting and any other repo still ask.${revoke}`;
+  }
   const what =
     scope.kind === 'command_prefix'
       ? `Any command starting with “${scope.label}”`

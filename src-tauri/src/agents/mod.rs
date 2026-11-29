@@ -117,6 +117,7 @@ pub mod folders;
 pub mod follow_up;
 pub mod forecast;
 pub mod full_send;
+pub mod gh_scope;
 pub mod go_hard;
 pub mod guide;
 pub mod ask_ledger;

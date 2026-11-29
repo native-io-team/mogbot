@@ -118,7 +118,12 @@ pub fn covering<'a>(
 ) -> Option<&'a Rule> {
     let off_floor = || ctx.is_some_and(|c| !super::go_hard::floor(tool, input, c));
     own.iter()
-        .find(|r| r.scope.matches(tool, input) && (r.scope.said.is_none() || off_floor()))
+        .find(|r| {
+            r.scope.matches(tool, input)
+                && (r.scope.said.is_none()
+                    || r.scope.kind == RuleKind::GhRepoAction
+                    || off_floor())
+        })
         .or_else(|| {
             team.iter()
                 .find(|r| r.scope.matches(tool, input) && off_floor())
@@ -127,12 +132,44 @@ pub fn covering<'a>(
 
 /// Whether a standing rule (chosen on a card, or remembered) covers this call.
 pub fn covers(agent: &Agent, tool: &str, input: &Value) -> bool {
+    covers_in(agent, tool, input, false)
+}
+
+/// As [`covers`], in a turn that may be answering outside text (`outside`):
+/// a repo-scoped rule (`gh_scope`) works after outside *reads* but never
+/// there, where text a stranger wrote could be the one asking.
+pub fn covers_in(agent: &Agent, tool: &str, input: &Value, outside: bool) -> bool {
     let team = team_rules();
     if agent.permissions.is_empty() && team.is_empty() {
         return false;
     }
     let ctx = Ctx::for_agent(agent);
-    covering(&agent.permissions, &team, tool, input, ctx.as_ref()).is_some()
+    covers_with(&agent.permissions, &team, tool, input, ctx.as_ref(), outside)
+}
+
+/// [`covers_in`] on the rules themselves.
+pub fn covers_with(
+    own: &[Rule],
+    team: &[Rule],
+    tool: &str,
+    input: &Value,
+    ctx: Option<&Ctx>,
+    outside: bool,
+) -> bool {
+    if !outside {
+        return covering(own, team, tool, input, ctx).is_some();
+    }
+    let own: Vec<Rule> = own
+        .iter()
+        .filter(|r| r.scope.kind != RuleKind::GhRepoAction)
+        .cloned()
+        .collect();
+    let team: Vec<Rule> = team
+        .iter()
+        .filter(|r| r.scope.kind != RuleKind::GhRepoAction)
+        .cloned()
+        .collect();
+    covering(&own, &team, tool, input, ctx).is_some()
 }
 
 /// The cards still waiting that a remembered rule now covers.
@@ -314,6 +351,15 @@ pub fn plan(
             "WebFetch".to_string(),
             json!({ "url": format!("https://{}/", scope.value) }),
         ),
+        // Named by its repo and four verbs, so it can only match those: the
+        // one rule the floor lets a chat yes keep (`gh_scope`).
+        RuleKind::GhRepoAction => {
+            if team {
+                return Err("That one is for one agent and one repo, never the team. Nothing was recorded.".into());
+            }
+            scope.said = Some(quote.chars().take(240).collect());
+            return Ok(Plan { scope, team: false });
+        }
     };
     let card_call = match (&card.tool, &card.input) {
         (Some(t), Some(i)) => super::go_hard::floor(t, i, ctx),
@@ -350,6 +396,7 @@ pub fn always_note(scope: Option<&Scope>, spends: bool, is_tool_call: bool) -> O
                 .strip_prefix("reading your ")
                 .unwrap_or(&scope.label)
         ),
+        RuleKind::GhRepoAction => format!("`gh` call to {}", super::gh_scope::covers_words(&scope.value)),
         RuleKind::Tool if scope.value == "WebSearch" => "web search".to_string(),
         RuleKind::Tool => format!("“{}”", scope.label),
     };
@@ -369,6 +416,16 @@ pub fn never_always(agent: &Agent, tool: &str, input: &Value) -> Option<&'static
 fn never_always_in(ctx: Option<&Ctx>, tool: &str, input: &Value) -> Option<&'static str> {
     if super::go_hard::spends(tool, input) {
         return Some("it spends money");
+    }
+    // One repo's issues: the card offers the repo's own rule, which can match
+    // nothing else (`gh_scope`).
+    if tool == "Bash"
+        && input
+            .get("command")
+            .and_then(Value::as_str)
+            .is_some_and(|c| super::gh_scope::parse(c).is_some())
+    {
+        return None;
     }
     let on_floor = match ctx {
         Some(ctx) => super::go_hard::floor(tool, input, ctx),
@@ -436,6 +493,7 @@ pub fn phrase(scope: &Scope) -> String {
         RuleKind::Domain => format!("open pages on {}", scope.label),
         RuleKind::Tool if scope.value == "WebSearch" => "search the web".to_string(),
         RuleKind::AppReads => scope.label.replacen("reading", "read", 1),
+        RuleKind::GhRepoAction => scope.label.clone(),
         RuleKind::Tool => {
             let mut chars = scope.label.chars();
             match chars.next() {
