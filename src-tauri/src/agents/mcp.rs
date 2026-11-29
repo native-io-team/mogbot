@@ -1716,6 +1716,37 @@ fn peer(agent: &store::Agent) -> AgentRef {
     }
 }
 
+/// At the start of an agent's turn: the sends the hop cap held back go out
+/// now, if this turn has room and isn't answering outside text. One that
+/// still can't go is dropped with a line, never retried forever.
+pub(super) fn flush_held(app: &AppHandle, agent: &store::Agent) {
+    if super::held_sends::count(&agent.id) == 0
+        || runner::from_outside(&agent.id)
+        || runner::next_hop(&agent.id).is_none()
+    {
+        return;
+    }
+    for held in super::held_sends::take(&agent.id, store::now_ms()) {
+        let Ok(target) = store::get(&held.target_id) else {
+            continue;
+        };
+        let mut args = serde_json::json!({ "agent": target.name, "message": held.body });
+        if let Some(summary) = &held.summary {
+            args["summary"] = Value::String(summary.clone());
+        }
+        let result = message_agent(app, agent, &args);
+        let failed = result.get("isError").and_then(Value::as_bool) == Some(true);
+        tracing::info!(agent = %agent.id, target = %target.id, failed, "[Agents] held message sent");
+        if failed {
+            let line = format!("A message to {} that was held couldn't be sent.", target.name);
+            let _ = runner::record_in_turn(
+                app,
+                runner::new_message(&agent.id, MessageKind::Note, line),
+            );
+        }
+    }
+}
+
 fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
     let (Some(target_name), Some(body)) = (arg(args, "agent"), arg(args, "message")) else {
         return error("Both `agent` and `message` are required.");
@@ -1731,7 +1762,42 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
     if target.id == caller.id {
         return error("That's you.");
     }
-    let Some(hop) = runner::next_hop(&caller.id) else {
+    // An answer to something the target asked for starts its turn however
+    // deep the chain is, once per ask (`ask_ledger`); any other message is
+    // one hop further, and past the cap it waits (`held_sends`).
+    let answering = runner::owes(&caller.id, &target.id);
+    let hop = if answering {
+        super::ask_ledger::answer_hop(
+            &target.id,
+            &caller.id,
+            runner::current_hop(&caller.id),
+            store::now_ms(),
+        )
+    } else {
+        runner::next_hop(&caller.id)
+    };
+    let Some(hop) = hop else {
+        // Kept for this agent's next turn or routine run, unless it is
+        // answering outside text, which stays refused.
+        if !runner::from_outside(&caller.id)
+            && super::held_sends::hold(
+                &caller.id,
+                &target.id,
+                body,
+                arg(args, "summary"),
+                store::now_ms(),
+            )
+        {
+            let line = format!(
+                "Held a message to {}: this chain of agents is too long to send it now. It goes out on the next turn or routine run.",
+                target.name
+            );
+            let _ = runner::record_in_turn(
+                app,
+                runner::new_message(&caller.id, MessageKind::Note, line),
+            );
+            return text(format!("Not sent yet: this chain of agent-to-agent messages is too long, so the message to {} is held and goes out by itself on your next turn or routine run. Tell the user where things stand; don't send it again.", target.name));
+        }
         return error("Not sent: this chain of agent-to-agent messages is too long. Tell the user where things stand instead.");
     };
     // "The user approved" with nothing of theirs behind it, or a send after
@@ -1770,6 +1836,7 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
     let outside = runner::from_outside(&caller.id);
     if answer {
         super::tasks::answered(&caller.id, &target.id);
+        super::ask_ledger::take(&target.id, &caller.id, store::now_ms());
         runner::enqueue_reply_from(
             app,
             &target.id,

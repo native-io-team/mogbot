@@ -455,6 +455,14 @@ pub(super) fn answer_way(hop: u8) -> AnswerWay {
     reply_hop(hop).map_or(AnswerWay::ShowOnly, AnswerWay::Turn)
 }
 
+/// [`answer_way`] for `helper`'s answer to `asker`: an answer to something
+/// the asker asked for itself always starts its turn, once per ask, at the
+/// cap at most (`ask_ledger`); any other follows the plain cap.
+pub(super) fn answer_way_for(asker: &str, helper: &str, hop: u8) -> AnswerWay {
+    super::super::ask_ledger::answer_hop(asker, helper, hop, store::now_ms())
+        .map_or(AnswerWay::ShowOnly, AnswerWay::Turn)
+}
+
 /// The line under an answer that came too far down a chain to start a turn.
 pub(super) fn chain_end_line(asker: &str, sender: &str) -> String {
     format!(
@@ -485,8 +493,10 @@ pub(super) fn give_answer(
     line.peer = Some(sender.clone());
     line.conversation = asked.clone();
     let _ = record(app, line);
-    match answer_way(hop) {
+    match answer_way_for(&to.id, &sender.id, hop) {
         AnswerWay::Turn(next) => {
+            // The ask this answers is used up: no second free turn from it.
+            super::super::ask_ledger::take(&to.id, &sender.id, store::now_ms());
             enqueue_reply_from(app, &to.id, text, sender.clone(), next, outside)
         }
         AnswerWay::ShowOnly => {
@@ -511,6 +521,8 @@ pub fn enqueue_request(
 ) {
     // Its answer goes back to the conversation asking now.
     super::conversations::note_asked(&sender.id, agent_id);
+    // And starts the asker's turn however deep the chain is (`ask_ledger`).
+    super::super::ask_ledger::note(&sender.id, agent_id, store::now_ms());
     push(
         app,
         agent_id,
