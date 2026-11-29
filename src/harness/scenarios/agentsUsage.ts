@@ -630,6 +630,22 @@ export const agentsUsageScenarios: Scenario[] = [
     })
   ),
   {
+    id: 'settings-agents-usage-800-summary-rows',
+    title: 'Settings — Accounts & usage at 800 px: the summary and every account row together',
+    looksRightWhen:
+      'The hero’s summary ends line 1 on “accounts”; line 2 reads “· Work as of 3:44 AM”, the “·” with it. Below, all three rows show down to Personal.',
+    command: 'settings.page.accounts',
+    requires: '.usage-panel .usage-row',
+    afterCommand: [{ scroll: '#usage-accounts' }],
+    clipSelector: '.settings-window',
+    viewport: { width: 800, height: 2000 },
+    commands: {
+      agents_overview: overview(),
+      agents_desktop_settings: DESKTOP_SETTINGS,
+      ...usageCommands(FULL_INVENTORY),
+    },
+  },
+  {
     id: 'settings-agents-usage-sign-in',
     title: 'Settings — Accounts & usage with a signed-out account: its Sign in',
     looksRightWhen:
