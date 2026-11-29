@@ -18,7 +18,8 @@ Click it for the full view, also in **Settings → Accounts & usage**.
   hasn't been read yet, it says so and leaves it out of the total.
 - A reading that's more than an hour old says when it was taken, on the account's row, desk and
   phone alike: "0% used · as of 5:00 AM". A time is never split across two lines. The total at the top says it too, naming the account
-  ("across 2 Max accounts · Work as of 5:00 AM").
+  ("across 2 Max accounts · Work as of 5:00 AM"); when that doesn't fit, "· Work as of 5:00 AM"
+  moves to the next line in one piece.
 - A Claude account's figures come only from what Claude Code reports while an agent runs on it.
   The app never reads your Claude sign-in or asks Anthropic on its own (Anthropic's terms don't
   allow apps to), so an account no agent has run on yet says **No reading yet**, and a Claude

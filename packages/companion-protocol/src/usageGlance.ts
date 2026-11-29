@@ -1135,9 +1135,10 @@ export function totalOf(
     .sort((a, b) => (a.readAt as number) - (b.readAt as number))[0];
   if (oldest) {
     const when = readDay(oldest.readAt as number, now);
-    // "Work as of 3:44 AM" wraps down as one piece (H-27, Designer).
+    // "· Work as of 3:44 AM" wraps down as one piece, its "·" with it
+    // (H-27, Designer).
     const asOf = `as\u00a0of\u00a0${when}`;
-    across += read.length > 1 ? ` · ${oldest.name}\u00a0${asOf}` : ` · ${asOf}`;
+    across += read.length > 1 ? ` ·\u00a0${oldest.name}\u00a0${asOf}` : ` ·\u00a0${asOf}`;
   }
   const weighting = read.length > 1 ? weightingOf(read.map((k) => planWord(plans(k)))) : null;
   const used = left === null ? null : 100 - left;

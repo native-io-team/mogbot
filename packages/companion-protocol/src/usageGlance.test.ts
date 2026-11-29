@@ -1062,9 +1062,10 @@ describe('a reading that has gone stale', () => {
     expect(k.tone).toBe('warning');
   });
 
-  // H-27, Designer: "Work as of 3:44" / "AM" at 800 px. The account, "as of"
-  // and the time wrap down as one piece; a long name may still break inside.
-  it('keeps "Work as of 5:00 AM" in one piece on the total', () => {
+  // H-27, Designer: "Work as of 3:44" / "AM" at 800 px. The "·", the account,
+  // "as of" and the time wrap down as one piece, so line 1 ends on "accounts";
+  // a long name may still break inside.
+  it('keeps "· Work as of 5:00 AM" in one piece on the total', () => {
     const g = usageGlance(
       [acct('default', { name: 'Claude Code account' }), acct('work', { name: 'Work' })],
       inv([
@@ -1073,16 +1074,16 @@ describe('a reading that has gone stale', () => {
       ]),
       { now: NOW }
     );
-    expect(g.total.across).toBe('across 2 accounts · Work\u00a0as\u00a0of\u00a05:00\u00a0AM');
+    expect(g.total.across).toBe('across 2 accounts ·\u00a0Work\u00a0as\u00a0of\u00a05:00\u00a0AM');
   });
 
   it('says it on the total too, so the hero never passes an old figure as now', () => {
     const g = usageGlance([acct('default')], inv([line('default', { windows: [stale(7 * H)] })]), {
       now: NOW,
     });
-    expect(g.total.across).toBe('this week · as\u00a0of\u00a05:00\u00a0AM');
+    expect(g.total.across).toBe('this week ·\u00a0as\u00a0of\u00a05:00\u00a0AM');
     expect(g.total.segments[0].words).toContain('0% used · as of 5:00\u00a0AM');
-    expect(totalWords(g).across).toBe('this week · as\u00a0of\u00a05:00\u00a0AM');
+    expect(totalWords(g).across).toBe('this week ·\u00a0as\u00a0of\u00a05:00\u00a0AM');
   });
 
   it('leaves a fresh total alone', () => {
