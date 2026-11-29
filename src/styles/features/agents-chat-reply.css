@@ -65,7 +65,7 @@
 }
 
 .agent-chat__row[data-flash] {
-  animation: agent-reply-flash 600ms ease-out;
+  animation: agent-reply-flash var(--duration-spring-celebrate) ease-out;
   border-radius: var(--radius-lg);
 }
 
