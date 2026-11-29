@@ -19,9 +19,10 @@
 //! - **Beside the chat log, never in it.** `<home>/pages/<conversation>.json`,
 //!   one file per conversation. `messages.jsonl` is untouched; the step in
 //!   "What it did" (`work.rs`) is the trace in the chat.
-//! - **The user's to unpin.** A new page is pinned; the user can unpin it
-//!   (desk or phone). Updates carry on and keep it unpinned: the user's
-//!   choice stands until they pin it again.
+//! - **The user's to pin and unpin.** A new page is kept; it is pinned only
+//!   when the agent passes `pin: true` (never from a routine). The user can
+//!   pin or unpin it (desk or phone). Updates carry on and keep whatever
+//!   the user chose until they change it.
 //! - **Safety as for blocks, plus secrets.** Size caps, no HTML, http(s)
 //!   links with no credentials (`blocks::parse`), and nothing that looks
 //!   like a key, a token, a password or a stored secret anywhere on it
