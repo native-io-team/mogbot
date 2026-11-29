@@ -5223,9 +5223,9 @@ not read. Observed on the owner's Mac (2026-11-09): This Mac's sign-in and
 second, and moved in lockstep for days though no turn ran on Personal: one
 account counted twice. So an account's identity is compared, never its
 figures: Claude Code's `.claude.json` `oauthAccount.organizationUuid`
-(`identity.rs`), else the `anthropic-organization-id` header its one-token
-read answered with (`usage_read::ORG_HEADER`, kept per account in
-`usage-readings.json` `orgs`, forgotten on a new sign-in); Codex's
+(`identity.rs`), else an organization an older build kept for it
+(`usage-readings.json` `orgs`, from the one-token read that is now gone;
+forgotten on a new sign-in); Codex's
 `chatgpt_account_id` and user. A later account with the same organization
 on a plan that isn't shared by seats (not Team, Enterprise, Business, Edu)
 is `sameAs` the first: it counts once in totals (`compute::totals`), draws
@@ -5242,7 +5242,8 @@ account under another name.
 Adding guards the trap: before the sign-in opens the browser, the dialog
 says the browser signs in as whoever is logged into claude.ai (or
 chatgpt.com) and to sign out or use a private window; the moment it returns,
-`agents_usage_check_account` reads that account once (`usage_read::check_one`)
+`agents_usage_check_account` reads that account once (`usage_read::check_one`;
+Codex only, a Claude account is compared by `identity.rs` alone)
 and, when it is one already here, the dialog says so at once with "Try again
 with a different account" or "Remove it".
 
@@ -5608,7 +5609,7 @@ never slow down for limits unless the user chose that.
   reading too. Windows past their reset drop, as in `quota::shown`. When
   both exist, the newer of the engine-wide and the account's own is shown
   (a check without a turn is often newer than the last turn).
-- **Every account read without a turn** (`agents/usage_read.rs`): on open
+- **Codex accounts read without a turn** (`agents/usage_read.rs`): on open
   (20 s after launch), every 10 minutes while the app is open (20 on
   battery, see "Low power"), and when
   someone looks (the usage popover, Settings → Accounts & usage, the phone's
@@ -5621,55 +5622,31 @@ never slow down for limits unless the user chose that.
   it is that account's picture, and a used-up window marks the account out
   until its reset (`wallet::reported_out`). A refusal never clears a
   reading.
-  - **Claude Code** (verified against a Max sign-in, 2.1.319):
-    `GET https://api.anthropic.com/api/oauth/usage` with the sign-in's OAuth
-    access token (`anthropic-beta: oauth-2025-04-20`), what Claude Code's
-    own `/usage` reads. It answers each window (`five_hour`, `seven_day`,
-    `seven_day_opus`, `seven_day_sonnet`, …) as `utilization` 0–100 and an
-    RFC 3339 `resets_at`, `null` when it doesn't apply
-    (`testdata/claude-oauth-usage.json` is a real answer, trimmed). The
-    token is read where Claude Code keeps it: the login Keychain item
-    `Claude Code-credentials` (suffixed `-<first 8 hex of sha256(config
-    dir)>` when `CLAUDE_CONFIG_DIR` is set, as Claude Code names it) under
-    the user's name, through `/usr/bin/security` on a pipe (Claude Code
-    writes that item with it, so no prompt), else `<config
-    dir>/.credentials.json`; for an added account, the sign-in its turns
-    run on: the setup token an older build kept, while it is still kept
-    (every turn carries it as `CLAUDE_CODE_OAUTH_TOKEN`, which beats the
-    folder), else its own folder's item (what `claude auth login` there
-    wrote). Reading the folder first showed another account's meter when a
-    `/login` the app didn't make put a second account there; the row's
-    email and organization follow the same rule (`wallet::identity_of`).
-    `subscriptionType` there
-    is the plan name shown ("Max plan"). The endpoint needs `user:profile`:
-    a `claude setup-token` token (how older builds added accounts) is
-    refused `403 oauth_scope_insufficient` (verified). Such an account is
-    read instead from the **rate-limit headers of a one-token Messages
-    request** (`claude_probe`: `claude-haiku-4-5`, `max_tokens` 1, about
-    twenty input tokens): the answer carries `anthropic-ratelimit-unified-7d-*`
-    (`utilization` 0–1, `reset` epoch seconds, `status`) and, by Claude
-    Code's own window names, `-5h-*` (verified against a real setup token:
-    the 7d headers were present on a 429 from an account at its weekly
-    limit, which costs nothing; the 5h ones were absent there and are
-    unverified on an allowed answer). Only those headers are kept; the body
-    is dropped. It is asked at most every 30 minutes and its check is marked
-    `via: "headers"`. When even that gives no figure, the row says, in the
-    Mac's words, that it can't be read between turns and that its limits
-    show after a turn runs on it, and a scope refusal is asked again only
-    every 6 hours. An access token past its `expiresAt` is not used and **never
-    refreshed** here (a refresh rotates the refresh token and would sign
-    Claude Code out); it reads again once any turn has refreshed it. No
-    redirect is followed, and the request's error text is never kept.
-    `count_tokens` was tried as a no-spend fallback for setup tokens: it
-    carries no rate-limit headers.
+  - **Claude Code is never read between turns** (28 Nov 2026). Anthropic's
+    Claude Code terms: "developers may not collect, store, or intermediate
+    Claude.ai credentials or session tokens — sign-in to a Claude account
+    must complete through Anthropic's own flow"
+    ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
+    Older builds read Claude Code's sign-in (its `Claude Code-credentials`
+    Keychain item or `.credentials.json`) and called
+    `api.anthropic.com/api/oauth/usage` with it every 10 minutes, and sent a
+    one-token Messages request for a setup-token account; all of that is
+    gone. A Claude account's limits come only from what Claude Code itself
+    reports during a turn (its `rate_limit_event`, `quota::from_claude`),
+    kept per account by the turn with when it was read; a figure older
+    than an hour says "as of …" (`READING_STALE_MS`). Until an agent runs on
+    an account it says **No reading yet**, never a guess. A Claude check an
+    older build stored is no longer served (`usage_plan::checks` keeps only
+    engines read between turns, `usage_read::read_between_turns`).
+    `the_app_never_reads_claude_codes_sign_in` scans every Rust file for the
+    Keychain item, the credentials file, the usage and Messages endpoints
+    and the rate-limit headers, and fails on any line of code that names one.
   - **Codex** (handshake verified on 0.166; **not** against a signed-in
     account, none was available): `codex app-server` under the account's
     `CODEX_HOME`, `initialize`, `initialized`, `account/rateLimits/read`,
     then killed: no thread, no turn. Signed out it answers "codex account
     authentication required to read rate limits" (verified), said "Not
     signed in".
-  - Tokens stay in memory for the one request: never argv, a log, an error
-    string or the phone.
 - **Total compute** (`agents/compute.rs`, `Inventory.totals`): every
   account at once. Room is only what a reading said: an account counts as
   having room when it is signed in, not out, and its current 5-hour or
@@ -5709,9 +5686,9 @@ never slow down for limits unless the user chose that.
   An older Mac with no accounts list gets `computeView` (`usageSheet.ts`) on
   the phone, worded by the same rules.
 - **Plan names only when reported**: Codex's snapshot carries `planType`
-  (`Quota::plan`); Claude Code's stream reports none, but its credentials'
-  `subscriptionType` does, so a Claude account read without a turn shows
-  its plan.
+  (`Quota::plan`); Claude Code's stream reports none, and its sign-in is
+  never read, so a Claude account shows no plan name unless one was kept
+  from an older build's reading.
 - **Other compute**, detected, never assumed (`inventory::local_compute`,
   cached a minute): OpenCode's binary; Ollama (binary or app) and LM Studio
   (`lms` or the app), each asked over loopback for its model list

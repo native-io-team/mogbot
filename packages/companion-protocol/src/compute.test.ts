@@ -250,7 +250,7 @@ describe('total compute', () => {
   it('says honestly why an account has no bars, never that it will turn up by itself', () => {
     const state = (check?: UsageAccountLine['check']) =>
       computeRows(inventory([acct({ id: 'a', check })]), NOW)[0].state;
-    expect(state(undefined)).toBe('Not checked yet');
+    expect(state(undefined)).toBe('No reading yet');
     expect(state({ at: NOW, outcome: 'cant_read' })).toBe('Can’t read its limits between turns');
     expect(state({ at: NOW, outcome: 'failed' })).toBe('Couldn’t check its limits just now');
     expect(state({ at: NOW, outcome: 'no_plan' })).toBe('No plan limits reported for this sign-in');

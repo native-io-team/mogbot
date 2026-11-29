@@ -4,7 +4,8 @@
  * these rules, not to one sample"). Every function is pure so the rules are
  * tested with the eight cases, not with one sample.
  *
- * Shares are said as "about" everywhere: usage is read every ~10 minutes and
+ * Shares are said as "about" everywhere: usage is read from turns (Codex's
+ * also every ~10 minutes) and
  * a running turn can overshoot, so a cap is soft. Nothing here is guessed: an
  * engine with no reading says "not read yet", never a made-up figure.
  *

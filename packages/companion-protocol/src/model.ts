@@ -2067,8 +2067,9 @@ export interface UsageAccountLine {
   pace?: UsagePace[];
   /**
    * How the Mac's last check of this account without a turn went
-   * (`agents::usage_read`, every 10 minutes while it's open). Absent before
-   * the first check, and from Macs that predate it.
+   * (`agents::usage_read`, every 10 minutes while it's open; Codex only, a
+   * Claude account is never read without a turn). Absent before the first
+   * check, for every Claude account, and from Macs that predate it.
    */
   check?: UsageCheck;
   /**

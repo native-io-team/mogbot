@@ -59,9 +59,9 @@ export const PLENTY_LEFT = 50;
 
 /**
  * A figure older than this is said with when it is from ("0% used · as of
- * 5:00 AM"). The Mac reads every account about every 10 minutes, so a
- * reading this old means the reads have stopped (a sign-in that needs
- * refreshing, a Mac that was asleep), and the figure must not pass as current.
+ * 5:00 AM"). A Claude account's figure comes only from its last turn
+ * (the app never reads its sign-in), and a Codex account's from a read
+ * about every 10 minutes, so a figure this old must not pass as current.
  */
 export const READING_STALE_MS = 60 * 60 * 1000;
 

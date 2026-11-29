@@ -515,7 +515,6 @@ function twoClaudeUsage(
       { agentId: 'site', name: 'Acme Site', turns: 23, tokens: 4_800_000 },
       { agentId: 'main', name: 'Chief of Staff', turns: 9, tokens: 1_350_000 },
     ],
-    check: { at: now - 4 * 60_000, outcome: 'read' as const },
   };
   const personalReset = now + 52 * hour;
   const personal =
@@ -534,7 +533,6 @@ function twoClaudeUsage(
           ],
           learned: [],
           spent: [{ agentId: 'site', name: 'Acme Site', turns: 6, tokens: 820_000 }],
-          check: { at: now - 4 * 60_000, outcome: 'read' as const },
         }
       : variant === 'two-claude'
         ? {
@@ -548,7 +546,6 @@ function twoClaudeUsage(
             next: false,
             windows: [w('seven_day', 100, personalReset)],
             learned: [],
-            check: { at: now - 4 * 60_000, outcome: 'read' as const, via: 'headers' as const },
           }
         : {
             engine: 'claude' as const,
@@ -560,11 +557,6 @@ function twoClaudeUsage(
             next: false,
             windows: [],
             learned: [],
-            check: {
-              at: now - 4 * 60_000,
-              outcome: 'cant_read' as const,
-              why: 'Can’t read its limits between turns with the token it was added with. They show after a turn runs on it',
-            },
           };
   const codex = {
     engine: 'codex' as const,

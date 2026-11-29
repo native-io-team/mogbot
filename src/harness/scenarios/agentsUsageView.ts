@@ -339,16 +339,9 @@ const UNKNOWN = {
   ],
   inv: inventory(
     [
-      line('default', 'sam@example.com', [], {
-        check: { at: now - 2 * M, outcome: 'failed', why: 'Couldn’t reach Claude' },
-      }),
-      line('a1work', 'Work', [], {
-        check: {
-          at: now - 2 * M,
-          outcome: 'cant_read',
-          why: 'Can’t read its limits between turns',
-        },
-      }),
+      // Claude accounts are never read between turns: no check, only "No reading yet".
+      line('default', 'sam@example.com', []),
+      line('a1work', 'Work', []),
       line('a3new', 'Account 3', [], { signedIn: false }),
     ],
     { totals: { accounts: 3, engines: [], read: 0, room: 0, windows: [] } }
