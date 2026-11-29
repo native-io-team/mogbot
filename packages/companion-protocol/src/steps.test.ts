@@ -21,8 +21,8 @@ describe('whenLabel', () => {
 
   it('tells the time as the routine picker does, on the Mac’s clock', () => {
     setClockHour24(false);
-    expect(whenLabel('every weekday at 08:00')).toBe('Every weekday at 8:00 AM');
-    expect(whenLabel('every friday at 16:30')).toBe('Every Friday at 4:30 PM');
+    expect(whenLabel('every weekday at 08:00')).toBe('Every weekday at 8:00\u00a0AM');
+    expect(whenLabel('every friday at 16:30')).toBe('Every Friday at 4:30\u00a0PM');
     // Already said with AM/PM: left as it is.
     expect(whenLabel('once, Thu 5 Nov 2026, 9:00 AM')).toBe('Once, Thu 5 Nov 2026, 9:00 AM');
     setClockHour24(true);

@@ -234,12 +234,15 @@ describe('quotes', () => {
 });
 
 describe('schedule helpers', () => {
-  // Times are written in the user's locale, like everything else on screen.
+  // Times are written in the user's locale, like everything else on screen,
+  // their spaces no-break so a time never splits across lines (H-27).
   const at = (hour: number, minute: number) =>
-    new Date(2000, 0, 1, hour, minute).toLocaleTimeString(undefined, {
-      hour: 'numeric',
-      minute: '2-digit',
-    });
+    new Date(2000, 0, 1, hour, minute)
+      .toLocaleTimeString(undefined, {
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+      .replace(/\s/g, '\u00a0');
 
   it("describes routines in the backend's words, with locale times", () => {
     expect(describeRepeat({ kind: 'days', days: [1, 2, 3, 4, 5], hour: 9, minute: 0 })).toBe(

@@ -6,7 +6,7 @@
  * nothing here estimates, extrapolates or fills a gap. No reading, no line.
  */
 
-import { clockFormat, formatClock } from './clock';
+import { clockFormat, formatClock, keepTimeTogether } from './clock';
 import type { AgentEngine, Quota, QuotaWindow, UsageTotals } from './model';
 
 /**
@@ -30,11 +30,14 @@ const CLOCK = { format: formatClock };
 const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
 const WEEKDAY_CLOCK = {
   format: (at: number | Date) =>
-    clockFormat({
-      weekday: 'short',
-      hour: 'numeric',
-      minute: '2-digit',
-    }).format(at),
+    keepTimeTogether(
+      clockFormat({
+        weekday: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+      }),
+      at
+    ),
 };
 const DATE = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const DAY_MS = 24 * 60 * 60 * 1000;

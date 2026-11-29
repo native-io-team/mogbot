@@ -617,7 +617,7 @@ export const agentsUsageScenarios: Scenario[] = [
       id: `settings-agents-usage-${width}`,
       title: `Settings — Accounts & usage at ${width} px wide`,
       looksRightWhen:
-        'The account rows: a long name (“Claude Code account”) wraps after a word instead of ending in “…”; the state pill, the figure and “Use for new work” stay whole on their lines.',
+        'The account rows: a long name (“Claude Code account”) wraps after a word instead of ending in “…”; the state pill, the figure and “Use for new work” stay whole on their lines. The hero’s summary wraps “Work as of 3:44 AM” down as one piece, never “AM” alone on a line.',
       command: 'settings.page.accounts',
       requires: '.usage-panel .usage-row',
       clipSelector: '.settings-window',
@@ -659,6 +659,27 @@ export const agentsUsageScenarios: Scenario[] = [
     requires: '.usage-panel .usage-row',
     clipSelector: 'section[aria-labelledby="usage-accounts"]',
     viewport: { width: 400, height: 2000 },
+    commands: {
+      agents_overview: overview(),
+      agents_desktop_settings: DESKTOP_SETTINGS,
+      ...usageCommands({
+        ...FULL_INVENTORY,
+        accounts: FULL_INVENTORY.accounts.map((a) =>
+          a.id === 'a2personal' ? { ...a, signedIn: false, windows: [] } : a
+        ),
+      }),
+    },
+  },
+  // H-25 at 800 px, every row in view.
+  {
+    id: 'settings-agents-usage-800-accounts',
+    title: 'Settings — Accounts & usage at 800 px: the Accounts section',
+    looksRightWhen:
+      'Each row’s name whole on its own line with its figures under it, down to Personal’s “Sign in”.',
+    command: 'settings.page.accounts',
+    requires: '.usage-panel .usage-row',
+    clipSelector: 'section[aria-labelledby="usage-accounts"]',
+    viewport: { width: 800, height: 2000 },
     commands: {
       agents_overview: overview(),
       agents_desktop_settings: DESKTOP_SETTINGS,
