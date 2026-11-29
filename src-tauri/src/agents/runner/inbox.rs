@@ -496,8 +496,20 @@ pub(super) fn give_answer(
     match answer_way_for(&to.id, &sender.id, hop) {
         AnswerWay::Turn(next) => {
             // The ask this answers is used up: no second free turn from it.
-            super::super::ask_ledger::take(&to.id, &sender.id, store::now_ms());
-            enqueue_reply_from(app, &to.id, text, sender.clone(), next, outside)
+            let asked_for = super::super::ask_ledger::take(&to.id, &sender.id, store::now_ms());
+            // An admin's plain answers nobody asked for wait and arrive as one
+            // turn (`answer_batch`); an answer to its own ask, or any that
+            // wants something, starts at once.
+            let admin = store::get(&to.id).is_ok_and(|a| super::admin::is_admin(&a));
+            let batchable = super::answer_batch::batchable(outside, asked_for, admin);
+            match super::answer_batch::offer(&to.id, sender, &text, next, batchable, store::now_ms()) {
+                super::answer_batch::Verdict::Hold => {
+                    tracing::info!(to = %to.id, from = %sender.id, "[Agents] answer held for the next batch");
+                }
+                super::answer_batch::Verdict::Start { sender, text, hop } => {
+                    enqueue_reply_from(app, &to.id, text, sender, hop, outside)
+                }
+            }
         }
         AnswerWay::ShowOnly => {
             tracing::info!(to = %to.id, from = %sender.id, "[Agents] answer past the hop cap shown, not run");
@@ -505,6 +517,18 @@ pub(super) fn give_answer(
             let mut note = new_message(&to.id, MessageKind::Note, note);
             note.conversation = asked;
             let _ = record(app, note);
+        }
+    }
+}
+
+/// Each minute: start the turn for any admin whose held answers have waited
+/// out the window (`answer_batch`).
+pub fn flush_answer_batches(app: &AppHandle) {
+    for (id, verdict) in super::answer_batch::due(store::now_ms()) {
+        if let super::answer_batch::Verdict::Start { sender, text, hop } = verdict {
+            if store::get(&id).is_ok() {
+                enqueue_reply_from(app, &id, text, sender, hop, false);
+            }
         }
     }
 }
