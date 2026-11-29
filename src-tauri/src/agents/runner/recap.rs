@@ -21,7 +21,23 @@ pub(super) fn with_recap(agent_id: &str, prompt: &str) -> String {
     // way as messages: in the recap too, the agent read them twice ("your
     // message came through twice").
     let lines = recap_lines_except(&log, &on_the_way(agent_id));
-    recap_prompt(&lines, &recap_open(&log), prompt)
+    recap_prompt_with_queue(
+        LOST_HEADER,
+        &lines,
+        &recap_open(&log),
+        review_queue_for(agent_id).as_deref(),
+        prompt,
+    )
+}
+
+/// The Chief's review queue, word for word, for a recap (`review_queue`).
+/// Nothing for anyone else.
+pub(super) fn review_queue_for(agent_id: &str) -> Option<String> {
+    let is_chief = store::get(agent_id).map(|a| a.is_main).unwrap_or(false);
+    if !is_chief {
+        return None;
+    }
+    crate::agents::review_queue::recap_block(&crate::agents::review_queue::read(), store::now_ms())
 }
 
 /// [`with_recap`] opening with `header`, and only what was said since
@@ -39,7 +55,13 @@ pub(in crate::agents) fn with_recap_as(
         log.retain(|m| m.ts >= since);
     }
     let lines = recap_lines_except(&log, &on_the_way(agent_id));
-    recap_prompt_with(header, &lines, &recap_open(&log), prompt)
+    recap_prompt_with_queue(
+        header,
+        &lines,
+        &recap_open(&log),
+        review_queue_for(agent_id).as_deref(),
+        prompt,
+    )
 }
 
 /// What a recap is read from: the newest of the conversation the agent's
@@ -69,7 +91,19 @@ pub(in crate::agents) fn recap_prompt_with(
     open: &[String],
     prompt: &str,
 ) -> String {
-    if lines.is_empty() && open.is_empty() {
+    recap_prompt_with_queue(header, lines, open, None, prompt)
+}
+
+/// [`recap_prompt_with`] with the Chief's review queue after what is still
+/// open: whole and word for word, so a reset never loses what was served.
+pub(in crate::agents) fn recap_prompt_with_queue(
+    header: &str,
+    lines: &[String],
+    open: &[String],
+    queue: Option<&str>,
+    prompt: &str,
+) -> String {
+    if lines.is_empty() && open.is_empty() && queue.is_none() {
         return prompt.to_string();
     }
     let mut out = format!("{header}\n\n");
@@ -77,6 +111,10 @@ pub(in crate::agents) fn recap_prompt_with(
     if !open.is_empty() {
         out.push_str("\n\n[Still open]\n");
         out.push_str(&open.join("\n"));
+    }
+    if let Some(queue) = queue {
+        out.push_str("\n\n");
+        out.push_str(queue);
     }
     out.push_str("\n\n[New message]\n\n");
     out.push_str(prompt);
