@@ -741,6 +741,14 @@
       "consumerCount": 2
     },
     {
+      "name": "--size-agent-chat-min",
+      "definitionFile": "src/styles/global/tokens-components.css",
+      "layer": "components",
+      "owner": "global/component",
+      "status": "canonical",
+      "consumerCount": 1
+    },
+    {
       "name": "--size-task-mark",
       "definitionFile": "src/styles/global/tokens-components.css",
       "layer": "components",
@@ -2802,7 +2810,7 @@
       "layer": "components",
       "owner": "GlobalOverlay",
       "status": "canonical",
-      "consumerCount": 50
+      "consumerCount": 51
     },
     {
       "name": "--z-pane-separator",
@@ -5970,7 +5978,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 1033
+      "consumerCount": 1034
     },
     {
       "name": "--text-faint",
@@ -7410,7 +7418,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 39
+      "consumerCount": 40
     },
     {
       "name": "--shadow-lg",
@@ -7634,7 +7642,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 1033
+      "consumerCount": 1034
     },
     {
       "name": "--text-faint",
@@ -8010,7 +8018,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 39
+      "consumerCount": 40
     },
     {
       "name": "--shadow-lg",
