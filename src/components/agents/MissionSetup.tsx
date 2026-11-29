@@ -214,8 +214,8 @@ export function MissionSetup({
             );
           })}
           <p className="mission-setup__hint">
-            A share is soft: usage is known only as each step reports it, so a step that's
-            running finishes first.
+            A share is soft: usage is known only as each step reports it, so a step that's running
+            finishes first.
           </p>
         </section>
 
