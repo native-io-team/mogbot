@@ -94,6 +94,15 @@ fn anything_that_could_run_or_chain_something_else_is_left_to_a_card() {
         "gh issue comment 4 -R fictional-org/widgets --body x\ngh issue close 4",
         "gh issue comment 4 -R fictional-org/widgets --body 'unterminated",
         "gh issue comment 4 -R fictional-org/widgets --body \\x",
+        // The shell expands these before gh sees them: a glob can turn a
+        // file named `--body-file=…` in a cloned repo into a flag.
+        "gh issue comment 4 -R fictional-org/widgets -b *",
+        "gh issue comment 4 -R fictional-org/widgets -b ?",
+        "gh issue comment 4 -R fictional-org/widgets -b [a-z]*",
+        "gh issue create -R fictional-org/widgets -t {a,b}",
+        "gh issue edit 4 -R fictional-org/widgets -l ~",
+        "gh issue comment 4 -R fictional-org/widgets -b foo#bar",
+        "gh issue comment 4 -R fictional-org/widgets -b !!",
     ] {
         assert_eq!(call(c), None, "{c}");
     }
@@ -108,4 +117,10 @@ fn the_offer_is_for_these_verbs_by_word_not_by_repo() {
     assert!(!is_scoped_verb("gh issue close 3"));
     assert!(!is_scoped_verb("gh pr merge 3"));
     assert!(!is_scoped_verb("npm test"));
+}
+
+#[test]
+fn quoted_text_is_not_expanded_so_it_may_hold_those_characters() {
+    assert!(call("gh issue comment 4 -R fictional-org/widgets -b '* ~ {a,b} # [x] ?'").is_some());
+    assert!(call("gh issue comment 4 -R fictional-org/widgets -b \"see #12 *now*\"").is_some());
 }

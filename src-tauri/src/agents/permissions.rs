@@ -328,7 +328,13 @@ impl Scope {
             RuleKind::Tool => tool == self.value && is_scopable_tool(tool),
             RuleKind::AppReads => is_scopable_tool(tool) && app_read(tool) == Some(&self.value),
             RuleKind::GhRepoAction => {
+                // Public repos: a call that carries a value the app knows is
+                // a secret goes to a card, not through on a rule.
                 tool == "Bash"
+                    && matches!(
+                        super::secrets::redact(field("command")),
+                        std::borrow::Cow::Borrowed(_)
+                    )
                     && super::gh_scope::parse(field("command")).is_some_and(|c| c.repo == self.value)
             }
         }

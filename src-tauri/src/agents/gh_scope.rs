@@ -54,9 +54,9 @@ pub struct Call {
 
 /// The words of one plain command, with quotes kept as grouping. Anything
 /// that could run, chain, expand or redirect something the words don't show
-/// ends it: separators, pipes, redirects, `$`, backticks, parentheses,
-/// escapes and line breaks, outside quotes; `$`, backticks and escapes inside
-/// double quotes. Single quotes hold anything but a line break.
+/// ends it: outside quotes a word holds only letters, digits and
+/// `. _ / : @ , + = -`; inside double quotes `$`, backticks and escapes end
+/// it; single quotes hold anything but a line break.
 fn words(command: &str) -> Option<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
     let mut cur = String::new();
@@ -81,11 +81,17 @@ fn words(command: &str) -> Option<Vec<String>> {
                         started = false;
                     }
                 }
-                ';' | '&' | '|' | '<' | '>' | '`' | '$' | '(' | ')' | '\\' => return None,
-                _ => {
+                // An unquoted word may hold only what the shell leaves alone:
+                // no glob (`*` could turn a file in a cloned repo named
+                // `--body-file=…` into a flag), brace, `~`, `#`, `!`, `$`,
+                // escape, separator, pipe or redirect.
+                c if c.is_ascii_alphanumeric()
+                    || matches!(c, '.' | '_' | '/' | ':' | '@' | ',' | '+' | '=' | '-') =>
+                {
                     cur.push(c);
                     started = true;
                 }
+                _ => return None,
             },
         }
     }
