@@ -23,7 +23,8 @@ const scenario = (
   title: string,
   looksRightWhen: string,
   approval: ReturnType<typeof msg>,
-  more: Partial<Scenario> = {}
+  more: Partial<Scenario> = {},
+  ask = 'Clean up the old exports and run the tests.'
 ): Scenario => ({
   id,
   title: `Agents — approval card: ${title}`,
@@ -36,7 +37,7 @@ const scenario = (
     agents_overview: overview(),
     agents_messages: (args: Record<string, unknown>) =>
       args.agentId === 'chief'
-        ? [msg('user', 'Clean up the old exports and run the tests.', 6), approval]
+        ? [msg('user', ask, 6), approval]
         : messagesFor(args),
   },
   ...more,
@@ -190,6 +191,8 @@ export const agentsApprovalScenarios: Scenario[] = [
         value: 'native-io-team/mogbot',
         label: 'comment on issues in native-io-team/mogbot',
       },
-    })
+    }),
+    {},
+    'Tell #77 it’s fixed in the next build.'
   ),
 ];
