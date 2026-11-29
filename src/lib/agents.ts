@@ -647,9 +647,9 @@ export const SCOPE_KIND_LABEL: Record<PermissionScope['kind'], string> = {
 /** The tooltip on "Always allow": exactly what will stop asking. */
 export function describeScope(scope: PermissionScope, agentName: string): string {
   if (scope.kind === 'app_reads')
-    return `${agentName} can go on ${scope.label} without asking. Sending, changing or deleting anything there still asks every time. Revoke it in Edit agent → Permissions.`;
+    return `${agentName} can go on ${scope.label} without asking. Sending, changing or deleting anything there still asks every time. Revoke it under Instructions and memory → Beyond its level.`;
   if (scope.kind === 'gh_repo_action')
-    return `${agentName} can ${scope.label} without asking, even after reading outside content. Closing, merging, pushing, deleting and any other repo still ask. Revoke it in Edit agent → Permissions.`;
+    return `${agentName} can ${scope.label} without asking, even after reading outside content. Closing, merging, pushing, deleting and any other repo still ask. Revoke it under Instructions and memory → Beyond its level.`;
   const what =
     scope.kind === 'command_prefix'
       ? `Any command starting with “${scope.label}”`
@@ -661,7 +661,7 @@ export function describeScope(scope: PermissionScope, agentName: string): string
   const chained = scope.kind.startsWith('command')
     ? ' Commands chained with &&, ; or | still ask.'
     : '';
-  return `${what} runs for ${agentName} without asking.${chained} Revoke it in Edit agent → Permissions.`;
+  return `${what} runs for ${agentName} without asking.${chained} Revoke it under Instructions and memory → Beyond its level.`;
 }
 
 export interface AgentRef {
