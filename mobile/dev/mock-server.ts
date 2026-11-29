@@ -6949,7 +6949,7 @@ function seedMessages(a: Agent, now: number): AgentMessage[] {
     });
     // A high-risk gh call whose Always is scoped to one repo and one action.
     add({
-      ts: now - 25.2 * 60_000,
+      ts: now - 1_000,
       kind: 'approval',
       text: '',
       approval: {
