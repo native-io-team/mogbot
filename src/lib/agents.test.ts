@@ -669,7 +669,12 @@ describe('failure lines', () => {
     expect(failureLine({ kind: 'signed_out' }, 'x')).toBe('Claude Code is signed out');
     // Out of usage: a grey dot, never red (H-10). A real failure stays red.
     const idleWith = (kind: string) =>
-      ({ status: { state: 'idle' }, failure: { kind }, tasks: undefined, takeover: undefined }) as never;
+      ({
+        status: { state: 'idle' },
+        failure: { kind },
+        tasks: undefined,
+        takeover: undefined,
+      }) as never;
     expect(hintDot(idleWith('usage_limit'))).toBe('out');
     expect(hintDot(idleWith('error'))).toBe('failed');
     expect(failureLine({ kind: 'usage_limit' }, 'x')).toBe('Out of usage');
