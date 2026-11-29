@@ -36,9 +36,7 @@ const scenario = (
   commands: {
     agents_overview: overview(),
     agents_messages: (args: Record<string, unknown>) =>
-      args.agentId === 'chief'
-        ? [msg('user', ask, 6), approval]
-        : messagesFor(args),
+      args.agentId === 'chief' ? [msg('user', ask, 6), approval] : messagesFor(args),
   },
   ...more,
 });
@@ -184,7 +182,9 @@ export const agentsApprovalScenarios: Scenario[] = [
       title: 'Comment on an issue',
       tool: 'Bash',
       detail: 'gh issue comment 77 -R native-io-team/mogbot -b "Fixed in the next build."',
-      input: { command: 'gh issue comment 77 -R native-io-team/mogbot -b "Fixed in the next build."' },
+      input: {
+        command: 'gh issue comment 77 -R native-io-team/mogbot -b "Fixed in the next build."',
+      },
       risk: 'high',
       always: {
         kind: 'gh_repo_action',
