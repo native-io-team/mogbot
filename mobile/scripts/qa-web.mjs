@@ -5835,8 +5835,10 @@ async function main() {
       if (wanted('card-approval-gh-repo')) {
         await page.goto(`${WEB}/chat/design`);
         await sleep(7000);
+        await page.goto(`${WEB}/chat/design`);
+        await sleep(7000);
         await scrollToIncludes('Comment on an issue')(page).catch(() => {});
-        await sleep(700);
+        await sleep(2500);
         await screen(page, theme, {
           name: 'card-approval-gh-repo',
           check:

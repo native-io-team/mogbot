@@ -426,6 +426,8 @@ export function ApprovalCard({
         <Button
           title={`Always allow ${approval.always.label}…`}
           variant="ghost"
+          // The repo is the point of this scope: let the label wrap rather than cut it.
+          lines={approval.always.kind === 'gh_repo_action' ? 3 : 1}
           disabled={off}
           focusable={armed}
           onPress={() => choose(heading, alwaysOption, scope ?? undefined)}

@@ -76,6 +76,12 @@ it('a high-risk card for one repo’s issue comments still offers Always allow, 
   expect(screen.getByText(/native-io-team\/mogbot/)).toBeTruthy();
 });
 
+it('the repo in the Always chip wraps instead of being cut with an ellipsis', async () => {
+  await show(gh('gh_repo_action', 'high'));
+  const label = screen.getByText(/Always allow comment on issues in native-io-team\/mogbot/);
+  expect(label.props.numberOfLines).toBeGreaterThan(1);
+});
+
 it('a high-risk card of any other kind keeps Always behind ⋯', async () => {
   await show(gh('command_prefix', 'high'));
   expect(screen.queryByTestId('always-allow')).toBeNull();
