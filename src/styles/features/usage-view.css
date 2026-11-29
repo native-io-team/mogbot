@@ -603,8 +603,11 @@
   gap: var(--spacing-sm);
 }
 
-/* Under the title, the ghost buttons' icons line up with its first letter. */
+/* Under the title, the ghost buttons' icons line up with its first letter.
+   Stacked, they sit one small step apart, the step from the title: their own
+   padding is that step, so no gap is added between them (H-26, Designer). */
 .usage-section__head .usage-add__buttons {
+  row-gap: 0;
   margin-left: calc(var(--button-padding) * -1);
 }
 

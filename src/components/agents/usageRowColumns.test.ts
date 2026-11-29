@@ -90,4 +90,11 @@ describe('the Accounts header', () => {
       'margin-left: calc(var(--button-padding) * -1);'
     );
   });
+
+  // H-26, Designer: stacked, the two buttons sit one small step apart, the
+  // step from the title. The ghost buttons' own padding is that step.
+  it('adds no gap between the stacked Add buttons', () => {
+    const at = css.indexOf('.usage-section__head .usage-add__buttons {');
+    expect(css.slice(at, css.indexOf('}', at))).toContain('row-gap: 0;');
+  });
 });
