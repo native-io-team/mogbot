@@ -16,10 +16,11 @@ describe('Accounts & usage rows at Settings width', () => {
   // thin bar kept its column whenever no row carried an action.
   it('drops the bar column on every list so the name gets the room', () => {
     const q = settingsWidth();
-    expect(q).toMatch(/\n  \.usage-row \{\s*grid-template-columns:[^}]*minmax\(0, 1fr\)/);
-    expect(q).toMatch(/\n  \.usage-row__bar \{\s*display: none;/);
-    const plain = q.slice(q.indexOf('\n  .usage-row {'), q.indexOf('}', q.indexOf('\n  .usage-row {')));
+    const at = q.indexOf('\n  .usage-row {');
+    const plain = q.slice(at, q.indexOf('}', at));
+    expect(plain).toContain('minmax(0, 1fr)');
     expect(plain).not.toContain('--usage-row-bar-width');
+    expect(q).toMatch(/\.usage-row__bar,[^{]*\{\s*display: none;/);
   });
 });
 

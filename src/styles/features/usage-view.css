@@ -951,13 +951,10 @@
   white-space: nowrap;
 }
 
-/* Settings' column: the name gets the room. The thin bar gives way first
-   (the figure beside it says the same), on every list, so a name is never cut
-   while the row has room (hunt H-17); with an action in the list the refill
-   goes too, and the name, room, state and action stay, one column each. */
+/* Settings' column (H-17): the bar gives way on every list, so a name is never
+   cut while the row has room; with an action the refill goes too, and the
+   action column gives the name 1em (state keeps 9.75em for its widest pill). */
 @container usage-panel (max-width: 48rem) {
-  /* The action column gives the name 1em (Designer, H-17); the state
-     column keeps its 9.75em, which its widest pill needs. */
   .usage-rows__list {
     --usage-row-action-width: 7em;
   }
@@ -968,7 +965,8 @@
       var(--usage-row-state-width) var(--usage-row-refill-width) var(--usage-row-chevron);
   }
 
-  .usage-row__bar {
+  .usage-row__bar,
+  .usage-rows__list:has(.usage-row__action) .usage-row__refill {
     display: none;
   }
 
@@ -976,11 +974,6 @@
     grid-template-columns:
       var(--usage-cap-size) minmax(0, 1fr) var(--usage-row-left-width)
       var(--usage-row-state-width) var(--usage-row-action-width) var(--usage-row-chevron);
-  }
-
-  .usage-rows__list:has(.usage-row__action) .usage-row__bar,
-  .usage-rows__list:has(.usage-row__action) .usage-row__refill {
-    display: none;
   }
 }
 
@@ -1005,210 +998,4 @@
   .usage-row__action {
     right: var(--spacing-lg);
   }
-}
-
-/* -------------------------------------------------- an account's page */
-.usage-crumbs {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  margin-bottom: calc(var(--spacing-md) - var(--spacing-xl));
-  margin-left: calc(var(--spacing-xs) * -1);
-}
-
-.usage-account {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2xl);
-  min-width: 0;
-}
-
-.usage-account__head {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-lg);
-  padding: var(--spacing-xl) var(--spacing-2xl);
-  background: var(--surface-panel);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-}
-
-.usage-account__title {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-  min-width: 0;
-}
-
-.usage-account__name-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing-sm);
-  min-width: 0;
-  color: var(--text-secondary);
-}
-
-.usage-account__name {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--text-primary);
-  font-size: var(--font-size-h3);
-  font-weight: var(--font-weight-title);
-  letter-spacing: var(--tracking-title);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.usage-account__name:focus {
-  outline: none;
-}
-
-.usage-account__name:focus-visible {
-  outline: var(--focus-ring);
-  border-radius: var(--radius-sm);
-}
-
-.usage-account__name-field {
-  flex: 1;
-  min-width: 0;
-}
-
-.usage-account__detail {
-  color: var(--text-muted);
-  font-size: var(--font-size-body-md);
-  line-height: var(--line-height-help);
-}
-
-.usage-account__actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--spacing-xs);
-}
-
-/* Who used it: agent, tokens, turns in aligned columns, a hairline between rows. */
-.usage-table {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content max-content;
-  padding: var(--spacing-xs) var(--spacing-lg) var(--spacing-md);
-  background: var(--surface-panel);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-}
-
-.usage-table__row {
-  display: contents;
-}
-
-.usage-table__row > * {
-  display: flex;
-  align-items: center;
-  min-height: var(--control-height-standard);
-  padding-block: var(--spacing-sm);
-  font-size: var(--font-size-body-md);
-  border-top: var(--border-width-default) solid var(--border-subtle);
-}
-
-.usage-table__row--head > * {
-  min-height: 0;
-  color: var(--text-muted);
-  font-size: var(--font-size-body-sm);
-  font-weight: var(--font-weight-label);
-  border-top: none;
-}
-
-.usage-table__agent {
-  gap: var(--spacing-sm);
-  min-width: 0;
-}
-
-.usage-table__name {
-  overflow: hidden;
-  color: var(--text-primary);
-  font-weight: var(--font-weight-label);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Its share of the account's tokens: a thin bar after the name. */
-.usage-table__share {
-  position: relative;
-  flex: 0 1 var(--usage-row-bar-width);
-  height: var(--meter-height);
-  margin-left: auto;
-  overflow: hidden;
-  background: var(--usage-stack-track);
-  border-radius: var(--radius-pill);
-}
-
-.usage-table__share::after {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--usage-table-share);
-  background: var(--usage-stack-ink-quiet);
-  border-radius: inherit;
-  content: '';
-}
-
-/* The column gap is padding, so each row's hairline runs unbroken. */
-.usage-table__num {
-  justify-content: flex-end;
-  padding-left: var(--spacing-2xl);
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.usage-table__note {
-  grid-column: 1 / -1;
-  padding-top: var(--spacing-sm);
-  border-top: var(--border-width-default) solid var(--border-subtle);
-}
-
-/* The trail reads as words, not code: the app's face, a step larger. */
-.usage-crumbs .breadcrumb__link.button,
-.usage-crumbs .breadcrumb__page {
-  max-width: none;
-  font-family: var(--font-ui);
-  font-size: var(--font-size-body-md);
-}
-
-/* Nothing read yet (a first run): the row is the word alone, in the
-   sidebar footer's own ink, like Settings beside it. */
-.usage-glance[data-quiet] .usage-glance__label {
-  color: inherit;
-}
-
-/* An account's page: the page header is the breadcrumb ("Usage › Work"), in
-   the header's own type, the page name quieter and a way back. */
-.agent-chat__crumbs .breadcrumb__list {
-  overflow: hidden;
-}
-
-.agent-chat__crumbs .breadcrumb__link.button,
-.agent-chat__crumbs .breadcrumb__page {
-  max-width: none;
-  padding: 0;
-  font: inherit;
-  letter-spacing: inherit;
-  line-height: inherit;
-}
-
-.agent-chat__crumbs .breadcrumb__link.button {
-  min-width: 0;
-  height: auto;
-  min-height: 0;
-  background: transparent;
-  color: var(--text-secondary);
-}
-
-.agent-chat__crumbs .breadcrumb__link.button:hover:not(:disabled) {
-  background: transparent;
-  color: var(--text-primary);
-}
-
-.agent-chat__crumbs .breadcrumb__separator {
-  padding-inline: var(--spacing-xs);
 }
