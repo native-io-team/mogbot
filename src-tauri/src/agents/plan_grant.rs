@@ -169,11 +169,22 @@ struct Slot {
     /// A slot added by "Allow these too" belongs to the agent whose step it
     /// was: a delegate holding the same grant (`carry`) doesn't get it.
     only: Option<String>,
+    /// A slot added by "Allow these too" covers the one call the user saw
+    /// (the tool and its input), never everything of its kind on the same
+    /// server or host: allowing one send to A must not allow one to B.
+    call: Option<(String, Value)>,
 }
 
 impl Slot {
     fn visible_to(&self, holder: &str) -> bool {
         self.only.as_deref().is_none_or(|h| h == holder)
+    }
+
+    /// Visible to `holder`, and (for a slot bound to one call) for exactly
+    /// this call; `None` for a caller with no call to compare asks for the
+    /// slots that aren't bound to one.
+    fn usable_by(&self, holder: &str, made: Option<&(String, Value)>) -> bool {
+        self.visible_to(holder) && self.call.as_ref().is_none_or(|c| Some(c) == made)
     }
 }
 
@@ -221,6 +232,7 @@ pub fn grant(agent_id: &str, plan: &Plan, now: i64) {
                     action: a.clone(),
                     used: false,
                     only: None,
+                    call: None,
                 })
                 .collect(),
             made: Vec::new(),
@@ -371,7 +383,7 @@ pub fn covers_typed(agent_id: &str, host: &str, typed: &[String], now: i64) -> b
                 continue;
             }
             let hit = g.slots.iter().any(|s| {
-                s.visible_to(agent_id)
+                s.usable_by(agent_id, None)
                     && matches!(s.action.kind, Post | Send | Comment | Request)
                     && target_ok(&s.action.target, &[host.to_string()])
                     && s.action
@@ -843,7 +855,7 @@ fn find(
     for (gi, g) in grants.iter().enumerate().filter(|(_, g)| live(g)) {
         for (si, s) in g.slots.iter().enumerate() {
             if !s.used
-                && s.visible_to(holder)
+                && s.usable_by(holder, Some(made))
                 && !taken.contains(&(gi, si))
                 && matches(&s.action, call, texts)
             {
@@ -857,11 +869,9 @@ fn find(
         // to (Fisher Farms Site, 19 Nov: six redeploys, six cards).
         let redeploy = call.kind == Kind::Deploy;
         if redeploy || g.made.contains(made) {
-            if let Some(si) = g
-                .slots
-                .iter()
-                .position(|s| s.used && s.visible_to(holder) && matches(&s.action, call, texts))
-            {
+            if let Some(si) = g.slots.iter().position(|s| {
+                s.used && s.usable_by(holder, Some(made)) && matches(&s.action, call, texts)
+            }) {
                 return Some((gi, si));
             }
         }
@@ -1078,6 +1088,7 @@ pub(super) fn why_not(tool: &str, input: &Value, turn: &Turn) -> Option<NotCover
     if calls.is_empty() {
         return None;
     }
+    let made = (tool.to_string(), input.clone());
     with_grants(|grants| {
         let mine: Vec<&Grant> = grants
             .iter()
@@ -1090,20 +1101,19 @@ pub(super) fn why_not(tool: &str, input: &Value, turn: &Turn) -> Option<NotCover
             .collect();
         // How a grant stands for a call: not listed, listed but spent, or
         // listed with a slot still to use.
-        let stand = |g: &Grant, c: &Call| {
-            let mut spent = false;
-            for s in g
-                .slots
-                .iter()
-                .filter(|s| s.visible_to(turn.holder) && matches(&s.action, c, None))
-            {
-                if !s.used {
-                    return Some(false);
+        let stand =
+            |g: &Grant, c: &Call| {
+                let mut spent = false;
+                for s in g.slots.iter().filter(|s| {
+                    s.usable_by(turn.holder, Some(&made)) && matches(&s.action, c, None)
+                }) {
+                    if !s.used {
+                        return Some(false);
+                    }
+                    spent = true;
                 }
-                spent = true;
-            }
-            spent.then_some(true)
-        };
+                spent.then_some(true)
+            };
         if let Some(newest) = live.last() {
             // A grant that lists every part of the step: nothing outside it.
             let mut spent_in: Option<&Grant> = None;
@@ -1169,6 +1179,7 @@ pub(super) fn widen_one(
     if calls.is_empty() {
         return Err("Nothing outward in that step.");
     }
+    let made = (tool.to_string(), input.clone());
     with_grants(|grants| {
         let mine =
             |g: &Grant| g.expires_at > turn.now && g.holders.iter().any(|h| h == turn.holder);
@@ -1179,9 +1190,9 @@ pub(super) fn widen_one(
         for c in calls {
             // Waiting for it in any grant it holds: nothing to add.
             let waiting = grants.iter().filter(|g| mine(g)).any(|g| {
-                g.slots
-                    .iter()
-                    .any(|s| !s.used && s.visible_to(turn.holder) && matches(&s.action, &c, None))
+                g.slots.iter().any(|s| {
+                    !s.used && s.usable_by(turn.holder, Some(&made)) && matches(&s.action, &c, None)
+                })
             });
             if waiting {
                 continue;
@@ -1199,6 +1210,7 @@ pub(super) fn widen_one(
                 },
                 used: false,
                 only: Some(turn.holder.to_string()),
+                call: Some(made.clone()),
             });
             added += 1;
         }
