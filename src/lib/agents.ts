@@ -621,7 +621,7 @@ export interface Capabilities {
 
 /** What "Always allow" covers; mirrors `permissions::Scope`. */
 export interface PermissionScope {
-  kind: 'command_prefix' | 'command' | 'domain' | 'tool' | 'app_reads';
+  kind: 'command_prefix' | 'command' | 'domain' | 'tool' | 'app_reads' | 'gh_repo_action';
   value: string;
   /** The value in words: "npm test", "example.com", "Send an email · Gmail". */
   label: string;
@@ -641,12 +641,15 @@ export const SCOPE_KIND_LABEL: Record<PermissionScope['kind'], string> = {
   domain: 'Web pages on',
   tool: '',
   app_reads: '',
+  gh_repo_action: '',
 };
 
 /** The tooltip on "Always allow": exactly what will stop asking. */
 export function describeScope(scope: PermissionScope, agentName: string): string {
   if (scope.kind === 'app_reads')
     return `${agentName} can go on ${scope.label} without asking. Sending, changing or deleting anything there still asks every time. Revoke it in Edit agent → Permissions.`;
+  if (scope.kind === 'gh_repo_action')
+    return `${agentName} can ${scope.label} without asking, even after reading outside content. Closing, merging, pushing, deleting and any other repo still ask. Revoke it in Edit agent → Permissions.`;
   const what =
     scope.kind === 'command_prefix'
       ? `Any command starting with “${scope.label}”`

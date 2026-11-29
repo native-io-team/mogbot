@@ -743,7 +743,7 @@ export interface Capabilities {
 }
 
 export interface PermissionScope {
-  kind: 'command_prefix' | 'command' | 'domain' | 'tool' | 'app_reads';
+  kind: 'command_prefix' | 'command' | 'domain' | 'tool' | 'app_reads' | 'gh_repo_action';
   value: string;
   label: string;
   /** The user's own words, when remembered from what they said in chat (`agents/remember.rs`). */
