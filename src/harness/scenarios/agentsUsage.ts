@@ -611,6 +611,44 @@ export const agentsUsageScenarios: Scenario[] = [
       ...usageCommands(FULL_INVENTORY),
     },
   },
+  // H-17 at other widths: the name wraps at a word, the pill, refill and action whole.
+  ...([800, 400] as const).map(
+    (width): Scenario => ({
+      id: `settings-agents-usage-${width}`,
+      title: `Settings — Accounts & usage at ${width} px wide`,
+      looksRightWhen:
+        'The account rows: a long name (“Claude Code account”) wraps after a word instead of ending in “…”; the state pill, the figure and “Use for new work” stay whole on their lines.',
+      command: 'settings.page.accounts',
+      requires: '.usage-panel .usage-row',
+      clipSelector: '.settings-window',
+      viewport: { width, height: 2000 },
+      commands: {
+        agents_overview: overview(),
+        agents_desktop_settings: DESKTOP_SETTINGS,
+        ...usageCommands(FULL_INVENTORY),
+      },
+    })
+  ),
+  {
+    id: 'settings-agents-usage-sign-in',
+    title: 'Settings — Accounts & usage with a signed-out account: its Sign in',
+    looksRightWhen:
+      'Personal is not signed in: its row’s action says “Sign in” whole, in the same right column as “Use for new work” on the others.',
+    command: 'settings.page.accounts',
+    requires: '.usage-panel .usage-row',
+    clipSelector: '.settings-window',
+    viewport: { width: 1280, height: 2800 },
+    commands: {
+      agents_overview: overview(),
+      agents_desktop_settings: DESKTOP_SETTINGS,
+      ...usageCommands({
+        ...FULL_INVENTORY,
+        accounts: FULL_INVENTORY.accounts.map((a) =>
+          a.id === 'a2personal' ? { ...a, signedIn: false, windows: [] } : a
+        ),
+      }),
+    },
+  },
   {
     id: 'settings-agents-usage-runout',
     title: 'Settings — Agents → Usage: Claude runs out on every account at this pace',

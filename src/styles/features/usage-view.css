@@ -970,6 +970,12 @@
     display: none;
   }
 
+  /* A long name wraps at a word rather than being cut (Designer, H-17). */
+  .usage-row__name-text {
+    text-overflow: clip;
+    white-space: normal;
+  }
+
   .usage-rows__list:has(.usage-row__action) .usage-row {
     grid-template-columns:
       var(--usage-cap-size) minmax(0, 1fr) var(--usage-row-left-width)
@@ -997,5 +1003,11 @@
 
   .usage-row__action {
     right: var(--spacing-lg);
+  }
+
+  /* Too narrow to wrap: one line, cut, as before. */
+  .usage-row__name-text {
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }

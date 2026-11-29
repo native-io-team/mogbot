@@ -34,3 +34,16 @@ describe('the action column at Settings width', () => {
     expect(q).not.toContain('--usage-row-refill-width:');
   });
 });
+
+describe('the account name at Settings width', () => {
+  // H-17, Designer: "Claude Code account" wraps after "Claude Code" rather than
+  // being cut, so no more room is taken from the action or left columns.
+  it('wraps at a word instead of ending in an ellipsis', () => {
+    const q = settingsWidth();
+    const at = q.indexOf('.usage-row__name-text {');
+    expect(at).toBeGreaterThan(-1);
+    const rule = q.slice(at, q.indexOf('}', at));
+    expect(rule).toContain('white-space: normal;');
+    expect(rule).toContain('text-overflow: clip;');
+  });
+});
