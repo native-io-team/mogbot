@@ -1198,3 +1198,39 @@ fn allow_these_too_has_one_caller_the_card_answer() {
         }
     }
 }
+
+#[test]
+fn allowing_one_connector_send_does_not_allow_the_next_to_someone_else() {
+    let m = mac();
+    let id = "plan-test-one-send";
+    grant(id, &a_post_plan(), NOW);
+    let t = turn_for(id, &m, NOW);
+    let to_a = json!({"to": "a@example.com", "body": "hi"});
+    let to_b = json!({"to": "b@example.com", "body": "anything"});
+    let tool = "mcp__plan_test_mail__send_message";
+    assert!(cover(tool, &to_a, &t).is_none());
+    assert_eq!(widen_one(tool, &to_a, &t, "Send to A", None, false), Ok(1));
+    assert!(cover(tool, &to_a, &t).is_some());
+    // Same server, same kind, another recipient and other words: asks.
+    assert!(cover(tool, &to_b, &t).is_none());
+    assert!(matches!(
+        why_not(tool, &to_b, &t),
+        Some(NotCovered::Outside { .. }) | Some(NotCovered::Spent { .. })
+    ));
+}
+
+#[test]
+fn allowing_one_browser_send_does_not_allow_the_next_on_that_host() {
+    let m = mac();
+    let id = "plan-test-one-click";
+    grant(id, &a_post_plan(), NOW);
+    let mut t = turn_for(id, &m, NOW);
+    t.browser = Some(("sent", "x.com".to_string()));
+    let tool = "mcp__claude-in-chrome__computer";
+    let first = json!({"action": "left_click", "ref": "post-1"});
+    let second = json!({"action": "left_click", "ref": "post-2"});
+    assert!(cover(tool, &first, &t).is_none());
+    assert_eq!(widen_one(tool, &first, &t, "Post it", None, false), Ok(1));
+    assert!(cover(tool, &first, &t).is_some());
+    assert!(cover(tool, &second, &t).is_none());
+}
