@@ -221,7 +221,7 @@ export const onboardingFlowScenarios: Scenario[] = [
     'onboarding-account-waiting',
     'account',
     '1b. Sign in: finishing in the browser',
-    'After Sign in: "Finish signing in in your browser", "This screen goes on by itself once you’re signed in.", a neutral "Waiting for you." check (hollow mark) saying the page is open and to sign in with Google or your email there. One big "Try again", a quiet "Use without signing in". Nothing amber.',
+    'After Sign in: "Finish in your browser", "This screen goes on by itself once you’re signed in.", a neutral "Waiting for you." check (hollow mark) saying the page is open and to sign in with Google or your email there. One big "Try again", a quiet "Use without signing in". Nothing amber.',
     {
       companion_status: phoneStatus({
         ...PHONE_ON,

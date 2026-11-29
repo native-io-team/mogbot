@@ -49,7 +49,7 @@ describe('AccountPage', () => {
     render(<AccountPage />);
     expect(await screen.findByText(/reach this Mac from anywhere/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByText('Finish signing in in your browser')).toBeInTheDocument();
+    expect(await screen.findByText('Finish in your browser')).toBeInTheDocument();
     expect(signInAccount).toHaveBeenCalledTimes(1);
   });
 
