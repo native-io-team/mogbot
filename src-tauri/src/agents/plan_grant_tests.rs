@@ -1210,13 +1210,11 @@ fn allowing_one_connector_send_does_not_allow_the_next_to_someone_else() {
     let tool = "mcp__plan_test_mail__send_message";
     assert!(cover(tool, &to_a, &t).is_none());
     assert_eq!(widen_one(tool, &to_a, &t, "Send to A", None, false), Ok(1));
-    assert!(cover(tool, &to_a, &t).is_some());
-    // Same server, same kind, another recipient and other words: asks.
+    // Same server, same kind, another recipient and other words: asks,
+    // while the slot is still unspent.
     assert!(cover(tool, &to_b, &t).is_none());
-    assert!(matches!(
-        why_not(tool, &to_b, &t),
-        Some(NotCovered::Outside { .. }) | Some(NotCovered::Spent { .. })
-    ));
+    assert!(matches!(why_not(tool, &to_b, &t), Some(NotCovered::Outside { .. })));
+    assert!(cover(tool, &to_a, &t).is_some());
 }
 
 #[test]
@@ -1231,6 +1229,6 @@ fn allowing_one_browser_send_does_not_allow_the_next_on_that_host() {
     let second = json!({"action": "left_click", "ref": "post-2"});
     assert!(cover(tool, &first, &t).is_none());
     assert_eq!(widen_one(tool, &first, &t, "Post it", None, false), Ok(1));
-    assert!(cover(tool, &first, &t).is_some());
     assert!(cover(tool, &second, &t).is_none());
+    assert!(cover(tool, &first, &t).is_some());
 }
