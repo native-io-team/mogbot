@@ -500,13 +500,13 @@ pub(super) fn give_answer(
             // An admin's plain answers nobody asked for wait and arrive as one
             // turn (`answer_batch`); an answer to its own ask, or any that
             // wants something, starts at once.
-            let admin = store::get(&to.id).is_ok_and(|a| super::admin::is_admin(&a));
-            let batchable = super::answer_batch::batchable(outside, asked_for, admin);
-            match super::answer_batch::offer(&to.id, sender, &text, next, batchable, store::now_ms()) {
-                super::answer_batch::Verdict::Hold => {
+            let admin = store::get(&to.id).is_ok_and(|a| crate::agents::admin::is_admin(&a));
+            let batchable = crate::agents::answer_batch::batchable(outside, asked_for, admin);
+            match crate::agents::answer_batch::offer(&to.id, sender, &text, next, batchable, store::now_ms()) {
+                crate::agents::answer_batch::Verdict::Hold => {
                     tracing::info!(to = %to.id, from = %sender.id, "[Agents] answer held for the next batch");
                 }
-                super::answer_batch::Verdict::Start { sender, text, hop } => {
+                crate::agents::answer_batch::Verdict::Start { sender, text, hop } => {
                     enqueue_reply_from(app, &to.id, text, sender, hop, outside)
                 }
             }
@@ -524,8 +524,8 @@ pub(super) fn give_answer(
 /// Each minute: start the turn for any admin whose held answers have waited
 /// out the window (`answer_batch`).
 pub fn flush_answer_batches(app: &AppHandle) {
-    for (id, verdict) in super::answer_batch::due(store::now_ms()) {
-        if let super::answer_batch::Verdict::Start { sender, text, hop } = verdict {
+    for (id, verdict) in crate::agents::answer_batch::due(store::now_ms()) {
+        if let crate::agents::answer_batch::Verdict::Start { sender, text, hop } = verdict {
             if store::get(&id).is_ok() {
                 enqueue_reply_from(app, &id, text, sender, hop, false);
             }
