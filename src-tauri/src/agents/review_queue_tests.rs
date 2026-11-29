@@ -204,8 +204,11 @@ fn the_app_writes_the_queue_where_a_card_posts_and_an_answer_lands() {
 #[test]
 fn every_chief_turn_and_every_recap_reads_it() {
     let prompt = include_str!("runner/prompt.rs");
-    assert!(prompt.contains("review_queue::briefing("));
-    assert!(prompt.contains("agent.is_main"));
+    // The call itself, whitespace aside: the live queue, for the Chief only.
+    let flat: String = prompt.split_whitespace().collect();
+    assert!(
+        flat.contains("review_queue::briefing(&crate::agents::review_queue::read(),agent.is_main,")
+    );
     let recap = include_str!("runner/recap.rs");
     let with_recap = &recap[recap.find("pub(super) fn with_recap(").unwrap()
         ..recap
