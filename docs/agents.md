@@ -2288,6 +2288,17 @@ instead of only saying OK. Rust decides, not the prompt:
   is a yes to the card, not a rule.
 - **Only a card they saw.** The rule is the `always` scope a card in this
   chat offered, found by tool name, command, host or label. Nothing broader.
+- **The one floor exception** (`agents/gh_scope.rs`, `RuleKind::GhRepoAction`):
+  `gh issue create|comment|edit` and `gh pr comment` with the repo named by
+  `-R/--repo`, for that agent only (never the team), a card or a chat yes. The
+  command must parse whole: an unquoted word holds only `[A-Za-z0-9._/:@,+=-]`
+  (no glob, brace, `~`, `#`, `$`), and only flags the parser knows (no
+  `--body-file`, `-F`, `--web`, `--editor`, `--edit-last`, `--delete-last`). It
+  works after outside reads, never in a turn answering outside text, never when
+  the command carries a value `secrets::redact` knows, and never for another
+  repo, close, merge, delete, push or `gh api`. The repo is never taken from
+  the working folder's `origin`.
+
 - **Never the floor** (`go_hard::floor`): Bold's ask list for commands and
   files (push, publish, deploy, send, `sudo`, deleting outside the work
   folders, credentials, system files), every browser action, and every

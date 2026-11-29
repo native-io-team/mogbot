@@ -178,7 +178,7 @@ these without updating that doc.
   actions, by kind and target, for an hour, for that agent and those it delegates to; never
   the floor (money, credentials, `sudo`, deletes, force pushes, system persistence) or outside
   text (`agents/plan_grant.rs`; docs/agents.md, "One yes for the whole plan"). Secrets go
-  into the Keychain through a masked card, never the chat ("Secrets"). "You can always do those" in chat becomes a rule only through `remember_permission` (`agents/remember.rs`): a live turn whose latest input the user typed in that chat, the scope of a card it showed, and never Bold's floor (`go_hard::floor`) ("Said in chat")
+  into the Keychain through a masked card, never the chat ("Secrets"). "You can always do those" in chat becomes a rule only through `remember_permission` (`agents/remember.rs`): a live turn whose latest input the user typed in that chat, the scope of a card it showed, and never Bold's floor (`go_hard::floor`), except one repo's issues and PR comments by `gh -R owner/repo` (`RuleKind::GhRepoAction`), for that agent only ("Said in chat")
 - **"Bold" hardening.** No request goes through on its own with a secret in its address, query
   or headers (`agents/egress.rs`). After a turn reads outside content (web pages and search
   results, issue/PR comments, a PR, issue, diff or run log not by the `gh` user, scripts that
