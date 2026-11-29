@@ -24,7 +24,9 @@ It works the same on any Claude account, so switching accounts never needs a bro
 When it isn't installed or isn't connected and an agent reaches for Chrome, a card in the chat says so, with one button:
 **Install Mogbot for Chrome** (or **Finish setting it up** once it's on). It opens Settings →
 Chrome, where each step ticks Done by itself. **Not now** puts the card away until you next open
-the app. It shows only after an agent's turn tried to use your Chrome, never after a plain reply or draft.
+the app. It shows only after an agent's turn tried to use your Chrome, never after a plain reply or draft,
+and only once per conversation: a later try there shows one muted line instead, **Needs Mogbot for
+Chrome · Set it up**, until Chrome is connected.
 
 An agent that needs Chrome while it isn't connected tells you so in one line and carries on with
 whatever else it can do.

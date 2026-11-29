@@ -4,7 +4,9 @@ import { ChromeNotice } from './ChromeNotice';
 import { ModalProvider } from '../../contexts/ModalContext';
 import {
   chromeNeedsAttention,
+  chromeReachTurn,
   reachedForChrome,
+  resetChromeNoticeTurns,
   type UserChromeStatus,
 } from '../../lib/userChrome';
 
@@ -107,5 +109,70 @@ describe('reachedForChrome', () => {
         { kind: 'agent', work: { steps: [step('Ran npm test')] } },
       ])
     ).toBe(false);
+  });
+});
+
+describe('once per conversation, then a muted line (G-14)', () => {
+  const notConnected = () => invoke.mockResolvedValue(status());
+  const notice = (conversation: string, turn: string) => (
+    <ModalProvider>
+      <ChromeNotice conversation={conversation} turn={turn} />
+    </ModalProvider>
+  );
+
+  beforeEach(() => resetChromeNoticeTurns());
+
+  it('shows the card on the first turn that reaches for Chrome, and keeps it for that turn', async () => {
+    notConnected();
+    const { rerender } = render(notice('chief#1', 'm1'));
+    expect(await screen.findByTestId('chrome-notice')).toBeTruthy();
+    rerender(notice('chief#1', 'm1'));
+    expect(screen.getByTestId('chrome-notice')).toBeTruthy();
+    expect(screen.queryByTestId('chrome-needed')).toBeNull();
+  });
+
+  it('says only “Needs Mogbot for Chrome · Set it up” on a later turn', async () => {
+    notConnected();
+    render(notice('chief#1', 'm1'));
+    await screen.findByTestId('chrome-notice');
+    cleanup();
+    render(notice('chief#1', 'm7'));
+    const line = await screen.findByTestId('chrome-needed');
+    expect(line.textContent).toBe('Needs Mogbot for Chrome · Set it up');
+    expect(screen.queryByTestId('chrome-notice')).toBeNull();
+  });
+
+  it('shows the card again in another conversation', async () => {
+    notConnected();
+    render(notice('chief#1', 'm1'));
+    await screen.findByTestId('chrome-notice');
+    cleanup();
+    render(notice('mail#1', 'm9'));
+    expect(await screen.findByTestId('chrome-notice')).toBeTruthy();
+  });
+
+  it('the line’s Set it up turns it on, as the card’s button does', async () => {
+    invoke.mockImplementation((cmd: string) =>
+      Promise.resolve(
+        cmd === 'agents_user_chrome_set_enabled' ? status({ enabled: true }) : status()
+      )
+    );
+    render(notice('chief#1', 'm1'));
+    await screen.findByTestId('chrome-notice');
+    cleanup();
+    render(notice('chief#1', 'm2'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Set it up' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('agents_user_chrome_set_enabled', { on: true })
+    );
+  });
+
+  it('chromeReachTurn names the newest turn’s line that used Chrome', () => {
+    expect(chromeReachTurn([{ id: 'a', kind: 'agent' }])).toBeNull();
+    expect(
+      chromeReachTurn([
+        { id: 'a', kind: 'agent', work: { steps: [{ label: 'Used your Chrome' }] } },
+      ])
+    ).toBe('a');
   });
 });
