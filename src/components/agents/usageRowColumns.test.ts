@@ -22,3 +22,14 @@ describe('Accounts & usage rows at Settings width', () => {
     expect(plain).not.toContain('--usage-row-bar-width');
   });
 });
+
+describe('the action column at Settings width', () => {
+  // H-17, Designer: the name takes 1em from the action column, never from
+  // state (its widest pill, "Starts new work", needs the full 9.75em) or refill.
+  it('gives the name 1em of the action column and leaves state whole', () => {
+    const q = settingsWidth();
+    expect(q).toMatch(/\.usage-rows__list \{\s*--usage-row-action-width: 7em;/);
+    expect(q).not.toContain('--usage-row-state-width:');
+    expect(q).not.toContain('--usage-row-refill-width:');
+  });
+});
