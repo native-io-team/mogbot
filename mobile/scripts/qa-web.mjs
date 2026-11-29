@@ -5803,6 +5803,11 @@ async function main() {
         'Run a command',
         'Approval ask: the title, the command, Allow and Deny stacked 48 tall, no chips',
       ],
+      [
+        'card-approval-gh-repo',
+        'Comment on an issue',
+        'A high-risk card for one repo’s issue comments: the danger icon, and “Always allow comment on issues in native-io-team/mogbot…” offered under Allow and Deny',
+      ],
       ['card-folded-expired', 'Send an email', 'Answered: Expired, a muted line with its glyph'],
       ['card-secret', 'Bank login', 'A key (secret) pending: masked field, Save, Not now'],
       [

@@ -6947,6 +6947,25 @@ function seedMessages(a: Agent, now: number): AgentMessage[] {
         alwaysNote: 'Always allow would cover rm -r on anything under ~/Exports.',
       },
     });
+    // A high-risk gh call whose Always is scoped to one repo and one action.
+    add({
+      ts: now - 25.2 * 60_000,
+      kind: 'approval',
+      text: '',
+      approval: {
+        requestId: 'req_gh_repo',
+        title: 'Comment on an issue',
+        detail: 'gh issue comment 77 -R native-io-team/mogbot -b "Fixed in the next build."',
+        risk: 'high',
+        status: 'pending',
+        tool: 'Bash',
+        always: {
+          kind: 'gh_repo_action',
+          value: 'native-io-team/mogbot',
+          label: 'comment on issues in native-io-team/mogbot',
+        },
+      },
+    });
     // Folded cards: where each answer came from.
     for (const [i, [from, status]] of (
       [
