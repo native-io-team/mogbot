@@ -160,6 +160,7 @@ import { TeamSetupCard } from './TeamSetupCard';
 import { PathContext } from './Markdown';
 import { GalleryContext, chatGallery } from '../lib/gallery';
 import { PaneContext, type Pane } from './ApprovalCard';
+import { paneHeight } from '../lib/paneHeight';
 import { useQuotas } from '../lib/quota';
 import { ringPercent } from '../lib/usageSheet';
 import { choose, showActions } from './menu';
@@ -467,7 +468,7 @@ export function ChatView({
   );
   const pane = useMemo<Pane>(
     () => ({
-      height: listHeight,
+      height: paneHeight(listHeight, roomHeight, pinQuestion),
       room: roomHeight,
       candidate: card?.id ?? null,
       pinnedId: pinQuestion && card ? card.id : null,
