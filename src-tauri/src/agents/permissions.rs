@@ -29,6 +29,12 @@ pub enum RuleKind {
     /// as a read only by its name (`connections::reads_only`); anything else,
     /// a send above all, still asks every time.
     AppReads,
+    /// One repo's issues and PR comments by `gh`: `value` is the lowercase
+    /// `owner/repo`, and the verbs are fixed (`gh_scope::VERBS`). Narrow
+    /// enough to be kept on Go hard's floor, and to work after outside reads
+    /// (never in a turn answering outside text). Matches only a command
+    /// whose repo is named by `-R/--repo`.
+    GhRepoAction,
 }
 
 /// What a card offers to always allow. Becomes a [`Rule`] when chosen.
@@ -249,6 +255,17 @@ fn app_read(tool: &str) -> Option<&str> {
 pub fn suggest(tool: &str, input: &Value) -> Option<Scope> {
     let field = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("");
     match tool {
+        // The four `gh` verbs on a repo are offered as that repo's rule, or
+        // not at all: `gh issue create` for every repo is never offered.
+        "Bash" if super::gh_scope::is_scoped_verb(field("command")) => {
+            let call = super::gh_scope::parse(field("command"))?;
+            Some(Scope {
+                kind: RuleKind::GhRepoAction,
+                label: super::gh_scope::covers_words(&call.repo),
+                value: call.repo,
+                said: None,
+            })
+        }
         "Bash" => command_scope(field("command")),
         "WebFetch" => host_of(field("url")).map(|host| Scope {
             kind: RuleKind::Domain,
@@ -310,6 +327,14 @@ impl Scope {
             }
             RuleKind::Tool => tool == self.value && is_scopable_tool(tool),
             RuleKind::AppReads => is_scopable_tool(tool) && app_read(tool) == Some(&self.value),
+            RuleKind::GhRepoAction => {
+                // Public repos: a call that carries a saved secret, a secret-named
+                // environment value or anything token-shaped (a key read from a
+                // `.env`) goes to a card, not through on a rule.
+                tool == "Bash"
+                    && !super::egress::holds_secret(field("command"), &super::egress::known())
+                    && super::gh_scope::parse(field("command")).is_some_and(|c| c.repo == self.value)
+            }
         }
     }
 }

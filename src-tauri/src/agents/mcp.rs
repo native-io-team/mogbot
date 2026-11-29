@@ -4166,8 +4166,8 @@ pub(super) enum Decision {
 /// chosen on a card, or remembered from what they said in chat (`remember`,
 /// never on Go hard's floor). With a one-time grant from a late Allow, the
 /// only way past a card: no setting (the independence level included) opens another.
-fn always_allowed(caller: &store::Agent, tool: &str, input: &Value) -> bool {
-    super::remember::covers(caller, tool, input)
+fn always_allowed(caller: &store::Agent, tool: &str, input: &Value, outside: bool) -> bool {
+    super::remember::covers_in(caller, tool, input, outside)
 }
 
 /// Decide a tool call the engine wants the user's OK for: a one-time grant
@@ -4450,7 +4450,7 @@ async fn decide_inner(
     }
     // Never for a browser step the gate said asks: a tool-wide rule doesn't
     // override its send/pay/delete call (`permissions::is_scopable_tool`).
-    if !browser_asks && !exact && !disk_floor && always_allowed(caller, tool, input) {
+    if !browser_asks && !exact && !disk_floor && always_allowed(caller, tool, input, outside) {
         // Nothing happens invisibly: each one leaves a quiet line in the chat.
         let line = format!("{} · always allowed", one_line(tool, input));
         let _ = runner::record_in_turn(
@@ -5098,7 +5098,7 @@ mod tests {
         for (tool, input) in &calls {
             assert!(!take_grant(&agent.id, tool, input), "{tool}");
             assert!(
-                !always_allowed(&agent, tool, input),
+                !always_allowed(&agent, tool, input, false),
                 "{tool} goes to a card"
             );
             for outside in [false, true] {
