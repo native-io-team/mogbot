@@ -1863,6 +1863,7 @@ pub fn spawn(app: AppHandle) {
                 if let Some(Err(err)) = super::survive::tick_blocking("schedule", || tick(&a)) {
                     tracing::warn!(error = %err, "agent check-in tick failed");
                 }
+                super::runner::flush_answer_batches(&a);
                 super::survive::flush(&a);
             })
             .await;

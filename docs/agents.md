@@ -1261,6 +1261,8 @@ turn or routine run that has room, with a line in its chat both times. In
 memory only: after a restart answers fall back to the plain cap. Rooms keep
 their 8-turn cap.
 
+**Answers that need no action arrive together.** An admin (the Chief) is no longer started once per answer. An answer from another agent is still shown in its chat at once, but when it is short and has no question, block, failure or request in it (`answer_batch::quiet`), the turn waits: one turn starts after 10 minutes, or when eight are waiting, or the moment an answer that wants something comes (carrying what was held). Never for outside text, never for a non-admin, and never for the answer to something that agent asked for itself (`ask_ledger`), which starts its turn at once. Held answers live in memory: a restart keeps the chat lines, not the turn they would have started.
+
 ### Knowing what the team did (`src-tauri/src/agents/team_record.rs`)
 
 Answers: **does an agent know what its teammates already found, without

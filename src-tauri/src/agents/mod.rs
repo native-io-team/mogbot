@@ -64,6 +64,7 @@ pub mod access_chain;
 pub mod access_check;
 pub mod account_reach;
 pub mod admin;
+pub mod answer_batch;
 pub mod agency;
 pub mod answer_gate;
 pub mod app_connect;

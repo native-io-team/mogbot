@@ -23,7 +23,8 @@ const scenario = (
   title: string,
   looksRightWhen: string,
   approval: ReturnType<typeof msg>,
-  more: Partial<Scenario> = {}
+  more: Partial<Scenario> = {},
+  ask = 'Clean up the old exports and run the tests.'
 ): Scenario => ({
   id,
   title: `Agents — approval card: ${title}`,
@@ -36,7 +37,7 @@ const scenario = (
     agents_overview: overview(),
     agents_messages: (args: Record<string, unknown>) =>
       args.agentId === 'chief'
-        ? [msg('user', 'Clean up the old exports and run the tests.', 6), approval]
+        ? [msg('user', ask, 6), approval]
         : messagesFor(args),
   },
   ...more,
@@ -174,5 +175,24 @@ export const agentsApprovalScenarios: Scenario[] = [
       alwaysRefused: true,
       alwaysNote: 'Can’t be always allowed: pushing is asked every time.',
     })
+  ),
+  scenario(
+    'agents-approval-always-gh-repo',
+    'Always allow for one repo’s issue comments',
+    'A high-risk card for `gh issue comment` in one repo; Always allow is offered beside Allow, with the repo named in its label (`gh_repo_action`). Its tooltip names what stops asking and where to revoke it.',
+    card({
+      title: 'Comment on an issue',
+      tool: 'Bash',
+      detail: 'gh issue comment 77 -R native-io-team/mogbot -b "Fixed in the next build."',
+      input: { command: 'gh issue comment 77 -R native-io-team/mogbot -b "Fixed in the next build."' },
+      risk: 'high',
+      always: {
+        kind: 'gh_repo_action',
+        value: 'native-io-team/mogbot',
+        label: 'comment on issues in native-io-team/mogbot',
+      },
+    }),
+    {},
+    'Tell #77 it’s fixed in the next build.'
   ),
 ];
