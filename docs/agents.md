@@ -8205,3 +8205,13 @@ says to check it before asking, and the Chief's carries the latest ten in 600 ch
 writes down an answer given in words, only in a turn answering the user's own typed message (as
 `remember_permission`). Approval cards keep their own one-answer-each rule (`answer_gate`); they are not in
 this file yet.
+### The review queue (`agents/review_queue.rs`)
+
+A tidy, a new conversation or a lost session used to cost the Chief what it had served: a recap carries the chat, not what was shown, answered and live, so items came back and were mislabelled. The app now keeps one file, `review-queue.json` beside `answered.json`: per item the question, where it stands (shown, answered, live, sent back), the user's exact words and the commit or link that shows it.
+
+- The app writes `shown` where the Chief's own card posts (`post_blocks`, after the repeat check, keyed as the answer will be) and `answered`, with the user's words as they gave them, where `answered::record` writes the answer (a card on any device, or `record_answer`). An answer to a question the Chief didn't show makes no item; an item never moves back from live or sent back.
+- The Chief marks an answered item live or sent back with `review_queue` (Chief only), and only with a commit (7+ hex) or an http(s) link. It can't write the words or the answered state, and can't mark an unanswered item.
+- Every Chief turn's briefing carries the queue (newest first, whole items within 1,800 characters, with "read it before serving any item") and every recap (a lost session, an engine switch, a rewind) carries it word for word (8,000 characters, the oldest whole items drop first, never a clipped answer). Items are kept 30 days, 200 at most.
+
+Tests: `review_queue_tests.rs` (the model, the undo of each hook by reading the call sites).
+

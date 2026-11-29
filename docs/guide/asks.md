@@ -83,6 +83,8 @@ also show in the Chief's chat, labelled "for" that agent, and are answered there
 from any other agent, or several questions on one card, keeps the usual card, where a tap answers. This is the same on
 the computer and the phone.
 
+The Chief keeps a queue of what it has shown you: each item, whether you answered it, your exact words, and the commit or link when it's live or sent back. It survives a long chat being tidied or a new conversation, so the Chief doesn't show you the same thing again or call something live that isn't.
+
 ## Agents ask instead of guessing
 
 Before work that needs something only you have (a figure, which client, a login, a choice), an agent

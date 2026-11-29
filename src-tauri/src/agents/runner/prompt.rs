@@ -185,6 +185,16 @@ pub(in crate::agents) fn system_prompt_for(
         prompt.push_str("\n\n");
         prompt.push_str(&answered);
     }
+    // The Chief's review queue: what it showed, what they said, what is live
+    // (`review_queue`), read before serving anything.
+    if let Some(queue) = crate::agents::review_queue::briefing(
+        &crate::agents::review_queue::read(),
+        agent.is_main,
+        crate::agents::store::now_ms(),
+    ) {
+        prompt.push_str("\n\n");
+        prompt.push_str(&queue);
+    }
     // Its own open asks, so none drops between turns (`tasks`).
     if let Some(own) = crate::agents::tasks::briefing_for(agent) {
         prompt.push_str("\n\n");

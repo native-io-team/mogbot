@@ -412,6 +412,12 @@ const TOOLS: &[Tool] = &[
         schema: super::chief_decisions::schema,
     },
     Tool {
+        name: super::review_queue::TOOL,
+        description: super::review_queue::DESCRIPTION,
+        main_only: true,
+        schema: super::review_queue::schema,
+    },
+    Tool {
         name: super::answered::TOOL,
         description: super::answered::DESCRIPTION,
         main_only: false,
@@ -970,6 +976,10 @@ async fn call(
             ))
         }
         super::answered::RECORD_TOOL => record_answer(caller, turn, args),
+        super::review_queue::TOOL => match super::review_queue::run(args) {
+            Ok(t) => text(t),
+            Err(e) => error(e),
+        },
         super::page::TOOL => page(app, caller, turn, args).await,
         "create_agent" => create_agent(app, caller, args).await,
         "update_agent" => update_agent(app, caller, args).await,
@@ -2122,6 +2132,11 @@ pub(crate) async fn post_blocks(
         let note = runner::new_message(&caller.id, MessageKind::Note, repeat.line);
         let _ = runner::record_quietly(app, note);
         return Err(repeat.told);
+    }
+    // The Chief's cards go in its review queue (`review_queue`), keyed as
+    // the answer will be, so a tidy or a new conversation keeps what was shown.
+    if caller.is_main {
+        super::review_queue::shown_from(&set);
     }
     set.from_outside = runner::from_outside(&caller.id) && super::broker::is_live(&caller.id, turn);
     let mut message = runner::new_message(&caller.id, MessageKind::Agent, String::new());

@@ -555,6 +555,8 @@ pub fn record(q: &Asked, pick: &str, chat: &str, card: Option<&str>, device: Opt
     if let Err(e) = change(|b| add(b, entry, now)) {
         tracing::warn!(error = %e, "[Agents] an answer couldn't be written to answered.json");
     }
+    // The Chief's review queue keeps their words with the item.
+    super::review_queue::record_answered(&q.key, pick);
 }
 
 /// The earlier answer to a question about to be asked, and what a refused
