@@ -235,6 +235,7 @@ import { guardRow, useGuardedRows } from './AgentsErrorBoundary';
 import { AreaBoundary } from '../primitives/AreaBoundary';
 import { isRecipeFile, looksLikeRecipe } from '../../lib/agentRecipe';
 import { scrollMotion } from '../../lib/motion';
+import { flashRow } from './flashRow';
 import { markLaunchAfterPaint } from '../../lib/launchMarks';
 import { THIS_COMPUTER } from '../../lib/computer';
 
@@ -1550,16 +1551,7 @@ export const AgentChat = memo(function AgentChat({
     const view = scrollRef.current?.clientHeight ?? 0;
     const tall = view > 0 && target.offsetHeight > view * 0.6;
     target.scrollIntoView({ block: tall ? 'end' : 'center', behavior: scrollMotion() });
-    // Restart the flash if it's already running (the same hit, clicked twice).
-    target.removeAttribute('data-flash');
-    void target.offsetWidth;
-    target.setAttribute('data-flash', '');
-    const clear = (e: AnimationEvent) => {
-      if (e.animationName !== 'agents-motion-flash') return;
-      target.removeAttribute('data-flash');
-      target.removeEventListener('animationend', clear);
-    };
-    target.addEventListener('animationend', clear);
+    flashRow(target);
     // Typing goes on in this conversation, not into whatever was clicked.
     inputRef.current?.focus({ preventScroll: true });
     onJumped?.();
@@ -1738,8 +1730,7 @@ export const AgentChat = memo(function AgentChat({
         );
         if (!row) return false;
         row.scrollIntoView({ block: 'center', behavior: scrollMotion() });
-        row.setAttribute('data-flash', '');
-        window.setTimeout(() => row.removeAttribute('data-flash'), 700);
+        flashRow(row);
         return true;
       },
     }),
