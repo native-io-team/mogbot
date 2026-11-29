@@ -2007,9 +2007,10 @@ export interface UsageAccount {
   /** Out of usage right now. */
   out: boolean;
   /**
-   * A Claude Code account an older build signed in with a saved token: it
-   * still runs, and says "Sign in again" until it's signed in in its own
-   * folder (`wallet::needs_sign_in_again`). Absent: no.
+   * A Claude Code account an older build signed in with a saved token: the
+   * token is never used, so it isn't signed in, and it says "Sign in again"
+   * until it's signed in in its own folder (`wallet::needs_sign_in_again`).
+   * Absent: no.
    */
   signInAgain?: boolean;
 }

@@ -52,6 +52,27 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// Every line of code (comments aside) under `root` that names Claude Code's
 /// sign-in, as "file:line: text".
 fn sign_in_reads(root: &Path) -> Vec<String> {
+    code_lines(root, |name, code| {
+        CLAUDE_SIGN_IN_NEEDLES.iter().any(|n| code.contains(n))
+            && !ALLOWED.iter().any(|(f, l)| *f == name && code == *l)
+    })
+}
+
+/// Every line of code that hands a process a Claude Code token through its
+/// environment (`CLAUDE_CODE_OAUTH_TOKEN` set, pushed or inserted; unsetting
+/// it, as a turn does, is fine).
+fn token_hand_overs(root: &Path) -> Vec<String> {
+    code_lines(root, |_, code| {
+        code.contains("\"CLAUDE_CODE_OAUTH_TOKEN\"")
+            && ["insert(", "push((", ".env(", "set_var("]
+                .iter()
+                .any(|how| code.contains(how))
+    })
+}
+
+/// Every line of code (comments aside) under `root` that `hit` matches, as
+/// "file:line: text". This file is left out: it holds the needles.
+fn code_lines(root: &Path, hit: impl Fn(&str, &str) -> bool) -> Vec<String> {
     let mut files = Vec::new();
     rust_files(root, &mut files);
     let mut found = Vec::new();
@@ -67,9 +88,7 @@ fn sign_in_reads(root: &Path) -> Vec<String> {
                 continue;
             }
             let code = code.split(" // ").next().unwrap_or(code);
-            if CLAUDE_SIGN_IN_NEEDLES.iter().any(|n| code.contains(n))
-                && !ALLOWED.iter().any(|(f, l)| *f == name && code == *l)
-            {
+            if hit(&name, code) {
                 found.push(format!("{}:{}: {code}", file.display(), i + 1));
             }
         }
@@ -97,6 +116,28 @@ fn the_scan_finds_a_read_when_there_is_one() {
     )
     .unwrap();
     let found = sign_in_reads(dir.path());
+    assert_eq!(found.len(), 2, "{found:?}");
+}
+
+/// The same terms for the token an older build kept from `claude setup-token`:
+/// it is never handed to a turn or a terminal. Such an account signs in again
+/// with `claude auth login` in its own folder (`accounts::has_kept_claude_token`).
+#[test]
+fn no_turn_or_terminal_is_handed_a_claude_token() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let found = token_hand_overs(&root);
+    assert!(found.is_empty(), "hands over a Claude token:\n{}", found.join("\n"));
+}
+
+#[test]
+fn the_token_scan_finds_a_hand_over_when_there_is_one() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("env.rs"),
+        "cmd.env_remove(\"CLAUDE_CODE_OAUTH_TOKEN\");\nenv.push((\"CLAUDE_CODE_OAUTH_TOKEN\".to_string(), token));\nvars.insert(\"CLAUDE_CODE_OAUTH_TOKEN\".to_string(), t);\n",
+    )
+    .unwrap();
+    let found = token_hand_overs(dir.path());
     assert_eq!(found.len(), 2, "{found:?}");
 }
 

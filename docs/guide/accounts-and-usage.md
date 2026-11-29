@@ -51,9 +51,9 @@ a turn moves on to the next account when one runs out.
 - A Claude Code account signs in with Claude Code's own sign-in, the same one you used the first
   time, into a folder of its own. Claude Code keeps that sign-in; the app never sees or saves it.
   Claude Code needs to be version 2.1.318 or newer for this; the app asks you to update it if not.
-- An account added by an older version of the app still works, and its page says **Sign in
-  again**. Signing in again moves it to its own sign-in and deletes the saved token the app kept
-  for it.
+- An account added by an older version of the app had a saved token. The app no longer uses it, so
+  nothing runs on that account until you sign in again: its page says **Sign in again**. Once
+  that sign-in is confirmed, the saved token is deleted.
 - The account you signed in with on this computer is always first in the list. You can rename it and
   move it down, but not remove it.
 - With two or more accounts, you can pick which one new work starts on, and pin an agent to one

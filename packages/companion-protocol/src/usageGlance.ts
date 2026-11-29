@@ -890,11 +890,11 @@ function detailOf(
 
 /**
  * An account an older build signed in with a saved token (`signInAgain`):
- * it still works; signing in again moves it to its own sign-in, and the
- * saved token is deleted.
+ * the token is no longer used, so nothing runs on it until it's signed in
+ * again in its own sign-in; the saved token is deleted then.
  */
 export const SIGN_IN_AGAIN =
-  'Sign in again to keep this account working: it still uses a saved token.';
+  'Sign in again to use this account. Its old saved token is no longer used and is deleted once you do.';
 
 /**
  * The name an account's row leads with. A name the app made up when the
@@ -990,12 +990,12 @@ function keyOf(
           : fresh || readAt === null
             ? `${used}% used`
             : asOfFigure(`${used}% used`, readAt, now);
-  const fix: StackKey['fix'] = !row.signedIn
-    ? { action: 'sign_in', text: 'Sign in to use it.' }
-    : same
-      ? { action: 'sign_in_other', text: `${sameAccountLine(row.engine, same)}.` }
-      : a.signInAgain
-        ? { action: 'sign_in', text: SIGN_IN_AGAIN }
+  const fix: StackKey['fix'] = a.signInAgain
+    ? { action: 'sign_in', text: SIGN_IN_AGAIN }
+    : !row.signedIn
+      ? { action: 'sign_in', text: 'Sign in to use it.' }
+      : same
+        ? { action: 'sign_in_other', text: `${sameAccountLine(row.engine, same)}.` }
         : null;
   return {
     key: row.key,

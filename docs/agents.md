@@ -5339,14 +5339,18 @@ settings and deny rules come as for any account (the shared links below,
 (Projects → Agents panel).
 
 **Accounts an older build added** (`claude setup-token`, its token kept in
-this app's Keychain and passed as `CLAUDE_CODE_OAUTH_TOKEN`) keep working on
-that token until they are signed in again; their page says "Sign in again to
-keep this account working: it still uses a saved token." with **Sign in
-again** (`AccountView.signInAgain`, `wallet::needs_sign_in_again`). Once the
-new sign-in is confirmed, the stored token, its expiry and the typed email
-are deleted (`accounts::clear_claude_token`) and turns stop passing any
-token. Nothing captures a token any more: `claude_connect_start` and its
-scraper are gone.
+this app's Keychain) are never run on that token: no turn or terminal is
+handed `CLAUDE_CODE_OAUTH_TOKEN` (Anthropic's terms: no app reads, stores or
+sends a Claude Code token; `no_turn_or_terminal_is_handed_a_claude_token`
+scans the source). Such an account counts as not signed in, and its page
+says "Sign in again to use this account. Its old saved token is no longer
+used and is deleted once you do." with **Sign in again**
+(`AccountView.signInAgain`, `wallet::needs_sign_in_again`,
+`accounts::has_kept_claude_token`); a workspace holding one shows
+"Reconnect needed". Only once the new sign-in is confirmed by `claude auth
+status` are the stored token, its expiry and the typed email deleted
+(`accounts::clear_claude_token`). Nothing captures a token any more:
+`claude_connect_start` and its scraper are gone.
 
 Nothing else of the account isolation comes along: no `GH_CONFIG_DIR`, no
 workspace credentials, so an agent's `gh` and git identity are the user's
@@ -5411,10 +5415,7 @@ Code 2.1.319, read in its own code and observed on this Mac 2026-11-08):
 - **Not verified:** a real `claude auth login` into an added account's
   folder and a full turn on it (the sign-in needs the owner's browser),
   whether such a folder sign-in reaches claude.ai connectors (This Mac's
-  does) and Claude in Chrome directly, and whether a legacy `setup-token`
-  token reaches connectors at all (its scope may be inference only; then
-  every connector is "not on" for that account and the Note says so, which
-  is honest either way).
+  does) and Claude in Chrome directly.
 
 **Failover** (`runner::run_on_accounts`, around `run_turn`):
 
@@ -5498,8 +5499,8 @@ anthropics/claude-code#103820, #103253, #70697):
 - Keychain: Claude Code 2.1.318 keys its own login per config dir
   (`Claude Code-credentials-<sha256 prefix>`); older builds shared one
   (#70697). Added accounts now rely on the per-folder item (2.1.318 and
-  later, enforced at sign-in); the setup-token path remains only for
-  accounts added before, until they sign in again.
+  later, enforced at sign-in). A setup-token kept for an account added
+  before is never used; that account signs in again.
 - **Not verified:** a real failover against a live exhausted account (no
   exhausted account was available), resuming a copied transcript on a second
   real account of either engine, and Codex's keyring-backed auth

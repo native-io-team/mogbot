@@ -13,9 +13,11 @@
 //!   (2.1.318 on) keeps that login in a Keychain item of its own per config
 //!   folder (`Claude Code-credentials-<sha256(dir)[..8]>`), so the folder is
 //!   the whole of the isolation and this app never holds the login. An
-//!   account added by an older build still has the `claude setup-token`
-//!   token it kept, used as `CLAUDE_CODE_OAUTH_TOKEN` until the account is
-//!   signed in again (then deleted; [`needs_sign_in_again`]).
+//!   account added by an older build may still hold the `claude setup-token`
+//!   token it kept: that token is never used (no app sends a Claude Code
+//!   token), so the account says "Sign in again" and runs nothing until it
+//!   is signed in in its folder, then the token is deleted
+//!   ([`needs_sign_in_again`]).
 //! - Codex: `CODEX_HOME=~/.<slug>/accounts/<id>/codex`, signed in by
 //!   `codex login` run there (its `auth.json`).
 //!
@@ -1065,10 +1067,7 @@ pub async fn signed_in(account: &Account) -> bool {
         return super::engine::signed_in_here(account.engine).await;
     }
     match account.engine {
-        Engine::Claude => {
-            accounts::claude_folder_signed_in(&account.id)
-                || accounts::claude_token_for(&account.id).is_some()
-        }
+        Engine::Claude => accounts::claude_folder_signed_in(&account.id),
         Engine::Codex => accounts::codex_home_dir(&account.id)
             .join("auth.json")
             .is_file(),
@@ -1089,14 +1088,14 @@ pub async fn any_added_signed_in(engine: Engine) -> bool {
 
 /* ------------------------------------------------------------- the turn */
 
-/// An added Claude Code account still running on the token an older build
-/// kept for it: it works, and says "Sign in again" until it is signed in in
-/// its own folder.
+/// An added Claude Code account that still holds the token an older build
+/// kept for it: the token is never used, so it isn't signed in, and it says
+/// "Sign in again" until it is signed in in its own folder (then the token is
+/// deleted, `accounts::finish_claude_folder_sign_in`).
 pub fn needs_sign_in_again(account: &Account) -> bool {
     account.engine == Engine::Claude
         && !account.is_this_mac()
-        && !accounts::claude_folder_signed_in(&account.id)
-        && accounts::claude_token_for(&account.id).is_some()
+        && accounts::has_kept_claude_token(&account.id)
 }
 
 /// What a turn's process must *not* inherit to run as `account`: for an
@@ -1117,30 +1116,18 @@ pub fn env_unset_for(account: &Account) -> Vec<&'static str> {
 
 /// What a turn's process gets to run as `account`: nothing for this Mac's
 /// own sign-in (the engine finds its own login, as always), else the
-/// account's folder (and, for a Claude Code account an older build added
-/// and not yet signed in again, the token it kept).
+/// account's folder. Never a token: Claude Code keeps the folder's login.
 pub fn env_for(account: &Account) -> Vec<(String, String)> {
     if account.is_this_mac() {
         return Vec::new();
     }
     match account.engine {
-        Engine::Claude => {
-            let mut env = vec![(
-                "CLAUDE_CONFIG_DIR".to_string(),
-                accounts::claude_config_dir(&account.id)
-                    .to_string_lossy()
-                    .into_owned(),
-            )];
-            // None once the account is signed in in its own folder.
-            if let Some(token) = accounts::claude_token_for(&account.id) {
-                // In the turn's environment, so an `env` or a script that
-                // echoes it would carry it into the chat, the timeline and
-                // the phone: redaction has to know it (`secrets::redact`).
-                super::secrets::remember_external(&token, "Claude account token");
-                env.push(("CLAUDE_CODE_OAUTH_TOKEN".to_string(), token));
-            }
-            env
-        }
+        Engine::Claude => vec![(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            accounts::claude_config_dir(&account.id)
+                .to_string_lossy()
+                .into_owned(),
+        )],
         Engine::Codex => vec![(
             "CODEX_HOME".to_string(),
             accounts::codex_home_dir(&account.id)
@@ -1661,19 +1648,6 @@ pub fn identity_of(account: &Account) -> super::identity::Identity {
                 return who;
             }
             let key = super::usage_plan::account_key(Engine::Claude, &account.id);
-            // Its turns run on the setup token it was added with
-            // (`env_for`): the folder's file names whoever last ran
-            // `claude /login` there, not who the turns are. Who it is: the
-            // email given with the token, and the organization the token
-            // answered for (`usage_read`), never the folder's.
-            if accounts::claude_token_for(&account.id).is_some() {
-                return identity::Identity {
-                    email: accounts::claude_email_for(&account.id),
-                    plan: None,
-                    org: super::usage_plan::records().orgs.get(&key).cloned(),
-                    org_name: None,
-                };
-            }
             // The folder's file can be stale: a Claude Code still running in
             // it rewrites `.claude.json` with the account it started as, after
             // a new sign-in changed the token. What the token itself answered
@@ -1716,7 +1690,7 @@ pub async fn views() -> Vec<AccountView> {
         } else {
             super::identity::Identity::default()
         };
-        let sign_in_again = signed_in && needs_sign_in_again(&account);
+        let sign_in_again = !signed_in && needs_sign_in_again(&account);
         out.push(AccountView {
             out: account.out(now).is_some(),
             this_mac: account.is_this_mac(),
