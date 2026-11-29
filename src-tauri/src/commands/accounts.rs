@@ -64,11 +64,13 @@ const ALL_CRED_KEYS: &[&str] = &[
 /// account, so they're wiped alongside the rest on account deletion.
 ///
 /// `claude_oauth_token` is a long-lived token an older build captured from
-/// `claude setup-token` and injected as `CLAUDE_CODE_OAUTH_TOKEN`. Nothing
-/// stores one any more: an isolated account now signs in with Claude Code's
-/// own `claude auth login` into its own config folder, and Claude Code keeps
-/// that login itself ([`claude_folder_signed_in`]). A token left from before
-/// is still used until the account is signed in again, then deleted
+/// `claude setup-token`. Nothing stores one any more, and a token left from
+/// before is never sent anywhere (Anthropic's terms: no app reads, stores or
+/// sends a Claude Code token): an isolated account signs in with Claude
+/// Code's own `claude auth login` into its own config folder, and Claude Code
+/// keeps that login itself ([`claude_folder_signed_in`]). An account still
+/// holding an old token says "Sign in again" ([`has_kept_claude_token`]); the
+/// token is deleted once that sign-in is confirmed
 /// ([`finish_claude_folder_sign_in`]). `claude_email` was typed at connect
 /// time, display only.
 const MANAGED_CRED_KEYS: &[&str] = &[
@@ -391,41 +393,19 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
-/// Decide whether a workspace's stored Claude token should be injected as
-/// `CLAUDE_CODE_OAUTH_TOKEN` into a spawned process, from stored state only
-/// (this runs on every PTY spawn — never make a network call here).
-///
-/// `CLAUDE_CODE_OAUTH_TOKEN` takes precedence over any interactive `/login`
-/// the user performs inside the terminal, so injecting a token past its
-/// recorded expiry would permanently shadow a fresh re-login with a dead
-/// credential (issue #159 — "cannot sign back into Claude"). Expired → don't
-/// inject; the terminal is then free to authenticate interactively.
-///
-/// Tokens the API rejected at connect time are never persisted in the first
-/// place (see `claude_token_check` in `connect_claude_account`), so
-/// "no token stored" is the stored rejection state and this helper only needs
-/// the expiry. No expiry recorded (older connect) → inject, mirroring
-/// `resolve_claude_identity`'s benefit-of-the-doubt for pre-expiry connects.
-fn should_inject_claude_token(expires_at: Option<u64>, now: u64) -> bool {
-    match expires_at {
-        Some(expires_at) => now < expires_at,
-        None => true,
-    }
-}
-
-/// The legacy Claude token an older build kept for an isolated account, while
-/// its recorded expiry hasn't passed and the account hasn't been signed in
-/// again in its own folder (then Claude Code's own login is used and this
-/// token is deleted). Used by usage wallets (`agents::wallet`).
-pub fn claude_token_for(account_id: &str) -> Option<String> {
+/// Whether an isolated account still holds the `claude setup-token` token an
+/// older build kept and hasn't been signed in again in its own folder. The
+/// token is never returned or sent: it only tells that the account must sign
+/// in again with `claude auth login`, after which it is deleted
+/// ([`finish_claude_folder_sign_in`]).
+pub fn has_kept_claude_token(account_id: &str) -> bool {
     if account_id == DEFAULT_ACCOUNT_ID || validate_account_id(account_id).is_err() {
-        return None;
+        return false;
     }
     if claude_folder_signed_in(account_id) {
-        return None;
+        return false;
     }
-    let token = read_from_keychain(account_id, CLAUDE_TOKEN_KEY)?;
-    should_inject_claude_token(read_claude_token_expiry(account_id), unix_now()).then_some(token)
+    read_from_keychain(account_id, CLAUDE_TOKEN_KEY).is_some()
 }
 
 /// The email given when an isolated account's Claude sign-in was made.
@@ -464,10 +444,6 @@ pub fn forget_isolated_account(account_id: &str) {
 }
 
 /// Read a workspace's stored Claude token expiry (unix seconds), if any.
-fn read_claude_token_expiry(account_id: &str) -> Option<u64> {
-    read_from_keychain(account_id, CLAUDE_EXPIRES_KEY).and_then(|s| s.trim().parse::<u64>().ok())
-}
-
 /// Connection state of a workspace's Claude login, for the agent card.
 #[derive(serde::Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
@@ -529,17 +505,11 @@ pub async fn resolve_claude_identity(account_id: &str) -> ClaudeIdentity {
             };
         }
     }
-    let email = read_from_keychain(account_id, CLAUDE_EMAIL_KEY);
-    // No expiry recorded (older connect): treat as still valid rather than
-    // nagging the user with a false red (see should_inject_claude_token).
-    let valid = should_inject_claude_token(read_claude_token_expiry(account_id), unix_now());
+    // A token an older build kept is never used now: the workspace signs in
+    // again in its own folder (Reconnect), and the token goes then.
     ClaudeIdentity {
-        state: if valid {
-            ClaudeConnState::Connected
-        } else {
-            ClaudeConnState::NeedsReconnect
-        },
-        email,
+        state: ClaudeConnState::NeedsReconnect,
+        email: read_from_keychain(account_id, CLAUDE_EMAIL_KEY),
     }
 }
 
@@ -886,24 +856,11 @@ pub fn get_env_vars_for_account(account_id: &str) -> HashMap<String, String> {
         // isolation: the workspace signs in with `claude auth login` there and
         // nothing of the login passes through this app.
         //
-        // Legacy: older builds captured a `claude setup-token` token instead.
-        // It is still injected until the workspace is signed in again in its
-        // folder (then it is deleted, `finish_claude_folder_sign_in`), and
-        // never past its stored expiry: the env token overrides any login in
-        // the terminal, so a dead one would make signing in again impossible
-        // (issue #159).
-        if claude_folder_signed_in(account_id) {
-            // Claude Code's own login for the folder; nothing to inject.
-        } else if let Some(token) = read_from_keychain(account_id, CLAUDE_TOKEN_KEY) {
-            if should_inject_claude_token(read_claude_token_expiry(account_id), unix_now()) {
-                vars.insert("CLAUDE_CODE_OAUTH_TOKEN".to_string(), token);
-            } else {
-                tracing::warn!(
-                    account_id = %account_id,
-                    "stored Claude token for workspace has expired; not injecting CLAUDE_CODE_OAUTH_TOKEN so an interactive login can work — reconnect the workspace to refresh it"
-                );
-            }
-        }
+        // Legacy: older builds captured a `claude setup-token` token. It is
+        // never injected (no app sends a Claude Code token): a workspace that
+        // still holds one shows "Reconnect needed" ([`resolve_claude_identity`])
+        // until it signs in again in its folder, and the token is deleted then
+        // (`finish_claude_folder_sign_in`).
     }
 
     for (key, env_name) in CRED_ENV_VARS {
@@ -1960,7 +1917,7 @@ mod tests {
         std::fs::write(&marker, "1").unwrap();
         assert!(claude_folder_signed_in(id));
         // Signed in in its folder: no token is handed to anything.
-        assert!(claude_token_for(id).is_none());
+        assert!(!has_kept_claude_token(id));
         assert!(!get_env_vars_for_account(id).contains_key("CLAUDE_CODE_OAUTH_TOKEN"));
         forget_claude_folder_sign_in(id);
         assert!(!claude_folder_signed_in(id));
@@ -2018,25 +1975,6 @@ mod tests {
         // JSON without a loggedIn bool is equally non-definitive.
         assert_eq!(parse_claude_auth_status(r#"{"email":"a@b.com"}"#), None);
         assert_eq!(parse_claude_auth_status(r#"{"loggedIn":"yes"}"#), None);
-    }
-
-    #[test]
-    fn should_inject_claude_token_skips_expired_tokens() {
-        let now = 1_750_000_000_u64;
-        // Valid (expiry in the future) → inject.
-        assert!(should_inject_claude_token(Some(now + 1), now));
-        // Expired → never inject: CLAUDE_CODE_OAUTH_TOKEN would override an
-        // interactive /login inside the terminal with a dead token (#159).
-        assert!(!should_inject_claude_token(Some(now - 1), now));
-        // Exactly at expiry counts as expired (mirrors the old `now >= exp`).
-        assert!(!should_inject_claude_token(Some(now), now));
-    }
-
-    #[test]
-    fn should_inject_claude_token_gives_benefit_of_the_doubt_without_expiry() {
-        // Older connects recorded no expiry — inject rather than silently
-        // logging every terminal out (matches resolve_claude_identity).
-        assert!(should_inject_claude_token(None, 1_750_000_000));
     }
 
     #[test]

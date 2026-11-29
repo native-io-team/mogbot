@@ -59,9 +59,9 @@ export const PLENTY_LEFT = 50;
 
 /**
  * A figure older than this is said with when it is from ("0% used · as of
- * 5:00 AM"). The Mac reads every account about every 10 minutes, so a
- * reading this old means the reads have stopped (a sign-in that needs
- * refreshing, a Mac that was asleep), and the figure must not pass as current.
+ * 5:00 AM"). A Claude account's figure comes only from its last turn
+ * (the app never reads its sign-in), and a Codex account's from a read
+ * about every 10 minutes, so a figure this old must not pass as current.
  */
 export const READING_STALE_MS = 60 * 60 * 1000;
 
@@ -890,11 +890,11 @@ function detailOf(
 
 /**
  * An account an older build signed in with a saved token (`signInAgain`):
- * it still works; signing in again moves it to its own sign-in, and the
- * saved token is deleted.
+ * the token is no longer used, so nothing runs on it until it's signed in
+ * again in its own sign-in; the saved token is deleted then.
  */
 export const SIGN_IN_AGAIN =
-  'Sign in again to keep this account working: it still uses a saved token.';
+  'Sign in again to use this account. Its old saved token is no longer used and is deleted once you do.';
 
 /**
  * The name an account's row leads with. A name the app made up when the
@@ -990,12 +990,12 @@ function keyOf(
           : fresh || readAt === null
             ? `${used}% used`
             : asOfFigure(`${used}% used`, readAt, now);
-  const fix: StackKey['fix'] = !row.signedIn
-    ? { action: 'sign_in', text: 'Sign in to use it.' }
-    : same
-      ? { action: 'sign_in_other', text: `${sameAccountLine(row.engine, same)}.` }
-      : a.signInAgain
-        ? { action: 'sign_in', text: SIGN_IN_AGAIN }
+  const fix: StackKey['fix'] = a.signInAgain
+    ? { action: 'sign_in', text: SIGN_IN_AGAIN }
+    : !row.signedIn
+      ? { action: 'sign_in', text: 'Sign in to use it.' }
+      : same
+        ? { action: 'sign_in_other', text: `${sameAccountLine(row.engine, same)}.` }
         : null;
   return {
     key: row.key,

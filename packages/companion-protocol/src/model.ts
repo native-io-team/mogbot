@@ -2009,9 +2009,10 @@ export interface UsageAccount {
   /** Out of usage right now. */
   out: boolean;
   /**
-   * A Claude Code account an older build signed in with a saved token: it
-   * still runs, and says "Sign in again" until it's signed in in its own
-   * folder (`wallet::needs_sign_in_again`). Absent: no.
+   * A Claude Code account an older build signed in with a saved token: the
+   * token is never used, so it isn't signed in, and it says "Sign in again"
+   * until it's signed in in its own folder (`wallet::needs_sign_in_again`).
+   * Absent: no.
    */
   signInAgain?: boolean;
 }
@@ -2069,8 +2070,9 @@ export interface UsageAccountLine {
   pace?: UsagePace[];
   /**
    * How the Mac's last check of this account without a turn went
-   * (`agents::usage_read`, every 10 minutes while it's open). Absent before
-   * the first check, and from Macs that predate it.
+   * (`agents::usage_read`, every 10 minutes while it's open; Codex only, a
+   * Claude account is never read without a turn). Absent before the first
+   * check, for every Claude account, and from Macs that predate it.
    */
   check?: UsageCheck;
   /**

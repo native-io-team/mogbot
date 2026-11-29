@@ -57,7 +57,7 @@ criterion and who is on it, and Pause, Add 10% or Accept when those apply.
 
 ## Stopping at the share
 
-Usage is read about every ten minutes, so a share is soft: a step that's running finishes first and
+Usage is known only as each step reports it, so a share is soft: a step that's running finishes first and
 the mission may go a little over. Then it pauses, says where it got to, and asks: **Add 10%**,
 **Finish with the other engine** or **Stop here**. It never keeps going on its own and never spends
 money.

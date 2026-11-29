@@ -200,8 +200,8 @@ export default function MissionNew() {
               {QUESTIONS[2]}
             </T>
             <T variant="small" color={colors.textMuted}>
-              A share is soft: usage is read about every ten minutes, so a step that's running
-              finishes first.
+              A share is soft: usage is known only as each step reports it, so a step that's
+              running finishes first.
             </T>
             {ENGINES.map((e) => {
               const s = sharing(e);

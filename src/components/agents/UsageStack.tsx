@@ -45,6 +45,7 @@ import type { AgentEngine } from '../../lib/agents';
 import {
   OUT_OF_USAGE,
   REMOVE_ACCOUNT,
+  SIGN_IN_AGAIN,
   SIGN_IN_DIFFERENT,
   type KeyLimit,
   type AccountKeyState,
@@ -620,7 +621,7 @@ export function AccountDetail({
           <div className="usage-bar__actions">
             {k.fix.action === 'sign_in' && (
               <Button variant="secondary" onClick={actions.onSignIn}>
-                {k.signedIn ? 'Sign in again' : 'Sign in'}
+                {k.signedIn || k.fix.text === SIGN_IN_AGAIN ? 'Sign in again' : 'Sign in'}
               </Button>
             )}
             {k.fix.action === 'sign_in_other' && (

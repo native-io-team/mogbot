@@ -89,17 +89,18 @@ describe('usageGlance', () => {
     expect(g.headline).toBe('Your usage shows here after an agent’s first reply.');
   });
 
-  it('an account still on a saved token works, and asks once to be signed in again', () => {
+  it('an account still holding a saved token is never run on it, and asks to be signed in again', () => {
     const g = usageGlance(
-      [acct('default'), acct('work', { name: 'Work', signInAgain: true })],
-      inv([line('default', { windows: [week(22)] }), line('work', { windows: [week(40)] })]),
+      [acct('default'), acct('work', { name: 'Work', signedIn: false, signInAgain: true })],
+      inv([line('default', { windows: [week(22)] }), line('work', { signedIn: false })]),
       { now: NOW }
     );
     const work = g.keys[1];
     expect(work.fix).toEqual({ action: 'sign_in', text: SIGN_IN_AGAIN });
-    // Still counted and usable meanwhile.
-    expect(work.left).toBe(60);
-    expect(work.canUse).toBe(true);
+    // The saved token isn't used: not signed in, not counted, not usable.
+    expect(work.signedIn).toBe(false);
+    expect(work.left).toBeNull();
+    expect(work.canUse).toBe(false);
     expect(g.keys[0].fix).toBeNull();
   });
 

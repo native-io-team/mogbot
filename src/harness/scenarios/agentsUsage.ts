@@ -112,12 +112,7 @@ export const FULL_INVENTORY = {
       next: false,
       windows: [],
       learned: [],
-      // A `claude setup-token` sign-in: refused for its scope (agents::usage_read).
-      check: {
-        at: now - 4 * 60_000,
-        outcome: 'cant_read',
-        why: 'Can’t read its limits between turns with the token it was added with. They show after a turn runs on it',
-      },
+      // No turn has run on it yet: a Claude account is never read between turns.
     },
     {
       engine: 'codex',
@@ -440,11 +435,7 @@ export const ONE_READ_INVENTORY = {
       next: false,
       windows: [],
       learned: [],
-      check: {
-        at: now - 4 * 60_000,
-        outcome: 'cant_read',
-        why: 'Can’t read its limits between turns with the token it was added with. They show after a turn runs on it',
-      },
+      // No turn has run on it yet: a Claude account is never read between turns.
     },
     CODEX_SIGNED_OUT,
   ],

@@ -782,10 +782,18 @@ pub fn set_check(engine: Engine, account: &str, check: Check) -> bool {
     news
 }
 
-/// Every account's last check without a turn.
+/// Every account's last check without a turn. Only for engines still read
+/// that way (`usage_read::read_between_turns`): a Claude Code account's
+/// check from an older build, which read its sign-in, no longer says anything.
 pub fn checks() -> BTreeMap<String, Check> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    read_json::<ReadingsFile>(readings_path()).checks
+    let mut checks = read_json::<ReadingsFile>(readings_path()).checks;
+    checks.retain(|key, _| {
+        Engine::PLANS
+            .iter()
+            .any(|e| super::usage_read::read_between_turns(*e) && key.starts_with(&account_key(*e, "")))
+    });
+    checks
 }
 
 /// This Mac's own sign-in to `engine` is `identity` now (`sign_in_change::note`):

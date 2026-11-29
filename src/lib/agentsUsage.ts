@@ -99,6 +99,7 @@ export {
   type UsageTotal,
   type TotalSegment,
   type AgentSpend,
+  SIGN_IN_AGAIN,
 } from '../../packages/companion-protocol/src/usageGlance';
 export {
   ADD_IT,

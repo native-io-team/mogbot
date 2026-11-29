@@ -482,7 +482,8 @@ function unreadState(a: UsageAccountLine): string {
     case 'no_plan':
       return 'No plan limits reported for this sign-in';
     default:
-      return 'Not checked yet';
+      // A Claude account is read only from its turns: nothing until one runs.
+      return 'No reading yet';
   }
 }
 

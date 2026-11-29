@@ -339,16 +339,9 @@ const UNKNOWN = {
   ],
   inv: inventory(
     [
-      line('default', 'sam@example.com', [], {
-        check: { at: now - 2 * M, outcome: 'failed', why: 'Couldn’t reach Claude' },
-      }),
-      line('a1work', 'Work', [], {
-        check: {
-          at: now - 2 * M,
-          outcome: 'cant_read',
-          why: 'Can’t read its limits between turns',
-        },
-      }),
+      // Claude accounts are never read between turns: no check, only "No reading yet".
+      line('default', 'sam@example.com', []),
+      line('a1work', 'Work', []),
       line('a3new', 'Account 3', [], { signedIn: false }),
     ],
     { totals: { accounts: 3, engines: [], read: 0, room: 0, windows: [] } }
@@ -665,15 +658,22 @@ export const agentsUsageViewScenarios: Scenario[] = [
   ...trio(
     'sign-in-again',
     'an account added the old way, with a saved token',
-    'The same as two accounts: Work still counts and runs; nothing on the overview nags about it.',
+    'Work is not signed in (its saved token is no longer used) and is left out of the total; its row says Sign in again.',
     {
-      accounts: TWO.accounts.map((a) => (a.id === 'a1work' ? { ...a, signInAgain: true } : a)),
-      inv: TWO.inv,
+      accounts: TWO.accounts.map((a) =>
+        a.id === 'a1work' ? { ...a, signedIn: false, signInAgain: true } : a
+      ),
+      inv: {
+        ...TWO.inv,
+        accounts: TWO.inv.accounts.map((l) =>
+          l.id === 'a1work' ? { ...l, signedIn: false, windows: [] } : l
+        ),
+      },
     },
     {
       account: 'a1work',
       looksRightWhen:
-        'Work’s page: a calm bar “Sign in again to keep this account working: it still uses a saved token.” with “Sign in again”; its limits below as usual.',
+        'Work’s page: a calm bar “Sign in again to use this account. Its old saved token is no longer used and is deleted once you do.” with “Sign in again”; no limits shown.',
     }
   ),
   ...trio(
