@@ -94,6 +94,13 @@ describe('palettes', () => {
     }
   });
 
+  it.each(APPEARANCES)('give an unchecked radio ring 3:1 on the app and a panel (%s)', (appearance) => {
+    const c = palettes[appearance];
+    for (const bg of ['surfaceApp', 'surfacePanel'] as const) {
+      expect([bg, contrast(c.radioBorder, c[bg]) >= 3]).toEqual([bg, true]);
+    }
+  });
+
   it.each(APPEARANCES)(
     'pass AA for the quietest words where they sit on a fill: placeholders, metadata (%s)',
     (appearance) => {

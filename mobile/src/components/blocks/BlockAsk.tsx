@@ -869,7 +869,7 @@ const useStyles = makeStyles((colors) => ({
     marginTop: space['2xs'],
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth * 2,
-    borderColor: colors.borderStrong,
+    borderColor: colors.radioBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
