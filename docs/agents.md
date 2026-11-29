@@ -976,6 +976,38 @@ scanned for its `"id"`, never parsed, so a page far back costs its own lines
 plus a byte scan, not a parse of everything after it. On the desk a chat
 mounts its newest 150 rows and more as you scroll up; back at the newest line
 for 2 s, the rows mounted on the way up are let go again (they stay loaded).
+Rows out of view are skipped (`content-visibility: auto`) at a 120 px
+estimate until drawn. Chromium keeps your place as they get their real height
+(scroll anchoring); WebKit has none, so `useRowAnchoring` keeps the first row
+wholly on screen where your own scroll put it. While a wheel or trackpad
+scroll is under way (an event in the last second) it does that by shifting the
+content (`--agent-chat-lift`, a relative top offset: painted only), never by writing `scrollTop`:
+during a trackpad swipe WebKit's scrolling thread owns the position, and a
+write was undone for two frames by the swipe's next step, so what you read
+jumped by the whole change (up to about 1,070 px for a code block) and back.
+Once the scroll has been quiet a second the shift goes into `scrollTop` in one step: a write made while the thread still moves is lost, and the rows then jump by the whole shift.
+The shift is no stand-in for scroll range: within half a screen of either end,
+or once the scroll would be there after taking it, it goes into `scrollTop` at
+once (steady wheel input is never quiet a second, and the chat sat at the top
+with the lines above out of reach; trackpad strokes with short rests piled up
+a shift the scroll couldn't take, the place gone off the top). Older lines put in above (`shift`) always go into `scrollTop`, since
+they load a few screens from the top; a write the thread puts back (the
+scroll lands within a quarter of it of where it was) is written again, for
+the next three scrolls or frames. At the very top (or bottom) a quiet fold
+lets go of what the scroll can't take, so no gap stays above the first line.
+Rows within a screen and a half of the view, by where they are painted (the
+shift included), are drawn ahead (`data-near`, `content-visibility: visible`):
+WebKit picks the skipped rows it draws before a frame's last layout, so a shift
+or a page of older lines landing in that layout brought rows on screen blank
+for a frame (the whole chat column) and then moved them as they got their real
+height (one-frame jumps of 200-540 px and back). A page of older lines written
+mid-swipe holds the box still (`overflow-y: hidden`) for the frame of the
+write: WebKit's scrolling thread otherwise put the old position back for one to
+three frames, which showed the new page's undrawn top (the whole column blank)
+and then left the reader about 90 lines up. The swipe's glide ends where a page
+lands. Checked with
+`agents-long-chat-code` and real wheel and trackpad events in a WKWebView
+(evidence 113/scroll-up).
 A row whose element is unchanged keeps its guarded element
 (`useGuardedRows`), so a new line re-renders only itself, not every row's
 boundary. The phone merges a page in one pass (`upsertAll`). Measured with
