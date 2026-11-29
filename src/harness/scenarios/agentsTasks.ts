@@ -205,7 +205,11 @@ export const agentsTasksScenarios: Scenario[] = [
     'At 1440px the panel is a docked column beside the chat.',
     { doing: 'Drafting intros', toDo: 2, waits: 1 },
     LOAD(OPEN, RECENT),
-    { viewport: { width: 1440, height: 860 }, steps: [...OPEN_TASKS], requires: '.agent-tasks__group' }
+    {
+      viewport: { width: 1440, height: 860 },
+      steps: [...OPEN_TASKS],
+      requires: '.agent-tasks__group',
+    }
   ),
   scenario(
     'panel-w1100',
@@ -213,7 +217,11 @@ export const agentsTasksScenarios: Scenario[] = [
     'At 1100px the panel is a docked column beside the chat.',
     { doing: 'Drafting intros', toDo: 2, waits: 1 },
     LOAD(OPEN, RECENT),
-    { viewport: { width: 1100, height: 800 }, steps: [...OPEN_TASKS], requires: '.agent-tasks__group' }
+    {
+      viewport: { width: 1100, height: 800 },
+      steps: [...OPEN_TASKS],
+      requires: '.agent-tasks__group',
+    }
   ),
   scenario(
     'panel-w860',
@@ -221,7 +229,11 @@ export const agentsTasksScenarios: Scenario[] = [
     'At 860px the panel is an overlay sheet over the chat’s right edge; the chat keeps its width and no word breaks mid-word.',
     { doing: 'Drafting intros', toDo: 2, waits: 1 },
     LOAD(OPEN, RECENT),
-    { viewport: { width: 860, height: 800 }, steps: [...OPEN_TASKS], requires: '.agent-tasks__group' }
+    {
+      viewport: { width: 860, height: 800 },
+      steps: [...OPEN_TASKS],
+      requires: '.agent-tasks__group',
+    }
   ),
   scenario(
     'panel-w560',
@@ -229,7 +241,11 @@ export const agentsTasksScenarios: Scenario[] = [
     'At 560px the panel is an overlay sheet over the chat’s right edge; the chat keeps its width and no word breaks mid-word.',
     { doing: 'Drafting intros', toDo: 2, waits: 1 },
     LOAD(OPEN, RECENT),
-    { viewport: { width: 560, height: 800 }, steps: [...OPEN_TASKS], requires: '.agent-tasks__group' }
+    {
+      viewport: { width: 560, height: 800 },
+      steps: [...OPEN_TASKS],
+      requires: '.agent-tasks__group',
+    }
   ),
   scenario(
     'panel-empty',
