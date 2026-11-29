@@ -18,3 +18,26 @@ fn an_answer_past_the_hop_cap_is_shown_not_dropped() {
     assert!(line.starts_with("Writer's answer came at the end of a long chain"));
     assert!(line.contains("Message Research to carry on"));
 }
+
+/// The same cap, for an answer to something the asker asked for itself: it
+/// starts the asker's turn at the cap however deep the chain, once per ask;
+/// an answer nobody asked for is only shown (`ask_ledger`).
+#[test]
+fn an_answer_to_an_ask_starts_a_turn_at_the_cap_and_an_unasked_one_is_only_shown() {
+    let now = store::now_ms();
+    crate::agents::ask_ledger::note("brk-asker", "brk-helper", now);
+    assert_eq!(
+        answer_way_for("brk-asker", "brk-helper", MAX_HOPS),
+        AnswerWay::Turn(MAX_HOPS)
+    );
+    assert_eq!(
+        answer_way_for("brk-other", "brk-helper", MAX_HOPS),
+        AnswerWay::ShowOnly
+    );
+    crate::agents::ask_ledger::take("brk-asker", "brk-helper", now);
+    assert_eq!(
+        answer_way_for("brk-asker", "brk-helper", MAX_HOPS),
+        AnswerWay::ShowOnly,
+        "one answer per ask"
+    );
+}

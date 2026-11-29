@@ -549,6 +549,10 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         }
         let since = store::now_ms();
         super::work::begin(&agent_id, since);
+        // What the hop cap held back goes out now this turn has room.
+        if let Ok(me) = store::get(&agent_id) {
+            super::mcp::flush_held(&app, &me);
+        }
         // A bound agent works in its project (its copy is the project's).
         let current = store::get(&agent_id).ok();
         let bound = current.as_ref().and_then(|a| a.project.clone());

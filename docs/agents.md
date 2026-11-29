@@ -1214,6 +1214,21 @@ at hop 0; each `message_agent` from a turn at hop *n* delivers at *n+1*, and
 `message_agent` refuses past hop 6. The prompts also tell agents not to send
 acknowledgements to each other.
 
+**The answer always comes back, a refused send waits** (`agents/ask_ledger.rs`,
+`agents/held_sends.rs`). The cap counts every message in a chain, so a deep
+chain used to leave the answer to something an agent asked for itself unstarted
+(34 such answers over two days) and refuse its next send. Each `message_agent`
+ask is noted per asker and helper; the helper's answer to it starts the asker's
+turn whatever the depth, once per ask (a pile of asks banks at most four), at
+the cap and never past it, so an ask and answer between two agents still gains
+a hop each time and ends within the cap. An answer nobody asked for, and a
+second answer to one ask, follow the plain cap (shown, no turn). A new
+`message_agent` refused by the cap is kept (ten per agent, a day, never from a
+turn answering outside text) and goes out at the start of that agent's next
+turn or routine run that has room, with a line in its chat both times. In
+memory only: after a restart answers fall back to the plain cap. Rooms keep
+their 8-turn cap.
+
 ### Knowing what the team did (`src-tauri/src/agents/team_record.rs`)
 
 Answers: **does an agent know what its teammates already found, without
