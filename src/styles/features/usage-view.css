@@ -951,10 +951,21 @@
   white-space: nowrap;
 }
 
-/* Settings' column with an action in the list: the action's column left the
-   name a letter wide, so the bar and refill give way first; the name, room,
-   state and action stay. */
+/* Settings' column: the name gets the room. The thin bar gives way first
+   (the figure beside it says the same), on every list, so a name is never cut
+   while the row has room (hunt H-17); with an action in the list the refill
+   goes too, and the name, room, state and action stay, one column each. */
 @container usage-panel (max-width: 48rem) {
+  .usage-row {
+    grid-template-columns:
+      var(--usage-cap-size) minmax(0, 1fr) var(--usage-row-left-width)
+      var(--usage-row-state-width) var(--usage-row-refill-width) var(--usage-row-chevron);
+  }
+
+  .usage-row__bar {
+    display: none;
+  }
+
   .usage-rows__list:has(.usage-row__action) .usage-row {
     grid-template-columns:
       var(--usage-cap-size) minmax(0, 1fr) var(--usage-row-left-width)
