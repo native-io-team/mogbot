@@ -25,7 +25,8 @@ Click it for the full view, also in **Settings → Accounts & usage**.
   figure is from that account's last turn.
 - A Codex account is also read about every ten minutes while the app is open, without a turn.
 - In a narrow Settings window, each account's name gets a line of its own, with how much is
-  used, its state and when it refills underneath.
+  used, its state and when it refills underneath, and the Add buttons sit under the
+  **Accounts** title.
 - Each account has its own page with its limits (for example 5-hour and weekly), when each
   refills, which agents used it this week, and **Where it went**.
 - On a Claude plan, costs are shown in tokens. A dollar figure only appears for an API-key login,

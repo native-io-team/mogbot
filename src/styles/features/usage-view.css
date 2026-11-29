@@ -245,11 +245,14 @@
 }
 
 /* A section's heading and, at its right, a control that belongs to it (Limits | Tokens). */
+/* When the Add buttons don't fit beside the title, they go under it, at the
+   left, rather than stacking around it (H-26). */
 .usage-section__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--spacing-md);
+  gap: var(--spacing-xs) var(--spacing-md);
   min-height: var(--control-height-standard);
 }
 
@@ -598,6 +601,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--spacing-sm);
+}
+
+/* Under the title, the ghost buttons' icons line up with its first letter. */
+.usage-section__head .usage-add__buttons {
+  margin-left: calc(var(--button-padding) * -1);
 }
 
 @media (prefers-reduced-motion: reduce) {

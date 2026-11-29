@@ -73,3 +73,21 @@ describe('the account rows below 34rem', () => {
     expect(css.slice(at, css.indexOf('}', at))).toContain('display: contents;');
   });
 });
+
+describe('the Accounts header', () => {
+  // Hunt H-26: at 400 px "Accounts" sat between the two stacked Add buttons.
+  // Designer: the title on its own line, the buttons under it at the left.
+  it('lets the Add buttons go under the title when they don’t fit beside it', () => {
+    const at = css.indexOf('\n.usage-section__head {');
+    const rule = css.slice(at, css.indexOf('}', at));
+    expect(rule).toContain('flex-wrap: wrap;');
+  });
+
+  it('lines the buttons’ icons up with the title', () => {
+    const at = css.indexOf('.usage-section__head .usage-add__buttons {');
+    expect(at).toBeGreaterThan(-1);
+    expect(css.slice(at, css.indexOf('}', at))).toContain(
+      'margin-left: calc(var(--button-padding) * -1);'
+    );
+  });
+});
