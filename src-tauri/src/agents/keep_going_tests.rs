@@ -213,18 +213,45 @@ fn pick_takes_the_soonest_open_user_job_and_skips_stalled_and_waiting_ones() {
 
 #[test]
 fn only_a_change_or_a_real_send_counts_and_reads_and_lookups_do_not() {
-    let ours = |t: &str| format!("mcp::{}::{t}", "").replace("mcp::::", &format!("mcp__{}__", crate::agents::prompts::SERVER_KEY));
-    for t in ["message_agent", "share_file", "share_result", "bring_to_user", "request_login"] {
+    let ours = |t: &str| {
+        format!("mcp::{}::{t}", "").replace(
+            "mcp::::",
+            &format!("mcp__{}__", crate::agents::prompts::SERVER_KEY),
+        )
+    };
+    for t in [
+        "message_agent",
+        "share_file",
+        "share_result",
+        "bring_to_user",
+        "request_login",
+    ] {
         assert!(tool_acts(&ours(t)), "{t}");
     }
     // Listing teammates, looking up what the team did, and the task list read.
-    for t in ["list_agents", "team_requests", "team_lookup", "search_my_chat", "tasks", "task_update", "task_add"] {
+    for t in [
+        "list_agents",
+        "team_requests",
+        "team_lookup",
+        "search_my_chat",
+        "tasks",
+        "task_update",
+        "task_add",
+    ] {
         assert!(!tool_acts(&ours(t)), "{t}");
     }
     for t in ["Edit", "Write", "MultiEdit", "NotebookEdit"] {
         assert!(tool_acts(t), "{t}");
     }
-    for t in ["Read", "Grep", "Glob", "LS", "WebFetch", "WebSearch", "Bash"] {
+    for t in [
+        "Read",
+        "Grep",
+        "Glob",
+        "LS",
+        "WebFetch",
+        "WebSearch",
+        "Bash",
+    ] {
         assert!(!tool_acts(t), "{t}");
     }
 }
@@ -232,10 +259,15 @@ fn only_a_change_or_a_real_send_counts_and_reads_and_lookups_do_not() {
 #[test]
 fn a_bash_read_does_not_count_and_the_work_loop_asks_the_classifier() {
     // Bash is decided by the command, in on_action; `tool_acts` never says yes to it.
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/agents/work.rs")).unwrap();
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/agents/work.rs"))
+        .unwrap();
     let flat: String = src.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(flat.contains("super::keep_going::bash_acts(agent_id, c)"));
-    let kg = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/agents/keep_going.rs")).unwrap();
+    let kg = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/agents/keep_going.rs"
+    ))
+    .unwrap();
     let kg: String = kg.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(kg.contains("classify_command(command, &ctx) != super::autoallow::Class::Read"));
 }
@@ -494,7 +526,10 @@ fn any_word_restarts_a_no_progress_stop_but_cap_and_day_cap_need_keep_going() {
         let mut t = stalled(why);
         assert!(!tasks::restart(&mut t, 9, false));
         let j = t.job.as_ref().unwrap();
-        assert!(j.stalled.is_some() && j.day_turns == DAY_CAP, "a plain word must not zero the guard");
+        assert!(
+            j.stalled.is_some() && j.day_turns == DAY_CAP,
+            "a plain word must not zero the guard"
+        );
     }
     // Explicit: they move, and the day's count resets only here.
     let mut t = stalled(Stall::DayCap);
@@ -507,8 +542,14 @@ fn keep_going_words_and_naming_the_task_are_explicit() {
     assert!(says_keep_going("ok keep going on it"));
     assert!(says_keep_going("Carry on"));
     assert!(!says_keep_going("what's the weather"));
-    assert!(names_task("how is publish the staging page going", "Publish the staging page"));
-    assert!(!names_task("what's the weather", "Publish the staging page"));
+    assert!(names_task(
+        "how is publish the staging page going",
+        "Publish the staging page"
+    ));
+    assert!(!names_task(
+        "what's the weather",
+        "Publish the staging page"
+    ));
     assert!(!names_task("anything", ""));
 }
 
