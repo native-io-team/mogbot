@@ -198,7 +198,11 @@
    line; wrapped, the piece starts the line and its "·" falls left of the
    headline's edge, clipped, so a line never starts "·" (H-27). */
 .usage-hero__asof {
+  min-width: 0;
   margin-left: calc(-1 * var(--spacing-lg));
+  /* A long name (an email) breaks inside rather than running past the
+     clip at the headline's edge (H-27, CTO). */
+  overflow-wrap: anywhere;
 }
 
 .usage-hero__asof::before {

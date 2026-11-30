@@ -52,6 +52,10 @@ describe('the hero never starts a line with "·" (H-27)', () => {
     const asof = rule('.usage-hero__asof');
     expect(value(asof, 'margin-left')).toBe(`calc(-1 * ${gap})`);
 
+    // The clip must never cut a long name: the piece may shrink and break.
+    expect(value(asof, 'min-width')).toBe('0');
+    expect(value(asof, 'overflow-wrap')).toBe('anywhere');
+
     const dot = rule('.usage-hero__asof::before');
     expect(value(dot, 'content')).toBe("'·'");
     expect(value(dot, 'width')).toBe(gap);

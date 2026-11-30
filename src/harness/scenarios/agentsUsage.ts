@@ -633,7 +633,7 @@ export const agentsUsageScenarios: Scenario[] = [
     id: 'settings-agents-usage-800-summary-rows',
     title: 'Settings — Accounts & usage at 800 px: the summary and every account row together',
     looksRightWhen:
-      'The hero’s summary ends line 1 on “accounts”; line 2 reads “· Work as of 3:44 AM”, the “·” with it. Below, all three rows show down to Personal.',
+      'The hero’s summary ends line 1 on “accounts”; line 2 reads “Work as of 3:44 AM”, with no leading “·” (a line never starts with one; H-27). Below, all three rows show down to Personal.',
     command: 'settings.page.accounts',
     requires: '.usage-panel .usage-row',
     afterCommand: [{ scroll: '#usage-accounts' }],
@@ -643,6 +643,29 @@ export const agentsUsageScenarios: Scenario[] = [
       agents_overview: overview(),
       agents_desktop_settings: DESKTOP_SETTINGS,
       ...usageCommands(FULL_INVENTORY),
+    },
+  },
+  {
+    id: 'settings-agents-usage-400-long-name',
+    title:
+      'Settings — Accounts & usage at 400 px: an old reading from an account with a long email name',
+    looksRightWhen:
+      'The hero at 400 px: “… across 2 accounts”, then on its own line “operations-team.workspace@northwind-consulting.example as of 3:44 AM”, the email broken across lines where it must, every character shown, never cut at the card’s edge, no leading “·” (H-27).',
+    command: 'settings.page.accounts',
+    requires: '.usage-hero__asof',
+    clipSelector: '.usage-hero',
+    viewport: { width: 400, height: 2000 },
+    commands: {
+      agents_overview: overview(),
+      agents_desktop_settings: DESKTOP_SETTINGS,
+      ...usageCommands({
+        ...FULL_INVENTORY,
+        accounts: FULL_INVENTORY.accounts.map((a) =>
+          a.id === 'a1work'
+            ? { ...a, name: 'operations-team.workspace@northwind-consulting.example' }
+            : a
+        ),
+      }),
     },
   },
   {
