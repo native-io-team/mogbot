@@ -32,7 +32,9 @@ pub const DEAD_AFTER: Duration = Duration::from_secs(25);
 pub const DEAD_AFTER: Duration = Duration::from_millis(450);
 /// A tick this late means this loop wasn't running (the process was busy or
 /// held), not that the relay went quiet: the relay's answer may be waiting
-/// unread, so its silence is counted again from now.
+/// unread, so its silence is counted again from now. A process that stalls
+/// this long at least every DEAD_AFTER never reaches it: a link that died
+/// then ends only on a failed send or the relay's own close (MAC_STALE, 60 s).
 fn stalled(scheduled: tokio::time::Instant) -> bool {
     scheduled.elapsed() >= PING_EVERY
 }
