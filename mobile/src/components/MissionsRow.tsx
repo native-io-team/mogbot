@@ -1,8 +1,9 @@
 /**
  * The Agents list's line for missions: shown only when this Mac has any open
  * (`agents.missions`), saying the one that needs you first, and opening them.
- * Amber only for something to decide (paused at its share, ready for review)
- * and always with words.
+ * Amber only for something to decide (ready for review, blocked) and always
+ * with words. Paused at its share is neutral: it goes on by itself at the
+ * refill and needs nothing from you (H-09).
  */
 
 import { metCount, stateWord, type Mission } from '@shipstudio/companion-protocol';
@@ -13,8 +14,7 @@ import { servesMissions, useMissions } from '../lib/missions';
 import { iconSize, PRESSED, radius, space } from '../lib/theme';
 import { Icon, T } from './ui';
 
-const needsYou = (m: Mission) =>
-  m.state === 'paused_cap' || m.state === 'ready' || m.state === 'blocked';
+const needsYou = (m: Mission) => m.state === 'ready' || m.state === 'blocked';
 
 export function MissionsRow() {
   const colors = useColors();

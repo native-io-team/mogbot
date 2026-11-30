@@ -51,7 +51,9 @@ A red banner says what broke and who it affects, that your usage isn't being spe
 
 ## On your phone
 
-**Missions** appears at the top of the Agents list while one is open. It shows the same page in one
+**Missions** appears at the top of the Agents list while one is open. Its line is amber only when the
+mission needs you to decide (ready for review, or blocked); "Paused at its share" is plain, since it
+goes on by itself at the refill. It shows the same page in one
 column: the count, each share worded "about", what waits on you with a Review button, each
 criterion and who is on it, and Pause, Add 10% or Accept when those apply.
 
