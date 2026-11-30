@@ -264,8 +264,20 @@ export interface UsageTotal {
   used: number | null;
   /** "28% used", "Not read yet". */
   figure: string;
-  /** "across 2 accounts", "across 2 Max accounts", "this week", "for now". */
+  /**
+   * "across 2 accounts", "across 2 Max accounts", "this week", "for now",
+   * with an old reading's "· Work as of 3:44 AM" after it. In this plain
+   * string the "·" is held to the word before it, so a wrap never starts a
+   * line with it (H-27).
+   */
   across: string;
+  /**
+   * `across` in its two parts, for a view that sets them as two pieces and
+   * draws the "·" itself, dropping it when the second piece wraps (H-27):
+   * `main` "across 2 accounts", `asOf` "Work as of 3:44 AM" (its spaces
+   * no-break) or null when the reading is fresh.
+   */
+  acrossParts: { main: string; asOf: string | null };
   /** "1 account not read yet, not counted": only when there is one. */
   unread: string | null;
   /** The same, short, for the glance: "1 account not read". */
@@ -406,6 +418,8 @@ export interface TotalWords {
   figure: string;
   /** "across 2 Max accounts", "this week": only beside a reading. */
   across: string | null;
+  /** `across` in its two parts (`UsageTotal.acrossParts`); null when `across` is. */
+  acrossParts: { main: string; asOf: string | null } | null;
   /** "Next refill in 2d 3h · Work, Thu 8:56 AM"; out everywhere, "Refills Sat 10:00 AM". */
   refill: string | null;
   /** A figure that is a reading (the big type is for readings only). */
@@ -428,6 +442,7 @@ export function totalWords(
     eyebrow: total.segments.length > 1 ? 'All accounts' : null,
     figure,
     across: known && total.across ? total.across : null,
+    acrossParts: known && total.across ? total.acrossParts : null,
     refill,
     known,
   };
@@ -1133,9 +1148,16 @@ export function totalOf(
   const oldest = read
     .filter((k) => staleAt(k, now) !== null)
     .sort((a, b) => (a.readAt as number) - (b.readAt as number))[0];
+  // "Work as of 3:44 AM" wraps down as one piece; the "·" never starts a
+  // line (H-27, Builder via Chief): held to the word before it here, and
+  // dropped on a wrap where the parts are set apart.
+  const main = across;
+  let asOfPiece: string | null = null;
   if (oldest) {
     const when = readDay(oldest.readAt as number, now);
-    across += read.length > 1 ? ` · ${oldest.name} as of ${when}` : ` · as of ${when}`;
+    const asOf = `as\u00a0of\u00a0${when}`;
+    asOfPiece = read.length > 1 ? `${oldest.name}\u00a0${asOf}` : asOf;
+    across += `\u00a0· ${asOfPiece}`;
   }
   const weighting = read.length > 1 ? weightingOf(read.map((k) => planWord(plans(k)))) : null;
   const used = left === null ? null : 100 - left;
@@ -1149,6 +1171,7 @@ export function totalOf(
     used,
     figure: used !== null ? `${used}% used` : real.length === 0 ? 'Not signed in' : 'Not read yet',
     across: left === null ? '' : across,
+    acrossParts: left === null ? { main: '', asOf: null } : { main, asOf: asOfPiece },
     unread:
       unread.length > 0 && read.length > 0
         ? `${plural(unread.length, 'account')} not read yet, not counted`

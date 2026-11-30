@@ -617,7 +617,7 @@ export const agentsUsageScenarios: Scenario[] = [
       id: `settings-agents-usage-${width}`,
       title: `Settings — Accounts & usage at ${width} px wide`,
       looksRightWhen:
-        'The account rows: a long name (“Claude Code account”) wraps after a word instead of ending in “…”; the state pill, the figure and “Use for new work” stay whole on their lines.',
+        'The account rows: a long name (“Claude Code account”) wraps after a word instead of ending in “…”; the state pill, the figure and “Use for new work” stay whole on their lines. The hero’s summary wraps “Work as of 3:44 AM” down as one piece, never “AM” alone on a line.',
       command: 'settings.page.accounts',
       requires: '.usage-panel .usage-row',
       clipSelector: '.settings-window',
@@ -629,6 +629,45 @@ export const agentsUsageScenarios: Scenario[] = [
       },
     })
   ),
+  {
+    id: 'settings-agents-usage-800-summary-rows',
+    title: 'Settings — Accounts & usage at 800 px: the summary and every account row together',
+    looksRightWhen:
+      'The hero’s summary ends line 1 on “accounts”; line 2 reads “Work as of 3:44 AM”, with no leading “·” (a line never starts with one; H-27). Below, all three rows show down to Personal.',
+    command: 'settings.page.accounts',
+    requires: '.usage-panel .usage-row',
+    afterCommand: [{ scroll: '#usage-accounts' }],
+    clipSelector: '.settings-window',
+    viewport: { width: 800, height: 2000 },
+    commands: {
+      agents_overview: overview(),
+      agents_desktop_settings: DESKTOP_SETTINGS,
+      ...usageCommands(FULL_INVENTORY),
+    },
+  },
+  {
+    id: 'settings-agents-usage-400-long-name',
+    title:
+      'Settings — Accounts & usage at 400 px: an old reading from an account with a long email name',
+    looksRightWhen:
+      'The hero at 400 px: “… across 2 accounts”, then on its own line “operations-team.workspace@northwind-consulting.example as of 3:44 AM”, the email broken across lines where it must, every character shown, never cut at the card’s edge, no leading “·” (H-27).',
+    command: 'settings.page.accounts',
+    requires: '.usage-hero__asof',
+    clipSelector: '.usage-hero',
+    viewport: { width: 400, height: 2000 },
+    commands: {
+      agents_overview: overview(),
+      agents_desktop_settings: DESKTOP_SETTINGS,
+      ...usageCommands({
+        ...FULL_INVENTORY,
+        accounts: FULL_INVENTORY.accounts.map((a) =>
+          a.id === 'a1work'
+            ? { ...a, name: 'operations-team.workspace@northwind-consulting.example' }
+            : a
+        ),
+      }),
+    },
+  },
   {
     id: 'settings-agents-usage-sign-in',
     title: 'Settings — Accounts & usage with a signed-out account: its Sign in',
@@ -659,6 +698,27 @@ export const agentsUsageScenarios: Scenario[] = [
     requires: '.usage-panel .usage-row',
     clipSelector: 'section[aria-labelledby="usage-accounts"]',
     viewport: { width: 400, height: 2000 },
+    commands: {
+      agents_overview: overview(),
+      agents_desktop_settings: DESKTOP_SETTINGS,
+      ...usageCommands({
+        ...FULL_INVENTORY,
+        accounts: FULL_INVENTORY.accounts.map((a) =>
+          a.id === 'a2personal' ? { ...a, signedIn: false, windows: [] } : a
+        ),
+      }),
+    },
+  },
+  // H-25 at 800 px, every row in view.
+  {
+    id: 'settings-agents-usage-800-accounts',
+    title: 'Settings — Accounts & usage at 800 px: the Accounts section',
+    looksRightWhen:
+      'Each row’s name whole on its own line with its figures under it, down to Personal’s “Sign in”.',
+    command: 'settings.page.accounts',
+    requires: '.usage-panel .usage-row',
+    clipSelector: 'section[aria-labelledby="usage-accounts"]',
+    viewport: { width: 800, height: 2000 },
     commands: {
       agents_overview: overview(),
       agents_desktop_settings: DESKTOP_SETTINGS,

@@ -898,6 +898,7 @@ describe('glanceUsed (the glance, said as what is used)', () => {
     used: left === null ? null : 100 - left,
     figure: left === null ? 'Not read yet' : `${100 - left}% used`,
     across: left === null ? '' : 'this week',
+    acrossParts: { main: left === null ? '' : 'this week', asOf: null },
     unread: null,
     notRead: null,
     weighting: null,
@@ -1045,7 +1046,7 @@ describe('a reading that has gone stale', () => {
 
   it('says when it is from once the reads have stopped', () => {
     // NOW is 12:00 PM; 7 hours back is 5:00 AM, the account that went quiet.
-    expect(key(7 * H).figure).toBe('0% used · as of 5:00 AM');
+    expect(key(7 * H).figure).toBe('0% used · as of 5:00\u00a0AM');
   });
 
   it('says the weekday once it is from another day', () => {
@@ -1058,17 +1059,45 @@ describe('a reading that has gone stale', () => {
       inv([line('default', { windows: [{ ...week(90), observedAt: NOW - 3 * H }] })]),
       { now: NOW }
     ).keys[0];
-    expect(k.figure).toBe('90% used · as of 9:00 AM');
+    expect(k.figure).toBe('90% used · as of 9:00\u00a0AM');
     expect(k.tone).toBe('warning');
+  });
+
+  // H-27, Designer: "Work as of 3:44" / "AM" at 800 px. The account, "as of"
+  // and the time wrap down as one piece; a long name may still break inside.
+  // Builder via Chief: the "·" never starts a line, so in the plain string it
+  // is held to the word before it, and the parts come apart for the hero,
+  // which draws the "·" and drops it on a wrap.
+  it('keeps "Work as of 5:00 AM" in one piece, and never lets the "·" start a line', () => {
+    const g = usageGlance(
+      [acct('default', { name: 'Claude Code account' }), acct('work', { name: 'Work' })],
+      inv([
+        line('default', { windows: [week(56, 2 * 24 * H)] }),
+        line('work', { windows: [stale(7 * H)] }),
+      ]),
+      { now: NOW }
+    );
+    expect(g.total.across).toBe('across 2 accounts\u00a0· Work\u00a0as\u00a0of\u00a05:00\u00a0AM');
+    expect(g.total.acrossParts).toEqual({
+      main: 'across 2 accounts',
+      asOf: 'Work\u00a0as\u00a0of\u00a05:00\u00a0AM',
+    });
+    // Every break opportunity (an ordinary space) is after the "·" or
+    // before it with a word between: no line can begin "·".
+    expect(g.total.across).not.toMatch(/ ·/);
   });
 
   it('says it on the total too, so the hero never passes an old figure as now', () => {
     const g = usageGlance([acct('default')], inv([line('default', { windows: [stale(7 * H)] })]), {
       now: NOW,
     });
-    expect(g.total.across).toBe('this week · as of 5:00 AM');
-    expect(g.total.segments[0].words).toContain('0% used · as of 5:00 AM');
-    expect(totalWords(g).across).toBe('this week · as of 5:00 AM');
+    expect(g.total.across).toBe('this week\u00a0· as\u00a0of\u00a05:00\u00a0AM');
+    expect(g.total.segments[0].words).toContain('0% used · as of 5:00\u00a0AM');
+    expect(totalWords(g).across).toBe('this week\u00a0· as\u00a0of\u00a05:00\u00a0AM');
+    expect(totalWords(g).acrossParts).toEqual({
+      main: 'this week',
+      asOf: 'as\u00a0of\u00a05:00\u00a0AM',
+    });
   });
 
   it('leaves a fresh total alone', () => {
