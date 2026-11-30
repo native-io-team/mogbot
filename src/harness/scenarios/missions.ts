@@ -318,7 +318,7 @@ const WORDS: Record<string, string> = {
   one_engine_unread:
     'Codex’s share is hatched: “About 40% share · not read yet”; OpenCode reads “Capped by time · 5 hours of 1 day”; the hero goes DOWN: “142 goal under 20 unread” with the bar showing distance covered.',
   over_cap:
-    'Amber banner “Reached about 30% of Claude’s week” with Add 10% of Claude / Finish with Codex only / Stop here; the dot beside “Mission · Day N · Paused at its share” is neutral grey, never amber (H-09); Claude’s row amber “About 31% of about 30% · over”; agents say Paused (Waiting on you survives); no Pause button.',
+    'Neutral banner (grey outline, never amber; H-09) “Reached about 30% of Claude’s week” with Add 10% of Claude / Finish with Codex only / Stop here; the dot beside “Mission · Day N · Paused at its share” is neutral grey, never amber (H-09); Claude’s row amber “About 31% of about 30% · over”; agents say Paused (Waiting on you survives); no Pause button.',
   asleep:
     'Neutral banner “Paused while your Mac sleeps” (no buttons, no Pause) and the chip says the same; the numbers are the last ones read; the note says what it will stop at.',
   blocked:

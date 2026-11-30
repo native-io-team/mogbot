@@ -346,13 +346,9 @@
   gap: var(--spacing-lg);
   margin-top: var(--spacing-xl);
   padding: var(--spacing-lg) var(--spacing-xl);
-  border: 1px solid var(--accent-warning);
+  /* Neutral: paused at a share is a choice, not needs-you (H-09). */
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--accent-warning) 7%, var(--surface-control));
-}
-
-.mission__banner[data-tone='neutral'] {
-  border-color: var(--border-default);
   background: var(--surface-control);
 }
 

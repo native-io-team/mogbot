@@ -295,7 +295,7 @@ export function asksStrip(asks: MissionAsk[]): { shown: MissionAsk[]; more: numb
 /* -------------------------------------------------------------- banner */
 
 export interface Banner {
-  tone: 'amber' | 'red' | 'neutral';
+  tone: 'red' | 'neutral';
   title: string;
   text: string;
   /** What each button does: the app's call, by action id. */
@@ -336,8 +336,9 @@ export function stateWord(m: Mission, now: number): string {
 }
 
 /**
- * Rule 5. Banners are for state only: amber at a share (Add 10% / Finish
- * with the other engine / Stop here), red when blocked (what broke, who it
+ * Rule 5. Banners are for state only: neutral at a share (Add 10% / Finish
+ * with the other engine / Stop here: a choice, not needs-you, and it goes on
+ * by itself at the refill; H-09), red when blocked (what broke, who it
  * affects, that usage isn't being spent), neutral when ready for review.
  */
 export function banner(m: Mission, now?: number): Banner | null {
@@ -365,7 +366,7 @@ export function banner(m: Mission, now?: number): Banner | null {
         : `Reached about ${fmt(share?.pct ?? 0)}% of ${ENGINE_SHORT[e]}'s week`
       : 'The end date came';
     return {
-      tone: 'amber',
+      tone: 'neutral',
       title,
       text: 'The running step finished first, so it may have gone a little over. Everything so far is saved.',
       actions,

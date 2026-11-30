@@ -5874,7 +5874,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 323
+      "consumerCount": 322
     },
     {
       "name": "--surface-control-hover",
@@ -6194,7 +6194,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 129
+      "consumerCount": 127
     },
     {
       "name": "--accent-error",
@@ -7530,7 +7530,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 323
+      "consumerCount": 322
     },
     {
       "name": "--surface-control-hover",
@@ -7786,7 +7786,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 129
+      "consumerCount": 127
     },
     {
       "name": "--accent-error",

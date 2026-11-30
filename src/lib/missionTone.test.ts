@@ -23,3 +23,35 @@ describe('a mission paused at its share is neutral', () => {
     expect(missionDotTone(mission('running'), NOW)).toBe('live');
   });
 });
+
+// Builder (H-09): the paused-at-share banner's outline is neutral too; only
+// blocked keeps a coloured outline (red). Read from disk: jsdom has no CSS.
+const fsModule = 'node:fs';
+const { readFileSync } = (await import(/* @vite-ignore */ fsModule)) as {
+  readFileSync: (path: string, encoding: 'utf8') => string;
+};
+const missionCss = readFileSync('src/styles/features/agents-mission.css', 'utf8');
+
+describe("the mission banner's outline", () => {
+  const rules = [...missionCss.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({
+    sel: m[1].replace(/\/\*[\s\S]*?\*\//g, '').trim(),
+    body: m[2],
+  }));
+  const bannerRules = rules.filter((r) => /^\.mission__banner(\[|$)/.test(r.sel));
+
+  it('the banner itself (paused at its share) is neutral, never warning', () => {
+    const base = bannerRules
+      .filter((r) => r.sel === '.mission__banner')
+      .map((r) => r.body)
+      .join('\n');
+    expect(base).toMatch(/border:[^;]*var\(--border-default\)/);
+    for (const r of bannerRules) expect(r.body).not.toMatch(/warning/);
+  });
+
+  it('only blocked (red) colours it', () => {
+    expect([...new Set(bannerRules.map((r) => r.sel))]).toEqual([
+      '.mission__banner',
+      ".mission__banner[data-tone='red']",
+    ]);
+  });
+});

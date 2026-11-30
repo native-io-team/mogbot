@@ -203,11 +203,14 @@ export function MissionCard({
         <View
           style={[
             styles.banner,
-            { backgroundColor: b.tone === 'amber' ? colors.surfaceControl : colors.surfacePanel },
-            // The third tone (a failure): spelled by elimination so no colour name sits here.
-            b.tone !== 'amber' &&
-              b.tone !== 'neutral' && { borderColor: colors.accentError, borderWidth: 1 },
-            b.tone === 'amber' && { borderColor: colors.accentWarning, borderWidth: 1 },
+            // A box with a grey outline, as on the desk (paused at its share is
+            // neutral, H-09); a failure, spelled by elimination so no colour name
+            // sits here, outlines it in the error colour.
+            {
+              backgroundColor: colors.surfaceControl,
+              borderColor: b.tone === 'neutral' ? colors.borderDefault : colors.accentError,
+              borderWidth: 1,
+            },
           ]}
         >
           <T variant="body" color={colors.textStrong} style={styles.bold}>
