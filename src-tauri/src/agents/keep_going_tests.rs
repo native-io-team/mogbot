@@ -133,7 +133,8 @@ fn the_cap_stops_it_and_says_so() {
         ..facts()
     };
     assert_eq!(decide(&under), Decision::CarryOn { idle_turns: 0 });
-    assert!(stall_line("Site", &Stall::Cap).contains("12 more"));
+    let line = stall_line("Site", &Stall::Cap);
+    assert!(line.contains("12") && line.contains("40"));
 }
 
 #[test]
@@ -235,4 +236,64 @@ fn the_drain_calls_the_driver_after_return_results_in_the_finished_arm() {
         "keep_going::after_turn must follow return_results in the Finished arm"
     );
     assert_eq!(flat.matches("keep_going::after_turn(").count(), 1);
+}
+
+#[test]
+fn the_day_cap_stops_a_job_that_keeps_resetting_its_twelve() {
+    let f = Facts {
+        day_turns: DAY_CAP,
+        turns: 3,
+        ..facts()
+    };
+    assert_eq!(
+        decide(&f),
+        Decision::Stall {
+            why: Stall::DayCap,
+            idle_turns: 0
+        }
+    );
+    let line = stall_line("Site", &Stall::DayCap);
+    assert!(line.contains("40") && line.contains("12"));
+}
+
+#[test]
+fn the_delegator_resumes_when_the_answer_arrives() {
+    let waiting = Facts {
+        waiting_on_other: true,
+        idle_turns: 1,
+        ..facts()
+    };
+    assert_eq!(decide(&waiting), Decision::Hold { idle_turns: 1 });
+    // The turn that took the teammate's answer: nothing is waited on now.
+    let answered = Facts {
+        waiting_on_other: false,
+        progressed: true,
+        idle_turns: 1,
+        ..facts()
+    };
+    assert_eq!(decide(&answered), Decision::CarryOn { idle_turns: 0 });
+}
+
+#[test]
+fn saying_working_on_it_and_updating_its_own_task_is_no_progress() {
+    use crate::agents::work::StepKind::*;
+    // Its own task_update and its notes are tool or note steps.
+    assert!(!progress_of(&[Note, Tool, Tool], false, false, false));
+    assert!(!progress_of(&[], false, false, false));
+}
+
+#[test]
+fn a_result_a_changed_file_a_hand_off_or_the_users_word_is_progress() {
+    use crate::agents::work::StepKind::*;
+    assert!(progress_of(&[], true, false, false));
+    assert!(progress_of(&[], false, true, false));
+    assert!(progress_of(&[Message], false, false, false));
+    assert!(progress_of(&[Read], false, false, true));
+}
+
+#[test]
+fn quiet_hours_hold_notifications_not_work() {
+    let src = include_str!("keep_going.rs");
+    let code = src.split("#[cfg(test)]").next().unwrap();
+    assert!(!code.to_lowercase().contains("quiet_hours") && !code.contains("quiet::"));
 }

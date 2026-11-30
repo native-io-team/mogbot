@@ -21,8 +21,13 @@
 //! - [`IDLE_STOP`] turns in a row changed nothing the app can see (a real
 //!   step beyond reading, a result, a changed file): the task goes to
 //!   Waiting on the user with one quiet line;
-//! - [`CAP`] carry-ons are used: one quiet line, and "Keep going" (+[`CAP`])
-//!   or a word from the user restarts it.
+//! - [`CAP`] carry-ons are used, or [`DAY_CAP`] in a day for one job (the
+//!   runaway guard): one quiet line naming both numbers, and "Keep going"
+//!   (+[`CAP`]) or a word from the user restarts it.
+//!
+//! Quiet hours hold notifications, never work: nothing here reads them.
+//! Progress is the app's own record, never the agent's word: its chat text,
+//! a "still working" line or its own `task_update` don't count.
 //!
 //! A turn that failed never carries on (the failure line says why, and an
 //! out-of-usage engine waits for its refill instead of polling). Chasing
@@ -37,6 +42,9 @@ use super::tasks::{self, Job, Source, Stall, State, Task};
 pub const CAP: u32 = 12;
 /// Finished turns in a row that changed nothing before it stops.
 pub const IDLE_STOP: u32 = 2;
+/// Carry-ons one job gets in a day, whatever else: the runaway guard.
+pub const DAY_CAP: u32 = 40;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// What the app knows after a finished turn. Everything is read from the
 /// app's own record, never from what the agent said it did.
@@ -60,6 +68,8 @@ pub struct Facts {
     pub progressed: bool,
     pub turns: u32,
     pub idle_turns: u32,
+    /// Carry-ons in the last day.
+    pub day_turns: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +104,12 @@ pub fn decide(f: &Facts) -> Decision {
     if f.turns >= CAP {
         return Decision::Stall {
             why: Stall::Cap,
+            idle_turns: idle,
+        };
+    }
+    if f.day_turns >= DAY_CAP {
+        return Decision::Stall {
+            why: Stall::DayCap,
             idle_turns: idle,
         };
     }
@@ -190,16 +206,40 @@ pub fn real_step(kind: &super::work::StepKind) -> bool {
     matches!(kind, Edit | Command | Screenshot | Message | Delegate)
 }
 
+/// Whether a turn did something the app can see. Pure. Not counted: the
+/// agent's own text, a "still working" line, its own `task_update`.
+pub fn progress_of(steps: &[super::work::StepKind], result: bool, files: bool, user: bool) -> bool {
+    result || files || user || steps.iter().any(real_step)
+}
+
 fn progressed_since(agent_id: &str, since: i64) -> bool {
-    let log = store::messages(agent_id, 40).unwrap_or_default();
-    log.iter()
+    let log: Vec<_> = store::messages(agent_id, 40)
+        .unwrap_or_default()
+        .into_iter()
         .filter(|m| m.ts >= since && m.room.is_none())
-        .any(|m| {
-            matches!(m.kind, MessageKind::Changes | MessageKind::Session)
-                || (m.kind == MessageKind::Agent
-                    && super::work::load(agent_id, &m.id)
-                        .is_some_and(|w| w.steps.iter().any(|s| real_step(&s.kind))))
-        })
+        .collect();
+    let mut steps = Vec::new();
+    for m in log.iter().filter(|m| m.kind == MessageKind::Agent) {
+        if let Some(w) = super::work::load(agent_id, &m.id) {
+            steps.extend(w.steps.into_iter().map(|s| s.kind));
+        }
+    }
+    progress_of(
+        &steps,
+        log.iter().any(|m| m.result.is_some()),
+        log.iter()
+            .any(|m| matches!(m.kind, MessageKind::Changes | MessageKind::Session)),
+        log.iter().any(|m| m.kind == MessageKind::User),
+    )
+}
+
+/// Carry-ons in the last day.
+fn day_count(job: &Job, now: i64) -> u32 {
+    if now - job.day_start < DAY_MS {
+        job.day_turns
+    } else {
+        0
+    }
 }
 
 /// After a finished turn in the agent's own chat: carry the job on, hold, or
@@ -233,6 +273,7 @@ pub fn after_turn(app: &AppHandle, agent_id: &str, since: i64, own_chat: bool) {
         progressed: progressed_since(agent_id, since),
         turns: job.turns,
         idle_turns: job.idle_turns,
+        day_turns: day_count(&job, store::now_ms()),
     };
     let now = store::now_ms();
     match decide(&facts) {
@@ -243,6 +284,11 @@ pub fn after_turn(app: &AppHandle, agent_id: &str, since: i64, own_chat: bool) {
         Decision::CarryOn { idle_turns } => {
             let text = carry_on_text(task, &job, now);
             tasks::update_job(agent_id, &task.id, |j| {
+                if now - j.day_start >= DAY_MS {
+                    j.day_start = now;
+                    j.day_turns = 0;
+                }
+                j.day_turns += 1;
                 j.turns += 1;
                 j.idle_turns = idle_turns;
                 j.last_turn_at = now;
@@ -271,9 +317,12 @@ pub fn stall_line(title: &str, why: &Stall) -> String {
         Stall::NoProgress => format!(
             "Stopped carrying on “{title}”: two turns in a row changed nothing. It waits on you."
         ),
-        Stall::Cap => {
-            format!("Used all {CAP} carry-ons on “{title}”. Say keep going to give it {CAP} more.")
-        }
+        Stall::Cap => format!(
+            "Used all {CAP} carry-ons on “{title}” (most it gets is {DAY_CAP} a day). Say keep going to give it {CAP} more."
+        ),
+        Stall::DayCap => format!(
+            "Used {DAY_CAP} carry-ons today on “{title}” (it gets {CAP} at a time). It picks up tomorrow, or say keep going."
+        ),
     }
 }
 

@@ -213,6 +213,8 @@ pub enum Stall {
     NoProgress,
     /// All [`crate::agents::keep_going::CAP`] carry-ons are used.
     Cap,
+    /// The day's [`crate::agents::keep_going::DAY_CAP`] is used.
+    DayCap,
 }
 
 /// What makes a task a job (all counted by the app, from its own record).
@@ -230,6 +232,11 @@ pub struct Job {
     /// Carry-on turns in a row that changed nothing.
     #[serde(default)]
     pub idle_turns: u32,
+    /// Carry-ons since `day_start` (the runaway guard).
+    #[serde(default)]
+    pub day_turns: u32,
+    #[serde(default)]
+    pub day_start: i64,
     #[serde(default)]
     pub last_turn_at: i64,
     /// The last "where it stands" the user was given (ms).
