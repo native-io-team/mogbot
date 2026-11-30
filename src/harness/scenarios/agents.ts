@@ -4351,6 +4351,20 @@ export const agentsScenarios: Scenario[] = [
     commands: CONVERSATIONS,
   },
   {
+    id: 'agents-header-model-submenu',
+    title: 'Agents — the header panel’s Model submenu',
+    looksRightWhen:
+      'Acme Site’s header panel is open on its Model submenu: a back arrow with the agent’s name at the top, then the model, effort and routine model rows, wholly inside the panel and the window.',
+    openSelector: AGENTS_TAB,
+    requires: '.agent-header-panel__model',
+    steps: [
+      { click: '[data-agent-id="acme"]' },
+      { click: '.agent-chat__name-button' },
+      { click: '[aria-label="Model"] [role="menuitem"]' },
+    ],
+    commands: CONVERSATIONS,
+  },
+  {
     id: 'agents-conversations-compact',
     title: 'Agents — a narrow window: the quiet name row, conversations from ⋯',
     looksRightWhen:
