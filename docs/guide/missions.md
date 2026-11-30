@@ -36,6 +36,8 @@ on with the fields filled.
 The page shows the goal and its day ("Day 2", or "Day 2 of about 3" once there are two readings and 15% is done; it says "running longer than expected" if it passes the estimate), one number for progress, how much of each share is used, what waits on
 you, each criterion, who is on it and what happened. A banner appears only for state: amber when it
 paused at its share, red when something it needs is broken, neutral when it's ready for your review.
+Paused at its share is otherwise plain, since it goes on by itself at the refill: the dot beside
+"Mission · Day N" and its line in the team list stay neutral.
 
 ## While your Mac sleeps
 

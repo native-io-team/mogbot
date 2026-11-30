@@ -318,7 +318,7 @@ const WORDS: Record<string, string> = {
   one_engine_unread:
     'Codex’s share is hatched: “About 40% share · not read yet”; OpenCode reads “Capped by time · 5 hours of 1 day”; the hero goes DOWN: “142 goal under 20 unread” with the bar showing distance covered.',
   over_cap:
-    'Amber banner “Reached about 30% of Claude’s week” with Add 10% of Claude / Finish with Codex only / Stop here; Claude’s row amber “About 31% of about 30% · over”; agents say Paused (Waiting on you survives); no Pause button.',
+    'Amber banner “Reached about 30% of Claude’s week” with Add 10% of Claude / Finish with Codex only / Stop here; the dot beside “Mission · Day N · Paused at its share” is neutral grey, never amber (H-09); Claude’s row amber “About 31% of about 30% · over”; agents say Paused (Waiting on you survives); no Pause button.',
   asleep:
     'Neutral banner “Paused while your Mac sleeps” (no buttons, no Pause) and the chip says the same; the numbers are the last ones read; the note says what it will stop at.',
   blocked:
@@ -354,6 +354,33 @@ export const missionScenarios: Scenario[] = Object.entries(MISSION_CASES).flatMa
     })
   )
 );
+
+/** H-09: the team list's line for a mission paused at its share: a neutral pill, never amber. */
+missionScenarios.push({
+  id: 'mission-over-cap-list',
+  title: 'Missions — paused at its share, in the team list',
+  looksRightWhen:
+    'Agents → Team, the Missions section: the Chief’s row for the leads mission with a neutral “Paused at its share” pill (no amber, no red) and “14 of 20 met”-style meta. Readable in both themes.',
+  command: 'agents.team',
+  requires: 'section[aria-label^="Missions"] .agents-team__row',
+  clipSelector: 'section[aria-label^="Missions"]',
+  viewport: { width: 940, height: 1100 },
+  commands: commands(MISSION_CASES.over_cap),
+});
+
+/** H-09: the page's own line for it: the dot is neutral grey, never amber. */
+missionScenarios.push({
+  id: 'mission-paused-eye',
+  title: 'Missions — paused at its share, the page’s top line',
+  looksRightWhen:
+    '“Mission · Day N · Paused at its share” with a small neutral grey dot before it (never amber), over the goal. Readable in both themes.',
+  command: 'agents.team',
+  afterCommand: [{ click: 'section[aria-label^="Missions"] .agents-team__row' }],
+  requires: '.mission__eye',
+  clipSelector: '.mission__eye',
+  viewport: { width: 940, height: 1100 },
+  commands: commands(MISSION_CASES.over_cap),
+});
 
 /* ------------------------------------------------------------ set-up */
 

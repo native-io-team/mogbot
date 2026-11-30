@@ -6202,7 +6202,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 131
+      "consumerCount": 129
     },
     {
       "name": "--accent-error",
@@ -7010,7 +7010,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 877
+      "consumerCount": 876
     },
     {
       "name": "--spacing-sm",
@@ -7794,7 +7794,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 131
+      "consumerCount": 129
     },
     {
       "name": "--accent-error",

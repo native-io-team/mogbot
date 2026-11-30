@@ -49,6 +49,7 @@ import {
   takeMissionSetupRequest,
   type MissionDraft,
 } from '../../lib/missions';
+import { missionPillTone } from '../../lib/missionTone';
 import { useMissions } from './MissionPage';
 import { MissionSetup } from './MissionSetup';
 import { AgentWorkingLine } from './AgentWorkingLine';
@@ -898,15 +899,11 @@ export function AgentsTeamView({
                     <Row
                       agent={chief}
                       line={m.goal || 'Untitled mission'}
-                      pill={
-                        m.state === 'paused_cap' || m.state === 'blocked' || m.state === 'ready'
-                          ? {
-                              tone:
-                                m.state === 'blocked' ? ('failed' as const) : ('waiting' as const),
-                              label: stateWord(m, Date.now()),
-                            }
-                          : undefined
-                      }
+                      pill={(() => {
+                        // Paused at its share is neutral, as on the phone (H-09).
+                        const tone = missionPillTone(m);
+                        return tone ? { tone, label: stateWord(m, Date.now()) } : undefined;
+                      })()}
                       meta={draft ? draftLabel(m) : `${metCount(m)} of ${m.criteria.length} met`}
                       onOpen={() => {
                         if (draft) {

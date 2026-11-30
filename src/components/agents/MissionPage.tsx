@@ -47,6 +47,7 @@ import {
   type Banner,
   type Mission,
 } from '../../lib/missions';
+import { missionDotTone } from '../../lib/missionTone';
 
 function clockTime(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -244,20 +245,8 @@ export function MissionPage({
   const end = endDate(mission);
   const running =
     (mission.state === 'starting' || mission.state === 'running') && !isAsleep(mission, now);
-  const tone = useMemo(() => {
-    if (isAsleep(mission, now)) return 'idle';
-    switch (mission.state) {
-      case 'paused_cap':
-        return 'warn';
-      case 'blocked':
-        return 'err';
-      case 'running':
-      case 'starting':
-        return 'live';
-      default:
-        return 'idle';
-    }
-  }, [mission, now]);
+  // Paused at its share is neutral: a choice to leave, not a fault (H-09).
+  const tone = useMemo(() => missionDotTone(mission, now), [mission, now]);
 
   const act = async (a: Banner['actions'][number]) => {
     if (a.action === 'see') {
