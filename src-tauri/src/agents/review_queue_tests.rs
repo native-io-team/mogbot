@@ -219,6 +219,11 @@ fn another_agents_typed_answer_never_becomes_the_users_words() {
     let said = Some("yes, thanks");
     let pick = "yes, ship the Maverick preview publicly";
     assert_eq!(words_from_typed(false, said, pick), None);
+    // Not even with the whole pick in what they typed: it isn't the Chief's.
+    assert_eq!(
+        words_from_typed(false, Some("yes, ship it"), "yes, ship it"),
+        None
+    );
     // Even the Chief: one word of the pick in their message isn't their words.
     assert_eq!(words_from_typed(true, said, pick), None);
     // The Chief with the whole pick, word for word (case and spacing aside).
