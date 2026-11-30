@@ -110,6 +110,7 @@ export function panelConversations(
 const DOT_WORDS = {
   waits: 'Something waits on you',
   failed: "The last turn didn't finish",
+  out: 'Out of usage',
   working: 'Working',
 } as const;
 

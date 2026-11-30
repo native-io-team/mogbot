@@ -2611,11 +2611,13 @@ export function agentKeyState(
  * something waits on you (a request or a task), the last turn didn't finish,
  * working; nothing while idle or paused.
  */
-export type HintDot = 'waits' | 'failed' | 'working' | null;
+export type HintDot = 'waits' | 'failed' | 'out' | 'working' | null;
 
 export function hintDot(agent: Agent): HintDot {
   if (needsYou(agent) || (agent.tasks?.waits ?? 0) > 0) return 'waits';
-  if (failedTurn(agent)) return 'failed';
+  const failure = failedTurn(agent);
+  // Out of usage resets by itself: a quiet grey dot, never red (only a failure is red).
+  if (failure) return failure.kind === 'usage_limit' ? 'out' : 'failed';
   if (agent.status.state === 'working' && !agent.takeover) return 'working';
   return null;
 }

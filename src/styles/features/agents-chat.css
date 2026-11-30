@@ -203,6 +203,10 @@
   background: var(--accent-warning);
 }
 
+.agent-chat__hint-dot[data-dot='out'] {
+  background: var(--text-muted);
+}
+
 .agent-chat__hint-dot[data-dot='failed'] {
   background: var(--accent-error);
 }
