@@ -5874,7 +5874,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 282
+      "consumerCount": 283
     },
     {
       "name": "--surface-control",
@@ -5906,7 +5906,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 87
+      "consumerCount": 86
     },
     {
       "name": "--surface-terminal-input",
@@ -7530,7 +7530,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 282
+      "consumerCount": 283
     },
     {
       "name": "--surface-control",
@@ -7578,7 +7578,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 87
+      "consumerCount": 86
     },
     {
       "name": "--surface-terminal-input",

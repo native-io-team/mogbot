@@ -79,7 +79,7 @@ describe('out of usage is neutral, never amber (H-09, H-10)', () => {
 
   it('the nearly-out-everywhere bar is a usage bar, so neutral, never warning-washed', () => {
     const bar = rule('.usage-bar', view);
-    expect(bar).toMatch(/background:\s*var\(--surface-recessed\)/);
+    expect(bar).toMatch(/background:\s*var\(--surface-panel\)/);
     expect(bar).not.toMatch(/warning/);
   });
 

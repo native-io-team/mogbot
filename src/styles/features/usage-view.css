@@ -201,16 +201,15 @@
   color: var(--text-muted);
 }
 
-/* Nearly out everywhere: one calm bar with the options. */
-/* Nearly out everywhere: a usage bar, so neutral; the choice it offers
-   doesn't make it needs-you (H-09, Designer). */
+/* Nearly out everywhere: a usage bar, so a neutral panel fill; the choice
+   it offers doesn't make it needs-you (H-09, Designer). */
 .usage-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-md) var(--spacing-xl);
   padding: var(--spacing-md) var(--spacing-lg);
-  background: var(--surface-recessed);
+  background: var(--surface-panel);
   border-radius: var(--radius-card);
 }
 
