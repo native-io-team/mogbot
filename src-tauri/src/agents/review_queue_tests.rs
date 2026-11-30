@@ -229,7 +229,7 @@ fn another_agents_typed_answer_never_becomes_the_users_words() {
     // The Chief with the whole pick, word for word (case and spacing aside).
     assert_eq!(
         words_from_typed(true, Some("OK:  Yes, ship it\nnow"), "yes, ship it now"),
-        Some("yes, ship it now".to_string())
+        Some("OK: Yes, ship it now".to_string())
     );
     assert_eq!(words_from_typed(true, None, "yes"), None);
     // And the call site: record_answer gates the queue on exactly that.
@@ -237,6 +237,23 @@ fn another_agents_typed_answer_never_becomes_the_users_words() {
     let at = mcp.find("fn record_answer(").unwrap();
     let body = &mcp[at..at + 2_400];
     assert!(body.contains("review_queue::words_from_typed(caller.is_main"));
+}
+
+#[test]
+fn a_pick_that_is_part_of_the_message_keeps_the_whole_message() {
+    let said = "yes, but not the deploy";
+    assert_eq!(
+        words_from_typed(true, Some(said), "yes"),
+        Some(said.to_string())
+    );
+    let mut q = queue();
+    answered(
+        &mut q,
+        "native/staging-site-live",
+        &words_from_typed(true, Some(said), "yes").unwrap(),
+        NOW + 5,
+    );
+    assert!(render(&q, RECAP_CAP, NOW + 6).contains("“yes, but not the deploy”"));
 }
 
 #[test]
