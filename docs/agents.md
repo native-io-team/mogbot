@@ -5739,9 +5739,10 @@ never slow down for limits unless the user chose that.
     its key; the chat chip and Runs on use the same name. On the phone the
     glance names each account on its own line, never cut to a stub.
   - **Amber means "needs you"**: a pace line or run-out estimate is
-    secondary ink, labelled an estimate, with a small warning mark only under
-    10% left. Usage itself is neutral at every level (H-09, Designer): a
-    limit's figure, its bar, the total and the headline stay ink however full,
+    secondary ink, labelled an estimate, with a small mark (also secondary
+    ink) from 80% used. Usage itself is neutral at every level, desk and phone
+    (H-09, Designer): a limit's figure, its bar, the total, the headline, the
+    glance and its 5-hour figure stay ink however full,
     and an out one is grey since it refills by itself; amber is only for
     failed or needs-you. The bar under the headline when every account is
     nearly out (Add an account, Wait until …) is usage too, so it is neutral.

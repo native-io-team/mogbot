@@ -360,13 +360,9 @@
   display: none;
 }
 
-/* "· 5h 40%": the account in use's 5-hour limit, beside the week. */
+/* "· 5h 40%": the account in use's 5-hour limit, beside the week; neutral
+   at every level, as all usage is (H-09, Designer). */
 .usage-glance__session {
   color: var(--text-secondary);
   font-weight: var(--font-weight-label);
-}
-
-.usage-glance__session[data-tone='warning'],
-.usage-glance__session[data-tone='limited'] {
-  color: var(--accent-warning);
 }

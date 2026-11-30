@@ -503,7 +503,7 @@
 .usage-key__pace-icon {
   flex: none;
   align-self: center;
-  color: var(--accent-warning);
+  color: var(--text-secondary);
 }
 
 .usage-key__basis {

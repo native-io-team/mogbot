@@ -191,6 +191,63 @@ describe('usage at a glance, on the phone', () => {
     expect(screen.queryByText(/This Mac|Signed in on t/)).toBeNull();
   });
 
+  // H-09, Designer: usage is neutral at every level; amber only for failed or
+  // needs-you. At 86% used nothing on the glance, the total or an account's
+  // card is amber: figures, bars, the 5-hour figure, the pace mark.
+  it('80% used and up is never amber, anywhere on the phone', async () => {
+    const amber = [palettes.light.accentWarning, palettes.dark.accentWarning];
+    const colorsIn = (node: unknown, out: string[] = []): string[] => {
+      if (!node || typeof node !== 'object') return out;
+      if (Array.isArray(node)) {
+        node.forEach((n) => colorsIn(n, out));
+        return out;
+      }
+      const n = node as { props?: Record<string, unknown>; children?: unknown };
+      const style = StyleSheet.flatten(n.props?.style as object) as
+        | { color?: string; backgroundColor?: string }
+        | undefined;
+      for (const c of [style?.color, style?.backgroundColor, n.props?.color, n.props?.tintColor]) {
+        if (typeof c === 'string') out.push(c);
+      }
+      colorsIn(n.children, out);
+      return out;
+    };
+    const win = (kind: 'seven_day' | 'five_hour', usedPercent: number, inH: number) => ({
+      kind,
+      usedPercent,
+      resetsAt: NOW + inH * H,
+      limited: false,
+      observedAt: NOW - 60_000,
+    });
+    const high = (id: string) =>
+      line(id, 86, {
+        windows: [win('seven_day', 86, 5 * 24), win('five_hour', 85, 2)],
+        pace: [
+          {
+            estimate: true,
+            kind: 'seven_day',
+            resetsAt: NOW + 5 * 24 * H,
+            reachesAt: NOW + 24 * H,
+            readings: 6,
+            spanMinutes: 180,
+          },
+        ],
+      });
+    const glance = usageGlance([mac, work], inventory([high('default'), high('w')]), { now: NOW });
+    expect(glanceUsed(glance).tone).toBe('high');
+    for (const ui of [
+      <GlanceRow key="g" glance={glance} onPress={() => {}} />,
+      <TotalCard key="t" glance={glance} />,
+      <KeyCard key="k" k={glance.keys[0]} />,
+    ]) {
+      const { toJSON, unmount } = await render(ui);
+      const seen = colorsIn(toJSON());
+      expect(seen.length).toBeGreaterThan(0);
+      for (const c of seen) expect(amber).not.toContain(c);
+      await unmount();
+    }
+  });
+
   it('an estimate is never amber: the run-out headline and a pace line are ink', async () => {
     const glance = usageGlance([mac, work], inventory([line('default', 40), line('w', 50)], true), {
       now: NOW,

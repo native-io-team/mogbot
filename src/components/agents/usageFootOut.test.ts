@@ -77,6 +77,18 @@ describe('out of usage is neutral, never amber (H-09, H-10)', () => {
       expect(rule(sel, view)).toMatch(/background:\s*var\(--text-secondary\)/);
   });
 
+  it("the pace mark and the foot's 5-hour figure are neutral; the only amber left is needs-you", () => {
+    expect(rule('.usage-key__pace-icon', view)).toMatch(/color:\s*var\(--text-secondary\)/);
+    expect(rule('.usage-key__pace-icon', view)).not.toMatch(/warning/);
+    expect(rule('.usage-glance__session')).not.toMatch(/warning/);
+    const warned = (css: string) =>
+      [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+        .filter((m) => /warning/.test(m[2]))
+        .map((m) => m[1].replace(/\/\*[\s\S]*?\*\//g, '').trim());
+    expect(warned(foot).filter((sel) => /usage-glance/.test(sel))).toEqual([]);
+    expect(warned(view)).toEqual(['.usage-glance[data-needs-you] .usage-glance__figure']);
+  });
+
   it('the nearly-out-everywhere bar is a usage bar, so neutral, never warning-washed', () => {
     const bar = rule('.usage-bar', view);
     expect(bar).toMatch(/background:\s*var\(--surface-panel\)/);

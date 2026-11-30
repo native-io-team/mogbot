@@ -404,7 +404,7 @@ export function LimitRow({ limit }: { limit: KeyLimit }) {
         <span className="usage-key__reset">Refills {limit.resetsAt}</span>
       )}
       {limit.pace && (
-        // An estimate: secondary ink, never amber; a small mark only from HIGH_USED.
+        // An estimate: secondary ink, its small mark too, only from HIGH_USED (H-09).
         <span className="usage-key__pace" title={limit.pace.basis}>
           {limit.tone !== 'calm' && (
             <WarningIcon size={12} className="usage-key__pace-icon" aria-hidden />
