@@ -317,6 +317,16 @@
   margin: 0;
 }
 
+/* Out of usage: the amber words say it, so the bar is a stub and the refill
+   time keeps its room ("Out until Sat 9:40 AM", the phone’s words). */
+.workspace-sidebar:not(.is-hidden)
+  .is-agents-foot
+  .usage-glance--line[data-tone='out']
+  .usage-used {
+  flex-basis: var(--size-usage-line-bar-out);
+  width: var(--size-usage-line-bar-out);
+}
+
 .usage-glance--line .usage-glance__headline {
   min-width: 0;
   overflow: hidden;

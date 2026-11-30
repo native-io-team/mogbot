@@ -88,6 +88,8 @@
   --catchup-key-card: 28px;
   /* The usage bar on the Agents foot's one line, beside its words. */
   --size-usage-line-bar: 48px;
+  /* Out of usage: a stub, so "Out until Sat 9:40 AM" fits beside it (H-09). */
+  --size-usage-line-bar-out: 16px;
   /* The band at the bottom of the sidebar list that fades into the footer. */
   --size-sidebar-footer-fade: calc(var(--space-32) + var(--space-16));
   --size-sidebar-section-row: 22px;

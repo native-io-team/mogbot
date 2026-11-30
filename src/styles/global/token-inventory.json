@@ -869,6 +869,14 @@
       "consumerCount": 2
     },
     {
+      "name": "--size-usage-line-bar-out",
+      "definitionFile": "src/styles/global/tokens-components.css",
+      "layer": "components",
+      "owner": "global/component",
+      "status": "canonical",
+      "consumerCount": 2
+    },
+    {
       "name": "--size-sidebar-footer-fade",
       "definitionFile": "src/styles/global/tokens-components.css",
       "layer": "components",
