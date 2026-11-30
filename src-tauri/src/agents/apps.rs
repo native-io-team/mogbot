@@ -191,9 +191,21 @@ fn slow_claude(err: CommandError) -> CommandError {
     }
 }
 
-/// `claude mcp remove` was killed after its time: the config says what happened.
-fn after_remove_timeout(name: &str, user_scope: &[String]) -> Result<(), CommandError> {
-    if user_scope.iter().any(|n| n == name) {
+/// `claude mcp remove` was killed after its time: the config says what
+/// happened, but only if it can be read and parsed. A killed `claude` can
+/// leave it half-written, and then nothing confirms the removal.
+fn after_remove_timeout(name: &str, config: Option<&str>) -> Result<(), CommandError> {
+    let parsed = config.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok());
+    let Some(parsed) = parsed else {
+        return Err(CommandError::expected(
+            "Claude Code took too long, and its settings couldn't be read. Check them, then try again.",
+        ));
+    };
+    let still_there = parsed
+        .get("mcpServers")
+        .and_then(|v| v.as_object())
+        .is_some_and(|servers| servers.contains_key(name));
+    if still_there {
         Err(CommandError::expected(
             "Claude Code took too long to remove it. It's still connected, so try again in a moment.",
         ))
@@ -264,7 +276,8 @@ pub async fn remove(name: &str) -> Result<(), CommandError> {
         // Killed mid-change: it may already have written ~/.claude.json, so
         // look instead of guessing.
         Err(CommandError::Timeout { .. }) => {
-            return after_remove_timeout(name, &read_user_scope_names());
+            let text = claude_config_path().and_then(|p| std::fs::read_to_string(p).ok());
+            return after_remove_timeout(name, text.as_deref());
         }
         Err(other) => return Err(other),
     };
@@ -284,16 +297,25 @@ mod tests {
 
     #[test]
     fn a_remove_that_timed_out_after_it_worked_is_done() {
-        let left = vec!["figma".to_string()];
-        assert!(after_remove_timeout("gmail", &left).is_ok());
+        let left = r#"{"mcpServers":{"figma":{}}}"#;
+        assert!(after_remove_timeout("gmail", Some(left)).is_ok());
     }
 
     #[test]
     fn a_remove_that_timed_out_before_it_worked_says_it_is_still_connected() {
-        let left = vec!["gmail".to_string()];
-        let err = after_remove_timeout("gmail", &left).unwrap_err();
+        let left = r#"{"mcpServers":{"gmail":{}}}"#;
+        let err = after_remove_timeout("gmail", Some(left)).unwrap_err();
         assert!(matches!(err, CommandError::Expected { .. }), "got {err:?}");
         assert!(err.to_string().contains("still connected"), "{err}");
+    }
+
+    #[test]
+    fn a_remove_that_timed_out_with_unreadable_settings_is_not_called_done() {
+        for config in [None, Some(""), Some("{\"mcpServers\":{\"fig")] {
+            let err = after_remove_timeout("gmail", config).unwrap_err();
+            assert!(matches!(err, CommandError::Expected { .. }), "got {err:?}");
+            assert!(err.to_string().contains("couldn't be read"), "{err}");
+        }
     }
 
     #[test]
