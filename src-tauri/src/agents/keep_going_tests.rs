@@ -264,7 +264,32 @@ fn a_bash_read_does_not_count_and_the_work_loop_asks_the_classifier() {
     ))
     .unwrap();
     let kg: String = kg.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(kg.contains("classify_command(command, &ctx) != super::autoallow::Class::Read"));
+    assert!(kg.contains("classify_command(command, ctx) != super::autoallow::Class::Read"));
+    assert!(kg.contains("bash_counts(command, &ctx)"));
+}
+
+#[test]
+fn bash_reads_give_no_progress_and_writes_do() {
+    let home = "/Users/fictional-tester";
+    let own = format!("{home}/Library/Application Support/FictionalApp/agents/a1");
+    let ctx = super::super::autoallow::Ctx {
+        home: home.into(),
+        own_home: own.clone().into(),
+        cwd: own.clone().into(),
+        scratch: vec![own.into()],
+        app_data: vec![format!("{home}/Library/Application Support/FictionalApp").into()],
+        ..Default::default()
+    };
+    for c in ["ls", "git status", "cat notes.md"] {
+        assert!(!bash_counts(c, &ctx), "{c}");
+    }
+    for c in [
+        "git push origin main",
+        "echo hi > out.txt",
+        "curl -X POST https://example.com/x",
+    ] {
+        assert!(bash_counts(c, &ctx), "{c}");
+    }
 }
 
 #[test]

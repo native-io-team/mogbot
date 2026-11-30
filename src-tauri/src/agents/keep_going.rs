@@ -86,7 +86,13 @@ pub fn bash_acts(agent_id: &str, command: &str) -> bool {
     let Some(ctx) = super::autoallow::Ctx::for_agent(&agent) else {
         return false;
     };
-    super::autoallow::classify_command(command, &ctx) != super::autoallow::Class::Read
+    bash_counts(command, &ctx)
+}
+
+/// The pure part: a command counts as progress unless the classifier
+/// knows it is a read.
+pub fn bash_counts(command: &str, ctx: &super::autoallow::Ctx) -> bool {
+    super::autoallow::classify_command(command, ctx) != super::autoallow::Class::Read
 }
 
 pub fn note_act(agent_id: &str, now: i64) {
