@@ -608,6 +608,12 @@
   text-overflow: ellipsis;
 }
 
+/* The Model submenu's headings sit on the panel's rows' text edge (8px in,
+   --spacing-sm), not the shared menu's 12px: H-19. */
+.agent-header-panel__model.agent-model-menu .agent-model-menu__heading {
+  padding-inline: var(--spacing-sm);
+}
+
 .agent-header-panel__when {
   flex: none;
   font-size: var(--font-size-body-md);
