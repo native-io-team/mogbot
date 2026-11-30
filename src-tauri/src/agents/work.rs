@@ -490,7 +490,7 @@ pub fn describe_tool(name: &str, input: Option<&Value>) -> Option<Action> {
     let mut action = describe_call(name, input)?;
     action.exact = detail::exact_of(name, input);
     action.tool = bare_tool(name).to_string();
-    action.acts = super::keep_going::browser_acts(name);
+    action.acts = super::keep_going::tool_acts(name);
     Some(action)
 }
 
@@ -2206,7 +2206,13 @@ pub fn begin(agent_id: &str, now: i64) {
 /// A tool call the turn made. Its working-line words are returned.
 pub fn on_action(agent_id: &str, action: Action, now: i64) -> String {
     let action = with_site(agent_id, action);
-    if action.acts {
+    let acted = action.acts
+        || (action.tool == "Bash"
+            && action
+                .command
+                .as_deref()
+                .is_some_and(|c| super::keep_going::bash_acts(agent_id, c)));
+    if acted {
         super::keep_going::note_act(agent_id, now);
     }
     let doing = clean(&action.doing);

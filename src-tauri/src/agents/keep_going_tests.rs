@@ -208,18 +208,36 @@ fn pick_takes_the_soonest_open_user_job_and_skips_stalled_and_waiting_ones() {
     d.job = job(0);
     let plain = tasks::new_task_for_tests("e", State::Next);
     let all = vec![a, b.clone(), c, d, plain];
-    assert_eq!(pick(&all).map(|t| t.title.as_str()), Some("b"));
+    assert_eq!(pick(&all, 5).map(|t| t.title.as_str()), Some("b"));
 }
 
 #[test]
-fn only_a_real_step_counts_as_progress() {
-    use crate::agents::work::StepKind::*;
-    for k in [Edit, Command, Screenshot, Message, Delegate] {
-        assert!(real_step(&k));
+fn only_a_change_or_a_real_send_counts_and_reads_and_lookups_do_not() {
+    let ours = |t: &str| format!("mcp::{}::{t}", "").replace("mcp::::", &format!("mcp__{}__", crate::agents::prompts::SERVER_KEY));
+    for t in ["message_agent", "share_file", "share_result", "bring_to_user", "request_login"] {
+        assert!(tool_acts(&ours(t)), "{t}");
     }
-    for k in [Read, Search, Web, Note, Plan, Project, Approval] {
-        assert!(!real_step(&k));
+    // Listing teammates, looking up what the team did, and the task list read.
+    for t in ["list_agents", "team_requests", "team_lookup", "search_my_chat", "tasks", "task_update", "task_add"] {
+        assert!(!tool_acts(&ours(t)), "{t}");
     }
+    for t in ["Edit", "Write", "MultiEdit", "NotebookEdit"] {
+        assert!(tool_acts(t), "{t}");
+    }
+    for t in ["Read", "Grep", "Glob", "LS", "WebFetch", "WebSearch", "Bash"] {
+        assert!(!tool_acts(t), "{t}");
+    }
+}
+
+#[test]
+fn a_bash_read_does_not_count_and_the_work_loop_asks_the_classifier() {
+    // Bash is decided by the command, in on_action; `tool_acts` never says yes to it.
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/agents/work.rs")).unwrap();
+    let flat: String = src.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("super::keep_going::bash_acts(agent_id, c)"));
+    let kg = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/agents/keep_going.rs")).unwrap();
+    let kg: String = kg.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(kg.contains("classify_command(command, &ctx) != super::autoallow::Class::Read"));
 }
 
 #[test]
@@ -284,19 +302,16 @@ fn the_delegator_resumes_when_the_answer_arrives() {
 
 #[test]
 fn saying_working_on_it_and_updating_its_own_task_is_no_progress() {
-    use crate::agents::work::StepKind::*;
-    // Its own task_update and its notes are tool or note steps.
-    assert!(!progress_of(&[Note, Tool, Tool], false, false, false));
-    assert!(!progress_of(&[], false, false, false));
+    // Its own task_update, notes and reads leave nothing the app counts.
+    assert!(!progress_of(false, false, false, false));
 }
 
 #[test]
 fn a_result_a_changed_file_a_hand_off_or_the_users_word_is_progress() {
-    use crate::agents::work::StepKind::*;
-    assert!(progress_of(&[], true, false, false));
-    assert!(progress_of(&[], false, true, false));
-    assert!(progress_of(&[Message], false, false, false));
-    assert!(progress_of(&[Read], false, false, true));
+    assert!(progress_of(false, true, false, false));
+    assert!(progress_of(false, false, true, false));
+    assert!(progress_of(true, false, false, false));
+    assert!(progress_of(false, false, false, true));
 }
 
 #[test]
@@ -309,14 +324,18 @@ fn quiet_hours_hold_notifications_not_work() {
 #[test]
 fn a_plain_task_add_makes_a_job() {
     let mut list = Vec::new();
-    for source in [Source::User, Source::Assigned, Source::Agent] {
+    for source in [Source::User, Source::Assigned] {
         let (id, _) = tasks::add_in(&mut list, format!("{source:?} ask"), source, None, 1_000);
         let t = list.iter().find(|t| t.id == id).unwrap();
         let job = t.job.as_ref().expect("every ask is a job");
         assert!(job.due_at > 1_000 && job.done_when.is_empty());
     }
-    let (id, _) = tasks::add_in(&mut list, "own step".into(), Source::Own, None, 1_000);
-    assert!(list.iter().find(|t| t.id == id).unwrap().job.is_none());
+    // A teammate's message_agent ask and the agent's own step are not jobs:
+    // an ask is closed by its reply, which a hidden own-chat turn can't send.
+    for source in [Source::Own, Source::Agent] {
+        let (id, _) = tasks::add_in(&mut list, format!("{source:?} line"), source, None, 1_000);
+        assert!(list.iter().find(|t| t.id == id).unwrap().job.is_none());
+    }
 }
 
 #[test]
@@ -359,7 +378,7 @@ fn a_stalled_job_restarts_on_the_users_word() {
         stalled: Some(Stall::Cap),
         ..Job::default()
     });
-    assert!(tasks::restart(&mut cap, 5));
+    assert!(tasks::restart(&mut cap, 5, true));
     let j = cap.job.as_ref().unwrap();
     assert_eq!((j.turns, j.idle_turns, j.stalled.clone()), (0, 0, None));
 
@@ -369,7 +388,7 @@ fn a_stalled_job_restarts_on_the_users_word() {
         stalled: Some(Stall::DayCap),
         ..Job::default()
     });
-    assert!(tasks::restart(&mut day, 5));
+    assert!(tasks::restart(&mut day, 5, true));
     assert_eq!(day.job.as_ref().unwrap().day_turns, 0);
 
     let mut idle = tasks::new_task_for_tests("c", State::Waiting);
@@ -378,25 +397,25 @@ fn a_stalled_job_restarts_on_the_users_word() {
         stalled: Some(Stall::NoProgress),
         ..Job::default()
     });
-    assert!(tasks::restart(&mut idle, 5));
+    assert!(tasks::restart(&mut idle, 5, false));
     assert_eq!(idle.state, State::Doing);
 
     let mut fine = tasks::new_task_for_tests("d", State::Doing);
     fine.job = Some(Job::default());
-    assert!(!tasks::restart(&mut fine, 5));
+    assert!(!tasks::restart(&mut fine, 5, true));
     let mut done = tasks::new_task_for_tests("e", State::Done);
     done.job = Some(Job {
         stalled: Some(Stall::Cap),
         ..Job::default()
     });
-    assert!(!tasks::restart(&mut done, 5));
+    assert!(!tasks::restart(&mut done, 5, true));
 }
 
 #[test]
 fn the_users_typed_message_restarts_stalled_jobs() {
     let src = include_str!("runner/inbox.rs");
     let flat: String = src.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(flat.contains("super::quiet::user_wrote(store::now_ms()); // A stalled job picks up again on their word (`keep_going`). crate::agents::keep_going::user_spoke(agent_id);"));
+    assert!(flat.contains("super::quiet::user_wrote(store::now_ms()); // A stalled job picks up again on their word (`keep_going`). crate::agents::keep_going::user_spoke(agent_id, typed.as_deref());"));
 }
 
 #[test]
@@ -454,4 +473,71 @@ fn describe_tool_marks_acting_browser_calls() {
     let read =
         crate::agents::work::describe_tool(&format!("mcp__{chrome}__read_page"), None).unwrap();
     assert!(!read.acts);
+}
+
+#[test]
+fn any_word_restarts_a_no_progress_stop_but_cap_and_day_cap_need_keep_going() {
+    let stalled = |why: Stall| {
+        let mut t = tasks::new_task_for_tests("Publish the staging page", State::Doing);
+        t.job = Some(Job {
+            turns: CAP,
+            day_turns: DAY_CAP,
+            stalled: Some(why),
+            ..Job::default()
+        });
+        t
+    };
+    // Not explicit: only the no-progress stop moves.
+    let mut idle = stalled(Stall::NoProgress);
+    assert!(tasks::restart(&mut idle, 9, false));
+    for why in [Stall::Cap, Stall::DayCap] {
+        let mut t = stalled(why);
+        assert!(!tasks::restart(&mut t, 9, false));
+        let j = t.job.as_ref().unwrap();
+        assert!(j.stalled.is_some() && j.day_turns == DAY_CAP, "a plain word must not zero the guard");
+    }
+    // Explicit: they move, and the day's count resets only here.
+    let mut t = stalled(Stall::DayCap);
+    assert!(tasks::restart(&mut t, 9, true));
+    assert_eq!(t.job.as_ref().unwrap().day_turns, 0);
+}
+
+#[test]
+fn keep_going_words_and_naming_the_task_are_explicit() {
+    assert!(says_keep_going("ok keep going on it"));
+    assert!(says_keep_going("Carry on"));
+    assert!(!says_keep_going("what's the weather"));
+    assert!(names_task("how is publish the staging page going", "Publish the staging page"));
+    assert!(!names_task("what's the weather", "Publish the staging page"));
+    assert!(!names_task("anything", ""));
+}
+
+#[test]
+fn a_day_cap_stop_is_picked_again_once_the_day_rolls() {
+    let mut t = tasks::new_task_for_tests("a", State::Doing);
+    t.job = Some(Job {
+        day_start: 1_000,
+        day_turns: DAY_CAP,
+        stalled: Some(Stall::DayCap),
+        ..Job::default()
+    });
+    let all = vec![t];
+    assert!(pick(&all, 1_000 + DAY_MS - 1).is_none());
+    assert!(pick(&all, 1_000 + DAY_MS).is_some());
+    // The cap stop itself never rolls over.
+    let mut c = tasks::new_task_for_tests("c", State::Doing);
+    c.job = Some(Job {
+        day_start: 1_000,
+        stalled: Some(Stall::Cap),
+        ..Job::default()
+    });
+    assert!(pick(&[c], 1_000 + 5 * DAY_MS).is_none());
+}
+
+#[test]
+fn a_message_agent_ask_is_never_picked_even_with_a_job_on_an_old_line() {
+    let mut t = tasks::new_task_for_tests("ask", State::Doing);
+    t.source = Source::Agent;
+    t.job = Some(Job::default());
+    assert!(pick(&[t], 5).is_none());
 }

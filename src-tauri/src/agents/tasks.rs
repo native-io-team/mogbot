@@ -475,8 +475,9 @@ pub(super) fn add_in(
         return (t.id.clone(), true);
     }
     let mut t = new_task(title, source, from, now);
-    // Every ask is a job: the app keeps it going. The agent's args refine it.
-    if t.source != Source::Own {
+    // Every ask of the user's and every assigned line is a job: the app keeps
+    // it going. A teammate's `message_agent` ask is not (its answer closes it).
+    if matches!(t.source, Source::User | Source::Assigned) {
         t.job = Some(Job {
             due_at: super::keep_going::default_due_ms(now),
             ..Job::default()
@@ -497,25 +498,40 @@ pub fn update_job(agent_id: &str, id: &str, f: impl FnOnce(&mut Job)) {
     })
 }
 
-/// The user spoke in this agent's own chat: every stalled job picks up
-/// again. A stop on the cap gets [`keep_going::CAP`] more, the day's guard a
-/// fresh day, a stop for no progress a clean count. Returns how many.
-pub fn restart_jobs(agent_id: &str) -> usize {
+/// The user spoke in this agent's own chat. A stop for no progress picks up
+/// on any word; a stop on the cap or the day's guard only on `text` that says
+/// keep going or names the task, or `None` (the card's button). Returns how
+/// many picked up.
+pub fn restart_jobs(agent_id: &str, text: Option<&str>) -> usize {
     let now = store::now_ms();
     edit(agent_id, |tasks| {
-        tasks.iter_mut().map(|t| restart(t, now)).filter(|b| *b).count()
+        tasks
+            .iter_mut()
+            .map(|t| {
+                let explicit = text.is_none_or(|w| {
+                    super::keep_going::says_keep_going(w)
+                        || super::keep_going::names_task(w, &t.title)
+                });
+                restart(t, now, explicit)
+            })
+            .filter(|b| *b)
+            .count()
     })
 }
 
-/// [`restart_jobs`] on one line. Pure.
-pub fn restart(t: &mut Task, now: i64) -> bool {
+/// [`restart_jobs`] on one line. `explicit`: they said keep going, named it,
+/// or pressed the button. Pure.
+pub fn restart(t: &mut Task, now: i64, explicit: bool) -> bool {
     let open = t.state.is_open();
     let Some(j) = t.job.as_mut().filter(|_| open) else {
         return false;
     };
-    let Some(why) = j.stalled.take() else {
-        return false;
-    };
+    match &j.stalled {
+        None => return false,
+        Some(Stall::Cap | Stall::DayCap) if !explicit => return false,
+        _ => {}
+    }
+    let why = j.stalled.take().unwrap_or(Stall::NoProgress);
     j.idle_turns = 0;
     match why {
         Stall::Cap => j.turns = j.turns.saturating_sub(super::keep_going::CAP),
