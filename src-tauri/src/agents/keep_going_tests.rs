@@ -229,10 +229,18 @@ fn the_drain_calls_the_driver_after_return_results_in_the_finished_arm() {
         "/src/agents/runner/drain.rs"
     ))
     .unwrap();
-    let flat: String = src.split_whitespace().collect::<Vec<_>>().join(" ");
-    let call = "return_results(&app, &agent_id, since, None); // An open job carries on by itself (`keep_going`): only after a finished turn in the agent's own chat, never a routine's. crate::agents::keep_going::after_turn(";
+    // Comments out, whitespace flattened: the call must sit right after
+    // `return_results(.., None);` in the Finished arm.
+    let code: String = src
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let flat: String = code.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        flat.contains(call),
+        flat.contains(
+            "return_results(&app, &agent_id, since, None); crate::agents::keep_going::after_turn("
+        ),
         "keep_going::after_turn must follow return_results in the Finished arm"
     );
     assert_eq!(flat.matches("keep_going::after_turn(").count(), 1);
