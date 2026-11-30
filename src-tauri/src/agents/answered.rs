@@ -49,7 +49,8 @@ pub fn record_schema() -> Value {
             "key": { "type": "string", "description": "The question's key." },
             "question": { "type": "string", "description": "The question as it was asked, when there is no key yet." },
             "owner": { "type": "string", "description": "The agent whose work it was about, when there is no key yet." },
-            "pick": { "type": "string", "description": "The user's answer, in their words." }
+            "pick": { "type": "string", "description": "The user's answer, in their words." },
+            "item": { "type": "string", "description": "Chief only: the review queue id (said/...) of an item you served in words, so their words are kept with it." }
         },
         "required": ["pick"]
     })
@@ -555,8 +556,12 @@ pub fn record(q: &Asked, pick: &str, chat: &str, card: Option<&str>, device: Opt
     if let Err(e) = change(|b| add(b, entry, now)) {
         tracing::warn!(error = %e, "[Agents] an answer couldn't be written to answered.json");
     }
-    // The Chief's review queue keeps their words with the item.
-    super::review_queue::record_answered(&q.key, pick);
+    // The Chief's review queue keeps their words with the item, from a card
+    // answer only: a typed answer comes through `mcp::record_answer`, which
+    // checks it is the Chief's and the user's own words.
+    if card.is_some() {
+        super::review_queue::record_answered(&q.key, pick);
+    }
 }
 
 /// The earlier answer to a question about to be asked, and what a refused

@@ -2111,6 +2111,17 @@ fn record_answer(caller: &store::Agent, turn: Option<u64>, args: &Value) -> Valu
         return error("Name the question: its `key`, or the `question` and its `owner`.");
     };
     super::answered::record(&asked, pick, &caller.name, None, None);
+    // The queue takes their words only from the Chief, and only the whole
+    // pick as they typed it; `item` names an item served in words.
+    if let Some(words) = super::review_queue::words_from_typed(caller.is_main, said.as_deref(), pick) {
+        let item = args
+            .get("item")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|i| i.starts_with("said/"))
+            .unwrap_or(asked.key.as_str());
+        super::review_queue::record_answered(item, &words);
+    }
     text(format!("Written down under {}. Nobody asks that again.", asked.key))
 }
 
@@ -2132,11 +2143,6 @@ pub(crate) async fn post_blocks(
         let note = runner::new_message(&caller.id, MessageKind::Note, repeat.line);
         let _ = runner::record_quietly(app, note);
         return Err(repeat.told);
-    }
-    // The Chief's cards go in its review queue (`review_queue`), keyed as
-    // the answer will be, so a tidy or a new conversation keeps what was shown.
-    if caller.is_main {
-        super::review_queue::shown_from(&set);
     }
     set.from_outside = runner::from_outside(&caller.id) && super::broker::is_live(&caller.id, turn);
     let mut message = runner::new_message(&caller.id, MessageKind::Agent, String::new());
@@ -2175,7 +2181,14 @@ pub(crate) async fn post_blocks(
         Ok(v) => Some(v),
         Err(e) => return Err(e.to_string()),
     };
-    runner::record(app, message).map_err(|e| e.to_string())
+    let posted = runner::record(app, message).map_err(|e| e.to_string());
+    // The Chief's cards go in its review queue (`review_queue`), keyed as
+    // the answer will be, once they are posted, so a tidy or a new
+    // conversation keeps what was shown.
+    if posted.is_ok() && caller.is_main {
+        super::review_queue::shown_from(&set);
+    }
+    posted
 }
 
 /// This conversation's living page (`agents/page.rs`): set or patched by
