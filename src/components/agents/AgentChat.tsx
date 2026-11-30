@@ -219,7 +219,7 @@ import { ImportTalkBar } from './ImportTalkBar';
 import { ImportGuideAsk, ImportGuideProvider, useImportGuide } from './ImportGuide';
 import { ChiefPhoneOffer, reachedFirstResult } from './ChiefPhoneOffer';
 import { ChromeNotice } from './ChromeNotice';
-import { reachedForChrome } from '../../lib/userChrome';
+import { chromeReachTurn } from '../../lib/userChrome';
 import { WaitingForYouBar } from './WaitingForYouBar';
 import { TeamSetupCard } from './TeamSetupCard';
 import {
@@ -963,6 +963,8 @@ export const AgentChat = memo(function AgentChat({
     }
     return { shown: [...list, ...local], aliases, failed, sending, tidying };
   }, [messages, pending, agent.id, held]);
+  // The newest turn's line that reached for the user's Chrome, if one did.
+  const chromeTurn = useMemo(() => chromeReachTurn(shown), [shown]);
 
   // What the rows read from the agent. A status or activity change re-renders
   // the header and the indicator, never the history.
@@ -2437,7 +2439,9 @@ export const AgentChat = memo(function AgentChat({
                             chiefStarters}
                           {/* Mogbot for Chrome: missing or not connected, and only once the
               newest turn reached for the user's Chrome; never after a plain reply. */}
-                          {engineReady && !busy && reachedForChrome(shown) && <ChromeNotice />}
+                          {engineReady && !busy && chromeTurn !== null && (
+                            <ChromeNotice conversation={chatKey ?? undefined} turn={chromeTurn} />
+                          )}
                           {/* The phone, offered once the first thing asked for is back. */}
                           {agent.isMain &&
                             engineReady &&

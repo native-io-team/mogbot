@@ -316,15 +316,82 @@ export function chromeNeedsAttention(s: UserChromeStatus | null): boolean {
  * draft (spec-chrome-onboarding, "When the card shows").
  */
 export function reachedForChrome(
-  messages: readonly { kind: string; work?: { steps?: { label: string }[] } }[]
+  messages: readonly { id?: string; kind: string; work?: { steps?: { label: string }[] } }[]
 ): boolean {
+  return chromeReachTurn(messages) !== null;
+}
+
+/** The newest turn's line that reached for the user's Chrome, by its id; null when none did. */
+export function chromeReachTurn(
+  messages: readonly { id?: string; kind: string; work?: { steps?: { label: string }[] } }[]
+): string | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.kind === 'user') return false;
-    if (m.work?.steps?.some((st) => /\byour Chrome\b/i.test(st.label))) return true;
+    if (m.kind === 'user') return null;
+    if (m.work?.steps?.some((st) => /\byour Chrome\b/i.test(st.label))) return m.id ?? '';
   }
-  return false;
+  return null;
 }
+
+/* Which turn of each conversation showed the whole card: once per conversation
+   until Chrome is connected, then a muted line on later tries (spec G-14).
+   Kept in this window and in local storage, so a relaunch doesn't show it again. */
+const FIRST_KEY = 'agents.chromeNotice.firstTurn';
+const FIRST_CAP = 200;
+let firstTurns: Map<string, string> | null = null;
+
+function firstTurnsNow(): Map<string, string> {
+  if (firstTurns) return firstTurns;
+  firstTurns = new Map();
+  try {
+    const raw = JSON.parse(localStorage.getItem(FIRST_KEY) ?? '[]') as unknown;
+    if (Array.isArray(raw)) {
+      for (const pair of raw) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string') {
+          firstTurns.set(pair[0], pair[1]);
+        }
+      }
+    }
+  } catch {
+    // Unreadable: start empty (at worst the card shows once more).
+  }
+  return firstTurns;
+}
+
+/**
+ * Card or line for this turn of this conversation: the first turn that reached
+ * for Chrome gets the card (and keeps it while that turn is the newest); a
+ * later one gets the line. Records the first turn as it is asked.
+ */
+export function chromeNoticeShape(conversation: string, turn: string): 'card' | 'line' {
+  const seen = firstTurnsNow();
+  const first = seen.get(conversation);
+  if (first === undefined) {
+    seen.set(conversation, turn);
+    while (seen.size > FIRST_CAP) seen.delete(seen.keys().next().value as string);
+    try {
+      localStorage.setItem(FIRST_KEY, JSON.stringify([...seen]));
+    } catch {
+      // Storage off: this window still remembers.
+    }
+    return 'card';
+  }
+  return first === turn ? 'card' : 'line';
+}
+
+/** Forget which turns showed the card (tests; and once Chrome is connected). */
+export function resetChromeNoticeTurns(): void {
+  firstTurns = new Map();
+  try {
+    localStorage.removeItem(FIRST_KEY);
+  } catch {
+    // Nothing kept.
+  }
+}
+
+/** The muted line on later tries: what's needed, then where to set it up. */
+export const CHROME_NEEDED_LINE = `Needs ${USER_CHROME_TITLE}`;
+export const CHROME_SET_IT_UP = 'Set it up';
 
 /** The notice's one line, by how far setup got. */
 export function chromeNoticeLine(s: UserChromeStatus): string {

@@ -1,6 +1,8 @@
 /**
  * "Mogbot for Chrome isn't installed / connected": the one notice, in every
- * agent's chat, with one button. Mogbot for Chrome is the only way agents
+ * agent's chat, with one button. Once per conversation until it's connected:
+ * a later turn that reaches for Chrome gets one muted line instead, "Needs
+ * Mogbot for Chrome · Set it up" (spec G-14, `chromeNoticeShape`). Mogbot for Chrome is the only way agents
  * reach the user's Chrome (no Claude in Chrome, no built-in browser), so
  * when it's missing the user hears it here instead of from an agent saying
  * it "couldn't use Chrome".
@@ -15,18 +17,23 @@
  * @module components/agents/ChromeNotice
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChromeIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
+import { TextButton } from '../primitives/TextButton';
 import { AgentCard } from './AgentCard';
 import { useOpenModal } from '../../contexts/ModalContext';
 import { usePolling } from '../../hooks/usePolling';
 import { requestSettingsTabOnOpen } from '../../lib/settings';
 import {
   addUserChromeFromStore,
+  CHROME_NEEDED_LINE,
+  CHROME_SET_IT_UP,
   chromeNeedsAttention,
   chromeNoticeLine,
+  chromeNoticeShape,
   getUserChromeStatus,
+  resetChromeNoticeTurns,
   setUserChromeEnabled,
   USER_CHROME_TITLE,
   type UserChromeStatus,
@@ -37,7 +44,15 @@ let putAway = false;
 
 export const INSTALL_CHROME = 'Install Mogbot for Chrome';
 
-export function ChromeNotice() {
+export function ChromeNotice({
+  conversation,
+  turn,
+}: {
+  /** The conversation on screen; with `turn`, the card shows once in it, then the line. */
+  conversation?: string;
+  /** The newest turn's line that reached for Chrome (`chromeReachTurn`). */
+  turn?: string;
+} = {}) {
   const openModal = useOpenModal();
   const [status, setStatus] = useState<UserChromeStatus | null>(null);
   const [hidden, setHidden] = useState(putAway);
@@ -55,7 +70,20 @@ export function ChromeNotice() {
   }, [hidden, read]);
   usePolling(read, { intervalMs: 5000, enabled: !hidden && chromeNeedsAttention(status) });
 
-  if (hidden || !status || !chromeNeedsAttention(status)) return null;
+  const needs = chromeNeedsAttention(status);
+  // Connected: the next time it goes missing, each conversation hears it in full again.
+  useEffect(() => {
+    if (status && !needs) resetChromeNoticeTurns();
+  }, [status, needs]);
+  const shape = useMemo(
+    () =>
+      needs && conversation !== undefined && turn !== undefined
+        ? chromeNoticeShape(conversation, turn)
+        : 'card',
+    [needs, conversation, turn]
+  );
+
+  if (hidden || !status || !needs) return null;
 
   const install = async () => {
     setBusy(true);
@@ -75,6 +103,17 @@ export function ChromeNotice() {
       setBusy(false);
     }
   };
+
+  if (shape === 'line') {
+    return (
+      <div className="agent-note agent-chrome-needed" data-testid="chrome-needed">
+        {CHROME_NEEDED_LINE} ·{' '}
+        <TextButton className="agent-note__link" disabled={busy} onClick={() => void install()}>
+          {CHROME_SET_IT_UP}
+        </TextButton>
+      </div>
+    );
+  }
 
   return (
     <AgentCard
