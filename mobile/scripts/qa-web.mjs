@@ -4732,6 +4732,14 @@ async function main() {
         check:
           "The account page at 86% / 85%: each limit's big figure and pace bar in ink, never amber; the estimate line under it with its small triangle mark in secondary ink",
       },
+      {
+        name: 'usage-sheet-context-high',
+        route: '/usage?id=site',
+        ready: 'Usage',
+        act: scrollToText('Conversation length'),
+        check:
+          'The sheet\'s foot: “Conversation length”, Acme Site’s conversation 90% full, its figure and its bar in ink, never amber (H-09: usage is neutral at every level)',
+      },
     ]);
     for (const variant of ['two-claude', 'one-read', 'stale']) {
       await startMock('--usage', variant);

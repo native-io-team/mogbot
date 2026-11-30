@@ -595,6 +595,33 @@ export const HIGH_INVENTORY = {
   ],
 };
 
+/** Every account used up: the ring's "out" state (H-09: grey, never amber). */
+const ALL_OUT_INVENTORY = {
+  ...HIGH_INVENTORY,
+  accounts: HIGH_INVENTORY.accounts.map((a) => ({
+    ...a,
+    out: true,
+    outUntil: now + 5 * H,
+    windows: [
+      {
+        kind: a.engine === 'codex' ? 'primary' : 'five_hour',
+        usedPercent: 100,
+        resetsAt: now + 5 * H,
+        limited: true,
+        observedAt: now - 6 * 60_000,
+      },
+    ],
+    pace: [],
+  })),
+};
+
+/** Finance near the end of its context (91%), for the ring's sheet near every limit. */
+const TEAM_WITH_LONG_CONTEXT = TEAM.map((a) =>
+  a.id === 'finance'
+    ? { ...a, context: { used: 182_000, window: 200_000, at: now - 3 * 60_000 } }
+    : a
+);
+
 export const agentsUsageScenarios: Scenario[] = [
   {
     id: 'agents-chat-usage',
@@ -809,6 +836,36 @@ export const agentsUsageScenarios: Scenario[] = [
       agents_overview: overview(),
       agents_desktop_settings: DESKTOP_SETTINGS,
       ...usageCommands(ONE_READ_INVENTORY),
+    },
+  },
+  {
+    id: 'agents-chat-usage-high',
+    title: 'Agents — the chat header’s usage ring and its sheet near the limit',
+    looksRightWhen:
+      'Finance’s usage sheet at 92% of the 5-hour window: the ring a nearly full dial in strong ink; “Your accounts” with its figure in ink and the total bar in ink; “Finance’s conversation” 91% full in ink, its bar ink. Amber nowhere (H-09, Builder: usage is neutral at every level).',
+    openSelector: AGENTS_TAB,
+    requires: '.agent-usage .usage-total',
+    steps: [{ click: '[data-agent-id="finance"]' }, { click: '.agent-usage-ring' }],
+    commands: {
+      agents_overview: overview(TEAM_WITH_LONG_CONTEXT),
+      agents_messages: messagesFor,
+      agents_quota: [{ engine: 'claude', windows: HIGH_INVENTORY.accounts[0].windows }],
+      ...usageCommands(HIGH_INVENTORY),
+    },
+  },
+  {
+    id: 'agents-chat-usage-out',
+    title: 'Agents — the chat header’s usage ring and its sheet, every account out',
+    looksRightWhen:
+      'Finance’s usage sheet with every account used up: the ring a full grey dial; the accounts’ figure and total bar grey, “Out until …”; never amber (H-09: out refills by itself).',
+    openSelector: AGENTS_TAB,
+    requires: '.agent-usage .usage-total',
+    steps: [{ click: '[data-agent-id="finance"]' }, { click: '.agent-usage-ring' }],
+    commands: {
+      agents_overview: overview(TEAM_WITH_CONTEXT),
+      agents_messages: messagesFor,
+      agents_quota: [{ engine: 'claude', windows: ALL_OUT_INVENTORY.accounts[0].windows }],
+      ...usageCommands(ALL_OUT_INVENTORY),
     },
   },
   {
