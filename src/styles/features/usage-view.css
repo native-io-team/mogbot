@@ -183,9 +183,10 @@
   line-height: var(--line-height-compact);
 }
 
-.usage-hero[data-tone='warning'] .usage-hero__headline,
+/* Usage is neutral at every level: near the limit stays ink, out is grey
+   (it refills by itself). Amber is only for failed or needs-you (H-09, Designer). */
 .usage-hero[data-tone='limited'] .usage-hero__headline {
-  color: var(--accent-warning);
+  color: var(--text-secondary);
 }
 
 .usage-hero__estimate,
@@ -385,13 +386,9 @@
   letter-spacing: normal;
 }
 
-.usage-key__limit[data-tone='warning'] .usage-key__figure {
-  color: var(--accent-warning);
-}
-
-/* Used up says it in words ("Out until …"), in the warning role as from 80%. */
+/* Used up says it in words ("Out until …"), grey: out refills by itself. */
 .usage-key__limit[data-tone='limited'] .usage-key__figure {
-  color: var(--accent-warning);
+  color: var(--text-secondary);
 }
 
 /* ------------------------------------------------- the pace-marked bar */
@@ -419,9 +416,8 @@
   transition: width var(--transition-arrive);
 }
 
-.usage-pacebar[data-tone='warning'] .usage-pacebar__fill,
 .usage-pacebar[data-tone='limited'] .usage-pacebar__fill {
-  background: var(--accent-warning);
+  background: var(--text-secondary);
 }
 
 /* Where it would stand at an even pace: a tick across the bar. */
@@ -630,9 +626,8 @@
   transition: width var(--transition-arrive);
 }
 
-.usage-total[data-tone='warning'] .usage-total__fill,
 .usage-total[data-tone='limited'] .usage-total__fill {
-  background: var(--accent-warning);
+  background: var(--text-secondary);
 }
 
 /* No reading: an empty track with a dashed edge, never a full bar. */
@@ -831,9 +826,8 @@
   transition: width var(--transition-arrive);
 }
 
-.usage-row[data-used-tone='warning'] .usage-row__fill,
 .usage-row[data-used-tone='limited'] .usage-row__fill {
-  background: var(--accent-warning);
+  background: var(--text-secondary);
 }
 
 .usage-row__left {

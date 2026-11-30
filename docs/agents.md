@@ -5740,8 +5740,11 @@ never slow down for limits unless the user chose that.
     glance names each account on its own line, never cut to a stub.
   - **Amber means "needs you"**: a pace line or run-out estimate is
     secondary ink, labelled an estimate, with a small warning mark only under
-    10% left; amber for a limit nearly or wholly out, and the headline only
-    when there is a choice to make (nearly out everywhere, nothing signed in).
+    10% left. Usage itself is neutral at every level (H-09, Designer): a
+    limit's figure, its bar, the total and the headline stay ink however full,
+    and an out one is grey since it refills by itself; amber is only for
+    failed or needs-you, and for the bar when there is a choice to make
+    (nearly out everywhere, nothing signed in).
   - **One reorder**: drag on the desk (the grip also moves with the
     keyboard); the phone keeps its ↑/↓, on the same order (`agents.accounts`).
   An older Mac with no accounts list gets `computeView` (`usageSheet.ts`) on

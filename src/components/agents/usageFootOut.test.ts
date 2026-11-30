@@ -62,6 +62,21 @@ describe('out of usage is neutral, never amber (H-09, H-10)', () => {
     expect(amber.some((sel) => /data-needs-you/.test(sel))).toBe(true);
   });
 
+  it('near the limit, the Settings headline, limit figures, pace bars, total and rows are ink', () => {
+    for (const sel of amber) expect(sel).not.toMatch(/data-(used-)?tone='(warning|limited)'/);
+    for (const sel of [
+      ".usage-hero[data-tone='limited'] .usage-hero__headline",
+      ".usage-key__limit[data-tone='limited'] .usage-key__figure",
+    ])
+      expect(rule(sel, view)).toMatch(/color:\s*var\(--text-secondary\)/);
+    for (const sel of [
+      ".usage-pacebar[data-tone='limited'] .usage-pacebar__fill",
+      ".usage-total[data-tone='limited'] .usage-total__fill",
+      ".usage-row[data-used-tone='limited'] .usage-row__fill",
+    ])
+      expect(rule(sel, view)).toMatch(/background:\s*var\(--text-secondary\)/);
+  });
+
   it('the out figure and its full bar are grey', () => {
     expect(
       rule(".usage-glance[data-tone='out']:not([data-needs-you]) .usage-glance__figure")
