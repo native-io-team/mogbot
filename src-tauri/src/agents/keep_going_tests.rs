@@ -568,6 +568,8 @@ fn keep_going_words_and_naming_the_task_are_explicit() {
         "Continue.",
         "ok, go on",
         "please keep going!",
+        "No, keep going",
+        "please do keep going",
     ] {
         assert!(says_keep_going(yes), "{yes}");
     }
