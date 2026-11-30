@@ -37,7 +37,7 @@ export const WITHOUT_ACCOUNT = `Without it, everything on ${THIS_COMPUTER} works
 
 export const SIGN_IN = 'Sign in';
 export const USE_WITHOUT_SIGNING_IN = 'Use without signing in';
-export const FINISH_IN_BROWSER = 'Finish signing in in your browser';
+export const FINISH_IN_BROWSER = 'Finish in your browser';
 
 /** "Signed in as sam@example.com", or without the address when the relay gave none. */
 export function signedInLine(account: Account): string {
