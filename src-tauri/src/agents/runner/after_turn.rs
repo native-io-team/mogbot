@@ -248,6 +248,19 @@ pub(super) fn follow_up_eligible(agent_id: &str) -> bool {
         })
 }
 
+/// Whether a finished turn was the agent's own chat for a job to carry on
+/// from: no outside text, no room, no tickets. An answer owed to another
+/// agent counts (an assigned job is carried on after it).
+pub(super) fn job_eligible(agent_id: &str) -> bool {
+    RUNTIMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .is_some_and(|r| {
+            crate::agents::keep_going::own_turn(r.tickets.is_empty(), r.outside, r.room.is_some())
+        })
+}
+
 /// Add a hidden note for the agent's next turn in its own chat, after any
 /// already waiting.
 pub(super) fn add_nudge(agent_id: &str, note: &str) {
