@@ -8,6 +8,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import {
+  glanceUsed,
   usageGlance,
   type UsageAccount,
   type UsageAccountLine,
@@ -107,21 +108,52 @@ describe('usage at a glance, on the phone', () => {
     });
     const onPress = jest.fn();
     await render(<GlanceRow glance={glance} onPress={onPress} />);
-    // The total across both accounts, said as USED as the desk sidebar says
-    // it (40% used; never the account in use's 30%), then when
-    // it next refills, as a chip; the button says it in words.
-    expect(screen.getByText(/40% used · 2 accounts/)).toBeTruthy();
+    // The total across both accounts (40%; never the account in use's 30%),
+    // then when it refills: the desk foot's own words, "40% · refills in 5d"
+    // (H-09). No "used", no chip, no count of accounts.
+    const used = glanceUsed(glance);
+    expect(used.refill).toMatch(/^refills in /);
+    expect(screen.getByText(`40% · ${used.refill}`)).toBeTruthy();
+    expect(screen.queryByText(/% used/)).toBeNull();
+    expect(screen.queryByText(/accounts?/)).toBeNull();
+    expect(screen.queryByText(glance.total.refill!.in)).toBeNull();
     expect(screen.queryByText(/left/)).toBeNull();
-    expect(screen.queryByText(/30% used/)).toBeNull();
     // The bar fills with use: 40% used is a 40% fill.
     expect(
       screen.getByRole('progressbar', { includeHiddenElements: true }).props.accessibilityValue
     ).toMatchObject({ now: 40, text: '40% used' });
-    expect(screen.getByText(glance.total.refill!.in, { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByRole('button').props.accessibilityLabel).toMatch(/ · refills in /);
     expect(screen.queryByText('Plenty of room')).toBeNull();
     await fireEvent.press(screen.getByRole('button'));
     expect(onPress).toHaveBeenCalled();
+  });
+
+  it('out of usage is neutral, never amber: the line and its full bar (H-10)', async () => {
+    const outLine = (id: string) =>
+      line(id, 100, {
+        out: true,
+        windows: [
+          {
+            kind: 'seven_day',
+            usedPercent: 100,
+            resetsAt: NOW + 5 * 24 * H,
+            limited: true,
+            observedAt: NOW - 60_000,
+          },
+        ],
+      });
+    const glance = usageGlance([mac], inventory([outLine('default')]), { now: NOW });
+    expect(glance.tone).toBe('limited');
+    expect(glance.row.needsYou).toBeFalsy();
+    await render(<GlanceRow glance={glance} onPress={() => {}} />);
+    const amber = [palettes.light.accentWarning, palettes.dark.accentWarning];
+    const figure = glanceUsed(glance).figure;
+    expect(amber).not.toContain(colorOf(figure));
+    const bar = screen.getByRole('progressbar', { includeHiddenElements: true });
+    const fill = StyleSheet.flatten(
+      (bar.props.children as { props: { style: object } }).props.style
+    ) as { backgroundColor?: string };
+    expect(amber).not.toContain(fill.backgroundColor);
   });
 
   it('an account signed in twice draws no segment and says so in one line', async () => {

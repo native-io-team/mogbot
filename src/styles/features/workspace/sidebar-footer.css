@@ -317,7 +317,17 @@
   margin: 0;
 }
 
-/* Out of usage: the amber words say it, so the bar is a stub and the refill
+/* Out of usage is neutral, the glance's figure and bar alike: it refills by
+   itself, nothing failed (H-09, H-10). Amber is for 80% used and up. */
+.usage-glance[data-tone='out']:not([data-needs-you]) .usage-glance__figure {
+  color: var(--text-secondary);
+}
+
+.usage-used[data-tone='out'] .usage-used__fill {
+  background: var(--text-secondary);
+}
+
+/* Out of usage: the words say it, so the bar is a stub and the refill
    time keeps its room ("Out until Sat 9:40 AM", the phone’s words). */
 .workspace-sidebar:not(.is-hidden)
   .is-agents-foot

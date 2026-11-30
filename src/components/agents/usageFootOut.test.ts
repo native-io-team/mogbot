@@ -13,13 +13,14 @@ const { readFileSync } = (await import(/* @vite-ignore */ fsModule)) as {
   readFileSync: (path: string, encoding: 'utf8') => string;
 };
 const foot = readFileSync('src/styles/features/workspace/sidebar-footer.css', 'utf8');
+const view = readFileSync('src/styles/features/usage-view.css', 'utf8');
 const tokens = readFileSync('src/styles/global/tokens-components.css', 'utf8');
 
 /** The declarations of every rule whose selector, whitespace aside, is `selector`. */
-function rule(selector: string): string {
+function rule(selector: string, css = foot): string {
   const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
   const want = flat(selector);
-  return [...foot.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+  return [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
     .filter((m) => flat(m[1].replace(/\/\*[\s\S]*?\*\//g, '')) === want)
     .map((m) => m[2])
     .join('\n');
@@ -42,5 +43,26 @@ describe('the Agents foot when out of usage', () => {
 
   it('the stub is at most a third of the bar it replaces', () => {
     expect(px('--size-usage-line-bar-out') * 3).toBeLessThanOrEqual(px('--size-usage-line-bar'));
+  });
+});
+
+describe('out of usage is neutral, never amber (H-09, H-10)', () => {
+  /** Every selector list whose declarations use the warning colour. */
+  const amber = [...view.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter((m) => /--accent-warning|--meter-fill-high/.test(m[2]))
+    .map((m) => m[1].replace(/\/\*[\s\S]*?\*\//g, ''));
+
+  it('no warning-coloured rule names the out tone', () => {
+    expect(amber.length).toBeGreaterThan(0);
+    for (const sel of amber) expect(sel).not.toMatch(/data-tone='out'/);
+  });
+
+  it('the out figure and its full bar are grey', () => {
+    expect(
+      rule(".usage-glance[data-tone='out']:not([data-needs-you]) .usage-glance__figure")
+    ).toMatch(/color:\s*var\(--text-secondary\)/);
+    expect(rule(".usage-used[data-tone='out'] .usage-used__fill")).toMatch(
+      /background:\s*var\(--text-secondary\)/
+    );
   });
 });

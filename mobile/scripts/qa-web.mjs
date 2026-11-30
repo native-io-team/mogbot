@@ -4645,7 +4645,7 @@ async function main() {
         route: '/agents',
         ready: 'Agents',
         check:
-          'Under the Agents title, one compact card before the first row: "Usage" over "28% used · 2 accounts" (said as used, as the desk sidebar), a refill chip and a chevron at the right, then ONE bar that fills with use, a short fill at 28% (never a segment per account); air above and below, neutral ink',
+          'Under the Agents title, one compact card before the first row: "Usage" over "28% · refills in …" (the desk foot\'s words, H-09: no "used", no chip, no count) and a chevron at the right, then ONE bar that fills with use, a short fill at 28% (never a segment per account); air above and below, neutral ink',
       },
       {
         name: 'usage-total',
@@ -4691,6 +4691,18 @@ async function main() {
         },
         check:
           '"Runs on" with one line under it, then a card with one row per agent (its key, name, the account it runs on at the right); the first opened in place: "Any account" ticked, then each account with "Only this one, never another".',
+      },
+    ]);
+    await startMock('--usage', 'out');
+    await page.goto(`${WEB}/agents`);
+    await sleep(4000);
+    await each([
+      {
+        name: 'usage-glance-out',
+        route: '/agents',
+        ready: 'Agents',
+        check:
+          'Out of usage (H-09, H-10): the Usage card says "Out until …" in grey, never amber, over a full grey bar; no chip, no "used", no count; a chevron at the right',
       },
     ]);
     for (const variant of ['two-claude', 'one-read', 'stale']) {

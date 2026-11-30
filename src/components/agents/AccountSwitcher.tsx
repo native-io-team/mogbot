@@ -41,7 +41,11 @@ import {
 } from '../../lib/agentAccounts';
 import { usageGlance, type UsageGlance } from '../../lib/agentsUsage';
 import { HOST_COMPUTER } from '../../lib/computer';
-import { glanceSession, glanceUsed } from '../../../packages/companion-protocol/src/usageGlance';
+import {
+  glanceLineFigure,
+  glanceSession,
+  glanceUsed,
+} from '../../../packages/companion-protocol/src/usageGlance';
 import {
   ranOnName,
   type WorkingLine,
@@ -205,7 +209,7 @@ export function AccountSwitcher({
             <>
               <UsedBar used={used} />
               <span className="usage-glance__headline">
-                <span className="usage-glance__figure">{used.figure.replace(/ used$/, '')}</span>
+                <span className="usage-glance__figure">{glanceLineFigure(used)}</span>
                 {sessionPart}
                 {/* With the 5-hour figure the line is full: the refill is in the tooltip. */}
                 {used.refill && !session && (

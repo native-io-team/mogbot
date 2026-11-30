@@ -21,6 +21,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
   addOnComputer,
+  glanceLineFigure,
   glanceSession,
   glanceUsed,
   NEW_WORK_HERE,
@@ -165,7 +166,9 @@ export function UsedBar({ used }: { used: GlanceUsed }) {
   const colors = useColors();
   const styles = useStyles();
   if (used.used === null) return null;
-  const high = used.tone === 'high' || used.tone === 'out';
+  const high = used.tone === 'high';
+  // Out is neutral (H-10): it refills by itself, nothing failed.
+  const out = used.tone === 'out';
   return (
     <View
       style={styles.total}
@@ -179,7 +182,11 @@ export function UsedBar({ used }: { used: GlanceUsed }) {
           styles.fill,
           {
             width: `${Math.max(used.used, 2)}%`,
-            backgroundColor: high ? colors.accentWarning : colors.textPrimary,
+            backgroundColor: high
+              ? colors.accentWarning
+              : out
+                ? colors.textSecondary
+                : colors.textPrimary,
           },
         ]}
       />
@@ -188,12 +195,11 @@ export function UsedBar({ used }: { used: GlanceUsed }) {
 }
 
 /**
- * The Agents list's usage glance, as the desk sidebar's row says it, as one
- * compact card, said as what is USED (`glanceUsed`): "Usage", "8% used"
- * (the total across every account, never the account in use), the next
- * refill as a chip, and a bar under it that fills with use, so a short fill
- * is light use ("92% left" beside a nearly full bar read as 92% used).
- * Amber from 80% used, or when the user must act. Opens Usage.
+ * The Agents list's usage glance as one compact card, in the desk foot's
+ * words (H-09): "8% · refills in 6d", the total used across every account,
+ * never the account in use, and a bar under it that fills with use. Amber
+ * from 80% used, or when the user must act; out of usage is neutral
+ * (H-10), "Out until Sat 9:40 AM". Opens Usage.
  */
 export function GlanceRow({ glance, onPress }: { glance: UsageGlance; onPress: () => void }) {
   const colors = useColors();
@@ -203,20 +209,11 @@ export function GlanceRow({ glance, onPress }: { glance: UsageGlance; onPress: (
   const used = glanceUsed(glance);
   // The account in use's 5-hour limit, beside the week (as the desk's row).
   const session = glanceSession(glance);
-  const count = total.left !== null ? row.count : null;
-  // Out everywhere, the refill is a moment ("Refills Sat 10:00 AM"); otherwise a countdown.
-  const out = glance.tone === 'limited';
-  // "Out until Sat 10:00 AM" says when itself: no chip saying it again.
-  const chip = out
-    ? used.figure.startsWith('Out until')
-      ? null
-      : row.refill
-    : total.refill
-      ? total.refill.in
-      : null;
   const notRead = total.left !== null ? row.notRead : null;
   const label = `Usage: ${[used.detail, session?.words].filter(Boolean).join('. ')}`;
-  const warn = row.needsYou || used.tone === 'high' || used.tone === 'out';
+  // Amber only from 80% used or when the user must act; out is neutral (H-10).
+  const warn = row.needsYou || used.tone === 'high';
+  const out = used.tone === 'out';
   return (
     <Pressable
       accessibilityRole="button"
@@ -232,10 +229,11 @@ export function GlanceRow({ glance, onPress }: { glance: UsageGlance; onPress: (
           </T>
           <T
             variant="headline"
-            color={warn ? colors.accentWarning : colors.textStrong}
+            color={warn ? colors.accentWarning : out ? colors.textSecondary : colors.textStrong}
             numberOfLines={1}
           >
-            {used.figure}
+            {/* The desk foot's words (H-09): "8% · refills in 6d". */}
+            {glanceLineFigure(used)}
             {session && (
               <T
                 variant="small"
@@ -245,15 +243,15 @@ export function GlanceRow({ glance, onPress }: { glance: UsageGlance; onPress: (
                 · {session.short}
               </T>
             )}
-            {count && (
-              <T variant="small" color={colors.textMuted}>
+            {/* With the 5-hour figure the line is full: the refill is in the label. */}
+            {used.refill && !session && (
+              <T variant="small" color={colors.textSecondary}>
                 {' '}
-                · {count}
+                · {used.refill}
               </T>
             )}
           </T>
         </View>
-        {!!chip && <RefillChip text={chip} />}
         <Icon name="chevron.right" size={iconSize.inline} color={colors.textMuted} />
       </View>
       <UsedBar used={used} />

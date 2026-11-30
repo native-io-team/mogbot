@@ -10,8 +10,9 @@ for Codex, or whatever providers you set up in OpenCode. The app doesn't sell or
 
 The line at the bottom of the Agents sidebar shows how much of your usage is **used** across your
 accounts, on a bar that fills with use, and when it next refills (for example "28% · refills in
-6d"). Out of usage, it stays and says until when ("Out until Sat 9:40 AM"); before any agent has
-replied it's the word "Usage" alone. The phone's Usage card at the top of Agents shows the same figure and refill.
+6d"). Out of usage, it stays, in grey since it refills by itself, and says until when ("Out until
+Sat 9:40 AM"); before any agent has replied it's the word "Usage" alone. The phone's Usage card at
+the top of Agents says it in the same words.
 When the account in use has a 5-hour limit, the row adds it after the week's figure (for example
 "26% · 5h 40%", both said as used), and the refill moves into the row's tooltip.
 Click it for the full view, also in **Settings → Accounts & usage**.

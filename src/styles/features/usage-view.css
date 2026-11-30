@@ -59,9 +59,8 @@
   font-weight: var(--font-weight-label);
 }
 
-/* Heavy use (80% and up) and out: the figure in the warning role. Status, never the accent. */
+/* Heavy use (80% and up): the figure in the warning role. Status, never the accent. */
 .usage-glance[data-tone='high'] .usage-glance__figure,
-.usage-glance[data-tone='out'] .usage-glance__figure,
 .usage-glance[data-needs-you] .usage-glance__figure {
   color: var(--accent-warning);
 }
@@ -90,8 +89,7 @@
   transition: width var(--transition-arrive);
 }
 
-.usage-used[data-tone='high'] .usage-used__fill,
-.usage-used[data-tone='out'] .usage-used__fill {
+.usage-used[data-tone='high'] .usage-used__fill {
   background: var(--meter-fill-high);
 }
 
