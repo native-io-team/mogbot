@@ -519,6 +519,14 @@ export function glanceUsed(glance: Pick<UsageGlance, 'total' | 'tone' | 'row'>):
 }
 
 /**
+ * The glance's figure as its one line says it, desk foot and phone card
+ * alike: "8%" ("8% · refills in 6d"), or "Out until Sat 9:40 AM" as it is.
+ */
+export function glanceLineFigure(used: Pick<GlanceUsed, 'figure'>): string {
+  return used.figure.replace(/ used$/, '');
+}
+
+/**
  * The 5-hour limit beside the glance's weekly total: what turns hit first
  * in a busy afternoon. It is the account in use's (the one turns run on
  * now), as that engine reported it; null with no such reading. Said as what

@@ -1212,7 +1212,7 @@ const PROBE = [
     route: '/missions?id=m-over-cap',
     ready: 'Usage to spend',
     check:
-      'Amber banner “Reached about 30% of Claude’s week” with Add 10% of Claude and Stop here; Claude’s share “About 31% of about 30% · over” with amber beyond the marker; agents say Paused',
+      'Neutral banner (grey outline, never amber) “Reached about 30% of Claude’s week” with Add 10% of Claude and Stop here; Claude’s share “About 31% of about 30% · over” in ink with a grey sliver beyond the marker (never amber); agents say Paused',
   },
   {
     name: 'probe-mission-asleep',
@@ -4645,7 +4645,7 @@ async function main() {
         route: '/agents',
         ready: 'Agents',
         check:
-          'Under the Agents title, one compact card before the first row: "Usage" over "28% used · 2 accounts" (said as used, as the desk sidebar), a refill chip and a chevron at the right, then ONE bar that fills with use, a short fill at 28% (never a segment per account); air above and below, neutral ink',
+          'Under the Agents title, one compact card before the first row: "Usage" over "28% · refills in …" (the desk foot\'s words, H-09: no "used", no chip, no count) and a chevron at the right, then ONE bar that fills with use, a short fill at 28% (never a segment per account); air above and below, neutral ink',
       },
       {
         name: 'usage-total',
@@ -4691,6 +4691,54 @@ async function main() {
         },
         check:
           '"Runs on" with one line under it, then a card with one row per agent (its key, name, the account it runs on at the right); the first opened in place: "Any account" ticked, then each account with "Only this one, never another".',
+      },
+    ]);
+    await startMock('--usage', 'out');
+    await page.goto(`${WEB}/agents`);
+    await sleep(4000);
+    await each([
+      {
+        name: 'usage-glance-out',
+        route: '/agents',
+        ready: 'Agents',
+        check:
+          'Out of usage (H-09, H-10): the Usage card says "Out until …" in grey, never amber, over a full grey bar; no chip, no "used", no count; a chevron at the right',
+      },
+    ]);
+    // H-09 (CTO read): usage is neutral at every level, the phone too.
+    await startMock('--usage', 'high');
+    await page.goto(`${WEB}/agents`);
+    await sleep(4000);
+    await each([
+      {
+        name: 'usage-glance-high',
+        route: '/agents',
+        ready: 'Agents',
+        check:
+          '86% used: the Usage card says "86% · 5h 85%" (or "86% · refills in …") in ink, never amber, its 5-hour figure secondary ink; the bar nearly full, in ink',
+      },
+      {
+        name: 'usage-total-high',
+        route: '/usage',
+        ready: 'Usage',
+        check:
+          'The total "86% used across 2 accounts" in ink (never amber) over one bar nearly full, in ink; the account rows\' bars ink too',
+      },
+      {
+        name: 'usage-account-high',
+        route: '/usage-account?engine=claude&account=default',
+        ready: 'Usage',
+        act: scrollToText('Limits'),
+        check:
+          "The account page at 86% / 85%: each limit's big figure and pace bar in ink, never amber; the estimate line under it with its small triangle mark in secondary ink",
+      },
+      {
+        name: 'usage-sheet-context-high',
+        route: '/usage?id=site',
+        ready: 'Usage',
+        act: scrollToText('Conversation length'),
+        check:
+          'The sheet\'s foot: “Conversation length”, Acme Site’s conversation 90% full, its figure and its bar in ink, never amber (H-09: usage is neutral at every level)',
       },
     ]);
     for (const variant of ['two-claude', 'one-read', 'stale']) {

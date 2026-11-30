@@ -140,14 +140,14 @@ describe('waiting on you (rule 4)', () => {
 });
 
 describe('banners (rule 5)', () => {
-  it('is amber at a share with three ways on', () => {
+  it('is neutral at a share with three ways on: a choice, never amber (H-09)', () => {
     const m = base({
       state: 'paused_cap',
       pausedBy: 'claude',
       shares: [usage('claude', 30, 31), usage('codex', 50, 20)],
     });
     const b = banner(m)!;
-    expect(b.tone).toBe('amber');
+    expect(b.tone).toBe('neutral');
     expect(b.title).toBe("Reached about 30% of Claude's week");
     expect(b.actions.map((a) => a.label)).toEqual([
       'Add 10% of Claude',

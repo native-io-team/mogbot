@@ -8,6 +8,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import {
+  glanceUsed,
   usageGlance,
   type UsageAccount,
   type UsageAccountLine,
@@ -107,21 +108,52 @@ describe('usage at a glance, on the phone', () => {
     });
     const onPress = jest.fn();
     await render(<GlanceRow glance={glance} onPress={onPress} />);
-    // The total across both accounts, said as USED as the desk sidebar says
-    // it (40% used; never the account in use's 30%), then when
-    // it next refills, as a chip; the button says it in words.
-    expect(screen.getByText(/40% used · 2 accounts/)).toBeTruthy();
+    // The total across both accounts (40%; never the account in use's 30%),
+    // then when it refills: the desk foot's own words, "40% · refills in 5d"
+    // (H-09). No "used", no chip, no count of accounts.
+    const used = glanceUsed(glance);
+    expect(used.refill).toMatch(/^refills in /);
+    expect(screen.getByText(`40% · ${used.refill}`)).toBeTruthy();
+    expect(screen.queryByText(/% used/)).toBeNull();
+    expect(screen.queryByText(/accounts?/)).toBeNull();
+    expect(screen.queryByText(glance.total.refill!.in)).toBeNull();
     expect(screen.queryByText(/left/)).toBeNull();
-    expect(screen.queryByText(/30% used/)).toBeNull();
     // The bar fills with use: 40% used is a 40% fill.
     expect(
       screen.getByRole('progressbar', { includeHiddenElements: true }).props.accessibilityValue
     ).toMatchObject({ now: 40, text: '40% used' });
-    expect(screen.getByText(glance.total.refill!.in, { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByRole('button').props.accessibilityLabel).toMatch(/ · refills in /);
     expect(screen.queryByText('Plenty of room')).toBeNull();
     await fireEvent.press(screen.getByRole('button'));
     expect(onPress).toHaveBeenCalled();
+  });
+
+  it('out of usage is neutral, never amber: the line and its full bar (H-10)', async () => {
+    const outLine = (id: string) =>
+      line(id, 100, {
+        out: true,
+        windows: [
+          {
+            kind: 'seven_day',
+            usedPercent: 100,
+            resetsAt: NOW + 5 * 24 * H,
+            limited: true,
+            observedAt: NOW - 60_000,
+          },
+        ],
+      });
+    const glance = usageGlance([mac], inventory([outLine('default')]), { now: NOW });
+    expect(glance.tone).toBe('limited');
+    expect(glance.row.needsYou).toBeFalsy();
+    await render(<GlanceRow glance={glance} onPress={() => {}} />);
+    const amber = [palettes.light.accentWarning, palettes.dark.accentWarning];
+    const figure = glanceUsed(glance).figure;
+    expect(amber).not.toContain(colorOf(figure));
+    const bar = screen.getByRole('progressbar', { includeHiddenElements: true });
+    const fill = StyleSheet.flatten(
+      (bar.props.children as { props: { style: object } }).props.style
+    ) as { backgroundColor?: string };
+    expect(amber).not.toContain(fill.backgroundColor);
   });
 
   // H-27: an old reading's "Work as of …" is its own line on the phone, so
@@ -171,6 +203,63 @@ describe('usage at a glance, on the phone', () => {
     expect(screen.queryAllByRole('button')).toHaveLength(0);
     expect(screen.queryByText('30% used')).toBeNull();
     expect(screen.queryByText(/This Mac|Signed in on t/)).toBeNull();
+  });
+
+  // H-09, Designer: usage is neutral at every level; amber only for failed or
+  // needs-you. At 86% used nothing on the glance, the total or an account's
+  // card is amber: figures, bars, the 5-hour figure, the pace mark.
+  it('80% used and up is never amber, anywhere on the phone', async () => {
+    const amber = [palettes.light.accentWarning, palettes.dark.accentWarning];
+    const colorsIn = (node: unknown, out: string[] = []): string[] => {
+      if (!node || typeof node !== 'object') return out;
+      if (Array.isArray(node)) {
+        node.forEach((n) => colorsIn(n, out));
+        return out;
+      }
+      const n = node as { props?: Record<string, unknown>; children?: unknown };
+      const style = StyleSheet.flatten(n.props?.style as object) as
+        | { color?: string; backgroundColor?: string }
+        | undefined;
+      for (const c of [style?.color, style?.backgroundColor, n.props?.color, n.props?.tintColor]) {
+        if (typeof c === 'string') out.push(c);
+      }
+      colorsIn(n.children, out);
+      return out;
+    };
+    const win = (kind: 'seven_day' | 'five_hour', usedPercent: number, inH: number) => ({
+      kind,
+      usedPercent,
+      resetsAt: NOW + inH * H,
+      limited: false,
+      observedAt: NOW - 60_000,
+    });
+    const high = (id: string) =>
+      line(id, 86, {
+        windows: [win('seven_day', 86, 5 * 24), win('five_hour', 85, 2)],
+        pace: [
+          {
+            estimate: true,
+            kind: 'seven_day',
+            resetsAt: NOW + 5 * 24 * H,
+            reachesAt: NOW + 24 * H,
+            readings: 6,
+            spanMinutes: 180,
+          },
+        ],
+      });
+    const glance = usageGlance([mac, work], inventory([high('default'), high('w')]), { now: NOW });
+    expect(glanceUsed(glance).tone).toBe('high');
+    for (const ui of [
+      <GlanceRow key="g" glance={glance} onPress={() => {}} />,
+      <TotalCard key="t" glance={glance} />,
+      <KeyCard key="k" k={glance.keys[0]} />,
+    ]) {
+      const { toJSON, unmount } = await render(ui);
+      const seen = colorsIn(toJSON());
+      expect(seen.length).toBeGreaterThan(0);
+      for (const c of seen) expect(amber).not.toContain(c);
+      await unmount();
+    }
   });
 
   it('an estimate is never amber: the run-out headline and a pace line are ink', async () => {

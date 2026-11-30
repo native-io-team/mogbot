@@ -59,9 +59,8 @@
   font-weight: var(--font-weight-label);
 }
 
-/* Heavy use (80% and up) and out: the figure in the warning role. Status, never the accent. */
-.usage-glance[data-tone='high'] .usage-glance__figure,
-.usage-glance[data-tone='out'] .usage-glance__figure,
+/* Needs you: the figure in the warning role. Status, never the accent. Usage
+   itself is neutral at every level, 80% and up too (H-09, Designer). */
 .usage-glance[data-needs-you] .usage-glance__figure {
   color: var(--accent-warning);
 }
@@ -88,11 +87,6 @@
   background: var(--usage-stack-ink);
   border-radius: inherit;
   transition: width var(--transition-arrive);
-}
-
-.usage-used[data-tone='high'] .usage-used__fill,
-.usage-used[data-tone='out'] .usage-used__fill {
-  background: var(--meter-fill-high);
 }
 
 .usage-glance__label {
@@ -213,9 +207,10 @@
   text-align: center;
 }
 
-.usage-hero[data-tone='warning'] .usage-hero__headline,
+/* Usage is neutral at every level: near the limit stays ink, out is grey
+   (it refills by itself). Amber is only for failed or needs-you (H-09, Designer). */
 .usage-hero[data-tone='limited'] .usage-hero__headline {
-  color: var(--accent-warning);
+  color: var(--text-secondary);
 }
 
 .usage-hero__estimate,
@@ -230,14 +225,15 @@
   color: var(--text-muted);
 }
 
-/* Nearly out everywhere: one calm bar with the options. */
+/* Nearly out everywhere: a usage bar, so a neutral panel fill; the choice
+   it offers doesn't make it needs-you (H-09, Designer). */
 .usage-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-md) var(--spacing-xl);
   padding: var(--spacing-md) var(--spacing-lg);
-  background: var(--surface-warning);
+  background: var(--surface-panel);
   border-radius: var(--radius-card);
 }
 
@@ -418,13 +414,9 @@
   letter-spacing: normal;
 }
 
-.usage-key__limit[data-tone='warning'] .usage-key__figure {
-  color: var(--accent-warning);
-}
-
-/* Used up says it in words ("Out until …"), in the warning role as from 80%. */
+/* Used up says it in words ("Out until …"), grey: out refills by itself. */
 .usage-key__limit[data-tone='limited'] .usage-key__figure {
-  color: var(--accent-warning);
+  color: var(--text-secondary);
 }
 
 /* ------------------------------------------------- the pace-marked bar */
@@ -452,9 +444,8 @@
   transition: width var(--transition-arrive);
 }
 
-.usage-pacebar[data-tone='warning'] .usage-pacebar__fill,
 .usage-pacebar[data-tone='limited'] .usage-pacebar__fill {
-  background: var(--accent-warning);
+  background: var(--text-secondary);
 }
 
 /* Where it would stand at an even pace: a tick across the bar. */
@@ -539,7 +530,7 @@
 .usage-key__pace-icon {
   flex: none;
   align-self: center;
-  color: var(--accent-warning);
+  color: var(--text-secondary);
 }
 
 .usage-key__basis {
@@ -671,9 +662,8 @@
   transition: width var(--transition-arrive);
 }
 
-.usage-total[data-tone='warning'] .usage-total__fill,
 .usage-total[data-tone='limited'] .usage-total__fill {
-  background: var(--accent-warning);
+  background: var(--text-secondary);
 }
 
 /* No reading: an empty track with a dashed edge, never a full bar. */
@@ -877,9 +867,8 @@
   transition: width var(--transition-arrive);
 }
 
-.usage-row[data-used-tone='warning'] .usage-row__fill,
 .usage-row[data-used-tone='limited'] .usage-row__fill {
-  background: var(--accent-warning);
+  background: var(--text-secondary);
 }
 
 .usage-row__left {

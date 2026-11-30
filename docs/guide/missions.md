@@ -34,8 +34,10 @@ on with the fields filled.
 ## The page
 
 The page shows the goal and its day ("Day 2", or "Day 2 of about 3" once there are two readings and 15% is done; it says "running longer than expected" if it passes the estimate), one number for progress, how much of each share is used, what waits on
-you, each criterion, who is on it and what happened. A banner appears only for state: amber when it
-paused at its share, red when something it needs is broken, neutral when it's ready for your review.
+you, each criterion, who is on it and what happened. A banner appears only for state: red when something it needs is broken, and a plain one when it
+paused at its share (with Add 10%, Finish with the other engine and Stop here) or is ready for your
+review. Paused at its share is plain everywhere, since it goes on by itself at the refill: the
+banner, the dot beside "Mission · Day N" and its line in the team list.
 
 ## While your Mac sleeps
 
@@ -51,7 +53,9 @@ A red banner says what broke and who it affects, that your usage isn't being spe
 
 ## On your phone
 
-**Missions** appears at the top of the Agents list while one is open. It shows the same page in one
+**Missions** appears at the top of the Agents list while one is open. Its line is amber only when the
+mission needs you to decide (ready for review, or blocked); "Paused at its share" is plain, since it
+goes on by itself at the refill. It shows the same page in one
 column: the count, each share worded "about", what waits on you with a Review button, each
 criterion and who is on it, and Pause, Add 10% or Accept when those apply.
 
@@ -60,7 +64,8 @@ criterion and who is on it, and Pause, Add 10% or Accept when those apply.
 Usage is known only as each step reports it, so a share is soft: a step that's running finishes first and
 the mission may go a little over. Then it pauses, says where it got to, and asks: **Add 10%**,
 **Finish with the other engine** or **Stop here**. It never keeps going on its own and never spends
-money.
+money. The share's line says "· over" in plain ink, and what went past the marker shows as a
+grey stretch of its bar: going over is a choice, so it's never amber.
 
 ## Review
 

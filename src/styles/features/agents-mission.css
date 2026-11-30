@@ -56,11 +56,6 @@
   box-shadow: 0 0 0 var(--spacing-xs) color-mix(in srgb, var(--accent-success) 22%, transparent);
 }
 
-.mission__dot[data-tone='warn'] {
-  background: var(--accent-warning);
-  box-shadow: 0 0 0 var(--spacing-xs) color-mix(in srgb, var(--accent-warning) 22%, transparent);
-}
-
 .mission__dot[data-tone='err'] {
   background: var(--text-error);
   box-shadow: 0 0 0 var(--spacing-xs) color-mix(in srgb, var(--text-error) 22%, transparent);
@@ -235,7 +230,8 @@
 }
 
 .mission__eng[data-over] .mission__eng-row span {
-  color: var(--accent-warning);
+  /* Over the share is a choice, not needs-you: ink, never amber (H-09). */
+  color: var(--text-primary);
 }
 
 .mission__track {
@@ -260,7 +256,8 @@
 }
 
 .mission__over {
-  background: var(--accent-warning);
+  /* What went past the marker: the bar's secondary fill, never amber (H-09). */
+  background: var(--text-secondary);
 }
 
 .mission__cap {
@@ -351,13 +348,9 @@
   gap: var(--spacing-lg);
   margin-top: var(--spacing-xl);
   padding: var(--spacing-lg) var(--spacing-xl);
-  border: 1px solid var(--accent-warning);
+  /* Neutral: paused at a share is a choice, not needs-you (H-09). */
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--accent-warning) 7%, var(--surface-control));
-}
-
-.mission__banner[data-tone='neutral'] {
-  border-color: var(--border-default);
   background: var(--surface-control);
 }
 

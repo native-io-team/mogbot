@@ -8,11 +8,17 @@ for Codex, or whatever providers you set up in OpenCode. The app doesn't sell or
 
 ## Seeing your usage
 
-The row at the bottom of the Agents sidebar shows what you have **left** across your accounts,
-one bar, and when it next refills (for example "72% left · 2 accounts · Refills in 2d 4h").
+The line at the bottom of the Agents sidebar shows how much of your usage is **used** across your
+accounts, on a bar that fills with use, and when it next refills (for example "28% · refills in
+6d"). Out of usage, it stays, in grey since it refills by itself, and says until when ("Out until
+Sat 9:40 AM"); before any agent has replied it's the word "Usage" alone. The phone's Usage card at
+the top of Agents says it in the same words.
 When the account in use has a 5-hour limit, the row adds it after the week's figure (for example
 "26% · 5h 40%", both said as used), and the refill moves into the row's tooltip.
 Click it for the full view, also in **Settings → Accounts & usage**.
+Usage is never amber, however much is used: dark ink near a limit, grey when out. That holds for
+this line, the Usage view, the **Usage** button in a chat's header and its sheet, on the desk and the
+phone. Amber means only that something needs you, like an account to sign in to again.
 
 - Figures are only what the engine reports. The app never estimates a reading. If an account
   hasn't been read yet, it says so and leaves it out of the total.
@@ -77,7 +83,7 @@ With two or more Claude Code accounts signed in, the agent tabs in your projects
   default: a bar on the tab offers **Continue on** the next account), **Switch on its own**, or **Off**
   (tabs use the account you signed in with on this computer, as before).
 - The foot of the terminal shows which account a Claude Code tab runs on and how much it has left:
-  a small meter (amber when little is left), **Work  5h 72% · week 61% left** (the 5-hour and
+  a small meter (in ink, shorter as it runs down), **Work  5h 72% · week 61% left** (the 5-hour and
   weekly limits apart; a narrow terminal shows only the tighter one), and **Auto** while tabs switch
   on their own. Click it to pick another account and continue that chat there (the tab restarts on
   it with the same conversation; each account in the menu shows its 5-hour and weekly room), or to

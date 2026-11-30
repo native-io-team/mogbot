@@ -562,6 +562,66 @@ export const usageCommands = (inv: { accounts: Record<string, unknown>[] }) => (
   agents_crossover: { claude: 'ask', codex: 'ask', away: [] },
 });
 
+/**
+ * Near the limit (86% and 92% used) with one account out: usage is neutral at
+ * every level, so nothing here is amber; out is grey (H-09, Designer).
+ */
+export const HIGH_INVENTORY = {
+  ...RUNOUT_INVENTORY,
+  accounts: [
+    {
+      ...RUNOUT_INVENTORY.accounts[0],
+      windows: [win('five_hour', 92, 3 * H), win('seven_day', 86, 74 * H)],
+    },
+    {
+      ...RUNOUT_INVENTORY.accounts[1],
+      out: true,
+      outUntil: now + 5 * H,
+      windows: [
+        {
+          kind: 'seven_day',
+          usedPercent: 100,
+          resetsAt: now + 5 * H,
+          limited: true,
+          observedAt: now - 6 * 60_000,
+        },
+      ],
+      pace: [],
+    },
+    {
+      ...RUNOUT_INVENTORY.accounts[2],
+      windows: [win('primary', 88, 3 * H, 300), win('secondary', 84, 96 * H, 10080)],
+    },
+  ],
+};
+
+/** Every account used up: the ring's "out" state (H-09: grey, never amber). */
+const ALL_OUT_INVENTORY = {
+  ...HIGH_INVENTORY,
+  accounts: HIGH_INVENTORY.accounts.map((a) => ({
+    ...a,
+    out: true,
+    outUntil: now + 5 * H,
+    windows: [
+      {
+        kind: a.engine === 'codex' ? 'primary' : 'five_hour',
+        usedPercent: 100,
+        resetsAt: now + 5 * H,
+        limited: true,
+        observedAt: now - 6 * 60_000,
+      },
+    ],
+    pace: [],
+  })),
+};
+
+/** Finance near the end of its context (91%), for the ring's sheet near every limit. */
+const TEAM_WITH_LONG_CONTEXT = TEAM.map((a) =>
+  a.id === 'finance'
+    ? { ...a, context: { used: 182_000, window: 200_000, at: now - 3 * 60_000 } }
+    : a
+);
+
 export const agentsUsageScenarios: Scenario[] = [
   {
     id: 'agents-chat-usage',
@@ -734,7 +794,7 @@ export const agentsUsageScenarios: Scenario[] = [
     id: 'settings-agents-usage-runout',
     title: 'Settings — Agents → Usage: Claude runs out on every account at this pace',
     looksRightWhen:
-      'The same panel with a run-out estimate: the hero headline “Runs out …” in ink, not amber, with “Estimate from 13 readings across 2 accounts. An estimate, not a reading.” under it; each Claude key’s 5-hour bar amber only where it is nearly out, its pace line secondary ink with what it rests on.',
+      'The same panel with a run-out estimate: the hero headline “Runs out …” in ink, not amber, with “Estimate from 13 readings across 2 accounts. An estimate, not a reading.” under it; each Claude key’s 5-hour bar in ink even where it is nearly out (usage is never amber), its pace line secondary ink with what it rests on.',
     // Settings → Accounts & usage: the Usage view's panel, mounted in Settings.
     command: 'settings.page.accounts',
     requires: '.usage-panel .usage-row',
@@ -776,6 +836,67 @@ export const agentsUsageScenarios: Scenario[] = [
       agents_overview: overview(),
       agents_desktop_settings: DESKTOP_SETTINGS,
       ...usageCommands(ONE_READ_INVENTORY),
+    },
+  },
+  {
+    id: 'agents-chat-usage-high',
+    title: 'Agents — the chat header’s usage ring and its sheet near the limit',
+    looksRightWhen:
+      'Finance’s usage sheet at 92% of the 5-hour window: the ring a nearly full dial in strong ink; “Your accounts” with its figure in ink and the total bar in ink; “Finance’s conversation” 91% full in ink, its bar ink. Amber nowhere (H-09, Builder: usage is neutral at every level).',
+    openSelector: AGENTS_TAB,
+    requires: '.agent-usage .usage-total',
+    steps: [{ click: '[data-agent-id="finance"]' }, { click: '.agent-usage-ring' }],
+    commands: {
+      agents_overview: overview(TEAM_WITH_LONG_CONTEXT),
+      agents_messages: messagesFor,
+      agents_quota: [{ engine: 'claude', windows: HIGH_INVENTORY.accounts[0].windows }],
+      ...usageCommands(HIGH_INVENTORY),
+    },
+  },
+  {
+    id: 'agents-chat-usage-out',
+    title: 'Agents — the chat header’s usage ring and its sheet, every account out',
+    looksRightWhen:
+      'Finance’s usage sheet with every account used up: the ring a full grey dial; the accounts’ figure and total bar grey, “Out until …”; never amber (H-09: out refills by itself).',
+    openSelector: AGENTS_TAB,
+    requires: '.agent-usage .usage-total',
+    steps: [{ click: '[data-agent-id="finance"]' }, { click: '.agent-usage-ring' }],
+    commands: {
+      agents_overview: overview(TEAM_WITH_CONTEXT),
+      agents_messages: messagesFor,
+      agents_quota: [{ engine: 'claude', windows: ALL_OUT_INVENTORY.accounts[0].windows }],
+      ...usageCommands(ALL_OUT_INVENTORY),
+    },
+  },
+  {
+    id: 'settings-agents-usage-high',
+    title: 'Settings — Agents → Usage: near the limit, one account out',
+    looksRightWhen:
+      'The hero headline, the total bar, each account row and its bar in ink, never amber, at 84–92% used; the out account’s bar and “Out until …” grey. Amber nowhere on the panel (H-09, Designer: usage is neutral at every level).',
+    command: 'settings.page.accounts',
+    requires: '.usage-panel .usage-row',
+    clipSelector: '.settings-window',
+    viewport: { width: 1280, height: 2800 },
+    commands: {
+      agents_overview: overview(),
+      agents_desktop_settings: DESKTOP_SETTINGS,
+      ...usageCommands(HIGH_INVENTORY),
+    },
+  },
+  {
+    id: 'settings-agents-usage-high-account',
+    title: 'Settings — Agents → Usage: one account’s page near its limits',
+    looksRightWhen:
+      'The account page: its 5-hour (92%) and weekly (86%) figures and pace bars in ink, never amber; the pace line secondary ink.',
+    command: 'settings.page.accounts',
+    requires: '.usage-account .usage-key__limit',
+    afterCommand: [{ click: '.usage-row' }],
+    clipSelector: '.settings-window',
+    viewport: { width: 1280, height: 2800 },
+    commands: {
+      agents_overview: overview(),
+      agents_desktop_settings: DESKTOP_SETTINGS,
+      ...usageCommands(HIGH_INVENTORY),
     },
   },
   {

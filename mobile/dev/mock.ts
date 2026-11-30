@@ -126,8 +126,10 @@ function selfSigned(dir: string) {
     ...(arg('--usage') === 'two-claude' ||
     arg('--usage') === 'one-read' ||
     arg('--usage') === 'room' ||
-    arg('--usage') === 'stale'
-      ? { usage: arg('--usage') as 'two-claude' | 'one-read' | 'room' | 'stale' }
+    arg('--usage') === 'stale' ||
+    arg('--usage') === 'out' ||
+    arg('--usage') === 'high'
+      ? { usage: arg('--usage') as 'two-claude' | 'one-read' | 'room' | 'stale' | 'out' | 'high' }
       : {}),
     identityFile: path.join(state, 'identity.pem'),
     // The same server id and paired phones, a different key: what a phone

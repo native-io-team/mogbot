@@ -317,6 +317,26 @@
   margin: 0;
 }
 
+/* Out of usage is neutral, the glance's figure and bar alike: it refills by
+   itself, nothing failed (H-09, H-10). Amber is only for needs-you. */
+.usage-glance[data-tone='out']:not([data-needs-you]) .usage-glance__figure {
+  color: var(--text-secondary);
+}
+
+.usage-used[data-tone='out'] .usage-used__fill {
+  background: var(--text-secondary);
+}
+
+/* Out of usage: the words say it, so the bar is a stub and the refill
+   time keeps its room ("Out until Sat 9:40 AM", the phone’s words). */
+.workspace-sidebar:not(.is-hidden)
+  .is-agents-foot
+  .usage-glance--line[data-tone='out']
+  .usage-used {
+  flex-basis: var(--size-usage-line-bar-out);
+  width: var(--size-usage-line-bar-out);
+}
+
 .usage-glance--line .usage-glance__headline {
   min-width: 0;
   overflow: hidden;
@@ -340,13 +360,9 @@
   display: none;
 }
 
-/* "· 5h 40%": the account in use's 5-hour limit, beside the week. */
+/* "· 5h 40%": the account in use's 5-hour limit, beside the week; neutral
+   at every level, as all usage is (H-09, Designer). */
 .usage-glance__session {
   color: var(--text-secondary);
   font-weight: var(--font-weight-label);
-}
-
-.usage-glance__session[data-tone='warning'],
-.usage-glance__session[data-tone='limited'] {
-  color: var(--accent-warning);
 }

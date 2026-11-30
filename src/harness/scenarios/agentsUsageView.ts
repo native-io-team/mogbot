@@ -615,7 +615,7 @@ export const agentsUsageViewScenarios: Scenario[] = [
   ...trio(
     'near-empty',
     'every account nearly empty',
-    'A small total: one amber sliver of a bar; under the hero one calm warning-washed bar: “Every account is nearly out of usage.” with “Add an account” and “Wait until …”.',
+    'A nearly full total bar, in ink (usage is never amber, H-09); under the hero one neutral bar with a visible panel fill: “Every account is nearly out of usage.” with “Add an account” and “Wait until …”.',
     NEAR_EMPTY,
     null
   ),

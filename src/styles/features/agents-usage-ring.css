@@ -1,7 +1,8 @@
 /* The chat header's usage ring and its popover (AgentUsageRing): the
    conversation's context and the stack of accounts as the Usage view says
-   it. The ring fills to what is left. Status colours only near and at a
-   limit, never the accent. */
+   it. The ring fills to what is left. Neutral at every level: ink near the
+   limit, grey when out (it refills by itself); amber is only for needs-you,
+   never usage, and never the accent (H-09, Designer). */
 
 :root {
   /* The ring's stroke: thin, like the phone's (an icon's line, doubled). */
@@ -31,12 +32,12 @@
 }
 
 .agent-usage-ring__dial[data-tone='warning'] {
-  --agent-usage-ring-ink: var(--accent-warning);
+  --agent-usage-ring-ink: var(--text-primary);
 }
 
-/* Used up: the same warning role as from 80%, a full dial. */
+/* Used up: a full dial in grey, as the Usage view says out (H-09). */
 .agent-usage-ring__dial[data-tone='limited'] {
-  --agent-usage-ring-ink: var(--accent-warning);
+  --agent-usage-ring-ink: var(--text-secondary);
 }
 
 /* No 5-hour reading: an outline, never a 0% that wasn't reported. */
@@ -117,10 +118,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The warning role from 80% used, or when the user has something to do. */
-.agent-usage__meter-head:is([data-tone='warning'], [data-tone='limited'])
-  .agent-usage__meter-figure {
-  color: var(--accent-warning);
+/* Near the limit stays ink; used up is grey (H-09). */
+.agent-usage__meter-head[data-tone='limited'] .agent-usage__meter-figure {
+  color: var(--text-secondary);
 }
 
 /* The context meter: the one meter's look, as the accounts' bar. */
@@ -140,8 +140,8 @@
   background: var(--meter-fill);
 }
 
-.agent-usage__bar:is([data-tone='warning'], [data-tone='limited']) .agent-usage__fill {
-  background: var(--meter-fill-high);
+.agent-usage__bar[data-tone='limited'] .agent-usage__fill {
+  background: var(--text-secondary);
 }
 
 .agent-usage__muted {
@@ -164,9 +164,8 @@
   color: var(--text-primary);
 }
 
-.agent-usage__headline[data-tone='warning'],
 .agent-usage__headline[data-tone='limited'] {
-  color: var(--accent-warning);
+  color: var(--text-secondary);
 }
 
 .agent-usage__foot {

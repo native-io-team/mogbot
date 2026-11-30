@@ -1,15 +1,15 @@
 /**
  * Usage on the phone, as the desk's sidebar row and Usage view say it
  * (`companion-protocol/usageGlance`), said as what is USED everywhere:
- * "N% used", every bar filling with use, the warning role from 80%, "Out
- * until <refill>" at 100%. The total first ("28% used across 2 accounts"),
+ * "N% used", every bar filling with use, neutral at every level (ink near
+ * the limit, grey when out; H-09, Designer), "Out until <refill>" at 100%. The total first ("28% used across 2 accounts"),
  * one bar, then each account as a row that opens
  * its own screen (`KeyCard`): its limits, who used it this week and "Where
  * did my usage go". `GlanceRow` is the Agents list's line, the desk
  * sidebar's row on the phone.
  *
- * An estimate (a pace line, "Runs out ~Thu") is secondary ink: amber means
- * "needs you", and only nearly out is that.
+ * An estimate (a pace line, "Runs out ~Thu") is secondary ink. Amber means
+ * only "needs you" or failed, never how much is used.
  *
  * Only what the Mac served: an account with no reading is an empty, outlined
  * segment, never a full one, and never counted as room; a second sign-in of
@@ -21,6 +21,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
   addOnComputer,
+  glanceLineFigure,
   glanceSession,
   glanceUsed,
   NEW_WORK_HERE,
@@ -55,9 +56,9 @@ import { AgentKey } from './AgentKey';
 import { Button, Icon, IconButton, Segmented, StatusPill, T } from './ui';
 import { useComputer } from '../lib/computer';
 
-/** A bar's ink by what it has used: the warning role from 80% (`usedTone`), never accent. */
+/** A bar's ink by what it has used: ink, grey when out; never amber or accent (H-09). */
 const fillOf = (colors: Palette, tone: StackKey['tone']) =>
-  tone === 'warning' || tone === 'limited' ? colors.accentWarning : colors.textPrimary;
+  tone === 'limited' ? colors.textSecondary : colors.textPrimary;
 
 const pillOf = (k: Pick<StackKey, 'state'>) =>
   k.state === 'in_use'
@@ -158,14 +159,15 @@ const CHIP_SCALE = 1.6;
 
 /**
  * The glance's bar, as the desk's (`glanceUsed`): it fills with USE, so 8%
- * used is a short fill and a full bar is out. Ordinary ink, the warning
- * role from 80% used. Nothing read draws nothing.
+ * used is a short fill and a full bar is out. Ordinary ink at every level,
+ * grey when out (H-09, Designer). Nothing read draws nothing.
  */
 export function UsedBar({ used }: { used: GlanceUsed }) {
   const colors = useColors();
   const styles = useStyles();
   if (used.used === null) return null;
-  const high = used.tone === 'high' || used.tone === 'out';
+  // Out is grey (H-10): it refills by itself, nothing failed.
+  const out = used.tone === 'out';
   return (
     <View
       style={styles.total}
@@ -179,7 +181,7 @@ export function UsedBar({ used }: { used: GlanceUsed }) {
           styles.fill,
           {
             width: `${Math.max(used.used, 2)}%`,
-            backgroundColor: high ? colors.accentWarning : colors.textPrimary,
+            backgroundColor: out ? colors.textSecondary : colors.textPrimary,
           },
         ]}
       />
@@ -188,12 +190,11 @@ export function UsedBar({ used }: { used: GlanceUsed }) {
 }
 
 /**
- * The Agents list's usage glance, as the desk sidebar's row says it, as one
- * compact card, said as what is USED (`glanceUsed`): "Usage", "8% used"
- * (the total across every account, never the account in use), the next
- * refill as a chip, and a bar under it that fills with use, so a short fill
- * is light use ("92% left" beside a nearly full bar read as 92% used).
- * Amber from 80% used, or when the user must act. Opens Usage.
+ * The Agents list's usage glance as one compact card, in the desk foot's
+ * words (H-09): "8% · refills in 6d", the total used across every account,
+ * never the account in use, and a bar under it that fills with use. Ink at
+ * every level, grey out of usage (H-10), "Out until Sat 9:40 AM"; amber only
+ * when the user must act (H-09, Designer). Opens Usage.
  */
 export function GlanceRow({ glance, onPress }: { glance: UsageGlance; onPress: () => void }) {
   const colors = useColors();
@@ -203,20 +204,11 @@ export function GlanceRow({ glance, onPress }: { glance: UsageGlance; onPress: (
   const used = glanceUsed(glance);
   // The account in use's 5-hour limit, beside the week (as the desk's row).
   const session = glanceSession(glance);
-  const count = total.left !== null ? row.count : null;
-  // Out everywhere, the refill is a moment ("Refills Sat 10:00 AM"); otherwise a countdown.
-  const out = glance.tone === 'limited';
-  // "Out until Sat 10:00 AM" says when itself: no chip saying it again.
-  const chip = out
-    ? used.figure.startsWith('Out until')
-      ? null
-      : row.refill
-    : total.refill
-      ? total.refill.in
-      : null;
   const notRead = total.left !== null ? row.notRead : null;
   const label = `Usage: ${[used.detail, session?.words].filter(Boolean).join('. ')}`;
-  const warn = row.needsYou || used.tone === 'high' || used.tone === 'out';
+  // Amber only when the user must act; usage is neutral at every level (H-09).
+  const warn = row.needsYou;
+  const out = used.tone === 'out';
   return (
     <Pressable
       accessibilityRole="button"
@@ -232,28 +224,26 @@ export function GlanceRow({ glance, onPress }: { glance: UsageGlance; onPress: (
           </T>
           <T
             variant="headline"
-            color={warn ? colors.accentWarning : colors.textStrong}
+            color={warn ? colors.accentWarning : out ? colors.textSecondary : colors.textStrong}
             numberOfLines={1}
           >
-            {used.figure}
+            {/* The desk foot's words (H-09): "8% · refills in 6d". */}
+            {glanceLineFigure(used)}
             {session && (
-              <T
-                variant="small"
-                color={session.tone === 'calm' ? colors.textSecondary : colors.accentWarning}
-              >
+              <T variant="small" color={colors.textSecondary}>
                 {' '}
                 · {session.short}
               </T>
             )}
-            {count && (
-              <T variant="small" color={colors.textMuted}>
+            {/* With the 5-hour figure the line is full: the refill is in the label. */}
+            {used.refill && !session && (
+              <T variant="small" color={colors.textSecondary}>
                 {' '}
-                · {count}
+                · {used.refill}
               </T>
             )}
           </T>
         </View>
-        {!!chip && <RefillChip text={chip} />}
         <Icon name="chevron.right" size={iconSize.inline} color={colors.textMuted} />
       </View>
       <UsedBar used={used} />
@@ -303,11 +293,8 @@ export function TotalCard({
           variant={words.known ? 'display' : 'title'}
           accessibilityRole="header"
           color={
-            glance.tone !== 'calm' || total.tone === 'warning'
-              ? colors.accentWarning
-              : words.known
-                ? colors.textStrong
-                : colors.textSecondary
+            // Neutral at every level (H-09): ink, grey when every account is out.
+            glance.tone !== 'limited' && words.known ? colors.textStrong : colors.textSecondary
           }
         >
           {words.figure}
@@ -871,7 +858,7 @@ function LimitCard({ limit: l }: { limit: KeyLimit }) {
           />
         )}
       </View>
-      <T variant="display" color={l.tone !== 'calm' ? colors.accentWarning : colors.textStrong}>
+      <T variant="display" color={l.tone === 'limited' ? colors.textSecondary : colors.textStrong}>
         {l.used >= 100 ? 'Out' : `${l.used}%`}
         <T variant="small" color={colors.textMuted}>
           {' '}
@@ -913,13 +900,13 @@ function LimitCard({ limit: l }: { limit: KeyLimit }) {
         </T>
       )}
       {l.pace && (
-        // An estimate: secondary ink, never amber; a small mark only from 80% used.
+        // An estimate: secondary ink, its small mark too, from 80% used (H-09).
         <View style={styles.pace}>
           {l.tone !== 'calm' && (
             <Icon
               name="exclamationmark.triangle"
               size={iconSize.inline}
-              color={colors.accentWarning}
+              color={colors.textSecondary}
             />
           )}
           <T variant="caption" color={colors.textSecondary} style={styles.grow}>
