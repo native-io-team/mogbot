@@ -194,20 +194,21 @@
   line-height: var(--line-height-compact);
 }
 
-/* "· Work as of 3:44 AM": the "·" sits in the gap before it on the same
-   line; wrapped, the piece starts the line and its "·" falls left of the
-   headline's edge, clipped, so a line never starts "·" (H-27). */
+/* "· Work as of 3:44 AM": the "·" sits in the gap before it, out of the
+   text's flow; wrapped, the piece starts the line and its "·" falls left of
+   the headline's edge, clipped, so a line never starts "·" (H-27). The text
+   itself never moves past the edge, so a long name (an email) that breaks
+   over lines keeps every character (H-27, CTO). */
 .usage-hero__asof {
+  position: relative;
   min-width: 0;
-  margin-left: calc(-1 * var(--spacing-lg));
-  /* A long name (an email) breaks inside rather than running past the
-     clip at the headline's edge (H-27, CTO). */
   overflow-wrap: anywhere;
 }
 
 .usage-hero__asof::before {
   content: '·';
-  display: inline-block;
+  position: absolute;
+  right: 100%;
   width: var(--spacing-lg);
   text-align: center;
 }

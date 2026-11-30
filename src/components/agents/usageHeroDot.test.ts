@@ -49,16 +49,21 @@ describe('the hero never starts a line with "·" (H-27)', () => {
     const gap = value(headline, 'column-gap');
     expect(gap).toBeTruthy();
 
+    // The "·" is out of the text's flow, just left of the piece, the gap's
+    // width: only it can fall past the clip, never the piece's own text.
     const asof = rule('.usage-hero__asof');
-    expect(value(asof, 'margin-left')).toBe(`calc(-1 * ${gap})`);
-
-    // The clip must never cut a long name: the piece may shrink and break.
-    expect(value(asof, 'min-width')).toBe('0');
-    expect(value(asof, 'overflow-wrap')).toBe('anywhere');
-
+    expect(value(asof, 'position')).toBe('relative');
+    expect(value(asof, 'margin-left')).toBeNull();
     const dot = rule('.usage-hero__asof::before');
     expect(value(dot, 'content')).toBe("'·'");
+    expect(value(dot, 'position')).toBe('absolute');
+    expect(value(dot, 'right')).toBe('100%');
     expect(value(dot, 'width')).toBe(gap);
-    expect(value(dot, 'display')).toBe('inline-block');
+  });
+
+  it('a long name (an email) breaks inside and is never cut at the clip (CTO)', () => {
+    const asof = rule('.usage-hero__asof');
+    expect(value(asof, 'min-width')).toBe('0');
+    expect(value(asof, 'overflow-wrap')).toBe('anywhere');
   });
 });
