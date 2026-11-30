@@ -53,6 +53,8 @@ pub fn enqueue_user_in(
     // They're up: quiet hours hold nothing for a while (`quiet`).
     if typed.is_some() {
         super::quiet::user_wrote(store::now_ms());
+        // A stalled job picks up again on their word (`keep_going`).
+        super::keep_going::user_spoke(agent_id);
         // A follow-up not run yet goes into their turn instead (`follow_up`).
         if let Some(note) = super::follow_up::fold_into_user_turn(agent_id) {
             add_nudge(agent_id, &note);

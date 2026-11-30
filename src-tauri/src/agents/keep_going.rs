@@ -37,6 +37,55 @@ use tauri::AppHandle;
 
 use super::store::{self, MessageKind};
 use super::tasks::{self, Job, Source, Stall, State, Task};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
+/// When each agent's last browser action ran (ms): progress the app saw.
+static ACTS: LazyLock<Mutex<HashMap<String, i64>>> = LazyLock::new(Default::default);
+
+/// A browser call by its full tool name that does something. Reading the
+/// page (`read_page`, `find`, `get_text`, `tabs`, `scroll`, `wait_for`) doesn't.
+pub fn browser_acts(full: &str) -> bool {
+    let Some(rest) = full.strip_prefix("mcp__") else {
+        return false;
+    };
+    let (server, tool) = rest.split_once("__").unwrap_or(("", rest));
+    (server == crate::agent_browser::tools::SERVER_KEY
+        || server == crate::user_chrome::tools::SERVER_KEY)
+        && matches!(
+            tool,
+            "click" | "type" | "press" | "navigate" | "open" | "attach_image" | "close_tab"
+        )
+}
+
+pub fn note_act(agent_id: &str, now: i64) {
+    ACTS.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(agent_id.to_string(), now);
+}
+
+fn acted_since(agent_id: &str, since: i64) -> bool {
+    ACTS.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .is_some_and(|at| *at >= since)
+}
+
+/// The user spoke in this agent's own chat: stalled jobs pick up again.
+pub fn user_spoke(agent_id: &str) {
+    let n = tasks::restart_jobs(agent_id);
+    if n > 0 {
+        tracing::info!(agent = %agent_id, jobs = n, "[Agents] stalled jobs picked up on the user's word");
+    }
+}
+
+/// Whether a finished turn was the agent's own chat. A turn answering another
+/// agent's request is (an assigned job carries on after it); outside text, a
+/// room's and a ticketed turn aren't. A carry-on turn is one too, so the
+/// chain goes on. Pure.
+pub fn own_turn(no_tickets: bool, outside: bool, in_room: bool) -> bool {
+    no_tickets && !outside && !in_room
+}
 
 /// Carry-on turns one job gets before it asks.
 pub const CAP: u32 = 12;
@@ -194,7 +243,7 @@ pub fn default_due_ms(now_ms: i64) -> i64 {
 /// carries a [`Job`] not stalled; the one due soonest.
 pub fn pick(open: &[Task]) -> Option<&Task> {
     open.iter()
-        .filter(|t| matches!(t.source, Source::User | Source::Assigned))
+        .filter(|t| !matches!(t.source, Source::Own))
         .filter(|t| matches!(t.state, State::Doing | State::Next))
         .filter(|t| t.job.as_ref().is_some_and(|j| j.stalled.is_none()))
         .min_by_key(|t| t.job.as_ref().map(|j| j.due_at).unwrap_or(i64::MAX))
@@ -230,7 +279,7 @@ fn progressed_since(agent_id: &str, since: i64) -> bool {
         log.iter()
             .any(|m| matches!(m.kind, MessageKind::Changes | MessageKind::Session)),
         log.iter().any(|m| m.kind == MessageKind::User),
-    )
+    ) || acted_since(agent_id, since)
 }
 
 /// Carry-ons in the last day.

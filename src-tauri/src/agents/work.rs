@@ -330,6 +330,9 @@ pub struct Action {
     /// The tool's bare name as the engine reported it (`save_skill`, `Bash`),
     /// so a tool can tell the engine has reported its own call ([`caught_up`]).
     pub tool: String,
+    /// A browser call that does something (click, type, navigate…), told by
+    /// its full tool name; `keep_going` counts it as progress.
+    pub acts: bool,
 }
 
 /// A tool's bare name: `mcp__app__save_skill` is `save_skill`.
@@ -487,6 +490,7 @@ pub fn describe_tool(name: &str, input: Option<&Value>) -> Option<Action> {
     let mut action = describe_call(name, input)?;
     action.exact = detail::exact_of(name, input);
     action.tool = bare_tool(name).to_string();
+    action.acts = super::keep_going::browser_acts(name);
     Some(action)
 }
 
@@ -696,6 +700,7 @@ fn act(
         command: None,
         exact: None,
         tool: String::new(),
+        acts: false,
     }
 }
 
@@ -2201,6 +2206,9 @@ pub fn begin(agent_id: &str, now: i64) {
 /// A tool call the turn made. Its working-line words are returned.
 pub fn on_action(agent_id: &str, action: Action, now: i64) -> String {
     let action = with_site(agent_id, action);
+    if action.acts {
+        super::keep_going::note_act(agent_id, now);
+    }
     let doing = clean(&action.doing);
     with_live(agent_id, |live| live.action(action, now));
     doing

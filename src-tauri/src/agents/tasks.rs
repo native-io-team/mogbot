@@ -454,7 +454,7 @@ pub fn add(agent_id: &str, title: &str, source: Source, from: Option<AgentRef>) 
 
 /// [`add`] on a list already held: an open line of the same kind from the
 /// same sender and alike in words is bumped, not doubled.
-fn add_in(
+pub(super) fn add_in(
     tasks: &mut Vec<Task>,
     title: String,
     source: Source,
@@ -474,7 +474,14 @@ fn add_in(
         t.bump();
         return (t.id.clone(), true);
     }
-    let t = new_task(title, source, from, now);
+    let mut t = new_task(title, source, from, now);
+    // Every ask is a job: the app keeps it going. The agent's args refine it.
+    if t.source != Source::Own {
+        t.job = Some(Job {
+            due_at: super::keep_going::default_due_ms(now),
+            ..Job::default()
+        });
+    }
     let id = t.id.clone();
     tasks.push(t);
     (id, false)
@@ -488,6 +495,41 @@ pub fn update_job(agent_id: &str, id: &str, f: impl FnOnce(&mut Job)) {
             f(j);
         }
     })
+}
+
+/// The user spoke in this agent's own chat: every stalled job picks up
+/// again. A stop on the cap gets [`keep_going::CAP`] more, the day's guard a
+/// fresh day, a stop for no progress a clean count. Returns how many.
+pub fn restart_jobs(agent_id: &str) -> usize {
+    let now = store::now_ms();
+    edit(agent_id, |tasks| {
+        tasks.iter_mut().filter(|t| restart(t, now)).count()
+    })
+}
+
+/// [`restart_jobs`] on one line. Pure.
+pub fn restart(t: &mut Task, now: i64) -> bool {
+    let open = t.state.is_open();
+    let Some(j) = t.job.as_mut().filter(|_| open) else {
+        return false;
+    };
+    let Some(why) = j.stalled.take() else {
+        return false;
+    };
+    j.idle_turns = 0;
+    match why {
+        Stall::Cap => j.turns = j.turns.saturating_sub(super::keep_going::CAP),
+        Stall::DayCap => {
+            j.day_turns = 0;
+            j.day_start = now;
+        }
+        Stall::NoProgress => {}
+    }
+    if t.state == State::Waiting {
+        t.state = State::Doing;
+        t.waiting_on = None;
+    }
+    true
 }
 
 /// Another agent's `message_agent` request, delivered to `target`.

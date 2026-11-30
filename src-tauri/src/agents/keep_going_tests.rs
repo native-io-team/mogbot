@@ -297,3 +297,153 @@ fn quiet_hours_hold_notifications_not_work() {
     let code = src.split("#[cfg(test)]").next().unwrap();
     assert!(!code.to_lowercase().contains("quiet_hours") && !code.contains("quiet::"));
 }
+
+#[test]
+fn a_plain_task_add_makes_a_job() {
+    let mut list = Vec::new();
+    for source in [Source::User, Source::Assigned, Source::Agent] {
+        let (id, _) = tasks::add_in(&mut list, format!("{source:?} ask"), source, None, 1_000);
+        let t = list.iter().find(|t| t.id == id).unwrap();
+        let job = t.job.as_ref().expect("every ask is a job");
+        assert!(job.due_at > 1_000 && job.done_when.is_empty());
+    }
+    let (id, _) = tasks::add_in(&mut list, "own step".into(), Source::Own, None, 1_000);
+    assert!(list.iter().find(|t| t.id == id).unwrap().job.is_none());
+}
+
+#[test]
+fn an_assigned_or_requested_job_carries_on_after_the_turn_that_answered_a_request() {
+    // Owed answers don't exclude the turn; outside text, rooms and tickets do.
+    assert!(own_turn(true, false, false));
+    assert!(!own_turn(false, false, false));
+    assert!(!own_turn(true, true, false));
+    assert!(!own_turn(true, false, true));
+    let src = include_str!("runner/after_turn.rs");
+    let flat: String = src.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains("keep_going::own_turn(r.tickets.is_empty(), r.outside, r.room.is_some())")
+    );
+    assert!(!flat.contains("fn job_eligible(agent_id: &str) -> bool { RUNTIMES .lock() .unwrap_or_else(|e| e.into_inner()) .get(agent_id) .is_some_and(|r| { r.tickets.is_empty() && !r.outside && r.room.is_none() && r.owed.is_empty()"));
+}
+
+#[test]
+fn a_carry_on_turn_is_itself_eligible_so_the_chain_goes_past_one() {
+    // A carry-on is From::App with no owed answer, no ticket, no room.
+    assert!(own_turn(true, false, false));
+    let first = Facts {
+        turns: 0,
+        ..facts()
+    };
+    let second = Facts {
+        turns: 1,
+        ..facts()
+    };
+    assert_eq!(decide(&first), Decision::CarryOn { idle_turns: 0 });
+    assert_eq!(decide(&second), Decision::CarryOn { idle_turns: 0 });
+}
+
+#[test]
+fn a_stalled_job_restarts_on_the_users_word() {
+    let mut cap = tasks::new_task_for_tests("a", State::Doing);
+    cap.job = Some(Job {
+        turns: CAP,
+        idle_turns: 1,
+        stalled: Some(Stall::Cap),
+        ..Job::default()
+    });
+    assert!(tasks::restart(&mut cap, 5));
+    let j = cap.job.as_ref().unwrap();
+    assert_eq!((j.turns, j.idle_turns, j.stalled.clone()), (0, 0, None));
+
+    let mut day = tasks::new_task_for_tests("b", State::Doing);
+    day.job = Some(Job {
+        day_turns: DAY_CAP,
+        stalled: Some(Stall::DayCap),
+        ..Job::default()
+    });
+    assert!(tasks::restart(&mut day, 5));
+    assert_eq!(day.job.as_ref().unwrap().day_turns, 0);
+
+    let mut idle = tasks::new_task_for_tests("c", State::Waiting);
+    idle.job = Some(Job {
+        idle_turns: 2,
+        stalled: Some(Stall::NoProgress),
+        ..Job::default()
+    });
+    assert!(tasks::restart(&mut idle, 5));
+    assert_eq!(idle.state, State::Doing);
+
+    let mut fine = tasks::new_task_for_tests("d", State::Doing);
+    fine.job = Some(Job::default());
+    assert!(!tasks::restart(&mut fine, 5));
+    let mut done = tasks::new_task_for_tests("e", State::Done);
+    done.job = Some(Job {
+        stalled: Some(Stall::Cap),
+        ..Job::default()
+    });
+    assert!(!tasks::restart(&mut done, 5));
+}
+
+#[test]
+fn the_users_typed_message_restarts_stalled_jobs() {
+    let src = include_str!("runner/inbox.rs");
+    let flat: String = src.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("super::quiet::user_wrote(store::now_ms()); // A stalled job picks up again on their word (`keep_going`). super::keep_going::user_spoke(agent_id);"));
+}
+
+#[test]
+fn browser_actions_count_and_reads_dont_by_full_tool_name() {
+    let chrome = crate::user_chrome::tools::SERVER_KEY;
+    let own = crate::agent_browser::tools::SERVER_KEY;
+    for server in [chrome, own] {
+        for tool in [
+            "click",
+            "type",
+            "press",
+            "navigate",
+            "open",
+            "attach_image",
+            "close_tab",
+        ] {
+            assert!(
+                browser_acts(&format!("mcp__{server}__{tool}")),
+                "{server} {tool}"
+            );
+        }
+        for tool in [
+            "read_page",
+            "find",
+            "get_text",
+            "tabs",
+            "scroll",
+            "wait_for",
+            "screenshot",
+        ] {
+            assert!(
+                !browser_acts(&format!("mcp__{server}__{tool}")),
+                "{server} {tool}"
+            );
+        }
+    }
+    // A bare name or another server's `click` is not ours.
+    assert!(!browser_acts("click"));
+    assert!(!browser_acts("mcp__figma__click"));
+}
+
+#[test]
+fn a_browser_action_this_turn_is_progress_and_one_before_it_is_not() {
+    note_act("kg-test-agent", 1_000);
+    assert!(acted_since("kg-test-agent", 900));
+    assert!(!acted_since("kg-test-agent", 1_001));
+    assert!(!acted_since("kg-nobody", 0));
+}
+
+#[test]
+fn describe_tool_marks_acting_browser_calls() {
+    let chrome = crate::user_chrome::tools::SERVER_KEY;
+    let click = crate::agents::work::describe_tool(&format!("mcp__{chrome}__click"), None).unwrap();
+    assert!(click.acts);
+    let read =
+        crate::agents::work::describe_tool(&format!("mcp__{chrome}__read_page"), None).unwrap();
+    assert!(!read.acts);
+}

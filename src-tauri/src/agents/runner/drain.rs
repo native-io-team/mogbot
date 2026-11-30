@@ -671,7 +671,7 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                 if room_ref.is_none() {
                     // Read before `return_results` takes what it owes.
                     let eligible = follow_up_eligible(&agent_id);
-                    eligible_for_job = eligible;
+                    eligible_for_job = job_eligible(&agent_id);
                     leave_labels_only_note(&agent_id, &user_said, since);
                     // "I'll run it next" and nothing ran: a follow-up (`follow_up`).
                     if let Some(note) =
