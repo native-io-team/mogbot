@@ -303,7 +303,8 @@ function StepMark({ status, colors }: { status: StepStatus; colors: Palette }) {
         <View style={[styles.ringDot, { backgroundColor: colors.statusRunning }]} />
       </View>
     );
-  return <View style={[styles.ring, { borderColor: colors.borderStrong }]} />;
+  // An empty ring is a state mark, not text: it takes the radio ring's 3:1 (radioBorder).
+  return <View style={[styles.ring, { borderColor: colors.radioBorder }]} testID="step-ring" />;
 }
 
 /* ---- Links --------------------------------------------------------------------- */
