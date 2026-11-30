@@ -1,0 +1,238 @@
+use super::*;
+use chrono::NaiveDate;
+
+fn facts() -> Facts {
+    Facts {
+        open_job: true,
+        own_chat: true,
+        progressed: true,
+        ..Facts::default()
+    }
+}
+
+fn at(h: u32, m: u32) -> chrono::NaiveDateTime {
+    // A Wednesday.
+    NaiveDate::from_ymd_opt(2026, 12, 2)
+        .unwrap()
+        .and_hms_opt(h, m, 0)
+        .unwrap()
+}
+
+#[test]
+fn continues_an_open_user_task_after_a_finished_turn() {
+    assert_eq!(decide(&facts()), Decision::CarryOn { idle_turns: 0 });
+}
+
+#[test]
+fn no_open_job_leaves_it_alone() {
+    let f = Facts {
+        open_job: false,
+        ..facts()
+    };
+    assert_eq!(decide(&f), Decision::Leave);
+}
+
+#[test]
+fn waits_on_a_pending_question_or_approval() {
+    for f in [
+        Facts {
+            card_open: true,
+            ..facts()
+        },
+        Facts {
+            asked_user: true,
+            ..facts()
+        },
+    ] {
+        assert!(matches!(decide(&f), Decision::Hold { .. }));
+    }
+}
+
+#[test]
+fn waits_on_a_teammate_when_it_handed_work_off() {
+    let f = Facts {
+        waiting_on_other: true,
+        ..facts()
+    };
+    assert!(matches!(decide(&f), Decision::Hold { .. }));
+}
+
+#[test]
+fn two_turns_with_nothing_new_stop_it_with_one_line_and_the_task_waits() {
+    let first = Facts {
+        progressed: false,
+        ..facts()
+    };
+    assert_eq!(decide(&first), Decision::CarryOn { idle_turns: 1 });
+    let second = Facts {
+        progressed: false,
+        idle_turns: 1,
+        ..facts()
+    };
+    assert_eq!(
+        decide(&second),
+        Decision::Stall {
+            why: Stall::NoProgress,
+            idle_turns: 2
+        }
+    );
+}
+
+#[test]
+fn a_turn_with_a_real_step_or_result_resets_the_count() {
+    let f = Facts {
+        progressed: true,
+        idle_turns: 1,
+        ..facts()
+    };
+    assert_eq!(decide(&f), Decision::CarryOn { idle_turns: 0 });
+}
+
+#[test]
+fn a_routine_room_outside_or_taken_over_turn_never_carries_on() {
+    let f = Facts {
+        own_chat: false,
+        ..facts()
+    };
+    assert_eq!(decide(&f), Decision::Leave);
+}
+
+#[test]
+fn save_my_limits_and_pause_stop_it() {
+    assert_eq!(
+        decide(&Facts {
+            save_limits: true,
+            ..facts()
+        }),
+        Decision::Leave
+    );
+    assert_eq!(
+        decide(&Facts {
+            paused: true,
+            ..facts()
+        }),
+        Decision::Leave
+    );
+}
+
+#[test]
+fn the_cap_stops_it_and_says_so() {
+    let f = Facts {
+        turns: CAP,
+        ..facts()
+    };
+    assert_eq!(
+        decide(&f),
+        Decision::Stall {
+            why: Stall::Cap,
+            idle_turns: 0
+        }
+    );
+    let under = Facts {
+        turns: CAP - 1,
+        ..facts()
+    };
+    assert_eq!(decide(&under), Decision::CarryOn { idle_turns: 0 });
+    assert!(stall_line("Site", &Stall::Cap).contains("12 more"));
+}
+
+#[test]
+fn the_carry_on_text_names_the_done_when_and_the_due_time() {
+    let mut t = tasks::new_task_for_tests("Publish the staging page", State::Doing);
+    let job = Job {
+        done_when: "the preview loads".into(),
+        due_at: 2_000,
+        turns: 2,
+        ..Job::default()
+    };
+    t.job = Some(job.clone());
+    let text = carry_on_text(&t, &job, 1_000);
+    assert!(text.contains("Publish the staging page"));
+    assert!(text.contains("the preview loads"));
+    assert!(text.contains("hears back by"));
+    assert!(text.contains("Carry-on 3 of 12"));
+    let late = carry_on_text(&t, &job, 9_000);
+    assert!(late.contains("has passed"));
+}
+
+#[test]
+fn the_default_due_is_the_top_of_the_hour_after_next_inside_working_hours() {
+    assert_eq!(default_due(at(14, 20)), at(16, 0));
+    assert_eq!(default_due(at(9, 0)), at(11, 0));
+}
+
+#[test]
+fn outside_working_hours_the_default_due_is_half_past_nine() {
+    assert_eq!(
+        default_due(at(17, 40)),
+        NaiveDate::from_ymd_opt(2026, 12, 3)
+            .unwrap()
+            .and_hms_opt(9, 30, 0)
+            .unwrap()
+    );
+    assert_eq!(default_due(at(6, 10)), at(9, 30));
+    // Friday evening goes to Monday.
+    let fri = NaiveDate::from_ymd_opt(2026, 12, 4)
+        .unwrap()
+        .and_hms_opt(20, 0, 0)
+        .unwrap();
+    assert_eq!(
+        default_due(fri),
+        NaiveDate::from_ymd_opt(2026, 12, 7)
+            .unwrap()
+            .and_hms_opt(9, 30, 0)
+            .unwrap()
+    );
+}
+
+#[test]
+fn pick_takes_the_soonest_open_user_job_and_skips_stalled_and_waiting_ones() {
+    let job = |due| {
+        Some(Job {
+            due_at: due,
+            ..Job::default()
+        })
+    };
+    let mut a = tasks::new_task_for_tests("a", State::Next);
+    a.job = job(500);
+    let mut b = tasks::new_task_for_tests("b", State::Doing);
+    b.job = job(100);
+    let mut c = tasks::new_task_for_tests("c", State::Next);
+    c.job = Some(Job {
+        due_at: 1,
+        stalled: Some(Stall::Cap),
+        ..Job::default()
+    });
+    let mut d = tasks::new_task_for_tests("d", State::Waiting);
+    d.job = job(0);
+    let plain = tasks::new_task_for_tests("e", State::Next);
+    let all = vec![a, b.clone(), c, d, plain];
+    assert_eq!(pick(&all).map(|t| t.title.as_str()), Some("b"));
+}
+
+#[test]
+fn only_a_real_step_counts_as_progress() {
+    use crate::agents::work::StepKind::*;
+    for k in [Edit, Command, Screenshot, Message, Delegate] {
+        assert!(real_step(&k));
+    }
+    for k in [Read, Search, Web, Note, Plan, Project, Approval] {
+        assert!(!real_step(&k));
+    }
+}
+
+#[test]
+fn the_drain_calls_the_driver_after_return_results_in_the_finished_arm() {
+    let src = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/agents/runner/drain.rs"
+    ))
+    .unwrap();
+    let flat: String = src.split_whitespace().collect::<Vec<_>>().join(" ");
+    let call = "return_results(&app, &agent_id, since, None); // An open job carries on by itself (`keep_going`): only after a finished turn in the agent's own chat, never a routine's. crate::agents::keep_going::after_turn(";
+    assert!(
+        flat.contains(call),
+        "keep_going::after_turn must follow return_results in the Finished arm"
+    );
+    assert_eq!(flat.matches("keep_going::after_turn(").count(), 1);
+}

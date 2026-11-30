@@ -101,7 +101,11 @@ pub fn schema() -> serde_json::Value {
 pub fn add_schema() -> serde_json::Value {
     serde_json::json!({
         "type": "object",
-        "properties": { "title": { "type": "string", "description": "What's owed, in the user's words, one line." } },
+        "properties": {
+            "title": { "type": "string", "description": "What's owed, in the user's words, one line." },
+            "done_when": { "type": "string", "description": "For a job the user wants done and sent back: one line, when it counts as done. The app then carries it on turn after turn until it is." },
+            "due_in_minutes": { "type": "integer", "description": "For a job: minutes from now until the user hears back (when they named a time). Leave out for the default." }
+        },
         "required": ["title"]
     })
 }
@@ -195,6 +199,44 @@ pub struct Task {
     /// Moved out of Done (after 3 days, or by hand). Never deleted.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
+    /// A job: an ask the app keeps going until it is done (`keep_going`).
+    /// Only the app writes the counters; the agent states `done_when` and `due`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<Job>,
+}
+
+/// Why a job stopped carrying on by itself. Shown as the row's reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stall {
+    /// Two carry-on turns in a row changed nothing.
+    NoProgress,
+    /// All [`crate::agents::keep_going::CAP`] carry-ons are used.
+    Cap,
+}
+
+/// What makes a task a job (all counted by the app, from its own record).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Job {
+    /// One line: when this counts as done.
+    #[serde(default)]
+    pub done_when: String,
+    /// When the user hears back (ms since the epoch).
+    #[serde(default)]
+    pub due_at: i64,
+    /// Carry-on turns the app started for it.
+    #[serde(default)]
+    pub turns: u32,
+    /// Carry-on turns in a row that changed nothing.
+    #[serde(default)]
+    pub idle_turns: u32,
+    #[serde(default)]
+    pub last_turn_at: i64,
+    /// The last "where it stands" the user was given (ms).
+    #[serde(default)]
+    pub last_report_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stalled: Option<Stall>,
 }
 
 impl Task {
@@ -387,6 +429,7 @@ fn new_task(title: String, source: Source, from: Option<AgentRef>, now: i64) -> 
         delivered_msg: None,
         seen: false,
         archived: false,
+        job: None,
     }
 }
 
@@ -428,6 +471,16 @@ fn add_in(
     let id = t.id.clone();
     tasks.push(t);
     (id, false)
+}
+
+/// The app's own counters on a job (never the agent's). The line's version
+/// is left alone, so the agent's next update isn't refused as stale.
+pub fn update_job(agent_id: &str, id: &str, f: impl FnOnce(&mut Job)) {
+    edit(agent_id, |tasks| {
+        if let Some(j) = tasks.iter_mut().find(|t| t.id == id).and_then(|t| t.job.as_mut()) {
+            f(j);
+        }
+    })
 }
 
 /// Another agent's `message_agent` request, delivered to `target`.
@@ -1102,6 +1155,26 @@ pub fn run_add(caller: &store::Agent, args: &serde_json::Value) -> Result<String
         .filter(|v| !v.is_empty())
         .ok_or("`title` is required.")?;
     let (id, dup) = add(&caller.id, title, Source::User, None);
+    let done_when = args.get("done_when").and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty());
+    let due_in = args.get("due_in_minutes").and_then(|v| v.as_i64()).filter(|m| *m > 0);
+    if !id.is_empty() && (done_when.is_some() || due_in.is_some()) {
+        let now = store::now_ms();
+        let due_at = match due_in {
+            Some(m) => now + m.min(7 * 24 * 60) * 60_000,
+            None => super::keep_going::default_due_ms(now),
+        };
+        let done = done_when.map(|d| d.chars().take(200).collect::<String>());
+        edit(&caller.id, |tasks| {
+            if let Some(t) = tasks.iter_mut().find(|t| t.id == id) {
+                let j = t.job.get_or_insert_with(Job::default);
+                if let Some(d) = done {
+                    j.done_when = d;
+                }
+                j.due_at = due_at;
+                j.stalled = None;
+            }
+        });
+    }
     Ok(if dup {
         format!("Already on your list as {id}; kept as one.")
     } else {

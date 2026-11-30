@@ -649,6 +649,7 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         // own last line (an error, or not).
         let mut settle_as: Option<&str> = None;
         let finished = matches!(result, Ok(Ended::Finished));
+        let mut eligible_for_job = false;
         match result {
             // Made an error above.
             Ok(Ended::Died(_)) => {}
@@ -670,6 +671,7 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                 if room_ref.is_none() {
                     // Read before `return_results` takes what it owes.
                     let eligible = follow_up_eligible(&agent_id);
+                    eligible_for_job = eligible;
                     leave_labels_only_note(&agent_id, &user_said, since);
                     // "I'll run it next" and nothing ran: a follow-up (`follow_up`).
                     if let Some(note) =
@@ -685,7 +687,15 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                         since,
                     );
                 }
-                return_results(&app, &agent_id, since, None)
+                return_results(&app, &agent_id, since, None);
+                // An open job carries on by itself (`keep_going`): only after a
+                // finished turn in the agent's own chat, never a routine's.
+                crate::agents::keep_going::after_turn(
+                    &app,
+                    &agent_id,
+                    since,
+                    room_ref.is_none() && !routine && eligible_for_job,
+                );
             }
             Err(err) => {
                 let engine = store::get(&agent_id).map(|a| a.engine).unwrap_or_default();
