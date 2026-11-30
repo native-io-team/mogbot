@@ -213,12 +213,7 @@ fn pick_takes_the_soonest_open_user_job_and_skips_stalled_and_waiting_ones() {
 
 #[test]
 fn only_a_change_or_a_real_send_counts_and_reads_and_lookups_do_not() {
-    let ours = |t: &str| {
-        format!("mcp::{}::{t}", "").replace(
-            "mcp::::",
-            &format!("mcp__{}__", crate::agents::prompts::SERVER_KEY),
-        )
-    };
+    let ours = |t: &str| format!("mcp__{}__{t}", crate::agents::prompts::SERVER_KEY);
     for t in [
         "message_agent",
         "share_file",
