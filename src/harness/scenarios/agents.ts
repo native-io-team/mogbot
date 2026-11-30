@@ -2469,6 +2469,21 @@ export const agentsScenarios: Scenario[] = [
     },
   },
   {
+    // H-10: the header's dot for an agent out of usage is grey (text-muted), never red.
+    id: 'agents-usage-limit-dot',
+    title: 'Agents — out of usage: the header dot is grey',
+    looksRightWhen:
+      'Finance’s chat header has one small grey dot after its name (data-dot="out", text-muted), not red and not amber. The chat reads “Claude Code is out of usage until <time>” in a neutral notice.',
+    requires: '.agent-chat__hint-dot[data-dot="out"]',
+    openSelector: AGENTS_TAB,
+    steps: [{ click: '[data-agent-id="finance"]' }],
+    commands: {
+      agents_overview: failingOverview,
+      agents_messages: (args: Record<string, unknown>) =>
+        args.agentId === 'finance' ? LIMIT_CHAT : messagesFor(args),
+    },
+  },
+  {
     id: 'agents-quota-calm',
     title: 'Agents — plan usage Claude Code reported, below 90%',
     looksRightWhen:

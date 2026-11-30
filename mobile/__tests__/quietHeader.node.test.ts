@@ -2,7 +2,14 @@
  * The quiet chat header (spec-header-dropdown): one hint dot by priority, and
  * the sheet's Now row in the spec's words (`lib/headerHint`).
  */
-import { headerHint, nowLine, requestsLine, shortSpan, taskSummary } from '../src/lib/headerHint';
+import {
+  headerHint,
+  headerHintLabel,
+  nowLine,
+  requestsLine,
+  shortSpan,
+  taskSummary,
+} from '../src/lib/headerHint';
 import { agent } from './helpers';
 
 const NOW = Date.UTC(2026, 10, 20, 12, 0);
@@ -28,10 +35,10 @@ describe('headerHint', () => {
     expect(headerHint(agent({ status: idle, failure: { kind: 'other' } as never }))).toBe('failed');
   });
 
-  it('is none when paused for the refill: a usage limit ends by itself', () => {
-    expect(
-      headerHint(agent({ status: idle, failure: { kind: 'usage_limit', resetsAt: NOW } as never }))
-    ).toBeNull();
+  it('is grey, never red, when out of usage: a usage limit ends by itself (H-10)', () => {
+    const out = agent({ status: idle, failure: { kind: 'usage_limit', resetsAt: NOW } as never });
+    expect(headerHint(out)).toBe('out');
+    expect(headerHintLabel(headerHint(out))).toBe('Out of usage');
   });
 });
 
