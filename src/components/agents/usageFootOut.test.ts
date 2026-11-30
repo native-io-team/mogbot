@@ -15,6 +15,7 @@ const { readFileSync } = (await import(/* @vite-ignore */ fsModule)) as {
 const foot = readFileSync('src/styles/features/workspace/sidebar-footer.css', 'utf8');
 const view = readFileSync('src/styles/features/usage-view.css', 'utf8');
 const tokens = readFileSync('src/styles/global/tokens-components.css', 'utf8');
+const ring = readFileSync('src/styles/features/agents-usage-ring.css', 'utf8');
 
 /** The declarations of every rule whose selector, whitespace aside, is `selector`. */
 function rule(selector: string, css = foot): string {
@@ -100,6 +101,35 @@ describe('out of usage is neutral, never amber (H-09, H-10)', () => {
       rule(".usage-glance[data-tone='out']:not([data-needs-you]) .usage-glance__figure")
     ).toMatch(/color:\s*var\(--text-secondary\)/);
     expect(rule(".usage-used[data-tone='out'] .usage-used__fill")).toMatch(
+      /background:\s*var\(--text-secondary\)/
+    );
+  });
+});
+
+// Builder (H-09): the chat header's usage ring and its sheet keep the same
+// rule, so "amber is only needs-you" holds everywhere usage is drawn.
+describe("the chat header's usage ring and its sheet", () => {
+  const warned = [...ring.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) =>
+    /warning|meter-fill-high/.test(m[2])
+  );
+
+  it('never take the warning role, at any level of use', () => {
+    expect(warned.map((m) => m[1].trim())).toEqual([]);
+  });
+
+  it('near the limit the dial is ink; used up, the dial, figure, headline and bar are grey', () => {
+    expect(rule(".agent-usage-ring__dial[data-tone='warning']", ring)).toMatch(
+      /--agent-usage-ring-ink:\s*var\(--text-primary\)/
+    );
+    expect(rule(".agent-usage-ring__dial[data-tone='limited']", ring)).toMatch(
+      /--agent-usage-ring-ink:\s*var\(--text-secondary\)/
+    );
+    for (const sel of [
+      ".agent-usage__meter-head[data-tone='limited'] .agent-usage__meter-figure",
+      ".agent-usage__headline[data-tone='limited']",
+    ])
+      expect(rule(sel, ring)).toMatch(/color:\s*var\(--text-secondary\)/);
+    expect(rule(".agent-usage__bar[data-tone='limited'] .agent-usage__fill", ring)).toMatch(
       /background:\s*var\(--text-secondary\)/
     );
   });

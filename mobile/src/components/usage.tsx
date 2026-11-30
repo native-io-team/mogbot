@@ -13,15 +13,18 @@ import type { ComputeRow, ComputeView, UsageMeter, UsageTone } from '../lib/usag
 import { depthOf, fonts, meter as meterSize, MIN_TAP, PRESSED, radius, space, type Palette } from '../lib/theme';
 import { T } from './ui';
 
-/** The warning role from 80% used and when used up (it refills by itself: never error red). */
+/**
+ * Usage is neutral at every level (H-09, Designer): strong ink from 80% used,
+ * grey when used up (it refills by itself). Amber is only for needs-you.
+ */
 const inkOf = (colors: Palette, tone: UsageTone, calm = colors.textSecondary) =>
-  tone === 'limited' || tone === 'warning' ? colors.accentWarning : calm;
+  tone === 'warning' ? colors.textStrong : tone === 'limited' ? colors.textSecondary : calm;
 
 /**
  * The header's usage meter: what is used of the 5-hour window, said as a
  * figure ("52%") in the header's tint. A pie in a circle read as the
  * appearance toggle at half, and a thin arc as a spinner; a number reads as
- * one thing only. Amber from 80% used, as every usage figure.
+ * one thing only. Strong ink from 80% used, grey when out, never amber.
  */
 export function UsageRing({
   percent,
@@ -110,7 +113,7 @@ export function MeterRow({ meter, title }: { meter: UsageMeter; title?: string }
         </T>
         <T
           variant="small"
-          color={meter.tone === 'calm' ? colors.textSecondary : inkOf(colors, meter.tone)}
+          color={inkOf(colors, meter.tone)}
         >
           {figure}
         </T>
@@ -145,7 +148,8 @@ export function ComputeSummary({ view }: { view: ComputeView }) {
     <View style={styles.summary}>
       <T
         variant="title"
-        color={view.tone === 'limited' ? colors.accentWarning : colors.textStrong}
+        // Out is grey, as the stack says it; never amber (H-09).
+        color={view.tone === 'limited' ? colors.textSecondary : colors.textStrong}
         accessibilityRole="header"
       >
         {view.headline}

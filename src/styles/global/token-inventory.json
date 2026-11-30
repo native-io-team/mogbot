@@ -3834,7 +3834,7 @@
       "layer": "components",
       "owner": "global/component",
       "status": "canonical",
-      "consumerCount": 1
+      "consumerCount": 0
     },
     {
       "name": "--meter-track",
@@ -5970,7 +5970,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 662
+      "consumerCount": 665
     },
     {
       "name": "--text-muted",
@@ -6202,7 +6202,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 133
+      "consumerCount": 131
     },
     {
       "name": "--accent-error",
@@ -7626,7 +7626,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 662
+      "consumerCount": 665
     },
     {
       "name": "--text-quiet",
@@ -7794,7 +7794,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 133
+      "consumerCount": 131
     },
     {
       "name": "--accent-error",

@@ -16,6 +16,9 @@ the top of Agents says it in the same words.
 When the account in use has a 5-hour limit, the row adds it after the week's figure (for example
 "26% · 5h 40%", both said as used), and the refill moves into the row's tooltip.
 Click it for the full view, also in **Settings → Accounts & usage**.
+Usage is never amber, however much is used: dark ink near a limit, grey when out. That holds for
+this line, the Usage view, the **Usage** button in a chat's header and its sheet, on the desk and the
+phone. Amber means only that something needs you, like an account to sign in to again.
 
 - Figures are only what the engine reports. The app never estimates a reading. If an account
   hasn't been read yet, it says so and leaves it out of the total.
