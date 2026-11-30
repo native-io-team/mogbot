@@ -181,12 +181,31 @@
 }
 
 .usage-hero__headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--spacing-lg);
   margin: 0;
+  overflow-x: clip;
   color: var(--text-primary);
   font-size: var(--usage-hero-headline);
   font-weight: var(--font-weight-title);
   letter-spacing: var(--tracking-title);
   line-height: var(--line-height-compact);
+}
+
+/* "· Work as of 3:44 AM": the "·" sits in the gap before it on the same
+   line; wrapped, the piece starts the line and its "·" falls left of the
+   headline's edge, clipped, so a line never starts "·" (H-27). */
+.usage-hero__asof {
+  margin-left: calc(-1 * var(--spacing-lg));
+}
+
+.usage-hero__asof::before {
+  content: '·';
+  display: inline-block;
+  width: var(--spacing-lg);
+  text-align: center;
 }
 
 .usage-hero[data-tone='warning'] .usage-hero__headline,
