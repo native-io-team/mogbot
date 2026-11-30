@@ -191,6 +191,17 @@ fn slow_claude(err: CommandError) -> CommandError {
     }
 }
 
+/// `claude mcp remove` was killed after its time: the config says what happened.
+fn after_remove_timeout(name: &str, user_scope: &[String]) -> Result<(), CommandError> {
+    if user_scope.iter().any(|n| n == name) {
+        Err(CommandError::expected(
+            "Claude Code took too long to remove it. It's still connected, so try again in a moment.",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 fn failure_details(output: &std::process::Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
     if stderr.trim().is_empty() {
@@ -248,9 +259,15 @@ pub async fn remove(name: &str) -> Result<(), CommandError> {
         )));
     }
     let cmd = claude(&["mcp", "remove", "--scope", "user", name])?;
-    let output = run_with_timeout(cmd, "claude mcp remove", CHANGE_TIMEOUT_SECS)
-        .await
-        .map_err(slow_claude)?;
+    let output = match run_with_timeout(cmd, "claude mcp remove", CHANGE_TIMEOUT_SECS).await {
+        Ok(output) => output,
+        // Killed mid-change: it may already have written ~/.claude.json, so
+        // look instead of guessing.
+        Err(CommandError::Timeout { .. }) => {
+            return after_remove_timeout(name, &read_user_scope_names());
+        }
+        Err(other) => return Err(other),
+    };
     if output.status.success() {
         return Ok(());
     }
@@ -264,6 +281,20 @@ pub async fn remove(name: &str) -> Result<(), CommandError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_remove_that_timed_out_after_it_worked_is_done() {
+        let left = vec!["figma".to_string()];
+        assert!(after_remove_timeout("gmail", &left).is_ok());
+    }
+
+    #[test]
+    fn a_remove_that_timed_out_before_it_worked_says_it_is_still_connected() {
+        let left = vec!["gmail".to_string()];
+        let err = after_remove_timeout("gmail", &left).unwrap_err();
+        assert!(matches!(err, CommandError::Expected { .. }), "got {err:?}");
+        assert!(err.to_string().contains("still connected"), "{err}");
+    }
 
     #[test]
     fn a_slow_claude_is_expected_not_a_bug() {
