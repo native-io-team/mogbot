@@ -30,6 +30,12 @@ pub const PING_EVERY: Duration = Duration::from_millis(100);
 pub const DEAD_AFTER: Duration = Duration::from_secs(25);
 #[cfg(test)]
 pub const DEAD_AFTER: Duration = Duration::from_millis(450);
+/// A tick this late means this loop wasn't running (the process was busy or
+/// held), not that the relay went quiet: the relay's answer may be waiting
+/// unread, so its silence is counted again from now.
+fn stalled(scheduled: tokio::time::Instant) -> bool {
+    scheduled.elapsed() >= PING_EVERY
+}
 /// Connecting and each step of signing in must take no longer than this.
 const STEP_TIMEOUT: Duration = Duration::from_secs(6);
 /// The backoff between attempts, doubling from the first to the last.
@@ -438,6 +444,9 @@ async fn session(
     let mut last_heard = Instant::now();
     let up_since = Instant::now();
     let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + PING_EVERY, PING_EVERY);
+    // Missed pings aren't fired in a burst after a stall: one at a time, so
+    // what the relay sent meanwhile is read before the next dead check.
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut wake = tokio::time::interval(WAKE_TICK);
     wake.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut wall = SystemTime::now();
@@ -703,7 +712,13 @@ async fn session(
                     break Ended::WasUp;
                 }
             }
-            _ = ping.tick() => {
+            at = ping.tick() => {
+                // 29 Nov: a 1.5 MB reply trimmed in a debug build held the
+                // loop past DEAD_AFTER, and the link was dropped with the
+                // relay's pong unread (the payload-limit test, ~1 in 100).
+                if stalled(at) {
+                    last_heard = Instant::now();
+                }
                 if last_heard.elapsed() >= DEAD_AFTER {
                     tracing::info!("[Relay] nothing from the relay for {:?}; reconnecting", DEAD_AFTER);
                     break Ended::WasUp;
@@ -712,7 +727,10 @@ async fn session(
                     break Ended::WasUp;
                 }
             }
-            _ = wake.tick() => {
+            at = wake.tick() => {
+                if stalled(at) {
+                    last_heard = Instant::now();
+                }
                 let now = SystemTime::now();
                 let gap = now.duration_since(wall).unwrap_or_default();
                 wall = now;

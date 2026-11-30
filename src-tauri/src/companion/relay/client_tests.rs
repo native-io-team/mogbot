@@ -1865,6 +1865,59 @@ async fn a_chat_past_the_payload_limit_read_over_the_relay_is_trimmed_and_the_ch
     stop_tx.send(()).unwrap();
 }
 
+/// 29 Nov: the payload-limit test failed ~1 run in 100 alone and nearly every
+/// run under load: trimming its 1.5 MB reply held this one-thread runtime past
+/// `DEAD_AFTER`, the missed pings fired at once, and the link was dropped with
+/// the relay's pong unread, taking the phone's channel with it. A loop that
+/// wasn't running hasn't heard silence from the relay.
+#[tokio::test]
+async fn a_link_held_busy_past_the_dead_limit_stays_up_and_its_phone_is_answered() {
+    let (c, _stub) = Stub::companion();
+    let fingerprint = c.registry.identity().unwrap().fingerprint();
+    let (_record, token, _) = c
+        .registry
+        .add(
+            &device(),
+            String::new(),
+            now_ms() as i64,
+            &[],
+            Some("j@x.com".into()),
+        )
+        .unwrap();
+    let port = loopback(c.clone()).await;
+    let relay = fake_relay(json!({ "id": "user_1", "email": "j@x.com" })).await;
+    let link = Arc::new(Link::default());
+    let (stop_tx, stop_rx) = oneshot::channel();
+    let cfg = Config {
+        base: relay.base(),
+        port: Some(port),
+    };
+    tokio::spawn(run(c.clone(), cfg, link.clone(), stop_rx));
+    until("the link", || link.status().state == RelayState::Connected).await;
+    let route = link.route().unwrap();
+    let mut phone = Phone::connect(&route.url, &fingerprint).await;
+    phone.send(challenge()).await;
+    assert_eq!(phone.next().await["t"], "identity");
+    phone.send(hello(&token)).await;
+    assert_eq!(phone.next_of("welcome").await["t"], "welcome");
+
+    // Hold the whole runtime, as a long trim in a debug build did: nothing
+    // runs, not the link, not the relay, not its pong.
+    std::thread::sleep(DEAD_AFTER * 2);
+
+    phone
+        .send(json!({ "t": "req", "id": 6, "method": "rooms.list", "params": {} }))
+        .await;
+    let again = loop {
+        let f = phone.next_of("res").await;
+        if f["id"] == 6 {
+            break f;
+        }
+    };
+    assert_eq!(again["ok"], true);
+    stop_tx.send(()).unwrap();
+}
+
 /// A photo from the phone's library over the relay (Julian, 20 Nov: pictures
 /// he sent never reached the Mac): a 6 MB PUT in 128 KiB pieces, all sent at
 /// once as the phone does, comes back as a staged blob of the same size.
