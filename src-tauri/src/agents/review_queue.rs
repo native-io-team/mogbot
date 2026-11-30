@@ -143,15 +143,16 @@ fn find_mut<'a>(q: &'a mut Queue, id: &str) -> Option<&'a mut Item> {
 /// What the queue may keep as the user's words from an answer the app saw.
 /// A card answer is the user's own (the caller checks the card). From a
 /// typed answer only the Chief's own `record_answer`, and only when the
-/// whole pick is, word for word, in what the user typed: another agent's
-/// pick, or one word of it matching, is never taken as their words.
+/// whole pick is, word for word, in what the user typed; what is kept is
+/// their whole message (flattened), never the piece picked out of it.
 pub fn words_from_typed(is_chief: bool, said: Option<&str>, pick: &str) -> Option<String> {
-    let said = flat(&said?.to_lowercase());
+    let whole = flat(said?);
     let pick = flat(pick);
-    if !is_chief || pick.is_empty() || !said.contains(&pick.to_lowercase()) {
+    if !is_chief || pick.is_empty() || !whole.to_lowercase().contains(&pick.to_lowercase()) {
         return None;
     }
-    Some(pick)
+    // Their whole message, never the piece the Chief picked out of it.
+    Some(whole)
 }
 
 /// A slug for an item served in words.
