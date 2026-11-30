@@ -475,6 +475,20 @@ export const agentsTeamSetupScenarios: Scenario[] = [
     },
   },
   {
+    // H-18: nobody is replying, so every Say hi is enabled and reads as a normal button.
+    id: 'agents-team-setup-hello-idle',
+    title: 'Agents — Setting up your team: say hi, nobody replying yet',
+    looksRightWhen:
+      'Say hi to your team is open with no one replying: every row has a normal default Say hi button (not the faint outline), and Done at the foot is the strong button at the default size.',
+    command: 'agents.open',
+    requires: '[data-testid="team-setup"] [data-step="hello"][data-open]',
+    commands: {
+      agents_overview: overview(agentsFor(true, [])),
+      agents_messages: messages(true),
+      agents_team_setup: setupView({ logins: 'done', routines: 'done', missing: 'done' }, []),
+    },
+  },
+  {
     id: 'agents-team-setup-done',
     title: 'Agents — Setting up your team, finished',
     looksRightWhen:

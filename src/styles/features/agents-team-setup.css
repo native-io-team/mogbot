@@ -139,6 +139,12 @@
   overflow-wrap: anywhere;
 }
 
+/* Say hi is a normal default button: its ink is the primary text role, not the
+   muted secondary ink the default variant carries (H-18, Fidelity QA). */
+.team-setup__say-hi.button--default {
+  color: var(--text-primary);
+}
+
 .team-setup__item-detail {
   font-size: var(--font-size-body-sm);
   line-height: var(--line-height-help);
