@@ -212,9 +212,11 @@ export interface MockOptions {
    * at its weekly limit); `one-read`, the second one can't be read; `room`,
    * the account in use at 44% of its week and the other untouched (the
    * owner's "100% and 44%": the total reads 72%); `out`, both Claude
-   * accounts at their weekly limit (H-09: the glance's neutral out line).
+   * accounts at their weekly limit (H-09: the glance's neutral out line);
+   * `high`, both at 86% of their week and the one in use 85% of its 5 hours
+   * (H-09: usage is neutral at every level, never amber).
    */
-  usage?: 'two-claude' | 'one-read' | 'room' | 'stale' | 'out';
+  usage?: 'two-claude' | 'one-read' | 'room' | 'stale' | 'out' | 'high';
   /** Answer CORS preflights and tag every response, for the web build (dev only). */
   cors?: boolean;
   /**
@@ -637,6 +639,20 @@ function outUsage(
         },
       ],
     });
+  }
+  return plan;
+}
+
+/** H-09: every read Claude account at 86% of its week, the one in use 85% of its 5 hours. */
+function highUsage(plan: typeof real.agentsUsagePlan): typeof real.agentsUsagePlan {
+  const p = plan as unknown as UsageInventory;
+  for (const a of p.accounts) {
+    if (a.engine !== 'claude' || !a.signedIn) continue;
+    a.out = false;
+    for (const w of a.windows ?? []) {
+      w.usedPercent = w.kind === 'five_hour' ? 85 : 86;
+      w.limited = false;
+    }
   }
   return plan;
 }
@@ -4769,6 +4785,7 @@ export function createMockServer(opts: MockOptions = {}) {
       if (usageMode) own.mode = usageMode;
       own.backlog.push(...structuredClone(spareAdded));
       if (opts.usage === 'out') return outUsage(twoClaudeUsage(plan, 'two-claude', now), now);
+      if (opts.usage === 'high') return highUsage(twoClaudeUsage(plan, 'room', now));
       if (opts.usage) return twoClaudeUsage(plan, opts.usage, now);
       if (opts.store) return storeUsage(plan, now);
       for (const s of plan.spare)

@@ -4705,6 +4705,34 @@ async function main() {
           'Out of usage (H-09, H-10): the Usage card says "Out until …" in grey, never amber, over a full grey bar; no chip, no "used", no count; a chevron at the right',
       },
     ]);
+    // H-09 (CTO read): usage is neutral at every level, the phone too.
+    await startMock('--usage', 'high');
+    await page.goto(`${WEB}/agents`);
+    await sleep(4000);
+    await each([
+      {
+        name: 'usage-glance-high',
+        route: '/agents',
+        ready: 'Agents',
+        check:
+          '86% used: the Usage card says "86% · 5h 85%" (or "86% · refills in …") in ink, never amber, its 5-hour figure secondary ink; the bar nearly full, in ink',
+      },
+      {
+        name: 'usage-total-high',
+        route: '/usage',
+        ready: 'Usage',
+        check:
+          'The total "86% used across 2 accounts" in ink (never amber) over one bar nearly full, in ink; the account rows\' bars ink too',
+      },
+      {
+        name: 'usage-account-high',
+        route: '/usage-account?engine=claude&account=default',
+        ready: 'Usage',
+        act: scrollToText('Limits'),
+        check:
+          "The account page at 86% / 85%: each limit's big figure and pace bar in ink, never amber; the estimate line under it with its small triangle mark in secondary ink",
+      },
+    ]);
     for (const variant of ['two-claude', 'one-read', 'stale']) {
       await startMock('--usage', variant);
       await page.goto(`${WEB}/agents`);
