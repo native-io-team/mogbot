@@ -318,7 +318,7 @@
 }
 
 /* Out of usage is neutral, the glance's figure and bar alike: it refills by
-   itself, nothing failed (H-09, H-10). Amber is for 80% used and up. */
+   itself, nothing failed (H-09, H-10). Amber is only for needs-you. */
 .usage-glance[data-tone='out']:not([data-needs-you]) .usage-glance__figure {
   color: var(--text-secondary);
 }

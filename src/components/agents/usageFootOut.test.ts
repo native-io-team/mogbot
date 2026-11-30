@@ -57,6 +57,11 @@ describe('out of usage is neutral, never amber (H-09, H-10)', () => {
     for (const sel of amber) expect(sel).not.toMatch(/data-tone='out'/);
   });
 
+  it('heavy use (80% and up) is neutral too: amber is only for needs-you', () => {
+    for (const sel of amber) expect(sel).not.toMatch(/data-tone='high'/);
+    expect(amber.some((sel) => /data-needs-you/.test(sel))).toBe(true);
+  });
+
   it('the out figure and its full bar are grey', () => {
     expect(
       rule(".usage-glance[data-tone='out']:not([data-needs-you]) .usage-glance__figure")
