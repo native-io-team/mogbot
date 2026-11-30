@@ -5743,8 +5743,8 @@ never slow down for limits unless the user chose that.
     10% left. Usage itself is neutral at every level (H-09, Designer): a
     limit's figure, its bar, the total and the headline stay ink however full,
     and an out one is grey since it refills by itself; amber is only for
-    failed or needs-you, and for the bar when there is a choice to make
-    (nearly out everywhere, nothing signed in).
+    failed or needs-you. The bar under the headline when every account is
+    nearly out (Add an account, Wait until …) is usage too, so it is neutral.
   - **One reorder**: drag on the desk (the grip also moves with the
     keyboard); the phone keeps its ↑/↓, on the same order (`agents.accounts`).
   An older Mac with no accounts list gets `computeView` (`usageSheet.ts`) on
