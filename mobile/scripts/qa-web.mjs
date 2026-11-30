@@ -1212,7 +1212,7 @@ const PROBE = [
     route: '/missions?id=m-over-cap',
     ready: 'Usage to spend',
     check:
-      'Neutral banner (grey outline, never amber) “Reached about 30% of Claude’s week” with Add 10% of Claude and Stop here; Claude’s share “About 31% of about 30% · over” with amber beyond the marker; agents say Paused',
+      'Neutral banner (grey outline, never amber) “Reached about 30% of Claude’s week” with Add 10% of Claude and Stop here; Claude’s share “About 31% of about 30% · over” in ink with a grey sliver beyond the marker (never amber); agents say Paused',
   },
   {
     name: 'probe-mission-asleep',

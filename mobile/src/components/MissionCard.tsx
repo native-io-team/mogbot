@@ -69,7 +69,8 @@ function Bar({
             {
               left: `${reach}%`,
               width: `${Math.max(0, fill - reach)}%`,
-              backgroundColor: colors.accentWarning,
+              // Past the marker: the secondary fill, never amber (H-09).
+              backgroundColor: colors.textSecondary,
             },
           ]}
         />
@@ -250,7 +251,7 @@ export function MissionCard({
                 </T>
                 <T
                   variant="small"
-                  color={r.over ? colors.accentWarning : colors.textMuted}
+                  color={r.over ? colors.textStrong : colors.textMuted}
                   style={styles.shareText}
                 >
                   {r.text}

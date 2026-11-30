@@ -19,7 +19,7 @@ const mission = (over: Partial<Mission>): Mission =>
     id: 'm1',
     goal: 'Ship the pricing page',
     criteria: [],
-    shares: [{ engine: 'claude', kind: 'usage', pct: 30, usedPct: 31 }],
+    shares: [{ engine: 'claude', kind: 'usage', pct: 30, usedPct: 31, readAt: NOW }],
     state: 'running',
     startedAt: NOW - 86_400_000,
     heartbeatAt: NOW,
@@ -41,6 +41,22 @@ function borders(): string[] {
     if (!n || typeof n === 'string') return;
     const c = (StyleSheet.flatten(n.props?.style as never) as { borderColor?: unknown } | undefined)
       ?.borderColor;
+    if (typeof c === 'string') out.push(c);
+    for (const k of n.children ?? []) walk(k);
+  };
+  const tree = screen.toJSON() as Node | Node[] | null;
+  for (const n of Array.isArray(tree) ? tree : [tree]) walk(n);
+  return out;
+}
+
+/** Every background colour drawn on the card. */
+function backgrounds(): string[] {
+  const out: string[] = [];
+  const walk = (n: Node | string | null) => {
+    if (!n || typeof n === 'string') return;
+    const c = (
+      StyleSheet.flatten(n.props?.style as never) as { backgroundColor?: unknown } | undefined
+    )?.backgroundColor;
     if (typeof c === 'string') out.push(c);
     for (const k of n.children ?? []) walk(k);
   };
@@ -84,5 +100,23 @@ describe('the mission banner', () => {
       />
     );
     expect(borders().some((c) => red.includes(c))).toBe(true);
+  });
+
+  it('a share that went over: ink words, a grey sliver, no amber anywhere', async () => {
+    await render(
+      <MissionCard
+        mission={mission({ state: 'paused_cap', pausedBy: 'claude' })}
+        now={NOW}
+        onReview={() => {}}
+        onReconnect={() => {}}
+      />
+    );
+    const words = StyleSheet.flatten(screen.getByText(/· over/).props.style)?.color;
+    expect([palettes.light.textStrong, palettes.dark.textStrong]).toContain(words);
+    const fills = backgrounds();
+    for (const c of fills) expect(amber).not.toContain(c);
+    expect(
+      fills.some((c) => [palettes.light.textSecondary, palettes.dark.textSecondary].includes(c))
+    ).toBe(true);
   });
 });

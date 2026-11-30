@@ -230,7 +230,8 @@
 }
 
 .mission__eng[data-over] .mission__eng-row span {
-  color: var(--accent-warning);
+  /* Over the share is a choice, not needs-you: ink, never amber (H-09). */
+  color: var(--text-primary);
 }
 
 .mission__track {
@@ -255,7 +256,8 @@
 }
 
 .mission__over {
-  background: var(--accent-warning);
+  /* What went past the marker: the bar's secondary fill, never amber (H-09). */
+  background: var(--text-secondary);
 }
 
 .mission__cap {

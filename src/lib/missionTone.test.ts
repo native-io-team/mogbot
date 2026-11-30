@@ -55,3 +55,25 @@ describe("the mission banner's outline", () => {
     ]);
   });
 });
+
+// Builder (H-09): being over the share is a choice too. Its words are ink and
+// what went past the marker is the bar's secondary fill, never amber.
+describe('a share that went over', () => {
+  const body = (sel: string) =>
+    [...missionCss.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+      .filter((m) => m[1].replace(/\/\*[\s\S]*?\*\//g, '').trim() === sel)
+      .map((m) => m[2])
+      .join('\n');
+
+  it('its line ("· over") is ink', () => {
+    const words = body('.mission__eng[data-over] .mission__eng-row span');
+    expect(words).toMatch(/color:\s*var\(--text-primary\)/);
+    expect(words).not.toMatch(/warning/);
+  });
+
+  it('the sliver past the marker is the secondary fill', () => {
+    const sliver = body('.mission__over');
+    expect(sliver).toMatch(/background:\s*var\(--text-secondary\)/);
+    expect(sliver).not.toMatch(/warning/);
+  });
+});
