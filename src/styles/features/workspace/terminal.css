@@ -43,9 +43,10 @@
   font-size: var(--font-size-body-sm);
 }
 
-/* The one meter (tokens-components.css, "One meter"), small: ink while
-   there is room, the warning role when little is left, an empty track when
-   it is out. */
+/* The one meter (tokens-components.css, "One meter"), small: ink at every
+   level, only shorter as it runs down, an empty track when it is out. Never
+   amber: usage is neutral; amber is only for a choice to make, the
+   "Switch?" tag below (H-09). */
 .tab-account-chip__meter {
   flex-shrink: 0;
   width: var(--spacing-xl);
@@ -59,10 +60,6 @@
     ),
     var(--meter-track);
   --tab-account-meter-fill: var(--meter-fill);
-}
-
-.tab-account-chip__meter[data-level='low'] {
-  --tab-account-meter-fill: var(--meter-fill-high);
 }
 
 .tab-account-chip__words {

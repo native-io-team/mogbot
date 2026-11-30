@@ -135,7 +135,7 @@ export const featureScenarios: Scenario[] = [
     steps: [{ click: '.sidebar-row-hit[aria-label="Claude Code 1"]' }],
     title: 'Workspace — the account bar, switching on its own, little left',
     looksRightWhen:
-      'At the foot of the terminal the account pill shows a nearly empty amber meter, "Personal", "12% left" and a small grey "Auto" tag, then ⌄.',
+      'At the foot of the terminal the account pill shows a nearly empty meter in ink (never amber), "Personal", "12% left" and a small grey "Auto" tag, then ⌄.',
     project: WORKSPACE_PROJECT,
     commands: {
       ...workspaceCommands,
@@ -169,7 +169,7 @@ export const featureScenarios: Scenario[] = [
     steps: [{ click: '.sidebar-row-hit[aria-label="Claude Code 1"]' }],
     title: 'Workspace — the account bar suggests another account',
     looksRightWhen:
-      'At the foot of the terminal the account pill shows a short amber meter, "Work", "5h 18% · week 55% left" and a small amber "Switch?" tag, then ⌄. Nothing has switched.',
+      'At the foot of the terminal the account pill shows a short meter in ink, "Work", "5h 18% · week 55% left" and a small amber "Switch?" tag, then ⌄. Nothing has switched.',
     project: WORKSPACE_PROJECT,
     commands: {
       ...workspaceCommands,

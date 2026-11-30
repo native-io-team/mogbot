@@ -16,6 +16,7 @@ const foot = readFileSync('src/styles/features/workspace/sidebar-footer.css', 'u
 const view = readFileSync('src/styles/features/usage-view.css', 'utf8');
 const tokens = readFileSync('src/styles/global/tokens-components.css', 'utf8');
 const ring = readFileSync('src/styles/features/agents-usage-ring.css', 'utf8');
+const terminal = readFileSync('src/styles/features/workspace/terminal.css', 'utf8');
 
 /** The declarations of every rule whose selector, whitespace aside, is `selector`. */
 function rule(selector: string, css = foot): string {
@@ -132,5 +133,28 @@ describe("the chat header's usage ring and its sheet", () => {
     expect(rule(".agent-usage__bar[data-tone='limited'] .agent-usage__fill", ring)).toMatch(
       /background:\s*var\(--text-secondary\)/
     );
+  });
+});
+
+// Builder (H-09): the terminal tab's account chip too. Its meter is ink at
+// every level; the one amber there is the "Switch?" offer, a choice to make.
+describe("the terminal tab's account chip", () => {
+  const warned = [...terminal.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter((m) => /warning|meter-fill-high/.test(m[2]))
+    .map((m) => m[1].replace(/\/\*[\s\S]*?\*\//g, '').trim())
+    .filter((sel) => /tab-account-chip/.test(sel));
+
+  it('its meter never takes the warning role, low or not', () => {
+    expect(warned.filter((sel) => /__meter/.test(sel))).toEqual([]);
+    expect(rule('.tab-account-chip__meter', terminal)).toMatch(
+      /--tab-account-meter-fill:\s*var\(--meter-fill\)/
+    );
+  });
+
+  it('amber is left only on the offer to switch (needs-you)', () => {
+    expect(warned).toEqual([
+      '.tab-account-chip__offer',
+      '.tab-account-chip__menu .tab-account-chip__suggest',
+    ]);
   });
 });

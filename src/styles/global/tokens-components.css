@@ -631,8 +631,8 @@
 /* One meter, everywhere usage or context is drawn (the sidebar glance, the
    chat header's popover, the Usage page's hero and rows, an account's
    limits; the phone's `theme.meter` matches): a confident, fully rounded
-   bar on a track you can see in both themes, filling in ink, the warning
-   role from 80% used. Never the accent. Hairline 2-4px bars read as weak. */
+   bar on a track you can see in both themes, filling in ink at every level
+   (usage is neutral; amber is only for needs-you). Never the accent. Hairline 2-4px bars read as weak. */
 :root {
   --meter-height: var(--space-06);
   --meter-height-large: var(--space-12);
@@ -642,7 +642,6 @@
      row and vanished). */
   --meter-track: var(--color-white-o15);
   --meter-fill: var(--text-primary);
-  --meter-fill-high: var(--accent-warning);
 }
 
 :root[data-theme='light'] {

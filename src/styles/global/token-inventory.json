@@ -3829,14 +3829,6 @@
       "consumerCount": 1
     },
     {
-      "name": "--meter-fill-high",
-      "definitionFile": "src/styles/global/tokens-components.css",
-      "layer": "components",
-      "owner": "global/component",
-      "status": "canonical",
-      "consumerCount": 0
-    },
-    {
       "name": "--meter-track",
       "definitionFile": "src/styles/global/tokens-components.css",
       "layer": "components",

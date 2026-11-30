@@ -83,7 +83,7 @@ With two or more Claude Code accounts signed in, the agent tabs in your projects
   default: a bar on the tab offers **Continue on** the next account), **Switch on its own**, or **Off**
   (tabs use the account you signed in with on this computer, as before).
 - The foot of the terminal shows which account a Claude Code tab runs on and how much it has left:
-  a small meter (amber when little is left), **Work  5h 72% · week 61% left** (the 5-hour and
+  a small meter (in ink, shorter as it runs down), **Work  5h 72% · week 61% left** (the 5-hour and
   weekly limits apart; a narrow terminal shows only the tighter one), and **Auto** while tabs switch
   on their own. Click it to pick another account and continue that chat there (the tab restarts on
   it with the same conversation; each account in the menu shows its 5-hour and weekly room), or to
