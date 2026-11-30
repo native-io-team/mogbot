@@ -562,6 +562,25 @@ fn keep_going_words_and_naming_the_task_are_explicit() {
     assert!(says_keep_going("ok keep going on it"));
     assert!(says_keep_going("Carry on"));
     assert!(!says_keep_going("what's the weather"));
+    for yes in [
+        "keep going",
+        "continue",
+        "Continue.",
+        "ok, go on",
+        "please keep going!",
+    ] {
+        assert!(says_keep_going(yes), "{yes}");
+    }
+    for no in [
+        "don't continue",
+        "please don't keep going",
+        "do not carry on",
+        "never keep going",
+        "discontinued the plan",
+        "we can go on about the logo for a while, but the site needs the new hero first",
+    ] {
+        assert!(!says_keep_going(no), "{no}");
+    }
     assert!(names_task(
         "how is publish the staging page going",
         "Publish the staging page"
@@ -601,4 +620,15 @@ fn a_message_agent_ask_is_never_picked_even_with_a_job_on_an_old_line() {
     t.source = Source::Agent;
     t.job = Some(Job::default());
     assert!(pick(&[t], 5).is_none());
+}
+
+#[test]
+fn the_day_cap_line_promises_only_the_next_turn() {
+    let kg = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/agents/keep_going.rs"
+    ))
+    .unwrap();
+    assert!(kg.contains("It carries on with its next turn tomorrow"));
+    assert!(!kg.contains("picks up tomorrow"));
 }

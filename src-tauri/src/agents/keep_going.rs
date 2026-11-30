@@ -122,10 +122,32 @@ pub fn user_spoke(agent_id: &str, text: Option<&str>) {
 /// Whether the words ask for more turns: "keep going", "carry on", "go on".
 /// Pure.
 pub fn says_keep_going(text: &str) -> bool {
-    let t = text.to_lowercase();
-    ["keep going", "keep at it", "carry on", "go on", "continue"]
-        .iter()
-        .any(|p| t.contains(p))
+    let lower = text.to_lowercase();
+    let words: Vec<String> = lower
+        .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '\u{2019}'))
+        .filter(|w| !w.is_empty())
+        .map(|w| w.replace(['\'', '\u{2019}'], ""))
+        .collect();
+    // Whole words only; "go on" and "continue" are too common inside a long
+    // sentence, so they count only in a short message.
+    let phrases: [(&[&str], bool); 5] = [
+        (&["keep", "going"], false),
+        (&["keep", "at", "it"], false),
+        (&["carry", "on"], false),
+        (&["go", "on"], true),
+        (&["continue"], true),
+    ];
+    const NOT: [&str; 9] = [
+        "dont", "do", "not", "never", "no", "stop", "wont", "cant", "without",
+    ];
+    phrases.iter().any(|(p, short_only)| {
+        if *short_only && words.len() > 6 {
+            return false;
+        }
+        (0..words.len())
+            .filter(|&i| i + p.len() <= words.len() && words[i..i + p.len()].iter().eq(p.iter()))
+            .any(|i| !words[i.saturating_sub(3)..i].iter().any(|w| NOT.contains(&w.as_str())))
+    })
 }
 
 /// Whether the words name this task: its title, or most of its words.
@@ -437,7 +459,7 @@ pub fn stall_line(title: &str, why: &Stall) -> String {
             "Used all {CAP} carry-ons on “{title}” (most it gets is {DAY_CAP} a day). Say keep going to give it {CAP} more."
         ),
         Stall::DayCap => format!(
-            "Used {DAY_CAP} carry-ons today on “{title}” (it gets {CAP} at a time). It picks up tomorrow, or say keep going."
+            "Used {DAY_CAP} carry-ons today on “{title}” (it gets {CAP} at a time). It carries on with its next turn tomorrow, or say keep going."
         ),
     }
 }
