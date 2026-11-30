@@ -1585,15 +1585,7 @@ export const AgentChat = memo(function AgentChat({
     setupReveal.done();
     atBottomRef.current = false;
     row.scrollIntoView({ block: 'center', behavior: scrollMotion() });
-    row.removeAttribute('data-flash');
-    void row.offsetWidth;
-    row.setAttribute('data-flash', '');
-    const clear = (e: AnimationEvent) => {
-      if (e.animationName !== 'agents-motion-flash') return;
-      row.removeAttribute('data-flash');
-      row.removeEventListener('animationend', clear);
-    };
-    row.addEventListener('animationend', clear);
+    flashRow(row);
   }, [setupReveal, setupHere, setupAt, startIndex, items, hasOlder, chatKey]);
 
   const scrollToBottom = () => {

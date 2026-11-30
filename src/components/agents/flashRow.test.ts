@@ -38,6 +38,14 @@ describe('flashRow', () => {
     expect(row.hasAttribute('data-flash')).toBe(true);
   });
 
+  it('a second flash detaches the first flash listener', () => {
+    flashRow(row);
+    const off = vi.spyOn(row, 'removeEventListener');
+    flashRow(row);
+    expect(off).toHaveBeenCalledWith('animationend', expect.any(Function));
+    off.mockRestore();
+  });
+
   it('a second flash restarts the ring and still clears on its own end', () => {
     flashRow(row);
     flashRow(row);
