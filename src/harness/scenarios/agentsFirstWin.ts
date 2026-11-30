@@ -419,6 +419,24 @@ export const agentsFirstWinScenarios: Scenario[] = [
     },
   },
   {
+    id: 'agents-chrome-notice-later',
+    title: 'Agents — Mogbot for Chrome still not connected, a later try: one muted line',
+    looksRightWhen:
+      'The card already showed in this conversation on an earlier turn, so under this turn that tried Chrome there is no card: one muted line, “Needs Mogbot for Chrome · Set it up”, with “Set it up” as a quiet text button. No icon, no box, no warning colour, never the accent.',
+    command: 'agents.open',
+    phoneOffer: true,
+    requires: '[data-testid="chrome-needed"]',
+    // An earlier turn of the Chief's first conversation showed the card.
+    storage: {
+      'agents.chromeNotice.firstTurn': JSON.stringify([['chief#conversation:first', 'earlier']]),
+    },
+    commands: {
+      agents_overview: { ...BASE_OVERVIEW, importChoice: 'declined' },
+      agents_messages: (args: Record<string, unknown>) =>
+        args.agentId === 'chief' ? SITE_USED_CHROME : [],
+    },
+  },
+  {
     id: 'agents-chrome-notice-installed',
     title: 'Agents — Mogbot for Chrome installed but not connected: Finish setting it up',
     looksRightWhen:

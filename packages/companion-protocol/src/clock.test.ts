@@ -36,4 +36,16 @@ describe('the clock', () => {
     setClockHour24('yes' as never);
     expect(clockHour24()).toBeNull();
   });
+
+  // H-27: "Work as of 3:44" / "AM" at 800 px. A time wraps down whole.
+  it('never lets a line break inside a time', () => {
+    setClockHour24(false);
+    const t = new Date(2026, 10, 9, 15, 44);
+    expect(formatClock(t)).not.toMatch(/[ \t\n\u2002-\u200b]/);
+    expect(formatClock(t)).toMatch(/^3[:.]44[\u00a0\u202f]PM$/i);
+    expect(describeRepeat({ kind: 'days', days: [5], hour: 16, minute: 30 })).toMatch(
+      /4[:.]30[\u00a0\u202f]PM$/i
+    );
+    setClockHour24(null);
+  });
 });

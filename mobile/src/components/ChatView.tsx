@@ -1518,9 +1518,11 @@ function Header({ agent, buttons, onOpen }: { agent: Agent; buttons: number; onO
       ? colors.accentWarning
       : hint === 'failed'
         ? colors.accentErrorLight
-        : hint === 'working'
-          ? colors.statusRunning
-          : null;
+        : hint === 'out'
+          ? colors.textMuted
+          : hint === 'working'
+            ? colors.statusRunning
+            : null;
   const hintWords = headerHintLabel(hint);
   return (
     <Pressable

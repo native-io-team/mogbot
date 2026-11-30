@@ -60,7 +60,7 @@ describe('AccountStep', () => {
     await screen.findByText(/also turns on phone access/);
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(
-      await screen.findByRole('heading', { name: 'Finish signing in in your browser' })
+      await screen.findByRole('heading', { name: 'Finish in your browser' })
     ).toBeInTheDocument();
     expect(setPhoneAccess).toHaveBeenCalledWith(true);
     expect(signInAccount).toHaveBeenCalledTimes(1);
@@ -73,7 +73,7 @@ describe('AccountStep', () => {
       const onNext = vi.fn();
       render(<AccountStep onNext={onNext} onBack={vi.fn()} />);
       fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-      await screen.findByRole('heading', { name: 'Finish signing in in your browser' });
+      await screen.findByRole('heading', { name: 'Finish in your browser' });
       getPhoneStatus.mockResolvedValue(
         status({ relay: { state: 'connected', account: { id: 'u', email: 'sam@example.com' } } })
       );

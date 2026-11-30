@@ -279,8 +279,9 @@ export function TotalCard({
   if (glance.keys.length === 0) return null;
   const { total } = glance;
   const words = totalWords(glance);
-  // "across 2 accounts · sam@x.com as of 5:00 AM": the "as of" is its own line, so a wrap never strands the dot.
-  const [acrossMain, acrossAsOf] = (words.across ?? '').split(' · ');
+  // "across 2 accounts" and "sam@x.com as of 5:00 AM": the "as of" is its own line, with no "·", so a line never starts with one (H-27).
+  const acrossMain = words.acrossParts?.main || null;
+  const acrossAsOf = words.acrossParts?.asOf ?? null;
   return (
     <View style={[styles.card, styles.hero]}>
       <View style={styles.answer}>

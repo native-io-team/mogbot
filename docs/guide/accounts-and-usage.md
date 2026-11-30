@@ -20,13 +20,17 @@ Click it for the full view, also in **Settings → Accounts & usage**.
 - Figures are only what the engine reports. The app never estimates a reading. If an account
   hasn't been read yet, it says so and leaves it out of the total.
 - A reading that's more than an hour old says when it was taken, on the account's row, desk and
-  phone alike: "0% used · as of 5:00 AM". The total at the top says it too, naming the account
-  ("across 2 Max accounts · Work as of 5:00 AM").
+  phone alike: "0% used · as of 5:00 AM". A time is never split across two lines. The total at the top says it too, naming the account
+  ("across 2 Max accounts · Work as of 5:00 AM"); when that doesn't fit, "Work as of 5:00 AM"
+  moves to the next line in one piece, without the "·" (a line never starts with one).
 - A Claude account's figures come only from what Claude Code reports while an agent runs on it.
   The app never reads your Claude sign-in or asks Anthropic on its own (Anthropic's terms don't
   allow apps to), so an account no agent has run on yet says **No reading yet**, and a Claude
   figure is from that account's last turn.
 - A Codex account is also read about every ten minutes while the app is open, without a turn.
+- In a narrow Settings window, each account's name gets a line of its own, with how much is
+  used, its state and when it refills underneath, and the Add buttons sit under the
+  **Accounts** title.
 - Each account has its own page with its limits (for example 5-hour and weekly), when each
   refills, which agents used it this week, and **Where it went**.
 - On a Claude plan, costs are shown in tokens. A dollar figure only appears for an API-key login,

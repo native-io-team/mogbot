@@ -162,6 +162,17 @@ describe('TeamSetupCard', () => {
     expect(within(rows[2]).getByText('Said hi')).toBeInTheDocument();
   });
 
+  it('Say hi is a normal default button, and the foot Done is the strong default size', () => {
+    render(<TeamSetupCard view={view([hello(['quiet', 'quiet'])])} chief="Chief of Staff" />);
+    const say = screen.getAllByRole('button', { name: 'Say hi' })[0];
+    // Not the secondary outline, which read as disabled beside the strong Done (H-18).
+    expect(say).toHaveClass('button--default');
+    expect(say).not.toHaveClass('button--secondary');
+    const done = screen.getByRole('button', { name: 'Done' });
+    expect(done).toHaveClass('button--strong');
+    expect(done).toHaveClass('button--size-default');
+  });
+
   it('says hi on a tap when nobody is replying', async () => {
     render(<TeamSetupCard view={view([hello(['quiet', 'quiet'])])} chief="Chief of Staff" />);
     fireEvent.click(screen.getAllByRole('button', { name: 'Say hi' })[1]);

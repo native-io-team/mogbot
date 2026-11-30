@@ -68,6 +68,8 @@ export interface Palette {
   borderSubtle: string;
   /** Interactive outlines only (a focused field). Never a card. */
   borderStrong: string;
+  /** An unchecked radio's ring: 3:1 on the app and panel (WCAG non-text), where `borderStrong` is 1.5:1. */
+  radioBorder: string;
   /**
    * A grouped list on a sheet (Settings, the agent sheet, the diff's files): one
    * step toward the viewer from the sheet behind it, the iOS grouped idiom.
@@ -185,6 +187,7 @@ const dark: Palette = {
   borderDefault: '#31302d',
   borderSubtle: '#242220',
   borderStrong: '#3a3835',
+  radioBorder: '#77726a',
   surfaceGroup: '#292725',
   cardBorder: '#292725',
   surfaceGroupPressed: '#31302d',
@@ -261,6 +264,7 @@ const light: Palette = {
   borderDefault: '#e3dfd8',
   borderSubtle: '#e9e6e0',
   borderStrong: '#cbc6bd',
+  radioBorder: '#8a857c',
   surfaceGroup: '#fdfcfa',
   // The site's card ring (0 0 0 1px #00000012): a hairline that keeps a
   // card crisp on paper, where the fill step alone (1.04:1) went soft.

@@ -175,12 +175,36 @@
 }
 
 .usage-hero__headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--spacing-lg);
   margin: 0;
+  overflow-x: clip;
   color: var(--text-primary);
   font-size: var(--usage-hero-headline);
   font-weight: var(--font-weight-title);
   letter-spacing: var(--tracking-title);
   line-height: var(--line-height-compact);
+}
+
+/* "· Work as of 3:44 AM": the "·" sits in the gap before it, out of the
+   text's flow; wrapped, the piece starts the line and its "·" falls left of
+   the headline's edge, clipped, so a line never starts "·" (H-27). The text
+   itself never moves past the edge, so a long name (an email) that breaks
+   over lines keeps every character (H-27, CTO). */
+.usage-hero__asof {
+  position: relative;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.usage-hero__asof::before {
+  content: '·';
+  position: absolute;
+  right: 100%;
+  width: var(--spacing-lg);
+  text-align: center;
 }
 
 /* Usage is neutral at every level: near the limit stays ink, out is grey
@@ -241,11 +265,14 @@
 }
 
 /* A section's heading and, at its right, a control that belongs to it (Limits | Tokens). */
+/* When the Add buttons don't fit beside the title, they go under it, at the
+   left, rather than stacking around it (H-26). */
 .usage-section__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--spacing-md);
+  gap: var(--spacing-xs) var(--spacing-md);
   min-height: var(--control-height-standard);
 }
 
@@ -591,6 +618,14 @@
   gap: var(--spacing-sm);
 }
 
+/* Under the title, the ghost buttons' icons line up with its first letter.
+   Stacked, they sit one small step apart, the step from the title: their own
+   padding is that step, so no gap is added between them (H-26, Designer). */
+.usage-section__head .usage-add__buttons {
+  row-gap: 0;
+  margin-left: calc(var(--button-padding) * -1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .usage-used__fill,
   .usage-total__fill,
@@ -803,6 +838,11 @@
   white-space: nowrap;
 }
 
+/* The figures are the row's own columns until the row narrows (H-25). */
+.usage-row__figures {
+  display: contents;
+}
+
 .usage-row__bar {
   position: relative;
   display: block;
@@ -940,247 +980,103 @@
   white-space: nowrap;
 }
 
-/* Settings' column with an action in the list: the action's column left the
-   name a letter wide, so the bar and refill give way first; the name, room,
-   state and action stay. */
+/* Settings' column (H-17): the bar gives way on every list, so a name is never
+   cut while the row has room; with an action the refill goes too, and the
+   action column gives the name 1em (state keeps 9.75em for its widest pill). */
 @container usage-panel (max-width: 48rem) {
+  .usage-rows__list {
+    --usage-row-action-width: 7em;
+  }
+
+  .usage-row {
+    grid-template-columns:
+      var(--usage-cap-size) minmax(0, 1fr) var(--usage-row-left-width)
+      var(--usage-row-state-width) var(--usage-row-refill-width) var(--usage-row-chevron);
+  }
+
+  .usage-row__bar,
+  .usage-rows__list:has(.usage-row__action) .usage-row__refill {
+    display: none;
+  }
+
+  /* A long name wraps at a word rather than being cut (Designer, H-17). */
+  .usage-row__name-text {
+    text-overflow: clip;
+    white-space: normal;
+  }
+
   .usage-rows__list:has(.usage-row__action) .usage-row {
     grid-template-columns:
       var(--usage-cap-size) minmax(0, 1fr) var(--usage-row-left-width)
       var(--usage-row-state-width) var(--usage-row-action-width) var(--usage-row-chevron);
   }
-
-  .usage-rows__list:has(.usage-row__action) .usage-row__bar,
-  .usage-rows__list:has(.usage-row__action) .usage-row__refill {
-    display: none;
-  }
 }
 
-/* Narrow: the bar and refill give way; name, room and state stay. */
+/* Narrow (H-25, Designer): the name gets a line of its own, the whole row
+   wide; % used, the pill and the refill go under it on a line that wraps,
+   clear of the action at its right. Cut only if longer than the full row. */
 @container usage-panel (max-width: 34rem) {
-  .usage-row {
-    grid-template-columns: var(--usage-cap-size) minmax(0, 1fr) max-content max-content;
+  .usage-row,
+  .usage-rows__list:has(.usage-row__action) .usage-row {
+    grid-template-columns: var(--usage-cap-size) minmax(0, 1fr);
+    grid-template-areas:
+      'cap who'
+      '. figures';
+    row-gap: var(--spacing-xs);
   }
 
-  .usage-rows__list:has(.usage-row__action) .usage-row {
-    grid-template-columns:
-      var(--usage-cap-size) minmax(0, 1fr) max-content max-content
-      var(--usage-row-action-width);
+  .usage-row .usage-cap {
+    grid-area: cap;
+  }
+
+  .usage-row__who {
+    grid-area: who;
+  }
+
+  .usage-row__detail[data-empty] {
+    display: none;
+  }
+
+  .usage-row__figures {
+    display: flex;
+    flex-wrap: wrap;
+    grid-area: figures;
+    gap: var(--spacing-xs) var(--spacing-md);
+    align-items: center;
+    min-width: 0;
+  }
+
+  .usage-row__item:has(.usage-row__action) .usage-row__figures {
+    padding-right: calc(var(--usage-row-action-width) + var(--spacing-md));
+  }
+
+  .usage-row__left {
+    text-align: left;
+  }
+
+  .usage-row__left:empty {
+    display: none;
+  }
+
+  .usage-rows__list:has(.usage-row__action) .usage-row__refill {
+    display: flex;
   }
 
   .usage-row__bar,
-  .usage-row__refill,
-  .usage-row__chevron {
+  .usage-row__chevron,
+  .usage-rows__list:has(.usage-row__action) .usage-row__slot {
     display: none;
   }
 
   .usage-row__action {
+    top: auto;
     right: var(--spacing-lg);
+    bottom: var(--spacing-md);
+    transform: none;
   }
-}
 
-/* -------------------------------------------------- an account's page */
-.usage-crumbs {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  margin-bottom: calc(var(--spacing-md) - var(--spacing-xl));
-  margin-left: calc(var(--spacing-xs) * -1);
-}
-
-.usage-account {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2xl);
-  min-width: 0;
-}
-
-.usage-account__head {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-lg);
-  padding: var(--spacing-xl) var(--spacing-2xl);
-  background: var(--surface-panel);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-}
-
-.usage-account__title {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-  min-width: 0;
-}
-
-.usage-account__name-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing-sm);
-  min-width: 0;
-  color: var(--text-secondary);
-}
-
-.usage-account__name {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--text-primary);
-  font-size: var(--font-size-h3);
-  font-weight: var(--font-weight-title);
-  letter-spacing: var(--tracking-title);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.usage-account__name:focus {
-  outline: none;
-}
-
-.usage-account__name:focus-visible {
-  outline: var(--focus-ring);
-  border-radius: var(--radius-sm);
-}
-
-.usage-account__name-field {
-  flex: 1;
-  min-width: 0;
-}
-
-.usage-account__detail {
-  color: var(--text-muted);
-  font-size: var(--font-size-body-md);
-  line-height: var(--line-height-help);
-}
-
-.usage-account__actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--spacing-xs);
-}
-
-/* Who used it: agent, tokens, turns in aligned columns, a hairline between rows. */
-.usage-table {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content max-content;
-  padding: var(--spacing-xs) var(--spacing-lg) var(--spacing-md);
-  background: var(--surface-panel);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-}
-
-.usage-table__row {
-  display: contents;
-}
-
-.usage-table__row > * {
-  display: flex;
-  align-items: center;
-  min-height: var(--control-height-standard);
-  padding-block: var(--spacing-sm);
-  font-size: var(--font-size-body-md);
-  border-top: var(--border-width-default) solid var(--border-subtle);
-}
-
-.usage-table__row--head > * {
-  min-height: 0;
-  color: var(--text-muted);
-  font-size: var(--font-size-body-sm);
-  font-weight: var(--font-weight-label);
-  border-top: none;
-}
-
-.usage-table__agent {
-  gap: var(--spacing-sm);
-  min-width: 0;
-}
-
-.usage-table__name {
-  overflow: hidden;
-  color: var(--text-primary);
-  font-weight: var(--font-weight-label);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Its share of the account's tokens: a thin bar after the name. */
-.usage-table__share {
-  position: relative;
-  flex: 0 1 var(--usage-row-bar-width);
-  height: var(--meter-height);
-  margin-left: auto;
-  overflow: hidden;
-  background: var(--usage-stack-track);
-  border-radius: var(--radius-pill);
-}
-
-.usage-table__share::after {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--usage-table-share);
-  background: var(--usage-stack-ink-quiet);
-  border-radius: inherit;
-  content: '';
-}
-
-/* The column gap is padding, so each row's hairline runs unbroken. */
-.usage-table__num {
-  justify-content: flex-end;
-  padding-left: var(--spacing-2xl);
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.usage-table__note {
-  grid-column: 1 / -1;
-  padding-top: var(--spacing-sm);
-  border-top: var(--border-width-default) solid var(--border-subtle);
-}
-
-/* The trail reads as words, not code: the app's face, a step larger. */
-.usage-crumbs .breadcrumb__link.button,
-.usage-crumbs .breadcrumb__page {
-  max-width: none;
-  font-family: var(--font-ui);
-  font-size: var(--font-size-body-md);
-}
-
-/* Nothing read yet (a first run): the row is the word alone, in the
-   sidebar footer's own ink, like Settings beside it. */
-.usage-glance[data-quiet] .usage-glance__label {
-  color: inherit;
-}
-
-/* An account's page: the page header is the breadcrumb ("Usage › Work"), in
-   the header's own type, the page name quieter and a way back. */
-.agent-chat__crumbs .breadcrumb__list {
-  overflow: hidden;
-}
-
-.agent-chat__crumbs .breadcrumb__link.button,
-.agent-chat__crumbs .breadcrumb__page {
-  max-width: none;
-  padding: 0;
-  font: inherit;
-  letter-spacing: inherit;
-  line-height: inherit;
-}
-
-.agent-chat__crumbs .breadcrumb__link.button {
-  min-width: 0;
-  height: auto;
-  min-height: 0;
-  background: transparent;
-  color: var(--text-secondary);
-}
-
-.agent-chat__crumbs .breadcrumb__link.button:hover:not(:disabled) {
-  background: transparent;
-  color: var(--text-primary);
-}
-
-.agent-chat__crumbs .breadcrumb__separator {
-  padding-inline: var(--spacing-xs);
+  .usage-row__name-text {
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }

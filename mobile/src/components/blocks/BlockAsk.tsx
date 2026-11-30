@@ -218,7 +218,7 @@ function ChiefChoice({ block, answering }: { block: ChoicesBlock; answering: Ans
               ]}
               testID="chief-option"
             >
-              <View style={[styles.radio, on && styles.radioOn]}>
+              <View style={[styles.radio, on && styles.radioOn]} testID="radio-ring">
                 {on && <View style={styles.radioDot} testID="chief-option-dot" />}
               </View>
               <View style={[styles.flex, styles.optionText]}>
@@ -262,7 +262,10 @@ function ChiefChoice({ block, answering }: { block: ChoicesBlock; answering: Ans
           ]}
           testID="chief-other"
         >
-          <View style={[styles.radio, styles.otherRadio, selected === OTHER && styles.radioOn]}>
+          <View
+            style={[styles.radio, styles.otherRadio, selected === OTHER && styles.radioOn]}
+            testID="radio-ring"
+          >
             {selected === OTHER && <View style={styles.radioDot} />}
           </View>
           <TextInput
@@ -383,7 +386,7 @@ function ForAgent({ block, answering }: { block: ChoicesBlock; answering: Answer
               ]}
               testID="block-choice"
             >
-              <View style={[styles.radio, marked && styles.radioOn]}>
+              <View style={[styles.radio, marked && styles.radioOn]} testID="radio-ring">
                 {marked && <View style={styles.radioDot} testID="block-choice-dot" />}
               </View>
               <View style={styles.flex}>
@@ -869,7 +872,7 @@ const useStyles = makeStyles((colors) => ({
     marginTop: space['2xs'],
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth * 2,
-    borderColor: colors.borderStrong,
+    borderColor: colors.radioBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -156,6 +156,20 @@ describe('usage at a glance, on the phone', () => {
     expect(amber).not.toContain(fill.backgroundColor);
   });
 
+  // H-27: an old reading's "Work as of …" is its own line on the phone, so
+  // a line never starts with "·" (it split the words on " · ", which broke
+  // when the "·" was glued to the piece after it).
+  it('an old reading in the total is its own line, with no "·" to start it', async () => {
+    const old = line('w', 50);
+    old.windows[0].observedAt = NOW - 7 * H;
+    const glance = usageGlance([mac, work], inventory([line('default', 30), old]), { now: NOW });
+    await render(<TotalCard glance={glance} />);
+    expect(screen.getByText('across 2 accounts')).toBeTruthy();
+    const asOf = screen.getByText(/^Work as of 5:00\sAM$/);
+    expect(asOf.props.children).not.toMatch(/·/);
+    expect(screen.queryByText(/^·/)).toBeNull();
+  });
+
   it('an account signed in twice draws no segment and says so in one line', async () => {
     const glance = usageGlance(
       [mac, work],

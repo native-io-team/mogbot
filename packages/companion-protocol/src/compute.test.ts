@@ -190,7 +190,7 @@ describe('total compute', () => {
     });
     const v = computeView(inventory([out], totals({ read: 1, room: 0, nextRoom: work })), NOW);
     expect(v?.headline).toBe('No room right now');
-    expect(v?.detail).toBe('Claude · Work has room again at 3:00 PM');
+    expect(v?.detail).toBe('Claude · Work has room again at 3:00\u00a0PM');
     expect(v?.tone).toBe('limited');
     expect(v?.rows).toEqual([]);
     expect(v?.quiet[0].state).toMatch(/^Out until/);

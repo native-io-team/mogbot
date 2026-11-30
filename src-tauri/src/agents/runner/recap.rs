@@ -80,11 +80,13 @@ pub(super) fn recap_log(agent_id: &str) -> Result<Vec<store::AgentMessage>, Comm
 pub(super) const LOST_HEADER: &str = "[Your previous working session was lost. This is the recent conversation from your own chat, newest last: what \"You\" said, you said, and you know it. Pick up from here without mentioning the loss unless asked; never ask the user to repeat or paste anything in it. search_my_chat finds anything older.]";
 
 /// The recap around `prompt`: the conversation, then what is still open.
+#[cfg(test)]
 pub(super) fn recap_prompt(lines: &[String], open: &[String], prompt: &str) -> String {
     recap_prompt_with(LOST_HEADER, lines, open, prompt)
 }
 
 /// [`recap_prompt`] opening with `header`.
+#[cfg(test)]
 pub(in crate::agents) fn recap_prompt_with(
     header: &str,
     lines: &[String],

@@ -314,8 +314,9 @@ function StepBody({
                   <span className="team-setup__item-title">{a.agentName}</span>
                   {a.state === 'quiet' ? (
                     <Button
-                      variant="secondary"
+                      variant="default"
                       size="compact"
+                      className="team-setup__say-hi"
                       disabled={!!busy || !!replying}
                       title={replying ? `${replying.agentName} is still replying` : undefined}
                       onClick={() => void run(key, () => sayHiFromSetup(a.agentId))}
@@ -337,12 +338,7 @@ function StepBody({
             })}
           </ul>
           {footer(
-            <Button
-              variant="strong"
-              size="compact"
-              disabled={!!busy}
-              onClick={() => void mark('done')}
-            >
+            <Button variant="strong" disabled={!!busy} onClick={() => void mark('done')}>
               Done
             </Button>
           )}

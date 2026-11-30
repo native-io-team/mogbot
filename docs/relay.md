@@ -94,6 +94,10 @@ clear 404 unlinks it (`checkStillThere`; any other answer keeps it).
    - Mac → relay text `{"t":"close","ch":<u32>}` closes that phone's socket (code 1000).
 5. Keep-alive: text `ping` → `pong`, answered by the relay without waking (auto-response). The Mac
    sends one every 10 s and treats 25 s without anything as dead (`PING_EVERY`, `DEAD_AFTER`).
+   Time the Mac's own loop wasn't running (a busy or held process: a ping tick a whole period late)
+   isn't counted as the relay's silence, and missed pings aren't sent in a burst. So a Mac that
+   stalls for 10 s or more at least every 25 s never counts 25 s of silence: a link that really
+   died then ends only when a send fails or the relay's own close (60 s, below) gets through.
    A Mac that has said nothing, not even a `ping`, for 60 s (`MAC_STALE_MS`) has a dead link the relay
    hasn't noticed: it is closed `4410 stale`, and a phone connecting then is told `4404 mac_offline`
    at once, instead of being handed a channel nobody serves and waiting a minute for a hello.

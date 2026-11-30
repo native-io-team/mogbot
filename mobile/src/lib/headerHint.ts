@@ -11,18 +11,17 @@ import type { Agent } from '@shipstudio/companion-protocol';
 import { failedTurn, needsYou } from './agents';
 
 /** The dot after the name: one at a time, by priority; null draws none. */
-export type HeaderHint = 'waits' | 'failed' | 'working' | null;
+export type HeaderHint = 'waits' | 'failed' | 'out' | 'working' | null;
 
 /**
  * Amber when something waits on you (a request, or a task line waiting on
- * you), red when the last turn didn't finish, blue while it works, none when
- * idle or paused for the refill (a usage limit isn't a failure: it ends by
- * itself).
+ * you), red when the last turn didn't finish, grey when out of usage (it ends
+ * by itself, so it is never red), blue while it works, none when idle.
  */
 export function headerHint(agent: Agent): HeaderHint {
   if (needsYou(agent) || (agent.tasks?.waits ?? 0) > 0) return 'waits';
   const failure = failedTurn(agent);
-  if (failure && failure.kind !== 'usage_limit') return 'failed';
+  if (failure) return failure.kind === 'usage_limit' ? 'out' : 'failed';
   if (agent.status.state === 'working' || agent.takeover) return 'working';
   return null;
 }
@@ -34,6 +33,8 @@ export function headerHintLabel(hint: HeaderHint): string | undefined {
       return 'Waits on you';
     case 'failed':
       return 'Didn’t finish';
+    case 'out':
+      return 'Out of usage';
     case 'working':
       return 'Working';
     default:

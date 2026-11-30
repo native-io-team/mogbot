@@ -261,11 +261,12 @@
   width: 18px; /* css-ok: step marker size, a step under the label's line */
   height: 18px; /* css-ok: step marker size */
   border-radius: var(--radius-pill);
-  border: var(--border-width-default) solid var(--border-default);
+  /* One marker on every step: a neutral ringed number, a neutral tick once done. */
+  border: var(--border-width-default) solid var(--border-strong);
   font-size: var(--font-size-label);
   font-weight: var(--font-weight-label);
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .user-chrome-step--current .user-chrome-step__mark {
@@ -274,9 +275,7 @@
 }
 
 .user-chrome-step__mark--done {
-  border-color: transparent;
-  background: rgba(var(--accent-success-rgb), 0.16);
-  color: var(--accent-success);
+  color: var(--text-secondary);
 }
 
 .user-chrome-step--done .settings-row-label {

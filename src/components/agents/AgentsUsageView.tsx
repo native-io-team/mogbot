@@ -664,9 +664,21 @@ function TotalHero({ glance }: { glance: UsageGlance }) {
     >
       <div className="usage-hero__answer">
         {words.eyebrow && <p className="usage-hero__eyebrow">{words.eyebrow}</p>}
+        {/* Two pieces: "28% used across 2 accounts" and "Work as of 3:44 AM".
+            The "·" between them is drawn by the CSS in the gap, so a wrap
+            clips it and it never starts a line (H-27). */}
         <h2 className="usage-hero__headline">
-          {words.figure}
-          {words.across && <span className="usage-hero__across"> {words.across}</span>}
+          <span className="usage-hero__lead">
+            {words.figure}
+            {words.acrossParts && (
+              <span className="usage-hero__across"> {words.acrossParts.main}</span>
+            )}
+          </span>
+          {words.acrossParts?.asOf && (
+            <span className="usage-hero__across usage-hero__asof" data-testid="usage-hero-asof">
+              {words.acrossParts.asOf}
+            </span>
+          )}
         </h2>
         {words.refill && <p className="usage-hero__refill">{words.refill}</p>}
       </div>

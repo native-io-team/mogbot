@@ -45,6 +45,9 @@ pub const RECAP_CAP: usize = 8_000;
 /// One item's own words, so one long answer can't push the rest out.
 const WORDS_CAP: usize = 600;
 const TITLE_CAP: usize = 160;
+/// A link, and an id as the lines show it: one item stays far under the cap.
+const REF_CAP: usize = 300;
+const ID_SHOWN: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -107,8 +110,49 @@ pub fn reference_ok(r: &str) -> bool {
     let hex = (7..=40).contains(&r.len()) && r.chars().all(|c| c.is_ascii_hexdigit());
     let link = (r.starts_with("https://") || r.starts_with("http://"))
         && r.len() > 12
+        && r.len() <= REF_CAP
         && !r.chars().any(char::is_whitespace);
     hex || link
+}
+
+/// One line: every run of white space, line breaks included, is one space,
+/// so no field can start a line of its own in the queue's text.
+fn flat(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The item an id names: exactly, or by the start of an id the lines showed
+/// clipped (ending in `…`) when only one item begins that way.
+fn find_mut<'a>(q: &'a mut Queue, id: &str) -> Option<&'a mut Item> {
+    if let Some(at) = q.items.iter().position(|i| i.id == id) {
+        return q.items.get_mut(at);
+    }
+    let head = id.strip_suffix('…')?;
+    let mut hits = q
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| i.id.starts_with(head));
+    let (at, _) = hits.next()?;
+    if hits.next().is_some() {
+        return None;
+    }
+    q.items.get_mut(at)
+}
+
+/// What the queue may keep as the user's words from an answer the app saw.
+/// A card answer is the user's own (the caller checks the card). From a
+/// typed answer only the Chief's own `record_answer`, and only when the
+/// whole pick is, word for word, in what the user typed; what is kept is
+/// their whole message (flattened), never the piece picked out of it.
+pub fn words_from_typed(is_chief: bool, said: Option<&str>, pick: &str) -> Option<String> {
+    let whole = flat(said?);
+    let pick = flat(pick);
+    if !is_chief || pick.is_empty() || !whole.to_lowercase().contains(&pick.to_lowercase()) {
+        return None;
+    }
+    // Their whole message, never the piece the Chief picked out of it.
+    Some(whole)
 }
 
 /// A slug for an item served in words.
@@ -177,7 +221,7 @@ pub fn mark(
     if !reference_ok(reference) {
         return Err("Give the commit (7+ hex characters) or the link that shows it.".into());
     }
-    let Some(item) = q.items.iter_mut().find(|i| i.id == id) else {
+    let Some(item) = find_mut(q, id) else {
         return Err("No item with that id: `list` shows them.".into());
     };
     if item.status == Status::Shown {
@@ -200,12 +244,17 @@ pub fn prune(q: &mut Queue, now: i64) {
 /* ------------------------------------------------------------ the words */
 
 fn line_of(i: &Item, now: i64) -> String {
-    let mut line = format!("- [{}] {} (id {})", i.status.label(), i.title, i.id);
+    let mut line = format!(
+        "- [{}] {} (id {})",
+        i.status.label(),
+        clip(&flat(&i.title), TITLE_CAP),
+        clip(&flat(&i.id), ID_SHOWN)
+    );
     if let Some(w) = &i.words {
-        line.push_str(&format!(" · they said: “{w}”"));
+        line.push_str(&format!(" · they said: “{}”", clip(&flat(w), WORDS_CAP)));
     }
     if let Some(r) = &i.reference {
-        line.push_str(&format!(" · {r}"));
+        line.push_str(&format!(" · {}", clip(&flat(r), REF_CAP)));
     }
     line.push_str(&format!(
         " · {}",
@@ -280,8 +329,22 @@ fn write(q: &Queue) -> Result<(), String> {
     store::write_atomic(&path()?, &bytes).map_err(|e| e.to_string())
 }
 
+/// A file that exists but can't be read is set aside, never replaced by an
+/// empty queue on the next change.
+fn keep_unreadable_aside() {
+    let Ok(p) = path() else { return };
+    let Ok(bytes) = std::fs::read(&p) else { return };
+    if serde_json::from_slice::<Queue>(&bytes).is_err() {
+        let aside = p.with_file_name(format!("review-queue.unreadable-{}.json", store::now_ms()));
+        if std::fs::rename(&p, &aside).is_ok() {
+            tracing::warn!(kept = %aside.display(), "[Agents] review-queue.json couldn't be read; kept aside");
+        }
+    }
+}
+
 pub fn change<T>(f: impl FnOnce(&mut Queue) -> T) -> Result<T, String> {
     let _held = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    keep_unreadable_aside();
     let mut q = read();
     let out = f(&mut q);
     write(&q)?;

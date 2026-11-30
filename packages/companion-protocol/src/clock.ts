@@ -45,9 +45,17 @@ export function clockFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeF
 
 const HM: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
 
+/**
+ * A time's own spaces as no-break spaces, so "3:44 AM" (or "Tue 3:44 PM")
+ * wraps down as one piece and never leaves "AM" alone on a line (H-27).
+ */
+export function keepTimeTogether(f: Intl.DateTimeFormat, at: number | Date): string {
+  return f.format(at).replace(/\s/g, '\u00a0');
+}
+
 /** "9:00 AM" / "09:00" for an instant. */
 export function formatClock(at: number | Date): string {
-  return clockFormat(HM).format(at);
+  return keepTimeTogether(clockFormat(HM), at);
 }
 
 /** "9:00 AM" / "09:00" for a wall-clock hour and minute. */
