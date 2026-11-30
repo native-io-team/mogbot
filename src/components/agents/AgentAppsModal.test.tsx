@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { AgentAppsModal } from './AgentAppsModal';
 import type { AppConnections } from '../../lib/agentApps';
@@ -152,5 +152,28 @@ describe('AgentAppsModal', () => {
     // Only the one we can't connect ourselves keeps Claude Code's own sign-in.
     expect(screen.getAllByRole('button', { name: 'Sign in…' })).toHaveLength(1);
     expect(screen.getByText(/Only agents on Claude Code use these/)).toBeTruthy();
+  });
+  it('a removal that fails still reloads the list, since it may have gone through', async () => {
+    const calls: string[] = [];
+    mockIPC(
+      (cmd) => {
+        calls.push(cmd);
+        if (cmd === 'agents_app_connections') return { apps: APPS, connections: [], flows: [] };
+        if (cmd === 'agents_apps_list')
+          return {
+            connected: [{ name: 'gmail', target: 'x', status: 'connected', source: 'user' }],
+          };
+        if (cmd === 'agents_apps_remove') throw new Error('took too long');
+        return null;
+      },
+      { shouldMockEvents: true }
+    );
+    render(<AgentAppsModal isOpen onClose={() => undefined} agents={AGENTS} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove gmail' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm removing gmail' }));
+    await waitFor(() => expect(calls).toContain('agents_apps_remove'));
+    await waitFor(() =>
+      expect(calls.filter((c) => c === 'agents_apps_list').length).toBeGreaterThanOrEqual(2)
+    );
   });
 });

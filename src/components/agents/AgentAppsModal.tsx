@@ -624,7 +624,12 @@ function ClaudeCodeRow({
     onError(null);
     removeAgentApp(app.name)
       .then(onRemoved)
-      .catch((err: unknown) => onError(errorText(err)))
+      .catch((err: unknown) => {
+        onError(errorText(err));
+        // A removal that failed may still have gone through (it timed out
+        // mid-change): show what is really there.
+        onRemoved();
+      })
       .finally(() => setConfirming(false));
   };
   return (
