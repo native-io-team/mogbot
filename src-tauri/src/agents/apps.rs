@@ -179,6 +179,18 @@ fn claude(args: &[&str]) -> Result<tokio::process::Command, CommandError> {
     Ok(tokio::process::Command::from(cmd))
 }
 
+/// A slow `claude` isn't a bug in the app: say so in plain words and keep it
+/// out of telemetry (`expected`), like `gh` in commands/github.rs. Anything
+/// else passes through unchanged.
+fn slow_claude(err: CommandError) -> CommandError {
+    match err {
+        CommandError::Timeout { .. } => CommandError::expected(
+            "Claude Code took too long to answer. Try again in a moment.",
+        ),
+        other => other,
+    }
+}
+
 fn failure_details(output: &std::process::Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
     if stderr.trim().is_empty() {
@@ -194,7 +206,8 @@ pub async fn list() -> Result<Apps, CommandError> {
         "claude mcp list",
         LIST_TIMEOUT_SECS,
     )
-    .await?;
+    .await
+    .map_err(slow_claude)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     if !output.status.success() {
         let details = failure_details(&output);
@@ -218,7 +231,9 @@ pub async fn list_as(
     for (k, v) in env {
         cmd.env(k, v);
     }
-    let output = run_with_timeout(cmd, "claude mcp list", LIST_TIMEOUT_SECS).await?;
+    let output = run_with_timeout(cmd, "claude mcp list", LIST_TIMEOUT_SECS)
+        .await
+        .map_err(slow_claude)?;
     let names = std::fs::read_to_string(config)
         .map(|text| user_scope_names(&text))
         .unwrap_or_default();
@@ -233,7 +248,9 @@ pub async fn remove(name: &str) -> Result<(), CommandError> {
         )));
     }
     let cmd = claude(&["mcp", "remove", "--scope", "user", name])?;
-    let output = run_with_timeout(cmd, "claude mcp remove", CHANGE_TIMEOUT_SECS).await?;
+    let output = run_with_timeout(cmd, "claude mcp remove", CHANGE_TIMEOUT_SECS)
+        .await
+        .map_err(slow_claude)?;
     if output.status.success() {
         return Ok(());
     }
@@ -247,6 +264,19 @@ pub async fn remove(name: &str) -> Result<(), CommandError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_claude_is_expected_not_a_bug() {
+        let err = slow_claude(CommandError::Timeout {
+            cmd: "claude mcp list".into(),
+            secs: 15,
+        });
+        assert!(matches!(err, CommandError::Expected { .. }), "got {err:?}");
+        assert!(!err.to_string().contains("claude mcp"), "{err}");
+        // Other failures keep their kind.
+        let other = slow_claude(CommandError::Other { message: "boom".into() });
+        assert!(matches!(other, CommandError::Other { .. }));
+    }
 
     #[test]
     fn an_app_is_named_the_way_people_say_it() {
