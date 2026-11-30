@@ -503,7 +503,7 @@ pub fn update_job(agent_id: &str, id: &str, f: impl FnOnce(&mut Job)) {
 pub fn restart_jobs(agent_id: &str) -> usize {
     let now = store::now_ms();
     edit(agent_id, |tasks| {
-        tasks.iter_mut().filter(|t| restart(t, now)).count()
+        tasks.iter_mut().map(|t| restart(t, now)).filter(|b| *b).count()
     })
 }
 

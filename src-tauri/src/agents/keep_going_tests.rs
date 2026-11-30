@@ -388,7 +388,7 @@ fn a_stalled_job_restarts_on_the_users_word() {
 fn the_users_typed_message_restarts_stalled_jobs() {
     let src = include_str!("runner/inbox.rs");
     let flat: String = src.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(flat.contains("super::quiet::user_wrote(store::now_ms()); // A stalled job picks up again on their word (`keep_going`). super::keep_going::user_spoke(agent_id);"));
+    assert!(flat.contains("super::quiet::user_wrote(store::now_ms()); // A stalled job picks up again on their word (`keep_going`). crate::agents::keep_going::user_spoke(agent_id);"));
 }
 
 #[test]
