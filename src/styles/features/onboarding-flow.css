@@ -111,7 +111,9 @@
 .flow-progress {
   display: grid;
   grid-template-columns: repeat(var(--flow-progress-sections, 3), 1fr);
-  gap: var(--spacing-xs);
+  /* The segments sit close; the step's name sits 16px under the bar. */
+  column-gap: var(--spacing-xs);
+  row-gap: var(--spacing-lg);
   align-items: center;
 }
 
