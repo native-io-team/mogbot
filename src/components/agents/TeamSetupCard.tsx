@@ -316,6 +316,7 @@ function StepBody({
                     <Button
                       variant="default"
                       size="compact"
+                      className="team-setup__say-hi"
                       disabled={!!busy || !!replying}
                       title={replying ? `${replying.agentName} is still replying` : undefined}
                       onClick={() => void run(key, () => sayHiFromSetup(a.agentId))}
