@@ -198,6 +198,10 @@ fn the_app_writes_the_queue_where_a_card_posts_and_an_answer_lands() {
         post[..shown].rfind("caller.is_main").unwrap() > record,
         "only the Chief's own cards"
     );
+    assert!(
+        post[record..shown].contains("posted.is_ok()"),
+        "only when the post went through"
+    );
     let answered_rs = include_str!("answered.rs");
     let rec = &answered_rs[answered_rs.find("pub fn record(").unwrap()..];
     let hook = rec
