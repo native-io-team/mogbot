@@ -137,9 +137,7 @@ pub fn says_keep_going(text: &str) -> bool {
         (&["go", "on"], true),
         (&["continue"], true),
     ];
-    const NOT: [&str; 9] = [
-        "dont", "do", "not", "never", "no", "stop", "wont", "cant", "without",
-    ];
+    const NOT: [&str; 6] = ["dont", "not", "never", "stop", "wont", "cant"];
     phrases.iter().any(|(p, short_only)| {
         if *short_only && words.len() > 6 {
             return false;
