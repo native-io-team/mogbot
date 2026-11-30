@@ -6058,7 +6058,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 232
+      "consumerCount": 230
     },
     {
       "name": "--border-strong",
@@ -6090,7 +6090,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 406
+      "consumerCount": 404
     },
     {
       "name": "--border-width-emphasis",
@@ -7074,7 +7074,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 218
+      "consumerCount": 215
     },
     {
       "name": "--radius-sm",
@@ -7714,7 +7714,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 232
+      "consumerCount": 230
     },
     {
       "name": "--border-strong",

@@ -451,8 +451,8 @@
   align-items: center;
   gap: var(--spacing-sm) var(--spacing-md);
   padding: var(--spacing-sm) var(--spacing-sm) var(--spacing-sm) var(--spacing-md);
-  border: var(--border-width-default) solid var(--border-subtle);
-  border-radius: var(--radius-card);
+  /* A row of the card, not a box inside it (H-13): the checks below share its
+     one outline, so the card reads as one piece. */
 }
 
 .agent-result__preview-tile {
@@ -505,8 +505,8 @@
   padding: 0;
   overflow: hidden;
   list-style: none;
-  border: var(--border-width-default) solid var(--border-subtle);
-  border-radius: var(--radius-card);
+  /* Rows, not a boxed list (H-13): the card's one outline is enough. */
+  border: 0;
 }
 
 .agent-result__item {
@@ -608,8 +608,8 @@
 .agent-result__checks {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  border: var(--border-width-default) solid var(--border-subtle);
-  border-radius: var(--radius-card);
+  /* A Line under the file rows, not a second box (H-13): one hairline above. */
+  border-top: var(--border-width-default) solid var(--border-subtle);
 }
 
 .agent-result__checks[data-split] {
