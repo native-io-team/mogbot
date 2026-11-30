@@ -5962,7 +5962,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 652
+      "consumerCount": 654
     },
     {
       "name": "--text-muted",
@@ -5970,7 +5970,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 1033
+      "consumerCount": 1032
     },
     {
       "name": "--text-faint",
@@ -6050,7 +6050,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 436
+      "consumerCount": 435
     },
     {
       "name": "--border-subtle",
@@ -6066,7 +6066,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 81
+      "consumerCount": 82
     },
     {
       "name": "--border-control",
@@ -6154,7 +6154,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 100
+      "consumerCount": 99
     },
     {
       "name": "--text-success",
@@ -6946,7 +6946,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 26
+      "consumerCount": 25
     },
     {
       "name": "--accent-warning-rgb",
@@ -7618,7 +7618,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 652
+      "consumerCount": 654
     },
     {
       "name": "--text-quiet",
@@ -7634,7 +7634,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 1033
+      "consumerCount": 1032
     },
     {
       "name": "--text-faint",
@@ -7706,7 +7706,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 436
+      "consumerCount": 435
     },
     {
       "name": "--border-subtle",
@@ -7722,7 +7722,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 81
+      "consumerCount": 82
     },
     {
       "name": "--border-control",
@@ -7746,7 +7746,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 100
+      "consumerCount": 99
     },
     {
       "name": "--text-success",
@@ -7834,7 +7834,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 26
+      "consumerCount": 25
     },
     {
       "name": "--accent-warning-rgb",

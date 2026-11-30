@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AgentsUserChromeSettings } from './AgentsUserChromeSettings';
@@ -347,5 +348,21 @@ describe('a Chrome profile managed by work', () => {
     render(<AgentsUserChromeSettings />);
     await screen.findByText(/^Connected \(extension 0\.1\.0\)/);
     expect(screen.queryByText('Chrome is managed by your work')).toBeNull();
+  });
+});
+
+describe('Settings → Chrome step markers', () => {
+  // Hunt H-20: ringed, bare and green-ticked markers were mixed. One style now:
+  // a neutral ringed number, a neutral tick once done.
+  const settingsCss = readFileSync('src/styles/features/settings.css', 'utf8');
+  const rule = (sel: string) => {
+    const at = settingsCss.indexOf(`${sel} {`);
+    return at < 0 ? '' : settingsCss.slice(at, settingsCss.indexOf('}', at));
+  };
+
+  it('rings every number visibly and never colours the done tick', () => {
+    expect(rule('.user-chrome-step__mark')).toMatch(/border:[^;]*var\(--border-strong\)/);
+    const done = rule('.user-chrome-step__mark--done');
+    expect(done).not.toMatch(/accent-success|background|border-color:\s*transparent/);
   });
 });
