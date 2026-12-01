@@ -837,10 +837,13 @@ pub fn view_any() -> Option<SetupView> {
 }
 
 fn build(setup: &TeamSetup) -> SetupView {
+    // One registry read for the whole team, not one per agent: each
+    // `store::get` reads (and copies) the whole registry (issue #76).
+    let registry = store::list().unwrap_or_default();
     let agents: Vec<store::Agent> = setup
         .agents
         .iter()
-        .filter_map(|id| store::get(id).ok())
+        .filter_map(|id| registry.iter().find(|a| &a.id == id).cloned())
         .collect();
     let mut steps = Vec::new();
     let kept = |id: StepId| setup.steps.get(&id).copied();
@@ -873,10 +876,7 @@ fn build(setup: &TeamSetup) -> SetupView {
         super::access_check::LaterState::Asked {
             agent_id,
             request_id,
-        } => store::find_approval(agent_id, request_id)
-            .ok()
-            .flatten()
-            .is_some_and(|a| a.status == ApprovalStatus::Pending),
+        } => store::card_pending(agent_id, request_id),
         _ => false,
     });
     let cards_waiting = agents.iter().any(|a| login_cards_waiting(&a.id) > 0);

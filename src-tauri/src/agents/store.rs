@@ -2967,14 +2967,64 @@ pub fn oldest_open_card(agent_id: &str, conversation: Option<&str>) -> Option<St
         .map(|m| m.id)
 }
 
-/// The cards still waiting on an answer, oldest first.
+/// The cards still waiting on an answer, oldest first. While the cache is
+/// current this answers without the agent's log lock, so a read of the
+/// team's checklist never waits behind a writer or a whole-log read of that
+/// agent (issue #76); the cache is only current when both files are as it read them.
 pub fn pending_approvals(agent_id: &str) -> Result<Vec<Approval>, CommandError> {
+    if let Some(cached) = pending_from_cache(agent_id) {
+        return Ok(cached);
+    }
     let lock = log_lock(agent_id);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     Ok(pending_cards(agent_id)?
         .into_iter()
         .filter_map(|m| m.approval)
         .collect())
+}
+
+/// The pending cards from the cache, without the log lock: only while the
+/// files still have the sizes it was read at.
+fn pending_from_cache(agent_id: &str) -> Option<Vec<Approval>> {
+    let log = log_path(agent_id).ok()?;
+    let stamp = pending_stamp(agent_id).ok()?;
+    let cache = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = cache.get(&log)?;
+    (entry.stamp == stamp).then(|| {
+        entry
+            .cards
+            .iter()
+            .filter_map(|m| m.approval.clone())
+            .collect()
+    })
+}
+
+/// Whether a card is still waiting on an answer. The same answer as
+/// `find_approval(..).status == Pending`, but an answered card's whole log is
+/// never read for it.
+pub fn card_pending(agent_id: &str, request_id: &str) -> bool {
+    pending_approvals(agent_id)
+        .unwrap_or_default()
+        .iter()
+        .any(|a| a.request_id == request_id)
+}
+
+/// Holds `agent_id`'s log lock on another thread for `held_for`, the way a
+/// writer or a whole-log read does (for tests of readers that must not wait).
+#[cfg(test)]
+pub(crate) fn hold_log_for_tests(
+    agent_id: &str,
+    held_for: std::time::Duration,
+) -> std::thread::JoinHandle<()> {
+    let lock = log_lock(agent_id);
+    let (taken, held) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = taken.send(());
+        std::thread::sleep(held_for);
+    });
+    let _ = held.recv();
+    handle
 }
 
 /// On startup nothing is waiting on an approval any more: the process that
