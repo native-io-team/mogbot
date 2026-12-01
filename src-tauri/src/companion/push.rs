@@ -229,6 +229,10 @@ impl PhoneBudget {
     }
 
     /// Room for one more reply push to this phone this hour. Does not spend it.
+    /// The check and the `record` after the send take the lock separately, so two
+    /// deliveries to one phone running at once can both see room. That overshoot is
+    /// bounded by how many deliveries run at once, a handful, and stays well under the
+    /// relay's 60 a clock hour, so a reservation is not worth the extra path.
     pub fn has_room(&mut self, device: &str, now: Instant) -> bool {
         self.recent(device, now).len() < REPLY_PUSHES_PER_HOUR
     }
@@ -1157,10 +1161,18 @@ mod tests {
 
     #[test]
     fn replies_leave_the_relays_hourly_room_for_approvals() {
-        // services/push-relay/src/index.ts:47 (SEND_PER_DEVICE): 60 sends per phone per hour.
-        const RELAY_SEND_PER_DEVICE: usize = 60;
-        assert!(REPLY_PUSHES_PER_HOUR < RELAY_SEND_PER_DEVICE);
-        assert!(REPLY_PUSHES_PER_HOUR + 40 <= RELAY_SEND_PER_DEVICE);
+        // Read the relay's real limit from its source, so a change there fails this test.
+        let relay_src = include_str!("../../../services/push-relay/src/index.ts");
+        let relay_per_device: usize = relay_src
+            .lines()
+            .find_map(|l| {
+                l.trim()
+                    .strip_prefix("export const SEND_PER_DEVICE = ")
+                    .and_then(|rest| rest.trim_end_matches(';').trim().parse().ok())
+            })
+            .expect("services/push-relay/src/index.ts declares SEND_PER_DEVICE");
+        assert!(REPLY_PUSHES_PER_HOUR < relay_per_device);
+        assert!(REPLY_PUSHES_PER_HOUR + 40 <= relay_per_device);
     }
 
     #[tokio::test]
