@@ -461,11 +461,15 @@ describe('ApprovalCard Deny (issue 116)', () => {
       act(() => {
         vi.advanceTimersByTime(4000);
       });
-      expect(screen.getByText(/Still waiting on this Mac to answer/)).toBeInTheDocument();
+      // Busy: no retry offer yet, because the buttons are still held.
+      expect(screen.getByText('Still waiting on this Mac to answer.')).toBeInTheDocument();
       act(() => {
         vi.advanceTimersByTime(6000);
       });
       expect(screen.getByRole('button', { name: 'Deny' })).not.toBeDisabled();
+      expect(
+        screen.getByText('Still waiting on this Mac to answer. You can try again.')
+      ).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

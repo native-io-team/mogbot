@@ -1740,7 +1740,9 @@ const ApprovalCardBody = memo(function ApprovalCard({
         {scope && <p className="agent-card__note agent-approval__scope">{scope}</p>}
         {pending && slow && (
           <p className="agent-card__note agent-approval__waiting" role="status">
-            Still waiting on this Mac to answer. You can try again.
+            {busy
+              ? 'Still waiting on this Mac to answer.'
+              : 'Still waiting on this Mac to answer. You can try again.'}
           </p>
         )}
         {long && (

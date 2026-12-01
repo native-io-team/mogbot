@@ -68,14 +68,14 @@ const TESTS = (status: string, over: Over = {}) =>
 const denyAfter = scenario(
   'agents-approval-deny-after',
   'Deny pressed on a plain-title card (issue 116)',
-  'After Deny: the card reads Denied with the Mac’s answer, Deny is no longer offered, and no second message or banner appears. Allow stays neutral.',
+  'After Deny: the card reads Declined with the Mac’s answer, Deny is no longer offered, and no second message or banner appears. Allow stays neutral.',
   DELETE,
   { steps: [{ click: '[data-agent-id="chief"]' }, { click: '.agent-approval [data-deny]' }, { wait: 400 }] }
 );
 const DENIED = {
   ...DELETE,
-  approval: { ...DELETE.approval, status: 'denied' },
-} as typeof DELETE;
+  approval: { ...(DELETE as unknown as { approval: Over }).approval, status: 'denied' },
+};
 
 export const agentsApprovalScenarios: Scenario[] = [
   {
@@ -89,6 +89,29 @@ export const agentsApprovalScenarios: Scenario[] = [
       },
     },
   },
+  // Deny whose answer the Mac holds (never returns). The card goes busy, then
+  // at 4 s says it is still waiting, and at 10 s the buttons come back.
+  ...(
+    [
+      ['agents-approval-deny-waiting', 'Deny held: still waiting (4 s)', 4500,
+        'Busy: the buttons are held and the card says “Still waiting on this Mac to answer.”, with no retry offer yet.'],
+      ['agents-approval-deny-retry', 'Deny held: buttons back (10 s)', 10500,
+        'After 10 s: the card says “Still waiting on this Mac to answer. You can try again.”, and Deny and Allow are back and usable.'],
+    ] as const
+  ).map(([id, title, waitMs, looks]) => ({
+    ...scenario(id, title, looks, DELETE, {
+      steps: [
+        { click: '[data-agent-id="chief"]' },
+        { click: '.agent-approval [data-deny]' },
+        { wait: waitMs },
+      ],
+    }),
+    mockEvents: true,
+    commands: {
+      ...scenario(id, title, looks, DELETE).commands,
+      agents_answer_approval: () => new Promise(() => {}),
+    },
+  })),
   scenario(
     'agents-approval-plain-title',
     'a command named in plain words',
