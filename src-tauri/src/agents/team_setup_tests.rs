@@ -690,3 +690,72 @@ fn keys_read_as_the_desk_and_phone_read_them() {
         assert!(covered.contains(*name), "no shared case for {name}");
     }
 }
+
+/// Issue #76: the phone's checklist read must answer while an agent's log is
+/// held by a writer (or a whole-log read) on another thread. It used to wait
+/// behind that lock for every agent with a card waiting, up to the phone's
+/// 20 s deadline.
+#[test]
+fn the_checklist_answers_while_an_agents_log_is_held() {
+    use std::time::{Duration, Instant};
+    let (_serial, _dir) = root();
+    crate::agents::ensure_main().unwrap();
+    let finance = agent("Bookkeeper");
+    say(&finance.id, 1, login_card("l1", "bank"));
+    start("Grok", vec![arrived(&finance, &[])]).unwrap();
+    // The first read fills the card cache, as the phone's first read does.
+    view().unwrap();
+
+    let held = store::hold_log_for_tests(&finance.id, Duration::from_secs(3));
+    let asked = Instant::now();
+    let v = view().unwrap();
+    let took = asked.elapsed();
+    held.join().unwrap();
+
+    assert!(
+        took < Duration::from_secs(1),
+        "the checklist waited {took:?} behind the agent's log"
+    );
+    assert_eq!(step_of(&v, StepId::Logins).logins[0].name, "bank");
+}
+
+/// Timing only, not a test of behaviour: the checklist for a whole team
+/// (60 agents, 500 lines each, a login card in every sixth).
+/// `cargo test --lib team_checklist_cost -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn team_checklist_cost() {
+    use std::time::Instant;
+    let (_serial, _dir) = root();
+    crate::agents::ensure_main().unwrap();
+    let text = "x".repeat(600);
+    let mut arrivals = Vec::new();
+    for i in 0..60 {
+        let a = agent(&format!("Member{i}"));
+        for n in 0..500 {
+            say(
+                &a.id,
+                n,
+                json!({"kind": "user", "text": format!("{n} {text}")}),
+            );
+        }
+        if i % 6 == 0 {
+            say(
+                &a.id,
+                9999,
+                login_card(&format!("l{i}"), &format!("bank{i}")),
+            );
+        }
+        arrivals.push(arrived(&a, &[]));
+    }
+    start("Grok", arrivals).unwrap();
+    view().unwrap();
+    let mut times = Vec::new();
+    for _ in 0..5 {
+        let asked = Instant::now();
+        let v = view().unwrap();
+        times.push(asked.elapsed());
+        assert!(!v.steps.is_empty());
+    }
+    println!("team checklist, 60 agents x 500 lines: {times:?}");
+}
