@@ -2361,6 +2361,19 @@ export const agentsScenarios: Scenario[] = [
     },
   },
   {
+    id: 'agents-catch-up-w1280',
+    title: 'Agents — Catch up at 1280 wide',
+    looksRightWhen:
+      'Catch up at a 1280px desk window: the header, the card with Allow, Deny, Open chat and Later, and “While you were away” fit with no clipping or overlap, in light and dark.',
+    command: 'agents.catchUp',
+    viewport: { width: 1280, height: 800 },
+    requires: '.agents-catchup__card',
+    commands: {
+      agents_overview: liveOverview,
+      agents_messages: messagesFor,
+    },
+  },
+  {
     id: 'agents-approval',
     title: 'Agents — an approval waiting in the chat',
     looksRightWhen:
