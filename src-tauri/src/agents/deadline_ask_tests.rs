@@ -523,12 +523,14 @@ fn a_waiting_card_never_expires_and_a_new_time_lets_the_goal_ask_again() {
     );
     assert!(d.contains("if !job.ask_open.is_empty() && super::deadline_ask::card_closed(&job.ask_open) { tasks::update_job(&agent.id, &t.id, |j| j.ask_open.clear()); job.ask_open.clear(); }"));
     let s = src("agents/deadline_ask.rs");
-    assert!(s.contains(".is_some_and(|j| j.ask_open == request_id); if !waiting { let _ = store::set_aside(chief_id, request_id, SET_ASIDE_NEW_TIME);"));
+    assert!(s.contains("let line = tasks::find(&ask.owner.id, &ask.task_id); if !still_waiting(line.as_ref(), request_id) { let why = stale_why(line.as_ref()); let _ = store::set_aside(chief_id, request_id, why);"));
     assert!(s.contains(
         "Ok(Some(a)) => a.status != ApprovalStatus::Pending, Ok(None) => true, Err(_) => false,"
     ));
     // The gate runs after the claim and before anything acts.
-    let gate = s.find("if !waiting {").unwrap();
+    let gate = s
+        .find("if !still_waiting(line.as_ref(), request_id) {")
+        .unwrap();
     assert!(s.find("claim_from(chief_id, request_id").unwrap() < gate);
     assert!(gate < s.find("store::answer_prompt(chief_id, request_id").unwrap());
 }
@@ -541,11 +543,89 @@ fn an_agent_is_named_by_its_whole_name_as_written() {
         "ask Maverick Layout Dev, by 5pm",
         "Maverick Layout Dev"
     ));
-    assert!(
-        !names_agent("hiring by 5pm", "Hiring"),
-        "the word, not the agent"
-    );
+    // Any case: a name typed in lower case on the phone still finds it.
+    assert!(names_agent("mogbot builder by 5pm", "Mogbot Builder"));
+    assert!(names_agent("MOGBOT BUILDER by 5pm", "Mogbot Builder"));
+    assert!(!names_agent("mogbot builders by 5pm", "Mogbot Builder"));
     assert!(!names_agent("rehiring by 5pm", "hiring"));
     assert!(!names_agent("Hirings by 5pm", "Hiring"));
     assert!(!names_agent("anything", " "));
+}
+
+/// Builder's test: a card its goal no longer waits on is refused, on a
+/// real store: after the user typed a new time, and after its line closed
+/// (which also sets the card aside at once, out of the count).
+#[test]
+fn a_stale_card_is_refused_after_a_new_time_or_a_closed_line() {
+    use crate::agents::tasks::{self as tl, Source, State};
+    let _serial = store::tests_lock();
+    let root = tempfile::tempdir().unwrap();
+    store::set_root_for_tests(Some(root.path().to_path_buf()));
+    let make = |name: &str, is_main| {
+        store::create(store::NewAgent {
+            name: name.into(),
+            role: "r".into(),
+            instructions: "i".into(),
+            shape: None,
+            color: None,
+            is_main,
+        })
+        .unwrap()
+    };
+    let chief = make("Chief", true);
+    let dev = make("Layout", false);
+    let (j, now) = missing();
+    // A goal on Layout's line with its card waiting in the Chief's chat.
+    let post = |title: &str, req: &str| {
+        let (id, _) = tl::add(&dev.id, title, Source::User, None);
+        tl::update_job(&dev.id, &id, |g| {
+            *g = j.clone();
+            g.ask_open = req.into();
+        });
+        let mut m = crate::agents::runner::new_message(&chief.id, MessageKind::Approval, "");
+        let mut a = store::Approval::app_card(req.into(), "Can’t make 5:00 PM".into(), "x".into());
+        a.deadline = Some(card(&j, now));
+        m.approval = Some(a);
+        store::append_message(&m).unwrap();
+        id
+    };
+    let status = |req: &str| {
+        store::find_approval(&chief.id, req)
+            .unwrap()
+            .unwrap()
+            .status
+    };
+    let open = post("Match the prototype", "req-a");
+    assert!(still_waiting(tl::find(&dev.id, &open).as_ref(), "req-a"));
+    assert_eq!(status("req-a"), ApprovalStatus::Pending);
+    // The user types a new time: the goal lets go of the card.
+    tl::update_job(&dev.id, &open, |g| {
+        crate::agents::deadline::apply_due(g, now + 30 * H, now)
+    });
+    let line = tl::find(&dev.id, &open);
+    assert!(!still_waiting(line.as_ref(), "req-a"));
+    assert_eq!(stale_why(line.as_ref()), SET_ASIDE_NEW_TIME);
+    // A line that closes while its card waits, whichever way: the card is
+    // set aside then and there, and a tap on it is refused as closed.
+    for (n, how) in [State::Done, State::Dropped].into_iter().enumerate() {
+        let req = format!("req-{n}");
+        let id = post(&format!("Goal {n}"), &req);
+        tl::set(&dev.id, &id, how, Some("why")).unwrap();
+        let line = tl::find(&dev.id, &id);
+        assert!(!still_waiting(line.as_ref(), &req), "{how:?}");
+        assert_eq!(stale_why(line.as_ref()), SET_ASIDE_CLOSED);
+        assert_eq!(line.unwrap().job.unwrap().ask_open, "", "{how:?}");
+        assert_eq!(
+            status(&req),
+            ApprovalStatus::Expired,
+            "{how:?}: out of the count"
+        );
+    }
+    // The Chief's pass closes through the same list write.
+    let t = src("agents/tasks.rs");
+    assert!(t.contains("let cards = closed_cards(&mut tasks); prune(&mut tasks, store::now_ms()); write(agent_id, &tasks);"));
+    assert!(t.contains("super::deadline_ask::set_aside_closed(&cards); out }"));
+    assert!(src("agents/deadline.rs")
+        .contains("let now = store::now_ms(); super::deadline_ask::show_set_aside(app);"));
+    store::set_root_for_tests(None);
 }

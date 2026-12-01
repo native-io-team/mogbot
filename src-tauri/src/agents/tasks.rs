@@ -400,12 +400,31 @@ fn write(agent_id: &str, tasks: &[Task]) {
 }
 
 fn edit<T>(agent_id: &str, f: impl FnOnce(&mut Vec<Task>) -> T) -> T {
-    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut tasks = read(agent_id);
-    let out = f(&mut tasks);
-    prune(&mut tasks, store::now_ms());
-    write(agent_id, &tasks);
+    let (out, cards) = {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tasks = read(agent_id);
+        let out = f(&mut tasks);
+        let cards = closed_cards(&mut tasks);
+        prune(&mut tasks, store::now_ms());
+        write(agent_id, &tasks);
+        (out, cards)
+    };
+    // Outside the list's lock: the card lives in the Chief's chat.
+    super::deadline_ask::set_aside_closed(&cards);
     out
+}
+
+/// Lines no longer open whose goal still holds a "can't make it" card,
+/// however they closed (the Chief's pass, a done, a drop): the claim goes
+/// and its card's id is returned to be set aside. Pure.
+pub fn closed_cards(tasks: &mut [Task]) -> Vec<String> {
+    tasks
+        .iter_mut()
+        .filter(|t| !t.state.is_open())
+        .filter_map(|t| t.job.as_mut())
+        .filter(|j| !j.ask_open.is_empty())
+        .map(|j| std::mem::take(&mut j.ask_open))
+        .collect()
 }
 
 /// Old finished tasks leave; the list stays bounded. Pure.

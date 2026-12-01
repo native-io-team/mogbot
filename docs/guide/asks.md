@@ -102,7 +102,8 @@ PM."), then the ways out:
 Each acts as soon as you tap it, from the desk, the phone, Catch up or the Lock Screen. There is
 one card per goal: a second miss before you answer adds nothing. The card waits until you answer
 it, even across a restart or a Stop. Typing a new time for that goal sets the card aside, so an old
-button can't undo what you typed, and a later miss can bring a new card.
+button can't undo what you typed, and a later miss can bring a new card. A goal that closes while
+its card waits (done, checked or dropped) sets the card aside too.
 
 A goal is done only when it's checked. The agent counts it at all of it ("27 of 27") and shares a
 result card with the proof (screenshots, a test run). Its line then reads **Checking**, still open,

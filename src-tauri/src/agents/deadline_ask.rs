@@ -364,6 +364,58 @@ pub fn ask(app: &AppHandle, chief: &store::Agent, args: &Value) -> Result<String
 
 /// What a card reads as once the user typed a new time while it waited.
 pub const SET_ASIDE_NEW_TIME: &str = "Set aside: you gave a new time.";
+/// What a card reads as once its goal's line closed while it waited.
+pub const SET_ASIDE_CLOSED: &str = "Set aside: that goal is closed.";
+
+/// The goal still waits on card `request_id`: its line is open and holds
+/// that card. Pure.
+pub fn still_waiting(line: Option<&tasks::Task>, request_id: &str) -> bool {
+    line.filter(|t| t.state.is_open())
+        .and_then(|t| t.job.as_ref())
+        .is_some_and(|j| j.ask_open == request_id)
+}
+
+/// Why a card its goal no longer waits on was set aside. Pure.
+pub fn stale_why(line: Option<&tasks::Task>) -> &'static str {
+    if line.is_some_and(|t| t.state.is_open()) {
+        SET_ASIDE_NEW_TIME
+    } else {
+        SET_ASIDE_CLOSED
+    }
+}
+
+/// Cards set aside where no app was at hand (a line closed in the task
+/// store), shown at the next tick.
+static SET_ASIDE_SHOWN: std::sync::Mutex<Vec<store::AgentMessage>> = std::sync::Mutex::new(Vec::new());
+
+/// Lines closed while their goal's card waited (`tasks::closed_cards`): each
+/// card is set aside at once, so it leaves the count and can't act.
+pub fn set_aside_closed(request_ids: &[String]) {
+    if request_ids.is_empty() {
+        return;
+    }
+    let Some(chief) = store::list().ok().and_then(|l| l.into_iter().find(|a| a.is_main)) else {
+        return;
+    };
+    for id in request_ids {
+        if let Ok(Some(m)) = store::set_aside(&chief.id, id, SET_ASIDE_CLOSED) {
+            SET_ASIDE_SHOWN.lock().unwrap_or_else(|e| e.into_inner()).push(m);
+        }
+    }
+    store::refresh_pending(&chief.id);
+}
+
+/// Show the cards [`set_aside_closed`] closed: the chat and the badge.
+pub fn show_set_aside(app: &AppHandle) {
+    let shown = std::mem::take(&mut *SET_ASIDE_SHOWN.lock().unwrap_or_else(|e| e.into_inner()));
+    if shown.is_empty() {
+        return;
+    }
+    for m in &shown {
+        let _ = tauri::Emitter::emit(app, super::runner::EVENT_MESSAGE, m);
+    }
+    super::notify::refresh_badge(app);
+}
 
 /// The user typed a new time for a goal whose card was still waiting
 /// (`request_id`, empty for none): the card is set aside, so a later tap on
@@ -413,15 +465,15 @@ pub fn answer(
         .cloned()
         .ok_or_else(|| CommandError::expected("Pick one of the card's answers."))?;
     let _claim = super::answer_gate::claim_from(chief_id, request_id, &pick.label, source)?;
-    // A card the goal no longer waits on (the user typed a new time since)
-    // acts on nothing: an old Move never overwrites a time they typed.
-    let waiting = tasks::find(&ask.owner.id, &ask.task_id)
-        .and_then(|t| t.job)
-        .is_some_and(|j| j.ask_open == request_id);
-    if !waiting {
-        let _ = store::set_aside(chief_id, request_id, SET_ASIDE_NEW_TIME);
+    // A card the goal no longer waits on (a new time typed since, or its
+    // line closed) acts on nothing: an old Move never overwrites a typed
+    // time, and nothing reopens a closed goal.
+    let line = tasks::find(&ask.owner.id, &ask.task_id);
+    if !still_waiting(line.as_ref(), request_id) {
+        let why = stale_why(line.as_ref());
+        let _ = store::set_aside(chief_id, request_id, why);
         store::refresh_pending(chief_id);
-        return Err(CommandError::expected(SET_ASIDE_NEW_TIME));
+        return Err(CommandError::expected(why));
     }
     if store::answer_prompt(chief_id, request_id, ApprovalStatus::Allowed, &pick.label)?.is_none() {
         return Err(super::answer_gate::lost(chief_id, request_id));

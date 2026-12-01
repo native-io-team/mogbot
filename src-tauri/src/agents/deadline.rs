@@ -890,10 +890,12 @@ pub fn pick_foreign(
         .map(|t| (id.clone(), name.clone(), t.clone()))
 }
 
-/// The agent's name as written, a whole word or words: "hiring by 5pm"
-/// doesn't name an agent called Hiring, nor "Hirings" or "rehiring". Pure.
+/// The agent's whole name, in any case, as a word or words: "mogbot
+/// builder by 5pm" names Mogbot Builder; "rehiring" or "Hirings" doesn't
+/// name Hiring. Pure.
 pub fn names_agent(text: &str, name: &str) -> bool {
-    let name = name.trim();
+    let (text, name) = (text.to_lowercase(), name.trim().to_lowercase());
+    let name = name.as_str();
     !name.is_empty()
         && text.match_indices(name).any(|(i, _)| {
             let before = text[..i].chars().next_back();
@@ -1066,6 +1068,7 @@ pub fn done_line(title: &str, job: &Job, finished_at: i64, now: i64) -> String {
 /// written to the job before its card goes out, so a card never repeats.
 pub fn tick(app: &AppHandle) {
     let now = store::now_ms();
+    super::deadline_ask::show_set_aside(app);
     for agent in store::list()
         .unwrap_or_default()
         .iter()
