@@ -1,11 +1,12 @@
 use super::*;
-use crate::agents::tasks::Task;
 use crate::agents::deadline::{
     apply_counts, chief_hears_miss, done_refusal, marks, projected_miss, when_label,
 };
+use crate::agents::tasks::Task;
 
 fn src(file: &str) -> String {
-    let raw = std::fs::read_to_string(format!("{}/src/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let raw =
+        std::fs::read_to_string(format!("{}/src/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -79,7 +80,12 @@ fn the_card_leads_with_the_number_and_the_reason_then_four_ways_out() {
             "Hold off",
         ]
     );
-    assert_eq!(c.options[2].act, Act::Move { at: now + 7 * H + 40 * 60_000 });
+    assert_eq!(
+        c.options[2].act,
+        Act::Move {
+            at: now + 7 * H + 40 * 60_000
+        }
+    );
 }
 
 #[test]
@@ -131,14 +137,26 @@ fn a_move_says_the_old_time_the_new_one_and_why() {
 
 #[test]
 fn the_chiefs_projection_is_read_with_its_day() {
-    let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap().and_hms_opt(14, 0, 0).unwrap();
+    let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 1)
+        .unwrap()
+        .and_hms_opt(14, 0, 0)
+        .unwrap();
     let d = now.date();
     let at = |h, m| chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap();
-    assert_eq!(read_lands_at("tomorrow 9:40 PM", now), Some((d + chrono::Duration::days(1)).and_time(at(21, 40))));
+    assert_eq!(
+        read_lands_at("tomorrow 9:40 PM", now),
+        Some((d + chrono::Duration::days(1)).and_time(at(21, 40)))
+    );
     assert_eq!(read_lands_at("9:40 PM", now), Some(d.and_time(at(21, 40))));
-    assert_eq!(read_lands_at("today 9:40pm", now), Some(d.and_time(at(21, 40))));
+    assert_eq!(
+        read_lands_at("today 9:40pm", now),
+        Some(d.and_time(at(21, 40)))
+    );
     // 1 Dec 2026 is a Tuesday: Friday is the 4th.
-    assert_eq!(read_lands_at("Friday 10 AM", now), Some((d + chrono::Duration::days(3)).and_time(at(10, 0))));
+    assert_eq!(
+        read_lands_at("Friday 10 AM", now),
+        Some((d + chrono::Duration::days(3)).and_time(at(10, 0)))
+    );
     assert_eq!(read_lands_at("tomorrow", now), None, "no clock, no time");
     assert_eq!(read_lands_at("soon", now), None);
 }
@@ -146,15 +164,59 @@ fn the_chiefs_projection_is_read_with_its_day() {
 #[test]
 fn use_more_and_cut_are_offered_only_when_the_chief_gives_them() {
     let (j, now) = missing();
-    let bare = build(owner(), "t1", "T", &j, "More work than the time.", Some(now + 20 * H), None, None, now).unwrap();
+    let bare = build(
+        owner(),
+        "t1",
+        "T",
+        &j,
+        "More work than the time.",
+        Some(now + 20 * H),
+        None,
+        None,
+        now,
+    )
+    .unwrap();
     let labels: Vec<&str> = bare.options.iter().map(|o| o.label.as_str()).collect();
     assert_eq!(labels[1], "Hold off");
     assert_eq!(labels.len(), 2);
     // A "cut" as big as all of it is no cut.
-    assert!(build(owner(), "t1", "T", &j, "r", Some(now + 20 * H), None, Some(("all", 27)), now).is_err());
+    assert!(build(
+        owner(),
+        "t1",
+        "T",
+        &j,
+        "r",
+        Some(now + 20 * H),
+        None,
+        Some(("all", 27)),
+        now
+    )
+    .is_err());
     // No reason, no card; a landing inside the time, no card.
-    assert!(build(owner(), "t1", "T", &j, " ", Some(now + 20 * H), None, None, now).is_err());
-    assert!(build(owner(), "t1", "T", &j, "r", Some(j.due_at - 60_000), None, None, now).is_err());
+    assert!(build(
+        owner(),
+        "t1",
+        "T",
+        &j,
+        " ",
+        Some(now + 20 * H),
+        None,
+        None,
+        now
+    )
+    .is_err());
+    assert!(build(
+        owner(),
+        "t1",
+        "T",
+        &j,
+        "r",
+        Some(j.due_at - 60_000),
+        None,
+        None,
+        now
+    )
+    .is_err());
     assert!(build(owner(), "t1", "T", &j, "r", None, None, None, now).is_err());
 }
 
@@ -164,13 +226,27 @@ fn use_more_and_cut_are_offered_only_when_the_chief_gives_them() {
 fn a_miss_the_chief_cant_recover_posts_exactly_one_card() {
     let (mut j, now) = missing();
     assert!(projected_miss(&j, now).is_some());
-    assert!(chief_hears_miss(&j, true, true), "the first miss reaches the Chief");
+    assert!(
+        chief_hears_miss(&j, true, true),
+        "the first miss reaches the Chief"
+    );
     assert!(may_ask(&j));
     assert!(card(&j, now).options.len() == 4);
     // The tool claims the goal before the card goes out.
     j.ask_open = "req-1".into();
     assert!(!may_ask(&j));
-    assert!(build(owner(), "t1", "T", &j, "r", Some(now + 20 * H), None, None, now).is_err());
+    assert!(build(
+        owner(),
+        "t1",
+        "T",
+        &j,
+        "r",
+        Some(now + 20 * H),
+        None,
+        None,
+        now
+    )
+    .is_err());
     // The next check misses again: the Chief isn't woken, so no second card.
     assert!(!chief_hears_miss(&j, true, true));
     // Answered: the goal may ask again on a later miss.
@@ -178,10 +254,14 @@ fn a_miss_the_chief_cant_recover_posts_exactly_one_card() {
     assert!(may_ask(&j));
     // The tool claims under the list's lock before posting, and the tick asks the same rule.
     let ask_src = src("agents/deadline_ask.rs");
-    let claim = ask_src.find("if may_ask(j) { j.ask_open = request_id.clone(); claimed = true; }").unwrap();
+    let claim = ask_src
+        .find("if may_ask(j) { j.ask_open = request_id.clone(); claimed = true; }")
+        .unwrap();
     let post = ask_src.find("super::runner::record_own(app, m)").unwrap();
     assert!(claim < post);
-    assert!(src("agents/deadline.rs").contains("checked && miss && super::deadline_ask::may_ask(job)"));
+    assert!(
+        src("agents/deadline.rs").contains("checked && miss && super::deadline_ask::may_ask(job)")
+    );
 }
 
 #[test]
@@ -190,12 +270,27 @@ fn each_answer_acts_at_once() {
     // Use more: Save my limits doesn't hold this goal.
     let mut a = j.clone();
     a.ask_open = "r".into();
-    apply(&mut a, &Act::UseMore { amount: "~30%".into() }, now);
+    apply(
+        &mut a,
+        &Act::UseMore {
+            amount: "~30%".into(),
+        },
+        now,
+    );
     assert!(a.spend_ok && a.ask_open.is_empty());
-    assert!(src("agents/deadline.rs").contains("== super::usage_plan::Mode::Save && !job.spend_ok;"));
+    assert!(
+        src("agents/deadline.rs").contains("== super::usage_plan::Mode::Save && !job.spend_ok;")
+    );
     // Cut: the new scope and its count, and a recount is due.
     let mut c = j.clone();
-    apply(&mut c, &Act::Cut { scope: "the 12 main screens".into(), total: 12 }, now + 60_000);
+    apply(
+        &mut c,
+        &Act::Cut {
+            scope: "the 12 main screens".into(),
+            total: 12,
+        },
+        now + 60_000,
+    );
     assert_eq!((c.scope_cut.as_str(), c.total), ("the 12 main screens", 12));
     assert!(crate::agents::deadline::needs_forecast(&c));
     // A later count of the cut never grows it back to the whole.
@@ -218,7 +313,9 @@ fn each_answer_acts_at_once() {
 #[test]
 fn the_card_is_answered_only_by_one_of_its_own_answers() {
     let cmd = src("commands/agents.rs");
-    assert!(cmd.contains("agents::deadline_ask::answer(&app, &agent_id, &request_id, choice, Some(source))"));
+    assert!(cmd.contains(
+        "agents::deadline_ask::answer(&app, &agent_id, &request_id, choice, Some(source))"
+    ));
     assert!(cmd.contains("if approval.deadline.is_some() { return Err(CommandError::expected(\"Pick one of the card's answers.\")); }"));
     assert!(src("agents/typed_answer.rs").contains("&& only.deadline.is_none()"));
     // It is an app card waiting on the user: counted, notified, on the phone.
@@ -246,16 +343,70 @@ fn a_done_with_no_proof_keeps_the_goal_open() {
     // Proof but 3 still open.
     let (mut k, _) = missing();
     apply_counts(&mut k, 3, 27, "", now + H);
-    assert!(done_refusal(&k, true).unwrap().contains("3 still open of 27"));
+    assert!(done_refusal(&k, true)
+        .unwrap()
+        .contains("3 still open of 27"));
     // M of M and a result card: nothing missing (it goes to Checking).
     assert_eq!(done_refusal(&j, true), None);
     // A line with no time the user gave isn't held to it.
     assert_eq!(done_refusal(&Job::default(), false), None);
     // The refusal runs before the line is written.
     let t = src("agents/tasks.rs");
-    let gate = t.find("if let Some(why) = super::deadline::done_refusal(&job, has_result)").unwrap();
-    let write = t.find("set_checked(&caller.id, id, state, s(\"note\"), expected).map(").unwrap();
+    let gate = t
+        .find("if let Some(why) = super::deadline::done_refusal(&job, has_result)")
+        .unwrap();
+    let write = t
+        .find("set_checked(&caller.id, id, state, s(\"note\"), expected).map(")
+        .unwrap();
     assert!(gate < write);
+    // The real path: a done on a goal with no proof is refused, for an owner
+    // and for the Chief's own line, and the line stays open, not Checking.
+    let _serial = crate::agents::store::tests_lock();
+    let root = tempfile::tempdir().unwrap();
+    crate::agents::store::set_root_for_tests(Some(root.path().to_path_buf()));
+    for is_main in [false, true] {
+        let agent = crate::agents::store::create(crate::agents::store::NewAgent {
+            name: if is_main {
+                "Chief".into()
+            } else {
+                "Layout".into()
+            },
+            role: "Builds".into(),
+            instructions: "Builds.".into(),
+            shape: None,
+            color: None,
+            is_main,
+        })
+        .unwrap();
+        let (id, _) = crate::agents::tasks::add(
+            &agent.id,
+            "Match the prototype",
+            crate::agents::tasks::Source::User,
+            None,
+        );
+        crate::agents::tasks::update_job(&agent.id, &id, |g| {
+            g.deadline = true;
+            apply_counts(g, 3, 27, "screens", now);
+        });
+        let args = serde_json::json!({ "id": id, "state": "done" });
+        let refused = crate::agents::tasks::run_update(&agent, &args).unwrap_err();
+        assert!(
+            refused.starts_with("Not closed:") && refused.contains("3 still open of 27"),
+            "{refused}"
+        );
+        assert!(
+            refused.contains("no result card with the proof"),
+            "{refused}"
+        );
+        let line = crate::agents::tasks::find(&agent.id, &id).unwrap();
+        assert_ne!(
+            line.state,
+            crate::agents::tasks::State::Done,
+            "main={is_main}"
+        );
+        assert_eq!(line.job.unwrap().checking_at, 0, "main={is_main}");
+    }
+    crate::agents::store::set_root_for_tests(None);
 }
 
 /// Builder's test: an owner's done with its proof is still open until the
@@ -268,8 +419,13 @@ fn an_owners_done_with_proof_stays_open_until_the_chiefs_check() {
     // The owner's done writes Checking and returns before the line is set.
     let t = src("agents/tasks.rs");
     let checking = t.find("if job.deadline && !caller.is_main { let extra = super::deadline::from_update(&caller.id, &t.id, args, store::now_ms()); let at = store::now_ms(); update_job(&caller.id, &t.id, |j| j.checking_at = at); return Ok(").unwrap();
-    let write = t.find("set_checked(&caller.id, id, state, s(\"note\"), expected).map(").unwrap();
-    assert!(checking < write, "Checking returns before the line can read Done");
+    let write = t
+        .find("set_checked(&caller.id, id, state, s(\"note\"), expected).map(")
+        .unwrap();
+    assert!(
+        checking < write,
+        "Checking returns before the line can read Done"
+    );
     // Checking: no carry-ons, no pace cards, no second card; still open.
     j.checking_at = now + H;
     assert!(marks(&j, j.due_at + 1).is_empty());
@@ -299,14 +455,22 @@ fn an_owners_done_with_proof_stays_open_until_the_chiefs_check() {
     // Only the Chief checks, only a line in Checking; done passes, doing
     // with what's missing sends it back.
     assert!(t.contains("if let Some(owner) = s(\"owner\") { return check_update(caller, owner, id, state, s(\"note\")); }"));
-    assert!(t.contains("if !caller.is_main { return Err(\"Only the Chief checks another agent's line."));
+    assert!(
+        t.contains("if !caller.is_main { return Err(\"Only the Chief checks another agent's line.")
+    );
     assert!(t.contains("if !t.job.as_ref().is_some_and(|j| j.checking_at > 0) {"));
-    assert!(t.contains("let why = note.ok_or(\"Sending it back needs `note`: exactly what's missing.\")?;"));
+    assert!(t.contains(
+        "let why = note.ok_or(\"Sending it back needs `note`: exactly what's missing.\")?;"
+    ));
     // The Chief is woken when Checking starts, the owner when it's sent back.
     let m = src("agents/mcp.rs");
     assert!(m.contains("if let (false, Some((job, t))) = (was_checking, now_checking) {"));
     assert!(m.contains("super::deadline::check_done_prompt(&caller.name, &t.id, &t.title, &job)"));
     assert!(m.contains("let text = super::deadline::sent_back_prompt(&t.title, why); runner::enqueue(app, &target.id, text, runner::From::App);"));
     let p = crate::agents::deadline::check_done_prompt("Dev", "t1", "T", &j);
-    assert!(p.contains("only your check closes it") && p.contains("state done") && p.contains("state doing"));
+    assert!(
+        p.contains("only your check closes it")
+            && p.contains("state done")
+            && p.contains("state doing")
+    );
 }
