@@ -1672,6 +1672,16 @@ const LIVE = [
       'Choices: the question, then one full-width row per option, its words left-aligned and never squeezed beside another; the field below still sends',
   },
   {
+    // The Chief's unanswered decision (mock "2 of 3"): its choices are radios,
+    // so the unchecked ring draws in radioBorder (3:1), not borderStrong.
+    name: 'chief-radio-ring',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    act: scrollToIncludes('Which fix first?'),
+    check:
+      'The Chief’s 2 of 3: “Which fix first?” with its A, B and C rows; each unchecked radio has a clear grey ring (3:1 against the card), A marked “Chief’s pick”, no radio filled in',
+  },
+  {
     name: 'blocks-brief',
     route: '/chat/brief',
     ready: 'Brief',
