@@ -240,6 +240,9 @@ pub fn apply_due(job: &mut Job, due_at: i64, now: i64) {
     job.miss_told_for = 0;
     job.stalled = None;
     job.held = false;
+    // A card still waiting on the old time is set aside by the caller
+    // (`deadline_ask::set_aside_for_new_time`); the goal may ask again.
+    job.ask_open.clear();
 }
 
 /// The user spoke again about a job with a deadline: the forecast is stale.
@@ -873,12 +876,9 @@ pub fn pick_foreign(
     text: &str,
     named: &[(String, String, Vec<Task>)],
 ) -> Option<(String, String, Task)> {
-    let lower = text.to_lowercase();
     let hits: Vec<&(String, String, Vec<Task>)> = named
         .iter()
-        .filter(|(_, name, _)| {
-            !name.trim().is_empty() && lower.contains(&name.trim().to_lowercase())
-        })
+        .filter(|(_, name, _)| names_agent(text, name))
         .collect();
     if hits.len() != 1 {
         return None;
@@ -888,6 +888,18 @@ pub fn pick_foreign(
         .filter(|t| t.job.is_some())
         .max_by_key(|t| t.created_at)
         .map(|t| (id.clone(), name.clone(), t.clone()))
+}
+
+/// The agent's name as written, a whole word or words: "hiring by 5pm"
+/// doesn't name an agent called Hiring, nor "Hirings" or "rehiring". Pure.
+pub fn names_agent(text: &str, name: &str) -> bool {
+    let name = name.trim();
+    !name.is_empty()
+        && text.match_indices(name).any(|(i, _)| {
+            let before = text[..i].chars().next_back();
+            let after = text[i + name.len()..].chars().next();
+            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+        })
 }
 
 fn foreign_line(agent_id: &str, text: &str) -> Option<(String, String, Task)> {
@@ -915,7 +927,12 @@ pub fn user_said(app: &AppHandle, agent_id: &str, text: &str) {
     // agent's line, and the card goes to that agent's chat.
     if let Some(due) = due {
         if let Some((owner, owner_name, task)) = foreign_line(agent_id, text) {
-            tasks::update_job(&owner, &task.id, |j| apply_due(j, due, now));
+            let mut asked = String::new();
+            tasks::update_job(&owner, &task.id, |j| {
+                asked = j.ask_open.clone();
+                apply_due(j, due, now)
+            });
+            super::deadline_ask::set_aside_for_new_time(app, &asked);
             let line = format!(
                 "Deadline noted: {} for “{}” on {}’s line. The app checks the pace at 10%, 25% and halfway, and posts where it stands in {}’s chat with a quarter of the time left and at the deadline.",
                 when_label(due, now),
@@ -932,7 +949,12 @@ pub fn user_said(app: &AppHandle, agent_id: &str, text: &str) {
     match (due, targets(&open)) {
         (Some(due), Some(t)) => {
             let before = t.job.as_ref().filter(|j| j.deadline).map(|j| j.due_at);
-            tasks::update_job(agent_id, &t.id, |j| apply_due(j, due, now));
+            let mut asked = String::new();
+            tasks::update_job(agent_id, &t.id, |j| {
+                asked = j.ask_open.clone();
+                apply_due(j, due, now)
+            });
+            super::deadline_ask::set_aside_for_new_time(app, &asked);
             let line = match before.filter(|b| *b != due) {
                 Some(from) => moved_line(
                     &t.title,
@@ -1059,6 +1081,14 @@ pub fn tick(app: &AppHandle) {
                     let _ = super::runner::record(app, m);
                 }
                 continue;
+            }
+            // A claim on a card that isn't waiting any more (one closed
+            // before deadline cards stayed open) is let go, so a later miss
+            // can wake the Chief and ask again.
+            let mut job = job;
+            if !job.ask_open.is_empty() && super::deadline_ask::card_closed(&job.ask_open) {
+                tasks::update_job(&agent.id, &t.id, |j| j.ask_open.clear());
+                job.ask_open.clear();
             }
             let due = marks(&job, now);
             if due.is_empty() {

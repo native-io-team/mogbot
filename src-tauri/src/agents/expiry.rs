@@ -210,6 +210,12 @@ pub fn verdict(a: &Approval, age_ms: i64, _waited_on: bool, moment: Moment) -> O
     if a.skill.is_some() {
         return None;
     }
+    // "Can't make <time>": nothing waits on it, and its goal holds no new
+    // card while it's open, so it stays until answered or until the user
+    // types a new time (`deadline_ask::set_aside_for_new_time`).
+    if a.deadline.is_some() {
+        return None;
+    }
     if stays_open(a) {
         return None;
     }

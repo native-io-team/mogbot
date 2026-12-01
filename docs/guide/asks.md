@@ -100,7 +100,9 @@ PM."), then the ways out:
 - **Hold off** pauses the goal and keeps its time on record. No checks until you give a time again.
 
 Each acts as soon as you tap it, from the desk, the phone, Catch up or the Lock Screen. There is
-one card per goal: a second miss before you answer adds nothing.
+one card per goal: a second miss before you answer adds nothing. The card waits until you answer
+it, even across a restart or a Stop. Typing a new time for that goal sets the card aside, so an old
+button can't undo what you typed, and a later miss can bring a new card.
 
 A goal is done only when it's checked. The agent counts it at all of it ("27 of 27") and shares a
 result card with the proof (screenshots, a test run). Its line then reads **Checking**, still open,

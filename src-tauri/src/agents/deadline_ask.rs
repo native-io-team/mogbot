@@ -362,6 +362,39 @@ pub fn ask(app: &AppHandle, chief: &store::Agent, args: &Value) -> Result<String
     Ok("The card is in your chat and on the user's phone. Stop here; you're woken with their answer. Don't ask it again in words.".into())
 }
 
+/// What a card reads as once the user typed a new time while it waited.
+pub const SET_ASIDE_NEW_TIME: &str = "Set aside: you gave a new time.";
+
+/// The user typed a new time for a goal whose card was still waiting
+/// (`request_id`, empty for none): the card is set aside, so a later tap on
+/// it can't overwrite the typed time, and the goal may ask again.
+pub fn set_aside_for_new_time(app: &AppHandle, request_id: &str) {
+    if request_id.is_empty() {
+        return;
+    }
+    let Some(chief) = store::list().ok().and_then(|l| l.into_iter().find(|a| a.is_main)) else {
+        return;
+    };
+    if let Ok(Some(m)) = store::set_aside(&chief.id, request_id, SET_ASIDE_NEW_TIME) {
+        let _ = tauri::Emitter::emit(app, super::runner::EVENT_MESSAGE, &m);
+    }
+    store::refresh_pending(&chief.id);
+    super::notify::refresh_badge(app);
+}
+
+/// The card `request_id` exists in the Chief's chat and is no longer
+/// waiting. Unknown (no Chief, a read error) is not closed.
+pub fn card_closed(request_id: &str) -> bool {
+    let Some(chief) = store::list().ok().and_then(|l| l.into_iter().find(|a| a.is_main)) else {
+        return false;
+    };
+    match store::find_approval(&chief.id, request_id) {
+        Ok(Some(a)) => a.status != ApprovalStatus::Pending,
+        Ok(None) => true,
+        Err(_) => false,
+    }
+}
+
 /// The user picked option `choice` on a "can't make it" card.
 pub fn answer(
     app: &AppHandle,
@@ -380,6 +413,16 @@ pub fn answer(
         .cloned()
         .ok_or_else(|| CommandError::expected("Pick one of the card's answers."))?;
     let _claim = super::answer_gate::claim_from(chief_id, request_id, &pick.label, source)?;
+    // A card the goal no longer waits on (the user typed a new time since)
+    // acts on nothing: an old Move never overwrites a time they typed.
+    let waiting = tasks::find(&ask.owner.id, &ask.task_id)
+        .and_then(|t| t.job)
+        .is_some_and(|j| j.ask_open == request_id);
+    if !waiting {
+        let _ = store::set_aside(chief_id, request_id, SET_ASIDE_NEW_TIME);
+        store::refresh_pending(chief_id);
+        return Err(CommandError::expected(SET_ASIDE_NEW_TIME));
+    }
     if store::answer_prompt(chief_id, request_id, ApprovalStatus::Allowed, &pick.label)?.is_none() {
         return Err(super::answer_gate::lost(chief_id, request_id));
     }

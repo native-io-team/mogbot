@@ -483,3 +483,69 @@ fn an_owners_done_with_proof_stays_open_until_the_chiefs_check() {
         assert!(chief.contains(needed), "Chief instructions lost: {needed}");
     }
 }
+
+/// The CTO's hole: an expired card left its goal claimed for good, so a
+/// later miss never woke the Chief, even after a new time. The card now
+/// stays until answered; a typed time sets it aside and frees the goal.
+#[test]
+fn a_waiting_card_never_expires_and_a_new_time_lets_the_goal_ask_again() {
+    use crate::agents::expiry::{verdict, Moment};
+    let (mut j, now) = missing();
+    let mut a = store::Approval::app_card("req-1".into(), "Can’t make 5:00 PM".into(), "x".into());
+    a.deadline = Some(card(&j, now));
+    let year = 365 * 24 * H;
+    for moment in [
+        Moment::Launch,
+        Moment::TurnEnded,
+        Moment::Tick,
+        Moment::Stopped,
+    ] {
+        assert_eq!(verdict(&a, year, false, moment), None, "{moment:?}");
+    }
+    // Claimed while the card waits: no wake, no second card.
+    j.ask_open = "req-1".into();
+    assert!(!chief_hears_miss(&j, true, true));
+    // The user types a new time: the claim goes, so the next miss wakes
+    // the Chief again and may post a new card.
+    crate::agents::deadline::apply_due(&mut j, now + 30 * H, now);
+    assert!(j.ask_open.is_empty());
+    assert!(may_ask(&j));
+    assert!(
+        chief_hears_miss(&j, true, true),
+        "a second miss wakes the Chief"
+    );
+    // Both typed-time paths set the old card aside; a tap on it after
+    // acts on nothing; a claim on a card that's gone is let go at the tick.
+    let d = src("agents/deadline.rs");
+    assert_eq!(
+        d.matches("asked = j.ask_open.clone(); apply_due(j, due, now) }); super::deadline_ask::set_aside_for_new_time(app, &asked);").count(),
+        2
+    );
+    assert!(d.contains("if !job.ask_open.is_empty() && super::deadline_ask::card_closed(&job.ask_open) { tasks::update_job(&agent.id, &t.id, |j| j.ask_open.clear()); job.ask_open.clear(); }"));
+    let s = src("agents/deadline_ask.rs");
+    assert!(s.contains(".is_some_and(|j| j.ask_open == request_id); if !waiting { let _ = store::set_aside(chief_id, request_id, SET_ASIDE_NEW_TIME);"));
+    assert!(s.contains(
+        "Ok(Some(a)) => a.status != ApprovalStatus::Pending, Ok(None) => true, Err(_) => false,"
+    ));
+    // The gate runs after the claim and before anything acts.
+    let gate = s.find("if !waiting {").unwrap();
+    assert!(s.find("claim_from(chief_id, request_id").unwrap() < gate);
+    assert!(gate < s.find("store::answer_prompt(chief_id, request_id").unwrap());
+}
+
+#[test]
+fn an_agent_is_named_by_its_whole_name_as_written() {
+    use crate::agents::deadline::names_agent;
+    assert!(names_agent("Hiring needs it by 5pm", "Hiring"));
+    assert!(names_agent(
+        "ask Maverick Layout Dev, by 5pm",
+        "Maverick Layout Dev"
+    ));
+    assert!(
+        !names_agent("hiring by 5pm", "Hiring"),
+        "the word, not the agent"
+    );
+    assert!(!names_agent("rehiring by 5pm", "hiring"));
+    assert!(!names_agent("Hirings by 5pm", "Hiring"));
+    assert!(!names_agent("anything", " "));
+}
