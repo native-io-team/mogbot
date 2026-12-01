@@ -37,6 +37,7 @@ const scenario = (
     agents_overview: overview(),
     agents_messages: (args: Record<string, unknown>) =>
       args.agentId === 'chief' ? [msg('user', ask, 6), approval] : messagesFor(args),
+    agents_answer_approval: null,
   },
   ...more,
 });
@@ -61,6 +62,13 @@ const TESTS = (status: string, over: Over = {}) =>
   });
 
 export const agentsApprovalScenarios: Scenario[] = [
+  scenario(
+    'agents-approval-deny-after',
+    'Deny pressed on a plain-title card (issue 116)',
+    'After one press of Deny on the card: the card still reads as the Mac’s request until the Mac answers it; Deny is not stuck disabled, and no second message or banner appears. Allow stays neutral.',
+    DELETE,
+    { steps: [{ click: '[data-agent-id="chief"]' }, { click: '.agent-approval [data-deny]' }] }
+  ),
   scenario(
     'agents-approval-plain-title',
     'a command named in plain words',

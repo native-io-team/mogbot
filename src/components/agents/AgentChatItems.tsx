@@ -1336,6 +1336,7 @@ const ApprovalCardBody = memo(function ApprovalCard({
   series,
 }: ApprovalCardProps) {
   const approval = message.approval;
+  const { showToast } = useOptionalToast();
   const [busy, setBusy] = useState(false);
   // Deny denies. "Deny with a note…" (the card's … menu) opens one line for
   // what to do instead; sent empty, it's a plain deny.
@@ -1474,6 +1475,9 @@ const ApprovalCardBody = memo(function ApprovalCard({
     setBusy(true);
     try {
       await onAnswer(approval.requestId, allow, always, why);
+    } catch (error) {
+      // A refused or failed answer says so and leaves the card answerable.
+      toastFailure(showToast, error);
     } finally {
       setBusy(false);
     }
