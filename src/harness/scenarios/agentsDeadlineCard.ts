@@ -129,12 +129,116 @@ const ON_PACE = msg(
   { id: 'm-on-pace' }
 );
 
+// The same 10% check, after the Chief re-planned: even with 3 agents it
+// lands 4h 40m late, because usage runs out at 6:10 PM and refills at 11 PM.
+// So it posts the one "can't make it" card (`deadline_ask`); only its Move
+// button carries a time, with the day named.
+const ASKED_AT = SAID_AT + 2 * MIN;
+const LANDS = D + 280 * MIN;
+const USAGE_OUT = D + 70 * MIN;
+const REFILL = D + 360 * MIN;
+const day = (t: number, from: number) =>
+  days(t, from) === 0 ? `today ${clockOnly(t)}` : when(t, from);
+const WAYS = [
+  {
+    label: 'Use more usage (~30% of this week’s limit)',
+    act: { kind: 'use_more', amount: '~30% of this week’s limit' },
+  },
+  {
+    label: 'Cut to the 12 main screens',
+    act: { kind: 'cut', scope: 'the 12 main screens', total: 12 },
+  },
+  { label: `Move to ${day(LANDS, ASKED_AT)}`, act: { kind: 'move', at: LANDS } },
+  { label: 'Hold off', act: { kind: 'hold' } },
+];
+const ASK_TEXT = `Screens matching the prototype: 2 of 27. “${TITLE}” can’t make ${when(D, ASKED_AT)}. Even with 3 agents this lands ${when(LANDS, ASKED_AT)}: usage runs out at ${when(USAGE_OUT, ASKED_AT)}, refill ${when(REFILL, ASKED_AT)}.`;
+const askCard = (status: 'pending' | 'allowed', choice?: string) =>
+  msg('approval', '', ago(ASKED_AT), {
+    id: 'm-ask',
+    approval: {
+      requestId: 'dl1',
+      title: `Can’t make ${when(D, ASKED_AT)}`,
+      detail: ASK_TEXT,
+      status,
+      risk: 'low',
+      ...(choice ? { choice } : {}),
+      deadline: {
+        owner: { id: 'layout', name: 'Maverick Layout Dev' },
+        taskId: 't1',
+        title: TITLE,
+        text: ASK_TEXT,
+        options: WAYS,
+      },
+    },
+  });
+// What the Chief says once the user picked (its own words; fictional).
+const AFTER = (said: string, mins: number) => msg('agent', said, ago(ASKED_AT + mins * MIN));
+const ANSWERS: [string, string, unknown[]][] = [
+  [
+    'use-more',
+    WAYS[0].label,
+    [
+      AFTER(
+        `Screens matching the prototype: 2 of 27. Spending it: a third agent takes the onboarding screens (different files), and Save my limits doesn’t hold this goal. Projected ${when(D - 20 * MIN, ASKED_AT + 3 * MIN)}.`,
+        3
+      ),
+    ],
+  ],
+  [
+    'cut',
+    WAYS[1].label,
+    [
+      AFTER(
+        `Main screens matching the prototype: 2 of 12. Cut recorded; Maverick Layout Dev is recounting against it. Projected ${when(D - 30 * MIN, ASKED_AT + 3 * MIN)}.`,
+        3
+      ),
+    ],
+  ],
+  [
+    'move',
+    WAYS[2].label,
+    [
+      msg(
+        'note',
+        `Time moved on “${TITLE}”: was ${when(D, ASKED_AT)}, now ${when(LANDS, ASKED_AT)}. Why: you picked Move on the card.`,
+        ago(ASKED_AT + 2 * MIN)
+      ),
+      AFTER(
+        `Screens matching the prototype: 2 of 27. Holding ${clockOnly(LANDS)} now: on pace for it at the current 3 agents.`,
+        3
+      ),
+    ],
+  ],
+  [
+    'hold',
+    WAYS[3].label,
+    [
+      AFTER(
+        `“${TITLE}” is on hold at 2 of 27; ${when(D, ASKED_AT)} stays on record. Nothing runs on it until you give a time.`,
+        3
+      ),
+    ],
+  ],
+];
+
 const chat = (extra: unknown[]) => [...ASK, ...extra];
 
+// A card still waiting counts on the Chief, as the Mac's `refresh_pending` does.
+const waitingCards = (extra: unknown[]) =>
+  extra.filter((m) => (m as { approval?: { status?: string } }).approval?.status === 'pending')
+    .length;
+
 const commands = (extra: unknown[]) => ({
-  agents_overview: overview(TEAM.map((a) => ({ ...a, status: status('idle') }))),
+  agents_overview: overview(
+    TEAM.map((a) => ({
+      ...a,
+      status: status('idle'),
+      ...(a.id === 'chief' ? { pendingApprovals: waitingCards(extra) } : {}),
+    }))
+  ),
   agents_messages: () => chat(extra),
   agents_send: () => null,
+  agents_answer_approval: () => null,
 });
 
 const LOOKS =
@@ -160,7 +264,34 @@ const one = (
   commands: commands(extra),
 });
 
+const ASKS: Scenario[] = [
+  one(
+    'agents-deadline-cant-make',
+    'Agents — even with more agents it can’t make the time: one card, four ways out',
+    [MANAGER, askCard('pending')],
+    WIDE,
+    '.agent-deadline-ask'
+  ),
+  one(
+    'agents-deadline-cant-make-narrow',
+    'Agents — the can’t-make-it card, narrow window',
+    [MANAGER, askCard('pending')],
+    NARROW,
+    '.agent-deadline-ask'
+  ),
+  ...ANSWERS.map(([id, label, after]) =>
+    one(
+      `agents-deadline-cant-make-${id}`,
+      `Agents — can’t make it, answered: ${label}`,
+      [MANAGER, askCard('allowed', label), ...after],
+      WIDE,
+      '.agent-chat'
+    )
+  ),
+];
+
 export const agentsDeadlineCardScenarios: Scenario[] = [
+  ...ASKS,
   one('agents-deadline-warn', 'Agents — deadline card at 25% left, no new time yet', [WARN]),
   one(
     'agents-deadline-early-miss',

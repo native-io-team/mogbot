@@ -110,10 +110,18 @@ export async function postNotice(notice: {
   subtitle?: string;
   body: string;
   categoryIdentifier: string;
+  /** A card's own buttons (a deadline card): registered first. */
+  category?: Notifications.NotificationCategory;
   data: Record<string, string>;
 }) {
   const { granted } = await Notifications.getPermissionsAsync().catch(() => ({ granted: false }));
   if (!granted) return false;
+  if (notice.category) {
+    const c = notice.category;
+    await Notifications.setNotificationCategoryAsync(c.identifier, c.actions, c.options).catch(
+      () => null
+    );
+  }
   await Notifications.scheduleNotificationAsync({
     identifier: notice.identifier,
     content: {

@@ -4,6 +4,7 @@
  * @module lib/agents
  */
 
+import type { DeadlineAsk } from '../../packages/companion-protocol/src/deadlineAsk';
 import type { AgentReachSettings, LoginRequest } from './agentLogins';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { formatClock as clockOf } from '../../packages/companion-protocol/src/clock';
@@ -745,6 +746,11 @@ export interface Approval {
    * with Check again (allow) or Not now, never a login.
    */
   front?: { site: string; account?: string };
+  /**
+   * The Chief's "can't make it" card (`deadline_ask`): the goal, the number
+   * and reason, and the ways out, answered by index (`choice`).
+   */
+  deadline?: DeadlineAsk;
   /**
    * Closed by the app because nobody answered (status `expired`): the agent
    * moved on, the wait ran out, or a sign-in became "Maybe later". Drawn as

@@ -136,7 +136,7 @@ pub fn parse_due(text: &str, now: NaiveDateTime) -> Option<NaiveDateTime> {
 
 /// A weekday's whole name ("friday"). Short forms aren't read: "sat on it"
 /// and "sun" are words. Pure.
-fn weekday_of(word: &str) -> Option<chrono::Weekday> {
+pub(crate) fn weekday_of(word: &str) -> Option<chrono::Weekday> {
     use chrono::Weekday::*;
     Some(match word {
         "monday" => Mon,
@@ -152,7 +152,7 @@ fn weekday_of(word: &str) -> Option<chrono::Weekday> {
 
 /// A clock time at `w[i]` ("5pm", "5:30", "pm" next, "17:00", "noon",
 /// "midnight"). A bare "5" is no time. Pure.
-fn clock_at(w: &[&str], i: usize) -> Option<NaiveTime> {
+pub(crate) fn clock_at(w: &[&str], i: usize) -> Option<NaiveTime> {
     let tok = *w.get(i)?;
     match tok {
         "noon" => return NaiveTime::from_hms_opt(12, 0, 0),
@@ -239,6 +239,7 @@ pub fn apply_due(job: &mut Job, due_at: i64, now: i64) {
     job.due_posted_at = 0;
     job.miss_told_for = 0;
     job.stalled = None;
+    job.held = false;
 }
 
 /// The user spoke again about a job with a deadline: the forecast is stale.
@@ -268,7 +269,12 @@ pub fn apply_counts(job: &mut Job, open: u32, total: u32, unit: &str, now: i64) 
     if !unit.is_empty() {
         job.unit = unit;
     }
-    job.total = job.total.max(total).max(open);
+    job.total = if job.scope_cut.is_empty() {
+        job.total.max(total).max(open)
+    } else {
+        // Cut by the user: the count is of the cut, never the whole again.
+        (if total > 0 { total } else { job.total }).max(open)
+    };
     let same = job
         .counts
         .last()
@@ -463,7 +469,8 @@ pub enum Mark {
 /// Which cards are due now for an open job. The deadline's own card covers a
 /// miss, so a "won't make it" never doubles it. Pure.
 pub fn marks(job: &Job, now: i64) -> Vec<Mark> {
-    if !job.deadline {
+    // On hold (the user's Hold off): no checks and no cards until a new time.
+    if !job.deadline || job.held {
         return Vec::new();
     }
     if job.due_posted_at == 0 && now >= job.due_at {
@@ -641,16 +648,27 @@ pub fn manager_prompt(
     let lead = lead_line(job).map(|l| format!("{l} ")).unwrap_or_default();
     let due = when_label(job.due_at, now);
     let proj = when_label(miss_at, now);
-    let usage_ask = format!("\"Hitting {due} needs ~X more; Y left until the refill at Z: spend it, or move the time?\" with the numbers forecast_usage gives");
     let usage = if save {
-        format!("The user chose Save my limits: add no agents and start no extra work. Ask instead, now: {usage_ask}.")
+        "The user chose Save my limits: add no agents and start no extra work. Ask instead, now, with deadline_ask (step 8), use_more set to what forecast_usage says hitting it needs.".to_string()
     } else {
-        format!("Before adding work, check forecast_usage. If the added work won't fit before the refill, don't add it: ask {usage_ask}.")
+        "Before adding work, check forecast_usage. If the added work won't fit before the refill, don't add it: ask with deadline_ask (step 8), use_more set to what it needs.".to_string()
     };
     format!(
-        "[Deadline: the app] {lead}{owner}’s “{title}” is due {due}, and its counted pace misses it: projected {proj}. {} The user's time is the target and stays it: do whatever it takes to hit {due}. Never move it; only the user does, by typing a new time. Act now, as a manager would, without waiting for {owner} to report:\n1. Re-forecast from the measured pace only; never from a hope.\n2. Name the bottleneck: what is slowing the count.\n3. Split the work so it runs in parallel, and put more agents on it wherever the pieces don't touch the same files. If two pieces would touch the same files, don't add an agent for them: they clash, and the work stays with one.\n4. Push {owner} harder: tell it how many it must close per hour to hit {due}, and hold it to that at the next check.\n5. {usage}\n6. Ask the user only for what only they can give, early, at this check, in one ask: more usage (step 5), a block that is theirs (an OK, a login), or a scope cut. Never cut scope yourself: a cut is their call, so it is an ask, not a step.\n7. Then tell the user in one line, leading with the number: \"{lead}Off pace for {due}: projected {proj}. On it: <what you changed>.\" No question in it unless step 6 needs one. The next pace check shows whether it pulled back.",
+        "[Deadline: the app] {lead}{owner}’s “{title}” is due {due}, and its counted pace misses it: projected {proj}. {} The user's time is the target and stays it: do whatever it takes to hit {due}. Never move it; only the user does, by typing a new time. Act now, as a manager would, without waiting for {owner} to report:\n1. Re-forecast from the measured pace only; never from a hope.\n2. Name the bottleneck: what is slowing the count.\n3. Split the work so it runs in parallel, and put more agents on it wherever the pieces don't touch the same files. If two pieces would touch the same files, don't add an agent for them: they clash, and the work stays with one.\n4. Push {owner} harder: tell it how many it must close per hour to hit {due}, and hold it to that at the next check.\n5. {usage}\n6. Ask the user only for what only they can give, early, at this check, in one ask: more usage (step 5), a block that is theirs (an OK, a login), or a scope cut. Never cut scope yourself: a cut is their call, so it is a button on the card (step 8), not a step.\n7. Then tell the user in one line, leading with the number: \"{lead}Off pace for {due}: projected {proj}. On it: <what you changed>.\" No question in it unless step 6 needs one. The next pace check shows whether it pulled back.\n8. If even with all of that it can't be hit (usage won't fit before the refill, a block only the user can clear, or more work than the time), don't just say so: call deadline_ask now, once, with the reason and the numbers, your honest projection (lands_at), the usage that would get it done (use_more, only if spending more does) and a cut you propose (cut_to, cut_count). It is the one card the user answers; don't also ask in words.\n9. Done means checked: the goal closes only at {lead_m} with a result card holding the proof (shots, a test run), checked by you against what was asked. {owner}'s word alone isn't done; if it falls short, send it back.",
         basis_line(job, now),
+        lead_m = job_m_of_m(job),
     )
+}
+
+/// "27 of 27": what done looks like in the job's own count. Pure.
+fn job_m_of_m(job: &Job) -> String {
+    match job.counts.last() {
+        Some(&(_, open)) => {
+            let m = job.total.max(open);
+            format!("{m} of {m}")
+        }
+        None => "M of M (all of it, counted)".to_string(),
+    }
 }
 
 /// The Chief may be woken for a projected miss even while the owning agent is
@@ -659,6 +677,52 @@ pub fn manager_prompt(
 /// over the app's state.
 fn may_wake_chief() -> bool {
     !super::quiet::holding_now()
+}
+
+/// Whether a miss at a check goes to the Chief: not while its "can't make
+/// it" card waits on the user (one card per goal; a second miss before the
+/// answer says nothing), nor on a goal on hold. Pure.
+pub fn chief_hears_miss(job: &Job, checked: bool, miss: bool) -> bool {
+    checked && miss && super::deadline_ask::may_ask(job)
+}
+
+/// Why a goal can't close as done yet, or none: done means checked against
+/// what was asked, not an agent's word. With a count it needs M of M
+/// (nothing open), and always a result card with the proof (shots, a test
+/// run) since the time was given. Pure.
+pub fn done_refusal(job: &Job, has_result: bool) -> Option<String> {
+    if !job.deadline {
+        return None;
+    }
+    let open = job.counts.last().map(|c| c.1);
+    let counted = match open {
+        Some(0) => None,
+        Some(n) => Some(format!(
+            "{n} still open of {}: count it at {} of {} (open_count 0) when it is",
+            job.total.max(n),
+            job.total.max(n),
+            job.total.max(n)
+        )),
+        None => Some("no count yet: count it (open_count 0, total_count M) when all of it is done".to_string()),
+    };
+    let proof = (!has_result).then(|| "no result card with the proof: share_result with the shots or the test run that show it".to_string());
+    let missing: Vec<String> = counted.into_iter().chain(proof).collect();
+    if missing.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Not closed: a goal with the user's time closes only when it's checked against what was asked. Missing: {}. The Chief checks it, or sends it back.",
+        missing.join("; ")
+    ))
+}
+
+/// What the Chief is told when a goal closes: check it, or send it back.
+/// Pure.
+pub fn check_done_prompt(owner: &str, task_id: &str, title: &str, job: &Job) -> String {
+    let lead = lead_line(job).map(|l| format!("{l} ")).unwrap_or_default();
+    format!(
+        "[Deadline: the app] {lead}{owner} closed “{title}” ({task_id}) as done. Done means checked: open its result card and check the proof against what the user asked for (every item, the shots or the test run, not {owner}'s word). If it holds, tell the user in one line, leading with the number. If it falls short, task_assign it back to {owner} saying exactly what's missing; never tell the user it's done."
+    )
 }
 
 /// The words for a Chief's hand-off of a goal with no time: a manager
@@ -990,7 +1054,8 @@ pub fn tick(app: &AppHandle) {
             // A miss at a check wakes the Chief, who works to hit the user's
             // time and says what it changed; no question goes to the user.
             let checked = due.iter().any(|m| matches!(m, Mark::Pace(_) | Mark::Warn));
-            let chief = chief_id().filter(|_| checked && miss.is_some() && may_wake_chief());
+            let chief = chief_id()
+                .filter(|_| chief_hears_miss(&job, checked, miss.is_some()) && may_wake_chief());
             let rated = rate(&job, now).is_some();
             for m in &due {
                 match says(*m, miss.is_some(), rated, chief.is_some()) {
@@ -1004,7 +1069,9 @@ pub fn tick(app: &AppHandle) {
                 }
             }
             if let (Some(miss_at), Some(chief)) = (miss, chief) {
-                let save = super::usage_plan::mode().0 == super::usage_plan::Mode::Save;
+                // Use more usage on the card lifts Save my limits for this goal.
+                let save = super::usage_plan::mode().0 == super::usage_plan::Mode::Save
+                    && !job.spend_ok;
                 let text = manager_prompt(&agent.name, &t.title, &job, miss_at, now, save);
                 super::runner::enqueue(app, &chief, text, super::runner::From::App);
             }

@@ -795,6 +795,7 @@ mod tests {
             slack_reply: None,
             risk: None,
             send_from: None,
+            deadline: None,
         });
         store::append_message(&card).unwrap();
         (request_id, request)

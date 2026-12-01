@@ -506,18 +506,16 @@ fn a_projected_miss_wakes_the_chief_with_the_managers_steps() {
         "Split the work so it runs in parallel, and put more agents on it wherever the pieces don't touch the same files",
         "Push Maverick Layout Dev harder",
         "Before adding work, check forecast_usage",
-        "If the added work won't fit before the refill, don't add it: ask",
+        "If the added work won't fit before the refill, don't add it: ask with deadline_ask (step 8), use_more set to what it needs",
         "Ask the user only for what only they can give, early, at this check",
         "a block that is theirs (an OK, a login), or a scope cut",
-        "Never cut scope yourself: a cut is their call, so it is an ask, not a step",
+        "Never cut scope yourself: a cut is their call, so it is a button on the card (step 8), not a step",
+        "call deadline_ask now, once, with the reason and the numbers",
+        "Done means checked: the goal closes only at 122 of 122 with a result card holding the proof",
         "Never move it; only the user does, by typing a new time",
     ] {
         assert!(text.contains(step), "{step}: {text}");
     }
-    assert!(
-        text.contains(&format!("Hitting {due} needs ~X more; Y left until the refill at Z: spend it, or move the time?")),
-        "{text}"
-    );
     assert!(
         text.contains(&format!(
             "Off pace for {due}: projected {}. On it: <what you changed>.",
@@ -531,7 +529,7 @@ fn a_projected_miss_wakes_the_chief_with_the_managers_steps() {
     );
     assert!(text.contains("60 left of 122 rows"), "{text}");
     let tick = src("deadline.rs");
-    assert!(tick.contains("let save = super::usage_plan::mode().0 == super::usage_plan::Mode::Save; let text = manager_prompt(&agent.name, &t.title, &job, miss_at, now, save);"));
+    assert!(tick.contains("let save = super::usage_plan::mode().0 == super::usage_plan::Mode::Save && !job.spend_ok; let text = manager_prompt(&agent.name, &t.title, &job, miss_at, now, save);"));
     assert!(tick.contains("super::runner::enqueue(app, &chief, text, super::runner::From::App)"));
     assert!(tick.contains("matches!(m, Mark::Pace(_) | Mark::Warn)"));
 }
@@ -541,7 +539,7 @@ fn a_projected_miss_wakes_the_chief_even_when_the_owner_is_busy_but_not_in_quiet
     let t = src("deadline.rs");
     assert!(t.contains("fn may_wake_chief() -> bool { !super::quiet::holding_now() }"));
     assert!(t.contains(
-        "let chief = chief_id().filter(|_| checked && miss.is_some() && may_wake_chief());"
+        "let chief = chief_id() .filter(|_| chief_hears_miss(&job, checked, miss.is_some()) && may_wake_chief());"
     ));
 }
 
@@ -549,14 +547,9 @@ fn a_projected_miss_wakes_the_chief_even_when_the_owner_is_busy_but_not_in_quiet
 fn save_my_limits_still_wakes_the_chief_but_it_adds_no_agents_and_asks_about_usage() {
     let (j, now) = off_pace();
     let miss = projected_miss(&j, now).unwrap();
-    let due = when_label(j.due_at, now);
     let save = manager_prompt("A", "T", &j, miss, now, true);
     assert!(
-        save.contains("The user chose Save my limits: add no agents and start no extra work. Ask instead, now:"),
-        "{save}"
-    );
-    assert!(
-        save.contains(&format!("Hitting {due} needs ~X more")),
+        save.contains("The user chose Save my limits: add no agents and start no extra work. Ask instead, now, with deadline_ask (step 8), use_more set to what forecast_usage says hitting it needs."),
         "{save}"
     );
     let normal = manager_prompt("A", "T", &j, miss, now, false);

@@ -84,10 +84,26 @@ you get one line: "Off pace for 5:00 PM: projected 9:00 PM. On it: …" with wha
 check shows whether that pulled it back. A miss never waits for you to ask.
 
 It asks you only for what only you can give, and early, at the check that finds it: more of your
-usage when the extra work won't fit before the refill ("Hitting 5 PM needs ~2 h more; 40 min left
-until the refill at 6 PM: spend it, or move the time?"), something that's yours to unblock (an OK, a
+usage when the extra work won't fit before the refill, something that's yours to unblock (an OK, a
 login), or cutting part of the goal, which is always your call. In Save my limits it adds no agents
 and asks about usage instead.
+
+When even that can't hit your time, the Chief says so on one card, and you can walk away until
+then. It leads with the number and the reason ("2 of 27. Even with 3 agents this lands 9:40 PM:
+usage runs out at 6:10 PM, refill 11 PM."), then the ways out:
+
+- **Use more usage (~30% of this week's limit)**, only when spending more gets it done. The work
+  goes on, and Save my limits doesn't hold that goal.
+- **Cut to the 12 main screens**, the cut the Chief proposes. The count starts again against it.
+- **Move to tomorrow 9:40 PM**, its honest time. This is the only button that ever carries a time.
+- **Hold off** pauses the goal and keeps its time on record. No checks until you give a time again.
+
+Each acts as soon as you tap it, from the desk, the phone, Catch up or the Lock Screen. There is
+one card per goal: a second miss before you answer adds nothing.
+
+A goal is done only when it's checked. The agent counts it at all of it ("27 of 27") and shares a
+result card with the proof (screenshots, a test run), and the Chief checks that against what you
+asked before telling you. An agent saying "done" isn't enough; work that falls short goes back.
 
 With a quarter of the time left, and at the deadline itself, a card says done or not done with the
 honest time, and plain Keep going, Done and Stop buttons. A time on another day names the day

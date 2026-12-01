@@ -1,0 +1,241 @@
+use super::*;
+use crate::agents::deadline::{
+    apply_counts, chief_hears_miss, done_refusal, marks, projected_miss, when_label,
+};
+
+fn src(file: &str) -> String {
+    let raw = std::fs::read_to_string(format!("{}/src/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+const H: i64 = 3_600_000;
+
+fn ms(l: chrono::NaiveDateTime) -> i64 {
+    chrono::TimeZone::from_local_datetime(&chrono::Local, &l)
+        .earliest()
+        .unwrap()
+        .timestamp_millis()
+}
+
+/// A goal set at 1:00 PM, due 5:00 PM, 2 of 27 done at 2:00 PM: 2 an
+/// hour, so 25 left lands after midnight.
+fn missing() -> (Job, i64) {
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+    let set = ms(day.and_hms_opt(13, 0, 0).unwrap());
+    let now = set + H;
+    let mut j = Job {
+        deadline: true,
+        set_at: set,
+        scope_at: set,
+        due_at: set + 4 * H,
+        ..Job::default()
+    };
+    apply_counts(&mut j, 27, 27, "screens matching the prototype", set);
+    apply_counts(&mut j, 25, 27, "screens matching the prototype", now);
+    (j, now)
+}
+
+fn owner() -> AgentRef {
+    AgentRef {
+        id: "a1".into(),
+        name: "Maverick Layout Dev".into(),
+    }
+}
+
+fn card(j: &Job, now: i64) -> Ask {
+    build(
+        owner(),
+        "t1",
+        "Maverick: match the prototype",
+        j,
+        "Even with 3 agents this lands 9:40 PM: usage runs out at 6:10 PM, refill 11 PM.",
+        Some(now + 7 * H + 40 * 60_000),
+        Some("~30% of this week's limit"),
+        Some(("the 12 main screens", 12)),
+        now,
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_card_leads_with_the_number_and_the_reason_then_four_ways_out() {
+    let (j, now) = missing();
+    let c = card(&j, now);
+    assert!(
+        c.text.starts_with("Screens matching the prototype: 2 of 27. “Maverick: match the prototype” can’t make 5:00 PM. Even with 3 agents"),
+        "{}",
+        c.text
+    );
+    let labels: Vec<&str> = c.options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Use more usage (~30% of this week's limit)",
+            "Cut to the 12 main screens",
+            "Move to today 9:40 PM",
+            "Hold off",
+        ]
+    );
+    assert_eq!(c.options[2].act, Act::Move { at: now + 7 * H + 40 * 60_000 });
+}
+
+#[test]
+fn only_the_move_button_carries_a_time_and_it_names_the_day() {
+    let (j, now) = missing();
+    let c = card(&j, now);
+    let local = crate::agents::deadline::local_at(now).unwrap();
+    for o in &c.options {
+        let timed = read_lands_at(&o.label, local).is_some();
+        assert_eq!(timed, matches!(o.act, Act::Move { .. }), "{}", o.label);
+    }
+    // Tomorrow is named as tomorrow, another day by its name.
+    assert_eq!(day_label(now + 20 * H, now), format!("tomorrow {}", when_label(now + 20 * H, now)));
+    assert!(day_label(now + 2 * H, now).starts_with("today "));
+}
+
+#[test]
+fn a_move_says_the_old_time_the_new_one_and_why() {
+    let (j, now) = missing();
+    let c = card(&j, now);
+    let to = now + 7 * H + 40 * 60_000;
+    let (line, chief) = told(&c, &Act::Move { at: to }, j.due_at, now);
+    assert_eq!(
+        line,
+        format!(
+            "Time moved on “Maverick: match the prototype”: was {}, now {}. Why: you picked Move on the card.",
+            when_label(j.due_at, now),
+            when_label(to, now)
+        )
+    );
+    assert!(chief.contains("That is the user's time now; hit it."));
+}
+
+#[test]
+fn the_chiefs_projection_is_read_with_its_day() {
+    let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap().and_hms_opt(14, 0, 0).unwrap();
+    let d = now.date();
+    let at = |h, m| chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap();
+    assert_eq!(read_lands_at("tomorrow 9:40 PM", now), Some((d + chrono::Duration::days(1)).and_time(at(21, 40))));
+    assert_eq!(read_lands_at("9:40 PM", now), Some(d.and_time(at(21, 40))));
+    assert_eq!(read_lands_at("today 9:40pm", now), Some(d.and_time(at(21, 40))));
+    // 1 Dec 2026 is a Tuesday: Friday is the 4th.
+    assert_eq!(read_lands_at("Friday 10 AM", now), Some((d + chrono::Duration::days(3)).and_time(at(10, 0))));
+    assert_eq!(read_lands_at("tomorrow", now), None, "no clock, no time");
+    assert_eq!(read_lands_at("soon", now), None);
+}
+
+#[test]
+fn use_more_and_cut_are_offered_only_when_the_chief_gives_them() {
+    let (j, now) = missing();
+    let bare = build(owner(), "t1", "T", &j, "More work than the time.", Some(now + 20 * H), None, None, now).unwrap();
+    let labels: Vec<&str> = bare.options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(labels[1], "Hold off");
+    assert_eq!(labels.len(), 2);
+    // A "cut" as big as all of it is no cut.
+    assert!(build(owner(), "t1", "T", &j, "r", Some(now + 20 * H), None, Some(("all", 27)), now).is_err());
+    // No reason, no card; a landing inside the time, no card.
+    assert!(build(owner(), "t1", "T", &j, " ", Some(now + 20 * H), None, None, now).is_err());
+    assert!(build(owner(), "t1", "T", &j, "r", Some(j.due_at - 60_000), None, None, now).is_err());
+    assert!(build(owner(), "t1", "T", &j, "r", None, None, None, now).is_err());
+}
+
+/// Builder's test: a miss the Chief can't recover posts exactly one card;
+/// a second miss before it's answered posts none.
+#[test]
+fn a_miss_the_chief_cant_recover_posts_exactly_one_card() {
+    let (mut j, now) = missing();
+    assert!(projected_miss(&j, now).is_some());
+    assert!(chief_hears_miss(&j, true, true), "the first miss reaches the Chief");
+    assert!(may_ask(&j));
+    assert!(card(&j, now).options.len() == 4);
+    // The tool claims the goal before the card goes out.
+    j.ask_open = "req-1".into();
+    assert!(!may_ask(&j));
+    assert!(build(owner(), "t1", "T", &j, "r", Some(now + 20 * H), None, None, now).is_err());
+    // The next check misses again: the Chief isn't woken, so no second card.
+    assert!(!chief_hears_miss(&j, true, true));
+    // Answered: the goal may ask again on a later miss.
+    apply(&mut j, &Act::UseMore { amount: "x".into() }, now);
+    assert!(may_ask(&j));
+    // The tool claims under the list's lock before posting, and the tick asks the same rule.
+    let ask_src = src("agents/deadline_ask.rs");
+    let claim = ask_src.find("if may_ask(j) { j.ask_open = request_id.clone(); claimed = true; }").unwrap();
+    let post = ask_src.find("super::runner::record_own(app, m)").unwrap();
+    assert!(claim < post);
+    assert!(src("agents/deadline.rs").contains("checked && miss && super::deadline_ask::may_ask(job)"));
+}
+
+#[test]
+fn each_answer_acts_at_once() {
+    let (j, now) = missing();
+    // Use more: Save my limits doesn't hold this goal.
+    let mut a = j.clone();
+    a.ask_open = "r".into();
+    apply(&mut a, &Act::UseMore { amount: "~30%".into() }, now);
+    assert!(a.spend_ok && a.ask_open.is_empty());
+    assert!(src("agents/deadline.rs").contains("== super::usage_plan::Mode::Save && !job.spend_ok;"));
+    // Cut: the new scope and its count, and a recount is due.
+    let mut c = j.clone();
+    apply(&mut c, &Act::Cut { scope: "the 12 main screens".into(), total: 12 }, now + 60_000);
+    assert_eq!((c.scope_cut.as_str(), c.total), ("the 12 main screens", 12));
+    assert!(crate::agents::deadline::needs_forecast(&c));
+    // A later count of the cut never grows it back to the whole.
+    apply_counts(&mut c, 9, 12, "", now + 20 * 60_000);
+    assert_eq!(c.total, 12);
+    // Move: the honest time becomes the user's time.
+    let mut m = j.clone();
+    apply(&mut m, &Act::Move { at: now + 20 * H }, now);
+    assert_eq!(m.due_at, now + 20 * H);
+    // Hold off: no checks or cards until a time again; the time stays.
+    let mut h = j.clone();
+    apply(&mut h, &Act::Hold, now);
+    assert!(h.held && h.due_at == j.due_at);
+    assert!(marks(&h, h.due_at + 1).is_empty());
+    assert!(!chief_hears_miss(&h, true, true));
+    crate::agents::deadline::apply_due(&mut h, now + 30 * H, now);
+    assert!(!h.held, "a new time from the user picks it up");
+}
+
+#[test]
+fn the_card_is_answered_only_by_one_of_its_own_answers() {
+    let cmd = src("commands/agents.rs");
+    assert!(cmd.contains("agents::deadline_ask::answer(&app, &agent_id, &request_id, choice, Some(source))"));
+    assert!(cmd.contains("if approval.deadline.is_some() { return Err(CommandError::expected(\"Pick one of the card's answers.\")); }"));
+    assert!(src("agents/typed_answer.rs").contains("&& only.deadline.is_none()"));
+    // It is an app card waiting on the user: counted, notified, on the phone.
+    let a = src("agents/deadline_ask.rs");
+    assert!(a.contains("MessageKind::Approval"));
+    assert!(a.contains("store::refresh_pending(&chief.id); super::notify::refresh_badge(app);"));
+}
+
+#[test]
+fn the_tool_is_the_chiefs_only() {
+    let m = src("agents/mcp.rs");
+    assert!(m.contains("name: super::deadline_ask::TOOL, description: super::deadline_ask::DESCRIPTION, main_only: true,"));
+}
+
+/// Builder's test: a done with no proof keeps the goal open.
+#[test]
+fn a_done_with_no_proof_keeps_the_goal_open() {
+    let (mut j, now) = missing();
+    // Not counted at M of M, no result card.
+    assert!(done_refusal(&j, false).is_some());
+    // All counted but no proof.
+    apply_counts(&mut j, 0, 27, "", now + H);
+    let why = done_refusal(&j, false).unwrap();
+    assert!(why.contains("no result card with the proof"), "{why}");
+    // Proof but 3 still open.
+    let (mut k, _) = missing();
+    apply_counts(&mut k, 3, 27, "", now + H);
+    assert!(done_refusal(&k, true).unwrap().contains("3 still open of 27"));
+    // M of M and a result card: it closes.
+    assert_eq!(done_refusal(&j, true), None);
+    // A line with no time the user gave isn't held to it.
+    assert_eq!(done_refusal(&Job::default(), false), None);
+    // The refusal runs before the line is written, and the Chief checks a close.
+    let t = src("agents/tasks.rs");
+    let gate = t.find("if let Some(why) = super::deadline::done_refusal(&job, has_result)").unwrap();
+    let write = t.find("set_checked(&caller.id, id, state, s(\"note\"), expected).map(").unwrap();
+    assert!(gate < write);
+    assert!(src("agents/mcp.rs").contains("super::deadline::check_done_prompt(&caller.name, &t.id, &t.title, &job)"));
+}

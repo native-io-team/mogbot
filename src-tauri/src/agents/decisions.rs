@@ -338,6 +338,7 @@ pub(crate) fn card(
         slack_reply: None,
         risk: None,
         send_from: None,
+        deadline: None,
     }
 }
 

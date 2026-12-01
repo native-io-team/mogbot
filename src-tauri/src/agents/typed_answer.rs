@@ -92,7 +92,9 @@ pub fn the_card(open: &[Approval]) -> Option<&Approval> {
                 && only.prompt.is_none()
                 && only.connector.is_none()
                 // Step in is a button on the desk, never a plain Allow.
-                && only.step_in.is_none() =>
+                && only.step_in.is_none()
+                // A "can't make it" card takes one of its own answers.
+                && only.deadline.is_none() =>
         {
             Some(only)
         }

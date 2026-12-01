@@ -287,6 +287,20 @@ pub struct Job {
     /// time is worked out from these and nothing else.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub counts: Vec<(i64, u32)>,
+    /// The "can't make it" card waiting on the user for this goal (its
+    /// request id), empty when none: one at a time (`deadline_ask`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ask_open: String,
+    /// The user chose Use more usage: Save my limits doesn't hold this goal.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spend_ok: bool,
+    /// The user chose Hold off: no pace checks or cards until they give a
+    /// time again; the time stays on record.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
+    /// The scope the user cut it to, in their words; `total` is its count.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub scope_cut: String,
 }
 
 /// A deadline the user moved: the old time, the new one and why.
@@ -1349,6 +1363,29 @@ pub fn run_update(caller: &store::Agent, args: &serde_json::Value) -> Result<Str
         .get("version")
         .and_then(|v| v.as_u64())
         .map(|v| v.min(u32::MAX as u64) as u32);
+    // Done means checked: a goal with the user's time closes only with its
+    // count at M of M and a result card with the proof, never on a word.
+    // Counts sent in this same call land first.
+    if state == State::Done {
+        if let Some(t) = find(&caller.id, id) {
+            if let Some(mut job) = t.job.clone() {
+                if let Some(open) = args.get("open_count").and_then(|v| v.as_u64()) {
+                    let total = args.get("total_count").and_then(|v| v.as_u64()).unwrap_or(0);
+                    super::deadline::apply_counts(&mut job, open.min(u32::MAX as u64) as u32, total.min(u32::MAX as u64) as u32, "", store::now_ms());
+                }
+                let since = job.set_at;
+                let has_result = store::messages(&caller.id, 200)
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|m| m.result.is_some() && m.ts >= since);
+                if let Some(why) = super::deadline::done_refusal(&job, has_result) {
+                    // The counts are still worth keeping.
+                    let extra = super::deadline::from_update(&caller.id, &t.id, args, store::now_ms());
+                    return Err(format!("{why}{extra}"));
+                }
+            }
+        }
+    }
     set_checked(&caller.id, id, state, s("note"), expected).map(|t| {
         let extra = super::deadline::from_update(&caller.id, id, args, store::now_ms());
         format!("{t}: {word}.{extra}")

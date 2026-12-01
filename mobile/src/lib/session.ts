@@ -1804,16 +1804,23 @@ export function waitLive(ms = ANSWER_WAIT_MS): Promise<boolean> {
  */
 export function answerFromNotification(
   target: { agentId: string; messageId?: string; requestId?: string },
-  allow: boolean
+  allow: boolean,
+  /** A deadline card's way out, by index. */
+  choice?: number
 ): Promise<AnswerOutcome> {
-  return answerFromAlert(target, allow, {
-    waitLive: () => waitLive(),
-    answer: (agentId, requestId, yes) =>
-      answerApproval(agentId, requestId, yes, false, undefined, undefined, 'lockScreen'),
-    describe: describeError,
-    tell: (back: Target, body: string) => postNote(back, 'Not answered', body),
-    dismiss: dismissApproval,
-  });
+  return answerFromAlert(
+    target,
+    allow,
+    {
+      waitLive: () => waitLive(),
+      answer: (agentId, requestId, yes, picked) =>
+        answerApproval(agentId, requestId, yes, false, undefined, picked, 'lockScreen'),
+      describe: describeError,
+      tell: (back: Target, body: string) => postNote(back, 'Not answered', body),
+      dismiss: dismissApproval,
+    },
+    choice
+  );
 }
 
 /**
