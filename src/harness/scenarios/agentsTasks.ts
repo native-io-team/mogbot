@@ -226,7 +226,7 @@ export const agentsTasksScenarios: Scenario[] = [
   scenario(
     'panel-w860',
     'the task panel at 860 wide',
-    'At 860px the panel is an overlay sheet over the chat’s right edge; the chat keeps its width and no word breaks mid-word.',
+    'At 860px the panel is a closable drawer over the list side, never over the chat: the newest message stays visible, and the header keeps the key and the name.',
     { doing: 'Drafting intros', toDo: 2, waits: 1 },
     LOAD(OPEN, RECENT),
     {
@@ -236,9 +236,21 @@ export const agentsTasksScenarios: Scenario[] = [
     }
   ),
   scenario(
+    'panel-w640',
+    'the task panel at 640 wide',
+    'At 640px the panel is a closable drawer over the list side, never over the chat: the newest message stays visible, and the header keeps the key and the name.',
+    { doing: 'Drafting intros', toDo: 2, waits: 1 },
+    LOAD(OPEN, RECENT),
+    {
+      viewport: { width: 640, height: 800 },
+      steps: [...OPEN_TASKS],
+      requires: '.agent-tasks__group',
+    }
+  ),
+  scenario(
     'panel-w560',
     'the task panel at 560 wide',
-    'At 560px the panel is an overlay sheet over the chat’s right edge; the chat keeps its width and no word breaks mid-word.',
+    'At 560px the panel is a closable drawer over the list side, never over the chat: the newest message stays visible, and the header keeps the key and the name.',
     { doing: 'Drafting intros', toDo: 2, waits: 1 },
     LOAD(OPEN, RECENT),
     {

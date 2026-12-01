@@ -741,6 +741,14 @@
       "consumerCount": 2
     },
     {
+      "name": "--size-agent-tasks-narrow",
+      "definitionFile": "src/styles/global/tokens-components.css",
+      "layer": "components",
+      "owner": "global/component",
+      "status": "canonical",
+      "consumerCount": 0
+    },
+    {
       "name": "--size-task-mark",
       "definitionFile": "src/styles/global/tokens-components.css",
       "layer": "components",

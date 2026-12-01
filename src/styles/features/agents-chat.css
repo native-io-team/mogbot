@@ -361,6 +361,19 @@
   }
 }
 
+/* Beside a docked Tasks panel the column can be ~240px: the key and the name
+   keep their room (the name ellipsises), so the chevron goes first; the
+   hint dot and ⋯ stay. The key never shrinks (H-16b). */
+@container agent-chat-header (max-width: 280px) {
+  .agent-chat__title .agent-chat__name-chevron {
+    display: none;
+  }
+
+  .agent-chat__title .agent-chat__name-button .agent-key {
+    flex: none;
+  }
+}
+
 /* Narrow (compact): the switcher is the quiet name row; with no description
    or conversation button beside it the name has room, and it ellipsises
    rather than leaving. The conversation list opens from ⋯, anchored here:

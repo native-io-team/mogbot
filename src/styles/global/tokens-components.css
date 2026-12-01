@@ -71,6 +71,8 @@
   --size-header-more: 32px;
   --size-agent-menu: 316px;
   --size-agent-tasks: 320px;
+  /* Beside a narrow chat the panel gives up 80px, so the header keeps its key and name (H-16b). */
+  --size-agent-tasks-narrow: 240px;
   --size-task-mark: 18px;
   --size-catchup-queue: 360px;
   --size-catchup-pane-min: 520px;
