@@ -6,6 +6,7 @@
  * capture each with `--theme light` too.
  */
 
+import { emit } from '@tauri-apps/api/event';
 import type { Scenario } from '../types';
 import { AGENTS_TAB, messagesFor, msg, overview } from './agents';
 
@@ -61,14 +62,33 @@ const TESTS = (status: string, over: Over = {}) =>
     ...over,
   });
 
+// Deny reaches the Mac, which writes the card Denied and sends the changed
+// message back (as `agents://message`): the mock does the same, so the shot
+// shows the state a real Deny leaves, not a card still waiting.
+const denyAfter = scenario(
+  'agents-approval-deny-after',
+  'Deny pressed on a plain-title card (issue 116)',
+  'After Deny: the card reads Denied with the Mac’s answer, Deny is no longer offered, and no second message or banner appears. Allow stays neutral.',
+  DELETE,
+  { steps: [{ click: '[data-agent-id="chief"]' }, { click: '.agent-approval [data-deny]' }, { wait: 400 }] }
+);
+const DENIED = {
+  ...DELETE,
+  approval: { ...DELETE.approval, status: 'denied' },
+} as typeof DELETE;
+
 export const agentsApprovalScenarios: Scenario[] = [
-  scenario(
-    'agents-approval-deny-after',
-    'Deny pressed on a plain-title card (issue 116)',
-    'After one press of Deny on the card: the card still reads as the Mac’s request until the Mac answers it; Deny is not stuck disabled, and no second message or banner appears. Allow stays neutral.',
-    DELETE,
-    { steps: [{ click: '[data-agent-id="chief"]' }, { click: '.agent-approval [data-deny]' }] }
-  ),
+  {
+    ...denyAfter,
+    mockEvents: true,
+    commands: {
+      ...denyAfter.commands,
+      agents_answer_approval: () => {
+        void emit('agents://message', DENIED);
+        return null;
+      },
+    },
+  },
   scenario(
     'agents-approval-plain-title',
     'a command named in plain words',

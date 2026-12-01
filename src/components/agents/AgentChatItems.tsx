@@ -1195,6 +1195,12 @@ const STATUS_LABEL = {
   expired: 'Not answered in time',
 } as const;
 
+// An answer still out after STILL_WAITING_MS shows "Still waiting"; after
+// ANSWER_BUSY_MS the card's buttons come back (issue 116: a call that never
+// settles must not freeze the card until the chat is reopened).
+const STILL_WAITING_MS = 4000;
+const ANSWER_BUSY_MS = 10000;
+
 interface ApprovalCardProps extends Arrival {
   message: AgentMessage;
   /** Whose card this is, for what "Always allow" says it covers. */
@@ -1338,6 +1344,7 @@ const ApprovalCardBody = memo(function ApprovalCard({
   const approval = message.approval;
   const { showToast } = useOptionalToast();
   const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false);
   // Deny denies. "Deny with a note…" (the card's … menu) opens one line for
   // what to do instead; sent empty, it's a plain deny.
   const [noting, setNoting] = useState(false);
@@ -1473,13 +1480,22 @@ const ApprovalCardBody = memo(function ApprovalCard({
   const scope = plan && pending ? planScope(plan.actions.map((a) => a.kind)) : null;
   const answer = async (allow: boolean, always = false, why?: string) => {
     setBusy(true);
+    setSlow(false);
+    // An answer the Mac hasn't given back yet: the card says so, and after
+    // ANSWER_BUSY_MS it is answerable again, so the user is never stuck. A
+    // second tap is refused by the Mac ("Already answered") if the first landed.
+    const slowTimer = window.setTimeout(() => setSlow(true), STILL_WAITING_MS);
+    const releaseTimer = window.setTimeout(() => setBusy(false), ANSWER_BUSY_MS);
     try {
       await onAnswer(approval.requestId, allow, always, why);
     } catch (error) {
       // A refused or failed answer says so and leaves the card answerable.
       toastFailure(showToast, error);
     } finally {
+      window.clearTimeout(slowTimer);
+      window.clearTimeout(releaseTimer);
       setBusy(false);
+      setSlow(false);
     }
   };
   const long = compact && fields?.some(([, v]) => v.length > 120 || v.includes('\n'));
@@ -1722,6 +1738,11 @@ const ApprovalCardBody = memo(function ApprovalCard({
         )}
         {/* What the one OK covers, on a card that goes outward. */}
         {scope && <p className="agent-card__note agent-approval__scope">{scope}</p>}
+        {pending && slow && (
+          <p className="agent-card__note agent-approval__waiting" role="status">
+            Still waiting on this Mac to answer. You can try again.
+          </p>
+        )}
         {long && (
           <TextButton
             tabIndex={0}

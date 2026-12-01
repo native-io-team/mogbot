@@ -447,20 +447,27 @@ describe('ApprovalCard Deny (issue 116)', () => {
     expect(screen.getByRole('button', { name: 'Deny' })).not.toBeDisabled();
   });
 
-  it('a Deny whose call never settles disables the card’s answers until it remounts', async () => {
-    const onAnswer = vi.fn(() => new Promise<void>(() => {}));
-    const { unmount } = render(
-      <ApprovalCard message={approvalMessage} agentName="Acme" paused={false} onAnswer={onAnswer} />
-    );
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
-      await Promise.resolve();
-    });
-    expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled();
-    unmount();
-    render(
-      <ApprovalCard message={approvalMessage} agentName="Acme" paused={false} onAnswer={vi.fn()} />
-    );
-    expect(screen.getByRole('button', { name: 'Deny' })).not.toBeDisabled();
+  it('a Deny whose call never settles says it is still waiting, then is answerable again', async () => {
+    vi.useFakeTimers();
+    try {
+      const onAnswer = vi.fn(() => new Promise<void>(() => {}));
+      render(
+        <ApprovalCard message={approvalMessage} agentName="Acme" paused={false} onAnswer={onAnswer} />
+      );
+      act(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+      });
+      expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled();
+      act(() => {
+        vi.advanceTimersByTime(4000);
+      });
+      expect(screen.getByText(/Still waiting on this Mac to answer/)).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(6000);
+      });
+      expect(screen.getByRole('button', { name: 'Deny' })).not.toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
