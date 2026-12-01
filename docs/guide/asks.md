@@ -85,8 +85,8 @@ what it changed and the new projection. The next check shows whether that pulled
 quarter of the time left, and at the deadline itself, a card says done or not done with the honest
 time, and Keep going, Done and Stop buttons. A miss never waits for you to ask.
 
-Only you move a time: press Keep going on one of those cards (it carries the projected time), or type
-a new one. The chat then shows the old time, the new one and why.
+Only you move a time: press the Keep going button on one of those cards, which shows the projected
+time it sends ("Keep going, by 9:00 PM"), or type a new one. The chat then shows the old time, the new one and why.
 
 Work the Chief hands out without a time gets a check-in it sets itself, and it follows that work up
 until it is done or you drop it.

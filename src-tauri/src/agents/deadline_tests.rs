@@ -257,11 +257,16 @@ fn the_card_carries_three_buttons_and_valid_blocks() {
     sized(&mut j, now);
     let opts = card_options("Maverick", &j, now);
     let labels: Vec<&str> = opts.iter().map(|o| o["label"].as_str().unwrap()).collect();
-    assert_eq!(labels, ["Keep going", "Done", "Stop"]);
+    assert_eq!(labels[1..], ["Done", "Stop"]);
+    assert!(labels[0].starts_with("Keep going, by "), "{labels:?}");
     let keep = opts[0]["reply"].as_str().unwrap();
-    assert!(keep.contains("by "), "{keep}");
     assert!(super::super::keep_going::says_keep_going(keep));
-    assert!(super::super::keep_going::names_task(keep, "Maverick"));
+    // Unsized: no time to carry, so the plain button names the task.
+    let plain = card_options("Maverick", &job(now - 3_600_000, now + 3_600_000), now);
+    assert_eq!(plain[0]["label"], "Keep going");
+    let plain = plain[0]["reply"].as_str().unwrap();
+    assert!(super::super::keep_going::says_keep_going(plain));
+    assert!(super::super::keep_going::names_task(plain, "Maverick"));
     let text = card_text(Mark::Due, "Maverick", &j, now);
     assert!(card_blocks(&text, opts).is_some());
 }
@@ -732,6 +737,39 @@ fn later_checks_report_against_the_original_time() {
     let text = card_text(Mark::Pace(50), "Maverick", &j, later);
     assert!(text.contains("On pace for"), "{text}");
     assert!(text.contains("inside the deadline"), "{text}");
+}
+
+#[test]
+fn the_keep_going_button_shows_the_time_it_sends_so_pressing_it_is_the_users_word() {
+    // A reply the button didn't show is not the user's word (typed=false), so
+    // deadline::user_said never runs on it: the time must be on the label.
+    let (j, now) = off_pace();
+    let opts = card_options("Maverick", &j, now);
+    let (label, reply) = (
+        opts[0]["label"].as_str().unwrap(),
+        opts[0]["reply"].as_str().unwrap(),
+    );
+    let at = local_at(now + 4 * 3_600_000)
+        .unwrap()
+        .format("%-I:%M %p")
+        .to_string();
+    assert!(reply.contains(&format!("by {at}")), "{reply}");
+    assert!(
+        label.contains(&format!("by {at}")),
+        "the label carries it: {label}"
+    );
+    let blocks = card_blocks("x", opts).unwrap();
+    assert!(
+        !super::super::blocks::unseen_answer(&blocks, reply),
+        "pressing it must count as seen: {label} / {reply}"
+    );
+    // And the words it sends are a time the deadline parser reads.
+    let base = local_at(now).unwrap();
+    assert_eq!(
+        parse_due(reply, base).and_then(ms_of),
+        Some(now + 4 * 3_600_000),
+        "{reply}"
+    );
 }
 
 #[test]

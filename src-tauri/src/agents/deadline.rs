@@ -539,18 +539,25 @@ pub fn card_text(mark: Mark, title: &str, job: &Job, now: i64) -> String {
 }
 
 /// The three buttons, as the user's own words when pressed. "Keep going"
-/// carries the agent's honest time as the new deadline when it has one.
+/// carries the honest projected time as the new deadline when there is one,
+/// and then the button says exactly what it sends ("Keep going, by 9:00 PM"):
+/// a reply the user never saw is not their word (`blocks::unseen_answer`), so
+/// a time hidden behind a plain label would never move their deadline.
 pub fn card_options(title: &str, job: &Job, now: i64) -> Vec<Value> {
-    let keep = if job.forecast_at > now && job.forecast_set_at > 0 {
-        let at = local_at(job.forecast_at)
-            .map(|d| d.format("%-I:%M %p").to_string())
-            .unwrap_or_default();
-        format!("Keep going on “{title}”, by {at}.")
-    } else {
-        format!("Keep going on “{title}”.")
+    let at = (job.forecast_at > now && job.forecast_set_at > 0)
+        .then(|| local_at(job.forecast_at).map(|d| d.format("%-I:%M %p").to_string()))
+        .flatten();
+    let keep = match at {
+        Some(at) => {
+            let said = format!("Keep going, by {at}");
+            json!({"label": said, "reply": said, "recommended": true})
+        }
+        None => {
+            json!({"label": "Keep going", "reply": format!("Keep going on “{title}”."), "recommended": true})
+        }
     };
     vec![
-        json!({"label": "Keep going", "reply": keep, "recommended": true}),
+        keep,
         json!({"label": "Done", "reply": format!("“{title}” is done; close it.")}),
         json!({"label": "Stop", "reply": format!("Stop “{title}”; drop it.")}),
     ]
