@@ -95,9 +95,9 @@ fn only_the_move_button_carries_a_time_and_it_names_the_day() {
     // 1 Dec 2026 2:00 PM is a Tuesday: +20 h is Wednesday 10 AM, +68 h Friday.
     assert_eq!(day_label(now + 20 * H, now), "tomorrow 10:00 AM");
     assert_eq!(day_label(now + 68 * H, now), "Fri 10:00 AM");
-    assert_eq!(day_label(now + 2 * H, now), "today 4:00 PM");
+    assert_eq!(day_label(now + 4 * H, now), "today 6:00 PM");
     // The Move button names the day once, never twice.
-    for at in [now + 2 * H, now + 20 * H, now + 68 * H] {
+    for at in [now + 4 * H, now + 20 * H, now + 68 * H] {
         let c = build(owner(), "t1", "T", &j, "r", Some(at), None, None, now).unwrap();
         let mv = &c.options[0].label;
         assert_eq!(*mv, format!("Move to {}", day_label(at, now)));
