@@ -81,6 +81,16 @@ import { useComputer } from '../lib/computer';
  */
 export const ARM_MS = 400;
 
+/**
+ * An answer the Mac hasn't replied to: after this the card says it's still
+ * waiting, and after `ANSWER_BOUND_MS` it frees its buttons. The phone's own
+ * request times out at 30 s and retries once, so a Deny can otherwise sit
+ * busy for about a minute with nothing said. A second tap is safe: the Mac
+ * takes one answer per card and answers the repeat "Already answered".
+ */
+export const ANSWER_STILL_MS = 8_000;
+export const ANSWER_BOUND_MS = 35_000;
+
 const UNARMED = Symbol('unarmed');
 
 /**
@@ -259,7 +269,8 @@ export function ApprovalCard({
   const fit = useFitDetail(pending && !full, message.id, paused);
   const compact = useShortPane();
   const armed = useArmed(pending, `${compact}:${fit.pinned}`);
-  const once = useInFlight();
+  const once = useInFlight(ANSWER_BOUND_MS);
+  const [slow, setSlow] = useState(false);
 
   // The haptic says what the Mac did, so it waits for the Mac. One answer at
   // a time: a second tap in the same frame would be refused by the Mac.
@@ -267,6 +278,8 @@ export function ApprovalCard({
     once(async () => {
       if (!armed) return;
       setBusy(always ? 'always' : allow ? 'allow' : 'deny');
+      const still = setTimeout(() => setSlow(true), ANSWER_STILL_MS);
+      const free = setTimeout(() => setBusy(null), ANSWER_BOUND_MS);
       try {
         await answerApproval(message.agentId, approval.requestId, allow, always, why);
         onAnswered?.(allow);
@@ -277,6 +290,9 @@ export function ApprovalCard({
         haptic.error();
         onError(describeError(error));
       } finally {
+        clearTimeout(still);
+        clearTimeout(free);
+        setSlow(false);
         setBusy(null);
       }
     });
@@ -445,6 +461,16 @@ export function ApprovalCard({
           testID="always-note"
         >
           {approval.alwaysNote}
+        </T>
+      )}
+      {slow && (
+        <T
+          variant="caption"
+          color={colors.textMuted}
+          style={{ textAlign: 'center' }}
+          testID="still-waiting"
+        >
+          Still waiting for your Mac…
         </T>
       )}
     </Animated.View>
