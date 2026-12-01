@@ -35,6 +35,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ComponentProps,
   type ReactNode,
@@ -271,15 +272,19 @@ export function ApprovalCard({
   const armed = useArmed(pending, `${compact}:${fit.pinned}`);
   const once = useInFlight(ANSWER_BOUND_MS);
   const [slow, setSlow] = useState(false);
+  /** The latest tap's number: an earlier tap that settles late leaves the busy look to the newer one. */
+  const tap = useRef(0);
 
   // The haptic says what the Mac did, so it waits for the Mac. One answer at
   // a time: a second tap in the same frame would be refused by the Mac.
   const answer = (allow: boolean, always = false, why?: string) =>
     once(async () => {
       if (!armed) return;
+      const mine = ++tap.current;
+      const latest = () => tap.current === mine;
       setBusy(always ? 'always' : allow ? 'allow' : 'deny');
-      const still = setTimeout(() => setSlow(true), ANSWER_STILL_MS);
-      const free = setTimeout(() => setBusy(null), ANSWER_BOUND_MS);
+      const still = setTimeout(() => latest() && setSlow(true), ANSWER_STILL_MS);
+      const free = setTimeout(() => latest() && setBusy(null), ANSWER_BOUND_MS);
       try {
         await answerApproval(message.agentId, approval.requestId, allow, always, why);
         onAnswered?.(allow);
@@ -292,8 +297,10 @@ export function ApprovalCard({
       } finally {
         clearTimeout(still);
         clearTimeout(free);
-        setSlow(false);
-        setBusy(null);
+        if (latest()) {
+          setSlow(false);
+          setBusy(null);
+        }
       }
     });
 

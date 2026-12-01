@@ -87,3 +87,25 @@ it('says it is still waiting, then frees Deny so a second tap goes out', async (
   await act(async () => fireEvent.press(screen.getByText('Deny')));
   expect(mockAnswer).toHaveBeenCalledTimes(2);
 });
+
+it('a Deny that settles late leaves the busy look of a newer Deny alone', async () => {
+  let settle: () => void = () => {};
+  mockAnswer.mockImplementationOnce(
+    () => new Promise<null>((resolve) => (settle = () => resolve(null)))
+  );
+  const denyBusy = () =>
+    !!screen.getByRole('button', { name: 'Deny' }).props.accessibilityState?.busy;
+  await render(
+    <ApprovalCard message={message} approval={approval} agent={agent()} onError={jest.fn()} />
+  );
+  await act(() => jest.advanceTimersByTime(ARM_MS + 50));
+  await act(async () => fireEvent.press(screen.getByText('Deny')));
+  await act(() => jest.advanceTimersByTime(ANSWER_BOUND_MS + 10));
+  // The first tap's bound freed the card; the second tap is now in flight.
+  await act(async () => fireEvent.press(screen.getByText('Deny')));
+  expect(mockAnswer).toHaveBeenCalledTimes(2);
+  expect(denyBusy()).toBe(true);
+  // The first answer finally comes back: the newer tap still shows busy.
+  await act(async () => settle());
+  expect(denyBusy()).toBe(true);
+});
