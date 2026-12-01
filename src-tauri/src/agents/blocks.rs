@@ -539,6 +539,10 @@ pub struct Choices {
         skip_serializing_if = "Option::is_none"
     )]
     pub reask: Option<String>,
+    /// Plain buttons: no heading, no "Other" row. For the app's own status
+    /// cards (the deadline card); a reply is still the user's own words.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bare: bool,
 }
 
 /// The longest `why`: one short line.

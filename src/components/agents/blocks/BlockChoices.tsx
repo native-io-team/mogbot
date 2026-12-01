@@ -38,7 +38,7 @@ export function BlockChoices({
 }) {
   if (block.questions?.length)
     return <BlockQuestions questions={block.questions} answering={answering} />;
-  if (chief) return <BlockChiefChoice block={block} answering={answering} />;
+  if (chief && !block.bare) return <BlockChiefChoice block={block} answering={answering} />;
   return <OneChoice block={block} answering={answering} />;
 }
 
@@ -128,7 +128,7 @@ function OneChoice({ block, answering }: { block: ChoicesBlock; answering: Answe
             onPick={() => choose(o.reply)}
           />
         ))}
-        {other == null ? (
+        {block.bare ? null : other == null ? (
           <button
             type="button"
             className="agent-choice"

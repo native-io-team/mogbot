@@ -177,6 +177,8 @@ export interface ChoicesBlock extends Base {
   key?: string;
   /** Asked again on purpose: what changed since the user answered. Shown on the card. */
   reask?: string;
+  /** Plain buttons: no heading and no "Other" row (the app's own status cards). */
+  bare?: boolean;
 }
 
 /**

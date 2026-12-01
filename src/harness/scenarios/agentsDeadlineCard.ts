@@ -9,8 +9,11 @@
 import type { Scenario } from '../types';
 import { AGENTS_TAB, TEAM, msg, now, overview, status } from './agents';
 
-const clock = (minutesFromNow: number) =>
-  new Date(now + minutesFromNow * 60_000).toLocaleTimeString('en-US', {
+// The scenario's clock: the user said "by 5pm", so 5:00 PM is minute 0 and
+// every other time is read from it, whatever the fixture's own clock says.
+const FIVE_PM = new Date(now).setHours(17, 0, 0, 0);
+const clock = (minutesFromFive: number) =>
+  new Date(FIVE_PM + minutesFromFive * 60_000).toLocaleTimeString('en-US', {
     hour: 'numeric',
     minute: '2-digit',
   });
@@ -27,7 +30,7 @@ const card = (text: string, honestReply: string, minutesAgo: number, id: string)
         {
           kind: 'choices',
           summary: '',
-          question: 'What now?',
+          bare: true,
           options: [
             { label: 'Keep going', reply: honestReply, recommended: true },
             { label: 'Done', reply: `“${TITLE}” is done; close it.` },
@@ -42,7 +45,7 @@ const ASK = [
   msg('user', 'Get Maverick matching the prototype by 5pm.', 120),
   msg(
     'note',
-    `Deadline noted: ${clock(0)} for “${TITLE}”. The app will post where it stands at a quarter of the time left and at the deadline.`,
+    `Deadline noted: ${clock(0)} for “${TITLE}”. The app will post where it stands at 10%, a quarter of the time left and at the deadline.`,
     119
   ),
 ];
@@ -50,13 +53,13 @@ const ASK = [
 const UNIT = 'screens matching the prototype';
 
 const WARN = card(
-  `Screens matching the prototype: 1 of 27. “${TITLE}” is due ${clock(0)} (30 min left). Not done yet. 26 ${UNIT} open; no rate measured yet, so no time. Count again by ${clock(40)}.`,
+  `Screens matching the prototype: 1 of 27. “${TITLE}” is due ${clock(0)} (30 min left). Not done yet. 26 left of 27 ${UNIT}; no rate measured yet, so no time. Count again by ${clock(40)}.`,
   `Keep going on “${TITLE}”.`,
   30,
   'm-warn'
 );
 
-const BASIS = `24 ${UNIT} open, 1.5 per hour closed over the last 2h 00m, so about 16 h.`;
+const BASIS = `24 left of 27 ${UNIT}, 1.5 per hour closed over the last 2h 00m, so about 16 h.`;
 
 const MISS = card(
   `Screens matching the prototype: 3 of 27. “${TITLE}” won’t make ${clock(0)}. Honest time: ${clock(16 * 60)}. Basis: ${BASIS}`,
@@ -73,10 +76,26 @@ const MOVED = msg(
 );
 
 const DUE = card(
-  `Screens matching the prototype: 4 of 27. “${TITLE}” was due ${clock(0)}. Not done. Honest time: ${clock(14 * 60)}. Basis: 23 ${UNIT} open, 1.6 per hour closed over the last 3h 00m, so about 14 h.`,
+  `Screens matching the prototype: 4 of 27. “${TITLE}” was due ${clock(0)}. Not done. Honest time: ${clock(14 * 60)}. Basis: 23 left of 27 ${UNIT}, 1.6 per hour closed over the last 3h 00m, so about 14 h.`,
   `Keep going on “${TITLE}”, by ${clock(14 * 60)}.`,
   1,
   'm-due'
+);
+
+// 10% into the time: the counted pace misses, so the move is told at once,
+// then the Chief acts as a manager and leads with the number.
+const EARLY = msg(
+  'agent',
+  `Time moved on “${TITLE}”: was ${clock(0)}, now ${clock(4 * 60)}. Why: 10% into the time, the counted pace misses it. 24 left of 27 ${UNIT}, 6 per hour closed over the last 1h 00m, so about 4 h.`,
+  14,
+  { id: 'm-early' }
+);
+
+const MANAGER = msg(
+  'agent',
+  `Screens matching the prototype: 3 of 27. New forecast ${clock(4 * 60)}, from 6 an hour. The slow part is the settings screens. I put a second agent on the account screens (different files) and cut the print styles; the goal doesn’t need them.`,
+  12,
+  { id: 'm-manager' }
 );
 
 const chat = (extra: unknown[]) => [...ASK, ...extra];
@@ -88,16 +107,22 @@ const commands = (extra: unknown[]) => ({
 });
 
 const LOOKS =
-  'The Chief’s chat: the user’s ask, a quiet “Deadline noted” line, then the app’s card as one calm block: the sentence leading with the number asked for (1 of 27), then due time, Not done, and a time only with its basis (count, rate, sum) or that it isn’t sized yet and three buttons, Keep going, Done, Stop. Nothing is accent-coloured except the recommended Keep going; a miss reads as plain words, not an alarm.';
+  'The Chief’s chat: the user’s ask, a quiet “Deadline noted” line, then the app’s card as one calm block: the sentence leading with the number asked for (1 of 27), then due time, Not done, and a time only with its basis (count, rate, sum) or that it isn’t sized yet and three plain buttons (no heading, no Other row), Keep going, Done, Stop. Nothing is accent-coloured except the recommended Keep going; a miss reads as plain words, not an alarm.';
 
 const NARROW = { width: 760, height: 1100 };
 const WIDE = { width: 1280, height: 1100 };
 
-const one = (id: string, title: string, extra: unknown[], viewport = WIDE): Scenario => ({
+const one = (
+  id: string,
+  title: string,
+  extra: unknown[],
+  viewport = WIDE,
+  requires = '.agent-blocks'
+): Scenario => ({
   id,
   title,
   looksRightWhen: LOOKS,
-  requires: '.agent-blocks',
+  requires,
   openSelector: AGENTS_TAB,
   steps: [{ click: '[data-agent-id="chief"]' }],
   viewport,
@@ -106,6 +131,13 @@ const one = (id: string, title: string, extra: unknown[], viewport = WIDE): Scen
 
 export const agentsDeadlineCardScenarios: Scenario[] = [
   one('agents-deadline-warn', 'Agents — deadline card at 25% left, no new time yet', [WARN]),
+  one(
+    'agents-deadline-early-miss',
+    'Agents — 10% check: the miss is moved at once, the Chief re-plans',
+    [EARLY, MANAGER],
+    WIDE,
+    '.agent-chat'
+  ),
   one('agents-deadline-miss', 'Agents — deadline card: won’t make it, honest time', [WARN, MISS]),
   one('agents-deadline-moved', 'Agents — a moved time says old, new and why', [WARN, MISS, MOVED]),
   one('agents-deadline-due', 'Agents — deadline card at the deadline', [WARN, MISS, MOVED, DUE]),
