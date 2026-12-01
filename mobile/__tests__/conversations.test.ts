@@ -153,11 +153,11 @@ describe('a turn working somewhere else never shows as this chat’s work', () =
 
   it('the working row keeps the turn’s own words out of a chat it isn’t in', () => {
     const a = working({ room: 'r1' });
-    const here = chatItems(a, [], [], undefined, 1_000, 'here');
+    const here = chatItems(a, [], [], undefined, 1_000, false, 'here');
     expect(here[0]).toMatchObject({ kind: 'working', label: 'Reading the Finance export' });
-    const room = chatItems(a, [], [], undefined, 1_000, turnPlace(a, 'c2', true));
+    const room = chatItems(a, [], [], undefined, 1_000, false, turnPlace(a, 'c2', true));
     expect(room[0]).toMatchObject({ kind: 'working', label: 'Answering in a room' });
-    const other = chatItems(working(), [], [], undefined, 1_000, 'elsewhere');
+    const other = chatItems(working(), [], [], undefined, 1_000, false, 'elsewhere');
     expect(other[0]).toMatchObject({ kind: 'working', label: 'Working in another conversation' });
   });
 });
