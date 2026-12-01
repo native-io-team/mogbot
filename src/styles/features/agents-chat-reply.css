@@ -236,14 +236,8 @@
   min-height: 0;
 }
 
-.agent-chat-dock {
-  position: relative;
-}
-
-/* The chat keeps a 360px column; below that its own column is never squeezed
-   to a sliver, and the panel beside it becomes an overlay instead (H-16). */
 .agent-chat-dock > .agent-chat {
-  min-width: var(--size-agent-chat-min);
+  min-width: 0;
 }
 
 /* A docked pane beside the chat: its header is the chat header's height, the
@@ -262,20 +256,6 @@
      Groups sit 16 apart; a group's rows 8 apart, as on the phone's sheet. */
   gap: var(--spacing-lg);
   padding: 0 var(--spacing-lg) var(--spacing-lg);
-}
-
-/* Below 1100px the panel lays over the chat's right edge instead of taking
-   a column of it: the chat keeps its width and the panel closes with its own
-   ×. Its height is the dock's, so the sheet runs top to bottom. */
-@media (max-width: 1099px) {
-  .agent-tasks {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    z-index: var(--z-dropdown);
-    box-shadow: var(--shadow-md);
-  }
 }
 
 .agent-tasks__head {
