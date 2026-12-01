@@ -120,7 +120,11 @@ pub fn update_schema() -> serde_json::Value {
             "delivered_msg": { "type": "string", "description": "With state done: the id of the message of yours that delivered it (default: your last one)." },
             "archived": { "type": "boolean", "description": "Archive one of your finished lines (a Done or Dropped one)." },
             "version": { "type": "integer", "description": "The line's version as `tasks list` showed it; a changed line refuses a stale update." },
-            "forecast_in_minutes": { "type": "integer", "description": "Your honest time to finish, in minutes from now. Give it whenever the briefing lists a deadline for this line and the user has spoken since your last one. The app tells the user at once if it is past their time." }
+            "open_count": { "type": "integer", "description": "How many of what the user asked for are still not done, counted now (screens matching, rows open). The app works the finish time out from your counts over time; you never state a time yourself." },
+            "total_count": { "type": "integer", "description": "How many there are in all." },
+            "unit": { "type": "string", "description": "What is counted, in the user's words (\"screens matching the prototype\")." },
+            "move_to_forecast": { "type": "boolean", "description": "Move the user's deadline to the time the app worked out from your counts. Needs `why`; the user is told the old time, the new one and the reason." },
+            "why": { "type": "string", "description": "With move_to_forecast: why the time moves, one line." }
         },
         "required": ["id", "state"]
     })
@@ -270,6 +274,27 @@ pub struct Job {
     /// The `forecast_set_at` the user was last told "won't make it" about.
     #[serde(default)]
     pub miss_told_for: i64,
+    /// What the user asked for, counted ("screens matching the prototype").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unit: String,
+    /// How many of it there are in all, as last counted.
+    #[serde(default)]
+    pub total: u32,
+    /// Counts of what is still open, newest last: (ms, open). A promised
+    /// time is worked out from these and nothing else.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub counts: Vec<(i64, u32)>,
+    /// A moved deadline the user hasn't been told about yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<Moved>,
+}
+
+/// A deadline that moved: the old time, the new one and why.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Moved {
+    pub from: i64,
+    pub to: i64,
+    pub why: String,
 }
 
 impl Task {
@@ -1324,15 +1349,9 @@ pub fn run_update(caller: &store::Agent, args: &serde_json::Value) -> Result<Str
         .get("version")
         .and_then(|v| v.as_u64())
         .map(|v| v.min(u32::MAX as u64) as u32);
-    let forecast = args
-        .get("forecast_in_minutes")
-        .and_then(|v| v.as_i64())
-        .filter(|m| *m > 0);
     set_checked(&caller.id, id, state, s("note"), expected).map(|t| {
-        if let Some(m) = forecast {
-            super::deadline::forecast(&caller.id, id, m, store::now_ms());
-        }
-        format!("{t}: {word}.")
+        let extra = super::deadline::from_update(&caller.id, id, args, store::now_ms());
+        format!("{t}: {word}.{extra}")
     })
 }
 

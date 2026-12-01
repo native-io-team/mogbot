@@ -24,6 +24,12 @@ fn job(set_at: i64, due_at: i64) -> Job {
     }
 }
 
+/// Two counts two hours apart: 90 rows, then 60: 15 an hour, 4 hours to go.
+fn sized(j: &mut Job, now: i64) {
+    apply_counts(j, 90, 122, "rows", now - 2 * 3_600_000);
+    apply_counts(j, 60, 122, "rows", now);
+}
+
 /* 1. the time is recorded whenever the user gives one */
 
 #[test]
@@ -145,12 +151,15 @@ fn a_forecast_past_the_deadline_is_a_wont_make_card_once() {
 }
 
 #[test]
-fn the_forecast_comes_from_the_agent_through_task_update() {
+fn the_time_comes_from_the_agents_counts_through_task_update_never_its_own_say_so() {
     let t = src("tasks.rs");
-    assert!(t.contains("\"forecast_in_minutes\""));
-    assert!(t.contains("super::deadline::forecast(&caller.id, id, m, store::now_ms())"));
+    assert!(t.contains("\"open_count\""));
+    assert!(t.contains("\"total_count\""));
+    assert!(t.contains("\"move_to_forecast\""));
+    assert!(!t.contains("\"forecast_in_minutes\": {"));
+    assert!(t.contains("super::deadline::from_update(&caller.id, id, args, store::now_ms())"));
+    assert!(src("deadline.rs").contains("A time you state isn't recorded"));
 }
-
 #[test]
 fn the_briefing_tells_the_agent_to_re_forecast_first() {
     let now = 1_000_000;
@@ -158,11 +167,11 @@ fn the_briefing_tells_the_agent_to_re_forecast_first() {
     let mut j = job(now - 100, now + 60 * 60_000);
     t.job = Some(j.clone());
     let text = section(&[t.clone()], now).unwrap();
-    assert!(text.contains("RE-FORECAST NOW"), "{text}");
+    assert!(text.contains("COUNT NOW"), "{text}");
     apply_forecast(&mut j, 20, now);
     t.job = Some(j);
     let text = section(&[t], now + 1).unwrap();
-    assert!(!text.contains("RE-FORECAST NOW"), "{text}");
+    assert!(!text.contains("COUNT NOW"), "{text}");
 }
 
 /* 3. cards at 25% left and at the deadline, no turn */
@@ -215,32 +224,30 @@ fn a_job_without_a_given_time_gets_no_cards() {
 }
 
 #[test]
-fn the_card_says_not_done_with_the_agents_own_honest_time_or_that_there_is_none() {
+fn the_card_says_not_done_with_a_time_that_shows_its_basis_or_that_it_is_not_sized() {
     let now = 15 * 3_600_000;
     let j = job(now - 3_600_000, now + 3_600_000);
     let none = card_text(Mark::Due, "Maverick", &j, now);
     assert!(none.contains("Not done"), "{none}");
-    assert!(none.contains("No new time from the agent yet"), "{none}");
+    assert!(none.contains("Not sized yet; count by"), "{none}");
+    assert!(!none.contains("Honest time"), "{none}");
     let mut f = j.clone();
-    apply_forecast(&mut f, 150, now);
+    sized(&mut f, now);
     let said = card_text(Mark::Warn, "Maverick", &f, now);
     assert!(said.contains("Honest time:"), "{said}");
+    assert!(said.contains("Basis: 60 rows open, 15 per hour"), "{said}");
     assert!(said.contains("Not done yet"), "{said}");
-    assert!(!said.contains("No new time"), "{said}");
     let miss = card_text(Mark::WontMake, "Maverick", &f, now);
     assert!(miss.contains("won’t make"), "{miss}");
 }
-
 #[test]
 fn the_card_carries_three_buttons_and_valid_blocks() {
     let now = 15 * 3_600_000;
     let mut j = job(now - 3_600_000, now + 3_600_000);
-    apply_forecast(&mut j, 150, now);
+    sized(&mut j, now);
     let opts = card_options("Maverick", &j, now);
     let labels: Vec<&str> = opts.iter().map(|o| o["label"].as_str().unwrap()).collect();
     assert_eq!(labels, ["Keep going", "Done", "Stop"]);
-    // Keep going carries the honest time as the new deadline, in words the
-    // recorder reads, and restarts the job.
     let keep = opts[0]["reply"].as_str().unwrap();
     assert!(keep.contains("by "), "{keep}");
     assert!(super::super::keep_going::says_keep_going(keep));
@@ -248,7 +255,6 @@ fn the_card_carries_three_buttons_and_valid_blocks() {
     let text = card_text(Mark::Due, "Maverick", &j, now);
     assert!(card_blocks(&text, opts).is_some());
 }
-
 #[test]
 fn a_finished_job_gets_a_done_line_not_a_not_done_card() {
     let j = job(0, 100_000);
@@ -318,4 +324,181 @@ fn the_briefing_and_the_chiefs_team_view_both_carry_it() {
 fn only_lines_that_still_need_the_app_are_scanned() {
     let k = src("tasks.rs");
     assert!(k.contains("j.deadline && (t.state.is_open()"));
+}
+
+/* 5. a promised time needs a basis */
+
+#[test]
+fn with_no_count_the_only_honest_answer_is_not_sized_yet() {
+    let now = 15 * 3_600_000;
+    let j = job(now - 1_000, now + 7_200_000);
+    let line = basis_line(&j, now);
+    assert!(line.starts_with("Not sized yet; count by "), "{line}");
+    assert_eq!(j.forecast_set_at, 0);
+    assert!(!honest_line(&j, now).contains("Honest time"));
+}
+
+#[test]
+fn a_first_count_gives_the_count_and_no_time() {
+    let now = 15 * 3_600_000;
+    let mut j = job(now - 1_000, now + 7_200_000);
+    apply_counts(&mut j, 90, 122, "rows", now);
+    assert_eq!((j.forecast_at, j.forecast_set_at), (0, 0));
+    let line = basis_line(&j, now);
+    assert!(
+        line.contains("90 rows open; no rate measured yet, so no time"),
+        "{line}"
+    );
+    assert!(line.contains("Count again by"), "{line}");
+}
+
+#[test]
+fn two_counts_give_the_measured_rate_and_a_time_that_is_the_sum() {
+    let now = 20 * 3_600_000;
+    let mut j = job(now - 3 * 3_600_000, now + 3_600_000);
+    sized(&mut j, now);
+    assert_eq!(rate(&j, now), Some(15.0));
+    assert_eq!(j.forecast_at, now + 4 * 3_600_000, "60 open at 15 an hour");
+    assert_eq!(j.forecast_set_at, now);
+    let line = basis_line(&j, now);
+    assert_eq!(
+        line,
+        "60 rows open, 15 per hour closed over the last 2h 00m, so about 4 h."
+    );
+}
+
+#[test]
+fn no_progress_or_counts_too_close_or_too_old_make_no_rate() {
+    let now = 20 * 3_600_000;
+    let mut flat = job(0, now);
+    apply_counts(&mut flat, 60, 122, "rows", now - 3_600_000);
+    apply_counts(&mut flat, 60, 122, "rows", now);
+    assert_eq!(rate(&flat, now), None, "nothing closed");
+    assert_eq!(flat.forecast_set_at, 0);
+    let mut close = job(0, now);
+    apply_counts(&mut close, 90, 122, "rows", now - 5 * 60_000);
+    apply_counts(&mut close, 60, 122, "rows", now);
+    assert_eq!(rate(&close, now), None, "five minutes apart says nothing");
+    let mut old = job(0, now);
+    apply_counts(&mut old, 90, 122, "rows", now - 5 * 3_600_000);
+    apply_counts(&mut old, 60, 122, "rows", now - 4 * 3_600_000);
+    assert_eq!(rate(&old, now), None, "outside the last three hours");
+}
+
+#[test]
+fn a_time_the_agent_states_is_not_taken() {
+    let mut j = job(0, 100);
+    j.forecast_at = 0;
+    assert_eq!(j.forecast_set_at, 0);
+    // The only writer of a forecast from the agent's side is the count.
+    let k = src("deadline.rs");
+    assert!(k.contains("pub fn from_update"));
+    assert!(!k.contains("pub fn forecast("));
+}
+
+#[test]
+fn a_zero_open_count_is_done_work_at_once() {
+    let now = 5_000_000;
+    let mut j = job(0, now + 1);
+    apply_counts(&mut j, 0, 27, "screens", now);
+    assert_eq!(j.forecast_at, now);
+}
+
+/* 6. every status leads with the number for the thing asked for */
+
+#[test]
+fn the_number_for_what_was_asked_for_leads_the_card() {
+    let now = 15 * 3_600_000;
+    let mut j = job(now - 3_600_000, now + 3_600_000);
+    apply_counts(&mut j, 26, 27, "screens matching the prototype", now);
+    assert_eq!(
+        lead_line(&j).as_deref(),
+        Some("Screens matching the prototype: 1 of 27.")
+    );
+    let card = card_text(Mark::Warn, "Maverick", &j, now);
+    assert!(
+        card.starts_with("Screens matching the prototype: 1 of 27. "),
+        "{card}"
+    );
+    assert_eq!(lead_line(&job(0, 1)), None, "no count, no number");
+}
+
+#[test]
+fn the_agent_and_the_chief_are_told_to_lead_every_status_with_it() {
+    let now = 5_000_000;
+    let mut t = tasks_task("a1", "Maverick");
+    let mut j = job(0, now + 3_600_000);
+    apply_counts(&mut j, 26, 27, "screens matching the prototype", now);
+    t.job = Some(j);
+    let text = section(&[t], now).unwrap();
+    assert!(
+        text.contains("Lead every status with: Screens matching the prototype: 1 of 27."),
+        "{text}"
+    );
+    assert!(text.contains("before any process check"), "{text}");
+    let k = src("deadline.rs");
+    assert!(k.contains(
+        "Every status leads with the number for what they asked for, before any process check"
+    ));
+    assert!(k.contains("Lead the status with the number for what they asked for (N of M), before any process check"));
+}
+
+/* 7. moving a time says the old time, the new one and why */
+
+#[test]
+fn a_move_needs_a_measured_rate_a_late_pace_and_a_reason() {
+    let now = 20 * 3_600_000;
+    let mut j = job(now - 3 * 3_600_000, now + 3_600_000);
+    assert!(
+        move_to_forecast(&mut j, "more rows", now).is_err(),
+        "no count"
+    );
+    sized(&mut j, now); // pace gives now + 4h, past the deadline
+    assert!(move_to_forecast(&mut j, "  ", now).is_err(), "no reason");
+    let mut fits = job(now - 3 * 3_600_000, now + 6 * 3_600_000);
+    sized(&mut fits, now);
+    assert!(move_to_forecast(&mut fits, "x", now).is_err(), "pace fits");
+    let mut plain = Job::default();
+    assert!(
+        move_to_forecast(&mut plain, "x", now).is_err(),
+        "no deadline"
+    );
+}
+
+#[test]
+fn a_move_takes_the_counted_time_and_keeps_the_old_one_and_the_reason() {
+    let now = 20 * 3_600_000;
+    let old = now + 3_600_000;
+    let mut j = job(now - 3 * 3_600_000, old);
+    sized(&mut j, now);
+    j.warned_at = 5;
+    move_to_forecast(&mut j, "122 rows were only counted at 23:49", now).unwrap();
+    assert_eq!(
+        j.due_at,
+        now + 4 * 3_600_000,
+        "the time the counts give, not a chosen one"
+    );
+    let m = j.moved.clone().unwrap();
+    assert_eq!((m.from, m.to), (old, j.due_at));
+    assert_eq!(j.warned_at, 0, "its marks start over");
+    let line = moved_line("Maverick", &m, now);
+    assert!(line.contains("was "), "{line}");
+    assert!(line.contains(", now "), "{line}");
+    assert!(
+        line.contains("Why: 122 rows were only counted at 23:49"),
+        "{line}"
+    );
+}
+
+#[test]
+fn a_moved_time_is_posted_before_anything_else_and_cleared_so_it_posts_once() {
+    let k = src("deadline.rs");
+    let clear = k
+        .find("tasks::update_job(&agent.id, &t.id, |j| j.moved = None)")
+        .unwrap();
+    let post = k.find("moved_line(&t.title, &m, now)").unwrap();
+    assert!(clear < post);
+    assert!(k.contains("MessageKind::Agent, moved_line(&t.title, &m, now)"));
+    // A new time from the user is told the same way.
+    assert!(k.contains("why: \"you gave a new time.\".into()"));
 }

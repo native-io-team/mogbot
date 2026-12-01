@@ -208,6 +208,182 @@ pub fn apply_forecast(job: &mut Job, minutes: i64, now: i64) {
     job.forecast_set_at = now;
 }
 
+/// Counts older than this don't make the rate.
+pub const WINDOW_MS: i64 = 3 * 3_600_000;
+/// Two counts closer than this say nothing about a rate.
+pub const MIN_SPAN_MS: i64 = 15 * 60_000;
+
+/// The agent counted what is still open. The finish time is worked out here
+/// from the counts and the measured rate, never taken from the agent's
+/// word: no rate yet means no time. Pure.
+pub fn apply_counts(job: &mut Job, open: u32, total: u32, unit: &str, now: i64) {
+    let unit: String = unit.trim().chars().take(80).collect();
+    if !unit.is_empty() {
+        job.unit = unit;
+    }
+    job.total = job.total.max(total).max(open);
+    let same = job
+        .counts
+        .last()
+        .is_some_and(|(at, o)| *o == open && now - *at < 60_000);
+    if !same {
+        job.counts.push((now, open));
+    }
+    if job.counts.len() > 12 {
+        job.counts.remove(0);
+    }
+    match rate(job, now) {
+        Some(per_hour) => {
+            let hours = open as f64 / per_hour;
+            job.forecast_at = now + (hours * 3_600_000.0) as i64;
+            job.forecast_set_at = now;
+        }
+        None if open == 0 => {
+            job.forecast_at = now;
+            job.forecast_set_at = now;
+        }
+        None => {
+            job.forecast_at = 0;
+            job.forecast_set_at = 0;
+        }
+    }
+}
+
+/// Items closed per hour over the counts of the last [`WINDOW_MS`], or none
+/// when there are fewer than two counts a quarter hour apart, or nothing
+/// closed. Pure.
+pub fn rate(job: &Job, now: i64) -> Option<f64> {
+    let recent: Vec<&(i64, u32)> = job
+        .counts
+        .iter()
+        .filter(|(at, _)| now - *at <= WINDOW_MS)
+        .collect();
+    let (first, last) = (recent.first()?, recent.last()?);
+    if last.0 - first.0 < MIN_SPAN_MS || first.1 <= last.1 {
+        return None;
+    }
+    Some((first.1 - last.1) as f64 / ((last.0 - first.0) as f64 / 3_600_000.0))
+}
+
+/// When the next count is due, a real time on the card.
+pub fn count_by(job: &Job, now: i64) -> i64 {
+    let base = job.counts.last().map(|c| c.0).unwrap_or(job.set_at);
+    (base + MIN_SPAN_MS).max(now + 10 * 60_000)
+}
+
+fn per_hour_label(r: f64) -> String {
+    if r >= 10.0 {
+        format!("{}", r.round() as i64)
+    } else {
+        format!("{:.1}", r).trim_end_matches(".0").to_string()
+    }
+}
+
+/// "about 15 h" or "about 40 min".
+fn about_label(ms: i64) -> String {
+    if ms >= 2 * 3_600_000 {
+        format!("about {} h", (ms as f64 / 3_600_000.0).round() as i64)
+    } else {
+        format!("about {}", left_label(ms))
+    }
+}
+
+/// The line that makes a promised time believable: the count, the measured
+/// rate and the sum, or that it isn't sized yet and when to count. Pure.
+pub fn basis_line(job: &Job, now: i64) -> String {
+    let unit = if job.unit.is_empty() {
+        "items"
+    } else {
+        &job.unit
+    };
+    let Some(&(_, open)) = job.counts.last() else {
+        return format!(
+            "Not sized yet; count by {}.",
+            when_label(count_by(job, now), now)
+        );
+    };
+    match rate(job, now) {
+        Some(r) => {
+            let span = job
+                .counts
+                .iter()
+                .filter(|(at, _)| now - *at <= WINDOW_MS)
+                .map(|c| c.0)
+                .fold((i64::MAX, 0), |(lo, hi), at| (lo.min(at), hi.max(at)));
+            format!(
+                "{open} {unit} open, {} per hour closed over the last {}, so {}.",
+                per_hour_label(r),
+                left_label(span.1 - span.0),
+                about_label((open as f64 / r * 3_600_000.0) as i64)
+            )
+        }
+        None if open == 0 => format!("0 {unit} open."),
+        None => format!(
+            "{open} {unit} open; no rate measured yet, so no time. Count again by {}.",
+            when_label(count_by(job, now), now)
+        ),
+    }
+}
+
+/// "Screens matching the prototype: 1 of 27." The number for what was asked
+/// for, which every status leads with. None before a count. Pure.
+pub fn lead_line(job: &Job) -> Option<String> {
+    let &(_, open) = job.counts.last()?;
+    let total = job.total.max(open);
+    let unit = if job.unit.is_empty() {
+        "Done"
+    } else {
+        &job.unit
+    };
+    let mut chars = unit.chars();
+    let unit = chars
+        .next()
+        .map(|c| c.to_uppercase().collect::<String>() + chars.as_str())
+        .unwrap_or_default();
+    Some(format!("{unit}: {} of {total}.", total - open))
+}
+
+/// Move the deadline to the time the counts give. Refused without a measured
+/// rate, when the pace fits the time already given, or without a reason. Pure.
+pub fn move_to_forecast(job: &mut Job, why: &str, now: i64) -> Result<(), String> {
+    if !job.deadline {
+        return Err("there is no deadline to move.".into());
+    }
+    if job.forecast_set_at == 0 || rate(job, now).is_none() {
+        return Err("a time needs a count and a measured rate first; count again.".into());
+    }
+    if job.forecast_at <= job.due_at {
+        return Err("your pace fits the time already given.".into());
+    }
+    let why: String = why.trim().chars().take(240).collect();
+    if why.is_empty() {
+        return Err(
+            "say why in `why`: the user is told the old time, the new one and the reason.".into(),
+        );
+    }
+    job.moved = Some(tasks::Moved {
+        from: job.due_at,
+        to: job.forecast_at,
+        why,
+    });
+    job.due_at = job.forecast_at;
+    job.set_at = now;
+    job.warned_at = 0;
+    job.due_posted_at = 0;
+    job.miss_told_for = 0;
+    Ok(())
+}
+
+/// The sentence for a moved time. Pure.
+pub fn moved_line(title: &str, m: &tasks::Moved, now: i64) -> String {
+    format!(
+        "Time moved on “{title}”: was {}, now {}. Why: {}",
+        when_label(m.from, now),
+        when_label(m.to, now),
+        m.why
+    )
+}
+
 /// The forecast is missing or older than the user's last word.
 pub fn needs_forecast(job: &Job) -> bool {
     job.deadline && job.forecast_set_at < job.scope_at.max(job.set_at)
@@ -263,17 +439,18 @@ pub fn settle(job: &mut Job, marks: &[Mark], now: i64) {
 
 /* ------------------------------------------------------------ the card */
 
-/// The honest-time sentence: the agent's own estimate, never the app's guess.
+/// The honest-time sentence: a time only with its basis, otherwise that it
+/// isn't sized yet. Never the agent's say-so, never the app's guess.
 pub fn honest_line(job: &Job, now: i64) -> String {
-    if job.forecast_set_at == 0 || job.forecast_at == 0 {
-        return "No new time from the agent yet; it has been asked for one.".to_string();
+    let basis = basis_line(job, now);
+    if job.forecast_set_at == 0 || job.forecast_at == 0 || rate(job, now).is_none() {
+        return basis;
     }
     let when = when_label(job.forecast_at, now);
-    let said = when_label(job.forecast_set_at, now);
     if job.forecast_at > job.due_at {
-        format!("Honest time: {when} (its own estimate, given {said}).")
+        format!("Honest time: {when}. Basis: {basis}")
     } else {
-        format!("Its own estimate: {when}, inside the deadline (given {said}).")
+        format!("On pace for {when}, inside the deadline. Basis: {basis}")
     }
 }
 
@@ -281,13 +458,14 @@ pub fn honest_line(job: &Job, now: i64) -> String {
 pub fn card_text(mark: Mark, title: &str, job: &Job, now: i64) -> String {
     let due = when_label(job.due_at, now);
     let honest = honest_line(job, now);
+    let lead = lead_line(job).map(|l| format!("{l} ")).unwrap_or_default();
     match mark {
         Mark::Warn => format!(
-            "“{title}” is due {due} ({} left). Not done yet. {honest}",
+            "{lead}“{title}” is due {due} ({} left). Not done yet. {honest}",
             left_label(job.due_at - now)
         ),
-        Mark::Due => format!("“{title}” was due {due}. Not done. {honest}"),
-        Mark::WontMake => format!("“{title}” won’t make {due}. {honest}"),
+        Mark::Due => format!("{lead}“{title}” was due {due}. Not done. {honest}"),
+        Mark::WontMake => format!("{lead}“{title}” won’t make {due}. {honest}"),
     }
 }
 
@@ -328,17 +506,27 @@ fn briefing_line(t: &Task, job: &Job, now: i64) -> String {
     } else {
         format!("due {due} ({} left)", left_label(job.due_at - now))
     };
-    let forecast = if job.forecast_set_at == 0 {
-        "no forecast from you yet".to_string()
+    let forecast = if job.forecast_set_at == 0 || rate(job, now).is_none() {
+        format!("no time yet. {}", basis_line(job, now))
     } else {
-        format!("your forecast: {}", when_label(job.forecast_at, now))
+        format!(
+            "the app's time from your counts: {}. {}",
+            when_label(job.forecast_at, now),
+            basis_line(job, now)
+        )
     };
+    let lead = lead_line(job)
+        .map(|l| format!(" Lead every status with: {l}"))
+        .unwrap_or_default();
     let stale = if needs_forecast(job) {
-        " RE-FORECAST NOW: the user has spoken since your last forecast. Before other work, call task_update on it with forecast_in_minutes; if that is past the deadline, tell the user straight away, with that time."
+        " COUNT NOW: before other work, count what is still open and call task_update on it with open_count, total_count and unit; if the time that gives is past the deadline, tell the user straight away."
     } else {
         ""
     };
-    format!("\n- [{}] {} — {state}; {forecast}.{stale}", t.id, t.title)
+    format!(
+        "\n- [{}] {} — {state}; {forecast}{lead}{stale}",
+        t.id, t.title
+    )
 }
 
 /// The agent's own deadlines, kept in its briefing until the line closes.
@@ -356,7 +544,7 @@ pub fn section(open: &[Task], now: i64) -> Option<String> {
         return None;
     }
     Some(format!(
-        "## Deadlines the user gave\n\nTimes in the user's own words, kept by the app. The app posts a card at a quarter of the time left and at the deadline whatever you do. Never let a time live only in chat: give an honest forecast with task_update, and tell the user at once if you will miss it.{}",
+        "## Deadlines the user gave\n\nTimes in the user's own words, kept by the app. The app posts a card at a quarter of the time left and at the deadline whatever you do. Never state a time you can't show: count what is still open with task_update (open_count, total_count, unit) and the app works the time out from your rate; with no count the honest answer is \"not sized yet, count by HH:MM\". Every status you give leads with the number for what the user asked for (\"screens matching the prototype: 1 of 27\") before any process check. To move a time, use move_to_forecast with the reason; the user is told the old time, the new one and why.{}",
         lines.concat()
     ))
 }
@@ -372,12 +560,16 @@ pub fn team_section(now: i64) -> Option<String> {
         for t in tasks::open_of(&a.id) {
             if let Some(j) = t.job.as_ref().filter(|j| j.deadline) {
                 let due = when_label(j.due_at, now);
-                let fc = if j.forecast_set_at == 0 {
-                    "no forecast".to_string()
+                let fc = if j.forecast_set_at == 0 || rate(j, now).is_none() {
+                    "not sized yet".to_string()
                 } else {
-                    format!("forecast {}", when_label(j.forecast_at, now))
+                    format!("pace gives {}", when_label(j.forecast_at, now))
                 };
-                lines.push(format!("\n- {} · {} · due {due} · {fc}", a.name, t.title));
+                let n = lead_line(j).map(|l| format!(" · {l}")).unwrap_or_default();
+                lines.push(format!(
+                    "\n- {} · {} · due {due} · {fc}{n}",
+                    a.name, t.title
+                ));
             }
         }
     }
@@ -386,7 +578,7 @@ pub fn team_section(now: i64) -> Option<String> {
     }
     lines.sort();
     Some(format!(
-        "## Team deadlines (the user's own times)\n\nAn open line here is a promise: check each against its forecast whenever the scope changes, and tell the user at once, with an honest time, if one will miss.{}",
+        "## Team deadlines (the user's own times)\n\nAn open line here is a promise. A time you give the user must come from counted remaining work times the measured rate, and you show that line (\"90 rows open, 6 per hour closed in the last 3 hours, so about 15 h\"); with no count the only honest answer is \"not sized yet, count by HH:MM\". Every status leads with the number for what they asked for, before any process check. Moving a time tells them the old time, the new one and why.{}",
         lines.concat()
     ))
 }
@@ -416,12 +608,24 @@ pub fn user_said(app: &AppHandle, agent_id: &str, text: &str) {
         .and_then(ms_of);
     match (due, targets(&open)) {
         (Some(due), Some(t)) => {
+            let before = t.job.as_ref().filter(|j| j.deadline).map(|j| j.due_at);
             tasks::update_job(agent_id, &t.id, |j| apply_due(j, due, now));
-            let line = format!(
-                "Deadline noted: {} for “{}”. The app will post where it stands at a quarter of the time left and at the deadline.",
-                when_label(due, now),
-                t.title
-            );
+            let line = match before.filter(|b| *b != due) {
+                Some(from) => moved_line(
+                    &t.title,
+                    &tasks::Moved {
+                        from,
+                        to: due,
+                        why: "you gave a new time.".into(),
+                    },
+                    now,
+                ),
+                None => format!(
+                    "Deadline noted: {} for “{}”. The app will post where it stands at a quarter of the time left and at the deadline.",
+                    when_label(due, now),
+                    t.title
+                ),
+            };
             let m = super::runner::new_message(agent_id, MessageKind::Note, line);
             let _ = super::runner::record(app, m);
         }
@@ -457,9 +661,43 @@ pub fn take_pending(agent_id: &str, id: &str, now: i64) {
     }
 }
 
-/// `task_update` with `forecast_in_minutes`.
-pub fn forecast(agent_id: &str, id: &str, minutes: i64, now: i64) {
-    tasks::update_job(agent_id, id, |j| apply_forecast(j, minutes, now));
+/// `task_update` with counts and/or a move. The text it adds to the answer:
+/// what was worked out, or why a time was refused.
+pub fn from_update(agent_id: &str, id: &str, args: &Value, now: i64) -> String {
+    let int = |k: &str| {
+        args.get(k)
+            .and_then(|v| v.as_i64())
+            .filter(|n| *n >= 0)
+            .map(|n| n.min(u32::MAX as i64) as u32)
+    };
+    let text = |k: &str| {
+        args.get(k)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    };
+    let (open, total, unit) = (int("open_count"), int("total_count"), text("unit"));
+    let want_move = args.get("move_to_forecast").and_then(|v| v.as_bool()) == Some(true);
+    let why = text("why").unwrap_or("").to_string();
+    let mut said = String::new();
+    tasks::update_job(agent_id, id, |j| {
+        if let Some(open) = open {
+            apply_counts(j, open, total.unwrap_or(0), unit.unwrap_or(""), now);
+            said.push_str(&format!(" Counted: {}", basis_line(j, now)));
+        }
+        if want_move {
+            match move_to_forecast(j, &why, now) {
+                Ok(()) => said.push_str(
+                    " Deadline moved; the user is told the old time, the new one and why.",
+                ),
+                Err(e) => said.push_str(&format!(" Not moved: {e}")),
+            }
+        }
+    });
+    if open.is_none() && !want_move && args.get("forecast_in_minutes").is_some() {
+        said.push_str(" A time you state isn't recorded: count the open work (open_count, total_count, unit) and the app works the time out from your rate.");
+    }
+    said
 }
 
 /* --------------------------------------------------------------- the tick */
@@ -505,6 +743,15 @@ pub fn tick(app: &AppHandle) {
                 }
                 continue;
             }
+            if let Some(m) = job.moved.clone() {
+                tasks::update_job(&agent.id, &t.id, |j| j.moved = None);
+                let msg = super::runner::new_message(
+                    &agent.id,
+                    MessageKind::Agent,
+                    moved_line(&t.title, &m, now),
+                );
+                let _ = super::runner::record(app, msg);
+            }
             let due = marks(&job, now);
             if due.is_empty() {
                 continue;
@@ -516,7 +763,7 @@ pub fn tick(app: &AppHandle) {
             let asks = due.iter().any(|m| matches!(m, Mark::Warn | Mark::Due));
             if asks && needs_forecast(&job) && may_wake(&agent.id) {
                 let text = format!(
-                    "[Deadline: the app] “{}” is due {}. Record your honest finish time now: task_update on {} with forecast_in_minutes. If it is past {}, tell the user right away with that time. Don't start other work first.",
+                    "[Deadline: the app] “{}” is due {}. Count what is still open now: task_update on {} with open_count, total_count and unit. The app works the time out from your counts; don't state one yourself. If it is past {}, tell the user right away. Lead the status with the number for what they asked for (N of M), before any process check. Don't start other work first.",
                     t.title,
                     when_label(job.due_at, now),
                     t.id,
