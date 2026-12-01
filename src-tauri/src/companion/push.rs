@@ -206,40 +206,41 @@ pub enum RelayError {
     Unavailable(String),
 }
 
-/// Reply and message pushes one phone may take in a rolling hour. The relay allows
+/// Reply and message pushes one phone may attempt in a rolling hour. The relay allows
 /// 60 sends per phone per clock hour, approvals included
-/// (services/push-relay/src/index.ts:47, SEND_PER_DEVICE), and a refused send still
-/// counts against it. Capping replies at 20 leaves at least 40 for approvals. Approvals
-/// never count against this cap.
+/// (services/push-relay/src/index.ts:47, SEND_PER_DEVICE). The relay counts a send
+/// before it tries Apple or Google, so a reply that fails still uses one of these.
+/// Capping replies at 20 leaves at least 40 for approvals. Approvals never count
+/// against this cap.
 pub const REPLY_PUSHES_PER_HOUR: usize = 20;
 
-/// The per-phone hourly budget for reply and message pushes.
+/// The per-phone hourly budget for reply and message pushes: the ones attempted, sent or
+/// refused, in the last hour.
 #[derive(Default)]
 pub struct PhoneBudget {
-    sent: HashMap<String, Vec<Instant>>,
+    attempted: HashMap<String, Vec<Instant>>,
 }
 
 impl PhoneBudget {
-    /// The pushes to this phone in the last hour, after dropping older ones.
+    /// The attempts to this phone in the last hour, after dropping older ones.
     fn recent(&mut self, device: &str, now: Instant) -> &mut Vec<Instant> {
         let hour = Duration::from_secs(3600);
-        let times = self.sent.entry(device.to_string()).or_default();
+        let times = self.attempted.entry(device.to_string()).or_default();
         times.retain(|t| now.saturating_duration_since(*t) < hour);
         times
     }
 
-    /// Room for one more reply push to this phone this hour. Does not spend it.
-    /// The check and the `record` after the send take the lock separately, so two
-    /// deliveries to one phone running at once can both see room. That overshoot is
-    /// bounded by how many deliveries run at once, a handful, and stays well under the
-    /// relay's 60 a clock hour, so a reservation is not worth the extra path.
-    pub fn has_room(&mut self, device: &str, now: Instant) -> bool {
-        self.recent(device, now).len() < REPLY_PUSHES_PER_HOUR
-    }
-
-    /// Count a reply push that was actually sent.
-    pub fn record(&mut self, device: &str, now: Instant) {
-        self.recent(device, now).push(now);
+    /// Takes one of this phone's reply attempts for the hour if one is left, and counts it.
+    /// The check and the count happen under one lock. An attempt that then fails still
+    /// counts, because the relay counts a send before it tries Apple or Google.
+    pub fn take(&mut self, device: &str, now: Instant) -> bool {
+        let times = self.recent(device, now);
+        if times.len() < REPLY_PUSHES_PER_HOUR {
+            times.push(now);
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -786,21 +787,6 @@ pub async fn deliver_all(c: &Companion, alert: &PushAlert, now: u64) -> Vec<Stri
     }
     let mut sent = Vec::new();
     for device in targets {
-        if alert.kind != PushKind::NeedsYou
-            && !c
-                .push
-                .budget
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .has_room(&device.id, Instant::now())
-        {
-            tracing::info!(
-                device = %device.id,
-                kind = ?alert.kind,
-                "[Companion] no push: this phone's reply pushes for the hour are used up"
-            );
-            continue;
-        }
         if !register(c, relay.as_ref(), &device).await {
             tracing::info!(
                 device = %device.id,
@@ -812,6 +798,21 @@ pub async fn deliver_all(c: &Companion, alert: &PushAlert, now: u64) -> Vec<Stri
         let Some(i) = c.registry.read(|s| s.push.installation.clone()) else {
             continue;
         };
+        if alert.kind != PushKind::NeedsYou
+            && !c
+                .push
+                .budget
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take(&device.id, Instant::now())
+        {
+            tracing::info!(
+                device = %device.id,
+                kind = ?alert.kind,
+                "[Companion] no push: this phone's reply pushes for the hour are used up"
+            );
+            continue;
+        }
         let notifier = ApnsPush {
             relay: relay.as_ref(),
             installation: &i,
@@ -830,16 +831,7 @@ pub async fn deliver_all(c: &Companion, alert: &PushAlert, now: u64) -> Vec<Stri
             "[Companion] push"
         );
         match delivery {
-            Delivery::Sent => {
-                if alert.kind != PushKind::NeedsYou {
-                    c.push
-                        .budget
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .record(&device.id, Instant::now());
-                }
-                sent.push(device.id.clone())
-            }
+            Delivery::Sent => sent.push(device.id.clone()),
             Delivery::NotReachable => {}
             Delivery::TokenGone => {
                 let _ = c.registry.write(|s| {
@@ -1146,15 +1138,11 @@ mod tests {
         let mut budget = PhoneBudget::default();
         let now = Instant::now();
         for _ in 0..REPLY_PUSHES_PER_HOUR {
-            assert!(budget.has_room("dev_a", now));
-            budget.record("dev_a", now);
+            assert!(budget.take("dev_a", now));
         }
+        assert!(!budget.take("dev_a", now), "the next reply push is held");
         assert!(
-            !budget.has_room("dev_a", now),
-            "the next reply push is held"
-        );
-        assert!(
-            budget.has_room("dev_b", now),
+            budget.take("dev_b", now),
             "another phone has its own budget"
         );
     }
@@ -1203,6 +1191,49 @@ mod tests {
             deliver_all(&c, &alert(PushKind::NeedsYou), 100).await,
             vec![id.clone()],
             "an approval after the cap still goes"
+        );
+        let sends = relay
+            .calls()
+            .iter()
+            .filter(|x| x.starts_with("send "))
+            .count();
+        assert_eq!(sends, REPLY_PUSHES_PER_HOUR + 1);
+    }
+
+    #[tokio::test]
+    async fn failed_reply_pushes_use_the_hourly_room_and_an_approval_still_goes() {
+        let (c, relay, id) = setup(BuildKind::Official);
+        set_enabled(&c, true).await.unwrap();
+        set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production)
+            .await
+            .unwrap();
+        let conn = c.open_conn(&id, true).unwrap();
+        c.set_foreground(conn, false);
+        // Every reply attempt is refused by the relay or the push service. Each one still
+        // uses a slot: the relay has already counted the send.
+        for n in 0..REPLY_PUSHES_PER_HOUR {
+            *c.push.limiter.lock().unwrap() = Limiter::default();
+            *relay.send_error.lock().unwrap() = Some(if n % 2 == 0 {
+                RelayError::Unavailable("push service answered 502".into())
+            } else {
+                RelayError::RateLimited("push service answered 429 rate_limited".into())
+            });
+            assert!(deliver_all(&c, &alert(PushKind::Finished), 10 + n as u64)
+                .await
+                .is_empty());
+        }
+        *c.push.limiter.lock().unwrap() = Limiter::default();
+        assert!(
+            deliver_all(&c, &alert(PushKind::Finished), 99)
+                .await
+                .is_empty(),
+            "the 21st reply is held without a send"
+        );
+        *relay.send_error.lock().unwrap() = None;
+        assert_eq!(
+            deliver_all(&c, &alert(PushKind::NeedsYou), 100).await,
+            vec![id.clone()],
+            "an approval after failed replies still goes"
         );
         let sends = relay
             .calls()
