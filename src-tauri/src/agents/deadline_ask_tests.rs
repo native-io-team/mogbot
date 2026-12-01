@@ -111,6 +111,12 @@ fn a_move_says_the_old_time_the_new_one_and_why() {
     let (j, now) = missing();
     let c = card(&j, now);
     let to = now + 7 * H + 40 * 60_000;
+    // The Move itself: the goal's time is now the new one, nothing else.
+    let mut moved = j.clone();
+    apply(&mut moved, &Act::Move { at: to }, now);
+    assert_eq!(moved.due_at, to, "a Move that doesn't move the time");
+    assert_ne!(moved.due_at, j.due_at);
+    assert!(!moved.held && moved.scope_cut.is_empty() && !moved.spend_ok);
     let (line, chief) = told(&c, &Act::Move { at: to }, j.due_at, now);
     assert_eq!(
         line,
