@@ -86,7 +86,8 @@ quarter of the time left, and at the deadline itself, a card says done or not do
 time, and Keep going, Done and Stop buttons. A miss never waits for you to ask.
 
 Only you move a time: press the Keep going button on one of those cards, which shows the projected
-time it sends ("Keep going, by 9:00 PM"), or type a new one. The chat then shows the old time, the new one and why.
+time it sends ("Keep going, by 9:00 PM", or "Keep going, tomorrow by 8:20 AM" when it falls on
+another day), or type a new one ("Friday by 9am" works too). The chat then shows the old time, the new one and why. A time on another day always names the day.
 
 Work the Chief hands out without a time gets a check-in it sets itself, and it follows that work up
 until it is done or you drop it.

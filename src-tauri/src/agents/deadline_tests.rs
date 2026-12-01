@@ -258,7 +258,7 @@ fn the_card_carries_three_buttons_and_valid_blocks() {
     let opts = card_options("Maverick", &j, now);
     let labels: Vec<&str> = opts.iter().map(|o| o["label"].as_str().unwrap()).collect();
     assert_eq!(labels[1..], ["Done", "Stop"]);
-    assert!(labels[0].starts_with("Keep going, by "), "{labels:?}");
+    assert!(labels[0].starts_with("Keep going, ") && labels[0].contains("by "), "{labels:?}");
     let keep = opts[0]["reply"].as_str().unwrap();
     assert!(super::super::keep_going::says_keep_going(keep));
     // Unsized: no time to carry, so the plain button names the task.
@@ -769,6 +769,61 @@ fn the_keep_going_button_shows_the_time_it_sends_so_pressing_it_is_the_users_wor
         parse_due(reply, base).and_then(ms_of),
         Some(now + 4 * 3_600_000),
         "{reply}"
+    );
+}
+
+#[test]
+fn a_keep_going_time_on_another_day_names_the_day_and_reads_back_to_that_moment() {
+    // 6:05 PM Monday 30 Nov; the projection falls tomorrow morning, then
+    // later in the week. The clock alone ("by 9:00 AM") reads as today.
+    let now = ms_of(at(18, 5)).unwrap();
+    for (days, want) in [
+        (0, "Keep going, by 11:00 PM"),
+        (1, "Keep going, tomorrow by 9:00 AM"),
+        (3, "Keep going, Thursday by 9:00 AM"),
+    ] {
+        let clock = if days == 0 { at(23, 0) } else { at(9, 0) };
+        let when = ms_of(clock + Duration::days(days)).unwrap();
+        let mut j = job(now - 3_600_000, now + 3_600_000);
+        j.forecast_at = when;
+        j.forecast_set_at = now;
+        let opts = card_options("Maverick", &j, now);
+        let reply = opts[0]["reply"].as_str().unwrap();
+        assert_eq!(reply, want);
+        assert_eq!(opts[0]["label"], want);
+        assert_eq!(
+            parse_due(reply, at(18, 5)).and_then(ms_of),
+            Some(when),
+            "{reply} must move the time to that exact moment"
+        );
+    }
+    // Over a week out a weekday names two days: no time on the button.
+    let mut j = job(now - 3_600_000, now + 3_600_000);
+    j.forecast_at = ms_of(at(9, 0) + Duration::days(9)).unwrap();
+    j.forecast_set_at = now;
+    assert_eq!(card_options("Maverick", &j, now)[0]["label"], "Keep going");
+    // A weekday in passing doesn't move the day.
+    assert_eq!(
+        parse_due("send the monday report by 9pm", at(18, 5)),
+        Some(at(21, 0))
+    );
+}
+
+#[test]
+fn the_moved_line_names_the_day_when_it_differs() {
+    let now = ms_of(at(18, 5)).unwrap();
+    let line = moved_line(
+        "Maverick",
+        &tasks::Moved {
+            from: ms_of(at(17, 0)).unwrap(),
+            to: ms_of(at(9, 0) + Duration::days(1)).unwrap(),
+            why: "you gave a new time.".into(),
+        },
+        now,
+    );
+    assert!(
+        line.contains("was 5:00 PM, now tomorrow 9:00 AM."),
+        "{line}"
     );
 }
 

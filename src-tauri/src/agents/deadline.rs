@@ -18,7 +18,7 @@
 //! 4. The deadline stays in the agent's briefing, and the Chief's for the
 //!    whole team, until the line is closed ([`section`], [`team_section`]).
 
-use chrono::{Duration, Local, NaiveDateTime, NaiveTime, TimeZone};
+use chrono::{Datelike, Duration, Local, NaiveDateTime, NaiveTime, TimeZone};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -35,8 +35,9 @@ const MAX_MINUTES: i64 = 7 * 24 * 60;
 /* ------------------------------------------------------------- the words */
 
 /// The time the words ask for, on local time, or none. Only "by/before/until
-/// <time>", "in <n> hours/minutes", "tonight", "end of day" and "tomorrow"
-/// count: a bare "at 5pm" or "by 5" is never guessed. Pure.
+/// <time>", "in <n> hours/minutes", "tonight", "end of day", "tomorrow" and a
+/// weekday named in full and tied to "by"/"on" ("Friday by 9am", "by Friday") count: a bare
+/// "at 5pm" or "by 5" is never guessed. Pure.
 pub fn parse_due(text: &str, now: NaiveDateTime) -> Option<NaiveDateTime> {
     let lower = text
         .to_lowercase()
@@ -88,6 +89,26 @@ pub fn parse_due(text: &str, now: NaiveDateTime) -> Option<NaiveDateTime> {
         });
         return Some(day.and_time(time));
     }
+    // A weekday only next to "by", "on" or "before" ("Friday by 9am", "by
+    // Friday"): the next one after today, so a name in passing ("the Monday
+    // report by 5pm") never moves the day.
+    let ties = ["by", "before", "until", "till", "on"];
+    let named = (0..w.len()).find_map(|i| {
+        let wd = weekday_of(w[i])?;
+        let tied = ties.contains(&at(i + 1)) || (i > 0 && ties.contains(&w[i - 1]));
+        tied.then_some(wd)
+    });
+    if let Some(wd) = named {
+        let ahead = (7 + wd.num_days_from_monday() as i64
+            - now.date().weekday().num_days_from_monday() as i64
+            - 1)
+            % 7
+            + 1;
+        let day = now.date() + Duration::days(ahead);
+        let time = clock_after(&["by", "before", "until", "till", "at"])
+            .unwrap_or_else(|| NaiveTime::from_hms_opt(17, 0, 0).unwrap());
+        return Some(day.and_time(time));
+    }
     if let Some(t) = clock_after(&["by", "before", "until", "till"]) {
         let today = now.date().and_time(t);
         return Some(if today <= now {
@@ -109,6 +130,22 @@ pub fn parse_due(text: &str, now: NaiveDateTime) -> Option<NaiveDateTime> {
         return (five > now).then_some(five);
     }
     None
+}
+
+/// A weekday's whole name ("friday"). Short forms aren't read: "sat on it"
+/// and "sun" are words. Pure.
+fn weekday_of(word: &str) -> Option<chrono::Weekday> {
+    use chrono::Weekday::*;
+    Some(match word {
+        "monday" => Mon,
+        "tuesday" => Tue,
+        "wednesday" => Wed,
+        "thursday" => Thu,
+        "friday" => Fri,
+        "saturday" => Sat,
+        "sunday" => Sun,
+        _ => return None,
+    })
 }
 
 /// A clock time at `w[i]` ("5pm", "5:30", "pm" next, "17:00", "noon",
@@ -545,11 +582,11 @@ pub fn card_text(mark: Mark, title: &str, job: &Job, now: i64) -> String {
 /// a time hidden behind a plain label would never move their deadline.
 pub fn card_options(title: &str, job: &Job, now: i64) -> Vec<Value> {
     let at = (job.forecast_at > now && job.forecast_set_at > 0)
-        .then(|| local_at(job.forecast_at).map(|d| d.format("%-I:%M %p").to_string()))
+        .then(|| keep_at(job.forecast_at, now))
         .flatten();
     let keep = match at {
         Some(at) => {
-            let said = format!("Keep going, by {at}");
+            let said = format!("Keep going, {at}");
             json!({"label": said, "reply": said, "recommended": true})
         }
         None => {
@@ -561,6 +598,21 @@ pub fn card_options(title: &str, job: &Job, now: i64) -> Vec<Value> {
         json!({"label": "Done", "reply": format!("“{title}” is done; close it.")}),
         json!({"label": "Stop", "reply": format!("Stop “{title}”; drop it.")}),
     ]
+}
+
+/// The projected time as words [`parse_due`] reads back to that same moment:
+/// "by 9:00 PM" today, "tomorrow by 9:00 AM", "Friday by 9:00 AM" within the
+/// week. Never "by tomorrow 9:00 AM" (that reads as tomorrow at 5 PM). Further
+/// out, none: a weekday then names two days. Pure.
+pub fn keep_at(at_ms: i64, now_ms: i64) -> Option<String> {
+    let (at, now) = (local_at(at_ms)?, local_at(now_ms)?);
+    let clock = at.format("%-I:%M %p");
+    match (at.date() - now.date()).num_days() {
+        0 => Some(format!("by {clock}")),
+        1 => Some(format!("tomorrow by {clock}")),
+        2..=6 => Some(format!("{} by {clock}", at.format("%A"))),
+        _ => None,
+    }
 }
 
 /// The card as the blocks a message carries (drawn alike on desk and phone).
