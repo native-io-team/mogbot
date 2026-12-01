@@ -26,6 +26,7 @@
  *   pnpm qa:web --phases reconnecting    # the Mac going away under an open app (not in the default run)
  *   pnpm qa:web --phases project-preview # a project's picture on its card: empty, phone, desktop (not in the default run)
  *   pnpm qa:web --phases catchup-dir2    # Catch up, direction 2: one left, several, summary, all clear
+ *   pnpm qa:web --phases deny-116        # a Deny the Mac never answers: Still waiting at 8 s, buttons free again after the bound (not in the default run)
  *   pnpm qa:web --phases nested-list     # a reply that is only a nested list
  *   pnpm qa:web --phases chat-spec       # the chat in six agent colours: your bubble, the reply tint, Send
  *   pnpm qa:web --phases reply           # reply to a message: pills, swipe, the line in the box, the menu
@@ -5937,6 +5938,28 @@ async function main() {
     }
   }
 
+  if (phase('deny-116')) {
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--hold-answer');
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(5000);
+      await scrollToIncludes('Deletes this folder and everything in it')(page);
+      await sleep(600);
+      await page.clickLabel('Deny');
+      await sleep(9000);
+      await screen(page, theme, {
+        name: 'deny-116-still-waiting',
+        check: 'The Deny card at 9 s: “Still waiting for your Mac…” under the buttons, Deny busy',
+      });
+      // Past the 35 s bound: the buttons are free again, the line stays.
+      await sleep(28000);
+      await screen(page, theme, {
+        name: 'deny-116-freed',
+        check: 'At 37 s: Deny and Allow tappable again, “Still waiting for your Mac…” still under them',
+      });
+    }
+  }
   if (phase('cards-tonight')) {
     for (const theme of THEMES) {
       await setTheme(page, theme);

@@ -242,6 +242,8 @@ export interface MockOptions {
    * link drops before the reply goes (issue 112 shots).
    */
   loseAnswerReply?: boolean;
+  /** `--hold-answer`: an answer is taken and never replied to (issue 116: the phone's Deny waits). */
+  holdAnswer?: boolean;
   /** The Designer's chat ends on two long replies with a table, bold and bullets (Julian's blank-bubble report, 19 Nov). */
   mdTables?: boolean;
   /** The task list: `rich` has all four groups, `empty` nothing (default: one doing, one waiting). */
@@ -3975,6 +3977,7 @@ export function createMockServer(opts: MockOptions = {}) {
         ? 'Its command is still running but isn’t using the CPU, and its last progress was 5 min ago. It may be waiting on something, like a server or the network.'
         : 'Still going: running the Cypress tests is using the CPU right now.',
     'agents.answerApproval': (p, c) => {
+      if (opts.holdAnswer) return new Promise<never>(() => {});
       const list = messages.get(String(p.agentId)) ?? [];
       const card = list.find((m) => m.approval?.requestId === p.requestId);
       // As the Mac does (`answer_card`): gone or already answered.
