@@ -77,12 +77,16 @@ counted. Every update leads with the number for what you asked for ("Screens mat
 prototype: 1 of 27") before anything else.
 
 The Chief checks the pace the way a manager would: 10%, 25% and halfway into the time you gave. On
-pace, you get one quiet line. If the count says it will miss, the time moves straight away with the old
-time, the new one and why, and the Chief acts on it: it finds what is slowing the work, adds an agent
-only where the work splits without two of them editing the same files, cuts what the goal doesn't
-need, and tells you the new time and what changed before you ask. With a quarter of the time left, and
-at the deadline itself, a card says done or not done with the honest time, and Keep going, Done and
-Stop buttons. A miss never waits for you to ask.
+pace, you get one quiet line. If the count says it will miss, you see it straight away, against your
+time: "Off pace for 5:00 PM: projected 9:00 PM", with the count and the rate. Your time stays the
+target. The Chief works to hit it: it finds what is slowing the work, adds an agent only where the
+work splits without two of them editing the same files, cuts what the goal doesn't need, and tells you
+what it changed and the new projection. The next check shows whether that pulled it back. With a
+quarter of the time left, and at the deadline itself, a card says done or not done with the honest
+time, and Keep going, Done and Stop buttons. A miss never waits for you to ask.
+
+Only you move a time: press Keep going on one of those cards (it carries the projected time), or type
+a new one. The chat then shows the old time, the new one and why.
 
 Work the Chief hands out without a time gets a check-in it sets itself, and it follows that work up
 until it is done or you drop it.

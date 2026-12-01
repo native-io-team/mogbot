@@ -122,9 +122,7 @@ pub fn update_schema() -> serde_json::Value {
             "version": { "type": "integer", "description": "The line's version as `tasks list` showed it; a changed line refuses a stale update." },
             "open_count": { "type": "integer", "description": "How many of what the user asked for are still not done, counted now (screens matching, rows open). The app works the finish time out from your counts over time; you never state a time yourself." },
             "total_count": { "type": "integer", "description": "How many there are in all." },
-            "unit": { "type": "string", "description": "What is counted, in the user's words (\"screens matching the prototype\")." },
-            "move_to_forecast": { "type": "boolean", "description": "Move the user's deadline to the time the app worked out from your counts. Needs `why`; the user is told the old time, the new one and the reason." },
-            "why": { "type": "string", "description": "With move_to_forecast: why the time moves, one line." }
+            "unit": { "type": "string", "description": "What is counted, in the user's words (\"screens matching the prototype\")." }
         },
         "required": ["id", "state"]
     })
@@ -289,12 +287,9 @@ pub struct Job {
     /// time is worked out from these and nothing else.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub counts: Vec<(i64, u32)>,
-    /// A moved deadline the user hasn't been told about yet.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub moved: Option<Moved>,
 }
 
-/// A deadline that moved: the old time, the new one and why.
+/// A deadline the user moved: the old time, the new one and why.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Moved {
     pub from: i64,

@@ -68,9 +68,12 @@ const MISS = card(
   'm-miss'
 );
 
+// The user pressed Keep going on the won't-make card: their word moves it.
+const KEPT = msg('user', `Keep going on “${TITLE}”, by ${clock(16 * 60)}.`, 16, { id: 'm-kept' });
+
 const MOVED = msg(
-  'agent',
-  `Time moved on “${TITLE}”: was ${clock(0)}, now ${clock(16 * 60)}. Why: the 122 rows were only counted at 11:49 PM, after the first time was given.`,
+  'note',
+  `Time moved on “${TITLE}”: was ${clock(0)}, now ${clock(16 * 60)}. Why: you gave a new time.`,
   15,
   { id: 'm-moved' }
 );
@@ -82,18 +85,18 @@ const DUE = card(
   'm-due'
 );
 
-// 10% into the time: the counted pace misses, so the move is told at once,
-// then the Chief acts as a manager and leads with the number.
-const EARLY = msg(
-  'agent',
-  `Time moved on “${TITLE}”: was ${clock(0)}, now ${clock(4 * 60)}. Why: 10% into the time, the counted pace misses it. 24 left of 27 ${UNIT}, 6 per hour closed over the last 1h 00m, so about 4 h.`,
+// 10% into the time: the counted pace misses. The user's time stays the
+// target; the card says so against it, and the Chief acts as a manager.
+const EARLY = card(
+  `Screens matching the prototype: 3 of 27. Off pace for ${clock(0)}: projected ${clock(4 * 60)} (24 left of 27, 6 per hour over the last 1h 00m). “${TITLE}”, 10% into its time; the Chief is on it.`,
+  `Keep going on “${TITLE}”, by ${clock(4 * 60)}.`,
   14,
-  { id: 'm-early' }
+  'm-early'
 );
 
 const MANAGER = msg(
   'agent',
-  `Screens matching the prototype: 3 of 27. New forecast ${clock(4 * 60)}, from 6 an hour. The slow part is the settings screens. I put a second agent on the account screens (different files) and cut the print styles; the goal doesn’t need them.`,
+  `Screens matching the prototype: 3 of 27, 6 an hour, projected ${clock(4 * 60)} against ${clock(0)}. The slow part is the settings screens. I put a second agent on the account screens (different files) and cut the print styles; the goal doesn’t need them. That makes it about 12 an hour, projected ${clock(-10)}. The 25% check will show it.`,
   12,
   { id: 'm-manager' }
 );
@@ -141,10 +144,8 @@ export const agentsDeadlineCardScenarios: Scenario[] = [
   one('agents-deadline-warn', 'Agents — deadline card at 25% left, no new time yet', [WARN]),
   one(
     'agents-deadline-early-miss',
-    'Agents — 10% check: the miss is moved at once, the Chief re-plans',
-    [EARLY, MANAGER],
-    WIDE,
-    '.agent-chat'
+    'Agents — 10% check: off pace against the user’s time, the Chief re-plans',
+    [EARLY, MANAGER]
   ),
   one(
     'agents-deadline-on-pace',
@@ -154,12 +155,23 @@ export const agentsDeadlineCardScenarios: Scenario[] = [
     '.agent-chat'
   ),
   one('agents-deadline-miss', 'Agents — deadline card: won’t make it, honest time', [WARN, MISS]),
-  one('agents-deadline-moved', 'Agents — a moved time says old, new and why', [WARN, MISS, MOVED]),
-  one('agents-deadline-due', 'Agents — deadline card at the deadline', [WARN, MISS, MOVED, DUE]),
+  one('agents-deadline-moved', 'Agents — the user’s Keep going moves the time: old, new and why', [
+    WARN,
+    MISS,
+    KEPT,
+    MOVED,
+  ]),
+  one('agents-deadline-due', 'Agents — deadline card at the deadline', [
+    WARN,
+    MISS,
+    KEPT,
+    MOVED,
+    DUE,
+  ]),
   one(
     'agents-deadline-due-narrow',
     'Agents — deadline card at the deadline, narrow window',
-    [WARN, MISS, MOVED, DUE],
+    [WARN, MISS, KEPT, MOVED, DUE],
     NARROW
   ),
 ];

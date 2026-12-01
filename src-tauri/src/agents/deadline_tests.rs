@@ -157,7 +157,10 @@ fn the_time_comes_from_the_agents_counts_through_task_update_never_its_own_say_s
     let t = src("tasks.rs");
     assert!(t.contains("\"open_count\""));
     assert!(t.contains("\"total_count\""));
-    assert!(t.contains("\"move_to_forecast\""));
+    assert!(
+        !t.contains("\"move_to_forecast\""),
+        "the agent can't move the user's time"
+    );
     assert!(!t.contains("\"forecast_in_minutes\": {"));
     assert!(t.contains("super::deadline::from_update(&caller.id, id, args, store::now_ms())"));
     assert!(src("deadline.rs").contains("A time you state isn't recorded"));
@@ -452,64 +455,6 @@ fn the_agent_and_the_chief_are_told_to_lead_every_status_with_it() {
 
 /* 7. moving a time says the old time, the new one and why */
 
-#[test]
-fn a_move_needs_a_measured_rate_a_late_pace_and_a_reason() {
-    let now = 20 * 3_600_000;
-    let mut j = job(now - 3 * 3_600_000, now + 3_600_000);
-    assert!(
-        move_to_forecast(&mut j, "more rows", now).is_err(),
-        "no count"
-    );
-    sized(&mut j, now); // pace gives now + 4h, past the deadline
-    assert!(move_to_forecast(&mut j, "  ", now).is_err(), "no reason");
-    let mut fits = job(now - 3 * 3_600_000, now + 6 * 3_600_000);
-    sized(&mut fits, now);
-    assert!(move_to_forecast(&mut fits, "x", now).is_err(), "pace fits");
-    let mut plain = Job::default();
-    assert!(
-        move_to_forecast(&mut plain, "x", now).is_err(),
-        "no deadline"
-    );
-}
-
-#[test]
-fn a_move_takes_the_counted_time_and_keeps_the_old_one_and_the_reason() {
-    let now = 20 * 3_600_000;
-    let old = now + 3_600_000;
-    let mut j = job(now - 3 * 3_600_000, old);
-    sized(&mut j, now);
-    j.warned_at = 5;
-    move_to_forecast(&mut j, "122 rows were only counted at 23:49", now).unwrap();
-    assert_eq!(
-        j.due_at,
-        now + 4 * 3_600_000,
-        "the time the counts give, not a chosen one"
-    );
-    let m = j.moved.clone().unwrap();
-    assert_eq!((m.from, m.to), (old, j.due_at));
-    assert_eq!(j.warned_at, 0, "its marks start over");
-    let line = moved_line("Maverick", &m, now);
-    assert!(line.contains("was "), "{line}");
-    assert!(line.contains(", now "), "{line}");
-    assert!(
-        line.contains("Why: 122 rows were only counted at 23:49"),
-        "{line}"
-    );
-}
-
-#[test]
-fn a_moved_time_is_posted_before_anything_else_and_cleared_so_it_posts_once() {
-    let k = src("deadline.rs");
-    let clear = k
-        .find("tasks::update_job(&agent.id, &t.id, |j| j.moved = None)")
-        .unwrap();
-    let post = k.find("moved_line(&t.title, &m, now)").unwrap();
-    assert!(clear < post);
-    assert!(k.contains("MessageKind::Agent, moved_line(&t.title, &m, now)"));
-    // A new time from the user is told the same way.
-    assert!(k.contains("why: \"you gave a new time.\".into()"));
-}
-
 /* 8. the early pace check: 10% into the time, a miss acts at once */
 
 /// 10 hours given: the early mark is one hour in. Two counts, 90 then 60 two
@@ -542,40 +487,18 @@ fn the_early_check_is_at_ten_percent_of_the_time_given() {
 }
 
 #[test]
-fn a_projected_miss_at_the_early_check_is_moved_at_once_with_its_reason() {
-    // 2 hours given, the check is 12 minutes in; the pace says 4 hours.
-    let (mut j, now) = early_job(2);
-    j.set_at = now - 12 * 60_000;
-    j.due_at = j.set_at + 2 * 3_600_000;
-    assert_eq!(projected_miss(&j, now), Some(now + 4 * 3_600_000));
-    assert_eq!(marks(&j, now), vec![Mark::Pace(10)]);
-    let old = j.due_at;
-    settle(&mut j, &[Mark::Pace(10)], now);
-    move_to_forecast(
-        &mut j,
-        "10% into the time, the counted pace misses it.",
-        now,
-    )
-    .unwrap();
-    let m = j.moved.clone().unwrap();
-    assert_eq!((m.from, m.to), (old, now + 4 * 3_600_000));
-    assert!(moved_line("Maverick", &m, now).contains("Why: 10% into the time"));
-    assert_eq!(j.paced, 10, "moving keeps the check from running twice");
-    assert!(!marks(&j, early_mark(&j) + 1).contains(&Mark::Pace(10)));
-}
-
-#[test]
 fn a_projected_miss_wakes_the_chief_with_the_managers_steps() {
     let (mut j, now) = early_job(2);
     j.due_at = now + 90 * 60_000;
     let miss = projected_miss(&j, now).unwrap();
     let text = manager_prompt("Maverick Layout Dev", "Match the prototype", &j, miss, now);
     for step in [
-        "Re-forecast from the measured pace",
+        "Re-forecast from the measured pace only",
         "Name the bottleneck",
         "Add or move agents only where the work splits",
         "Cut scope the goal doesn't need",
-        "Tell the user the new forecast and what was cut, leading with the number",
+        "Tell the user what you changed and the new projection against",
+        "The user's time stays the target: work to hit",
     ] {
         assert!(text.contains(step), "{step}: {text}");
     }
@@ -614,18 +537,6 @@ fn the_manager_prompt_refuses_an_agent_for_work_that_clashes_in_the_same_files()
     assert!(
         text.contains("If two pieces would touch the same files, don't add an agent for them"),
         "{text}"
-    );
-}
-
-#[test]
-fn the_early_miss_move_is_not_followed_by_a_second_wont_make_card() {
-    let (mut j, now) = early_job(2);
-    j.set_at = now - 12 * 60_000;
-    j.due_at = j.set_at + 2 * 3_600_000;
-    assert_eq!(
-        marks(&j, now),
-        vec![Mark::Pace(10)],
-        "the move says it; no card"
     );
 }
 
@@ -695,27 +606,6 @@ fn the_pace_is_checked_at_ten_twenty_five_and_fifty_percent_and_the_card_at_seve
 }
 
 #[test]
-fn a_projected_miss_at_twenty_five_or_fifty_percent_moves_the_time_and_wakes_the_chief() {
-    // 6 hours given, 3 in (50%); the counted pace needs 4 more.
-    let set = 20 * 3_600_000;
-    let now = set + 3 * 3_600_000;
-    let mut j = job(set, set + 6 * 3_600_000);
-    j.paced = 25;
-    sized(&mut j, now);
-    assert!(projected_miss(&j, now).is_some());
-    assert_eq!(
-        marks(&j, now),
-        vec![Mark::Pace(50)],
-        "moved, so no second card"
-    );
-    let t = src("deadline.rs");
-    assert!(t.contains("\"{pct}% into the time, the counted pace misses it. {}\""));
-    assert!(
-        t.contains("let checked = due.iter().any(|m| matches!(m, Mark::Pace(_) | Mark::Warn));")
-    );
-}
-
-#[test]
 fn on_pace_at_a_check_is_one_quiet_line_and_no_turn() {
     // 10 hours given, 25% in, 4 hours of counted work: on pace.
     let set = 20 * 3_600_000;
@@ -735,7 +625,7 @@ fn on_pace_at_a_check_is_one_quiet_line_and_no_turn() {
     // The line is a note, and the Chief is woken only on a miss.
     let t = src("deadline.rs");
     assert!(
-        t.contains("MessageKind::Note, line); let _ = super::runner::record(app, msg); } } else {")
+        t.contains("MessageKind::Note, line); let _ = super::runner::record(app, msg); } continue; } } post(app, &agent.id, &t.title, &job, *m, now);")
     );
     assert!(t.contains("if let (true, Some(miss_at), Some(chief)) = (checked, miss, chief_id())"));
 }
@@ -764,4 +654,101 @@ fn a_goal_handed_off_with_no_time_gets_a_check_in_from_the_chief() {
         "let follow = super::deadline::check_in_hint(caller.is_main, &target.id, &ask_id, body);"
     ));
     assert!(m.contains("don't wait for it.{plan}{dup}{follow}\""));
+}
+
+/* 11. the user's time stays the target; only their word moves it */
+
+/// 2 hours given, 12 minutes in (10%); the counted pace says 4 more hours.
+fn off_pace() -> (Job, i64) {
+    let (mut j, now) = early_job(2);
+    j.set_at = now - 12 * 60_000;
+    j.due_at = j.set_at + 2 * 3_600_000;
+    (j, now)
+}
+
+#[test]
+fn a_miss_at_a_pace_check_leaves_the_users_time_untouched() {
+    let (mut j, now) = off_pace();
+    let target = j.due_at;
+    assert_eq!(projected_miss(&j, now), Some(now + 4 * 3_600_000));
+    assert_eq!(
+        marks(&j, now),
+        vec![Mark::Pace(10)],
+        "one card, not a second won't-make"
+    );
+    settle(&mut j, &[Mark::Pace(10)], now);
+    assert_eq!(j.due_at, target, "the user's time stays the target");
+    assert_eq!(j.miss_told_for, j.forecast_set_at, "told once");
+    assert!(marks(&j, now + 1).is_empty());
+    let d = src("deadline.rs");
+    assert!(
+        !d.contains("fn move_to_forecast"),
+        "nothing moves it on its own"
+    );
+    assert!(
+        !d.contains("job.due_at = job.forecast_at"),
+        "never to the projection"
+    );
+}
+
+#[test]
+fn a_miss_says_off_pace_against_the_users_time_with_the_count_and_rate() {
+    let (j, now) = off_pace();
+    let text = card_text(Mark::Pace(10), "Maverick", &j, now);
+    let due = when_label(j.due_at, now);
+    let proj = when_label(now + 4 * 3_600_000, now);
+    assert!(
+        text.contains(&format!("Off pace for {due}: projected {proj} (60 left of 122, 15 per hour over the last 2h 00m).")),
+        "{text}"
+    );
+    assert!(
+        text.starts_with("Rows: 62 of 122."),
+        "the number leads: {text}"
+    );
+    // Its Keep going button carries the projected time: the user's word moves it.
+    let opts = card_options("Maverick", &j, now);
+    assert!(
+        opts[0]["reply"].as_str().unwrap().contains(", by "),
+        "{opts:?}"
+    );
+    // The miss is a card (post), and the Chief is woken.
+    let t = src("deadline.rs");
+    assert!(
+        t.contains("let checked = due.iter().any(|m| matches!(m, Mark::Pace(_) | Mark::Warn));")
+    );
+}
+
+#[test]
+fn later_checks_report_against_the_original_time() {
+    // By 50% the Chief's changes pulled it back: on pace, against the same time.
+    let (mut j, now) = off_pace();
+    let target = j.due_at;
+    settle(&mut j, &[Mark::Pace(10)], now);
+    let later = j.set_at + 3_600_000;
+    apply_counts(&mut j, 40, 122, "rows", later - 30 * 60_000);
+    apply_counts(&mut j, 10, 122, "rows", later);
+    assert_eq!(j.due_at, target);
+    assert_eq!(projected_miss(&j, later), None);
+    let text = card_text(Mark::Pace(50), "Maverick", &j, later);
+    assert!(text.contains("On pace for"), "{text}");
+    assert!(text.contains("inside the deadline"), "{text}");
+}
+
+#[test]
+fn a_time_moves_only_on_the_users_word_and_then_says_old_new_and_why() {
+    let d = src("deadline.rs");
+    // The agent's ask to move is refused, said plainly.
+    assert!(d.contains("Not moved: only the user moves their time, by their own word"));
+    // The user's typed time (or the Keep going button's "by 9:00 PM") moves it,
+    // and that is when old, new and why are posted.
+    assert!(d.contains("tasks::update_job(agent_id, &t.id, |j| apply_due(j, due, now));"));
+    assert!(d.contains("why: \"you gave a new time.\".into()"));
+    let mut j = job(0, 17 * 3_600_000);
+    j.paced = 10;
+    apply_due(&mut j, 21 * 3_600_000, 15 * 3_600_000);
+    assert_eq!(
+        (j.due_at, j.paced),
+        (21 * 3_600_000, 0),
+        "its checks start over"
+    );
 }

@@ -9,10 +9,12 @@
 //! 3. At the deadline minus 25% and at the deadline the app posts one card,
 //!    done or not done and the honest new time, with no model turn ([`tick`]).
 //!    At 10%, 25% and 50% into the time given the app also checks the
-//!    counted pace ([`pace_due`], [`projected_miss`]): a projected miss moves
-//!    the time at once with its reason and wakes the Chief with the manager's
-//!    steps ([`manager_prompt`]), as a miss at the 75% card does; on pace is
-//!    one quiet line and no turn.
+//!    counted pace ([`pace_due`], [`projected_miss`]): a projected miss posts
+//!    "Off pace for 5:00 PM: projected 9:00 PM" against the user's own time,
+//!    which stays the target, and wakes the Chief with the manager's steps
+//!    ([`manager_prompt`]), as a miss at the 75% card does; on pace is one
+//!    quiet line and no turn. Only the user's word moves a time (a Keep going
+//!    button, or a time they type), and then old, new and why are posted.
 //! 4. The deadline stays in the agent's briefing, and the Chief's for the
 //!    whole team, until the line is closed ([`section`], [`team_section`]).
 
@@ -351,37 +353,6 @@ pub fn lead_line(job: &Job) -> Option<String> {
     Some(format!("{unit}: {} of {total}.", total - open))
 }
 
-/// Move the deadline to the time the counts give. Refused without a measured
-/// rate, when the pace fits the time already given, or without a reason. Pure.
-pub fn move_to_forecast(job: &mut Job, why: &str, now: i64) -> Result<(), String> {
-    if !job.deadline {
-        return Err("there is no deadline to move.".into());
-    }
-    if job.forecast_set_at == 0 || rate(job, now).is_none() {
-        return Err("a time needs a count and a measured rate first; count again.".into());
-    }
-    if job.forecast_at <= job.due_at {
-        return Err("your pace fits the time already given.".into());
-    }
-    let why: String = why.trim().chars().take(240).collect();
-    if why.is_empty() {
-        return Err(
-            "say why in `why`: the user is told the old time, the new one and the reason.".into(),
-        );
-    }
-    job.moved = Some(tasks::Moved {
-        from: job.due_at,
-        to: job.forecast_at,
-        why,
-    });
-    job.due_at = job.forecast_at;
-    job.set_at = now;
-    job.warned_at = 0;
-    job.due_posted_at = 0;
-    job.miss_told_for = 0;
-    Ok(())
-}
-
 /// The sentence for a moved time. Pure.
 pub fn moved_line(title: &str, m: &tasks::Moved, now: i64) -> String {
     format!(
@@ -464,9 +435,9 @@ pub fn marks(job: &Job, now: i64) -> Vec<Mark> {
     if let Some(pct) = pace {
         out.push(Mark::Pace(pct));
     }
-    // A pace check moves a projected miss itself; the card would repeat it.
-    let moved_now = pace.is_some() && projected_miss(job, now).is_some();
-    if job.forecast_at > job.due_at && job.miss_told_for < job.forecast_set_at && !moved_now {
+    // A pace check that misses says so itself; the card would repeat it.
+    let told_now = pace.is_some() && projected_miss(job, now).is_some();
+    if job.forecast_at > job.due_at && job.miss_told_for < job.forecast_set_at && !told_now {
         out.push(Mark::WontMake);
     }
     if job.warned_at == 0 && job.due_posted_at == 0 && now >= warn_at(job) && now < job.due_at {
@@ -477,9 +448,15 @@ pub fn marks(job: &Job, now: i64) -> Vec<Mark> {
 
 /// What the marks leave written on the job. Pure.
 pub fn settle(job: &mut Job, marks: &[Mark], now: i64) {
+    let missed = projected_miss(job, now).is_some();
     for m in marks {
         match m {
-            Mark::Pace(pct) => job.paced = job.paced.max(*pct),
+            Mark::Pace(pct) => {
+                job.paced = job.paced.max(*pct);
+                if missed {
+                    job.miss_told_for = job.forecast_set_at;
+                }
+            }
             Mark::Warn => job.warned_at = now,
             Mark::Due => {
                 job.due_posted_at = now;
@@ -488,6 +465,41 @@ pub fn settle(job: &mut Job, marks: &[Mark], now: i64) {
             Mark::WontMake => job.miss_told_for = job.forecast_set_at,
         }
     }
+}
+
+/// "24 left of 27, 6 per hour over the last 1h 00m": the count and the
+/// measured rate, for the off-pace line. None without a rate. Pure.
+pub fn pace_basis(job: &Job, now: i64) -> Option<String> {
+    let r = rate(job, now)?;
+    let &(_, open) = job.counts.last()?;
+    let span = job
+        .counts
+        .iter()
+        .filter(|(at, _)| now - *at <= WINDOW_MS)
+        .map(|c| c.0)
+        .fold((i64::MAX, 0), |(lo, hi), at| (lo.min(at), hi.max(at)));
+    let left = if job.total > open {
+        format!("{open} left of {}", job.total)
+    } else {
+        format!("{open} left")
+    };
+    Some(format!(
+        "{left}, {} per hour over the last {}",
+        per_hour_label(r),
+        left_label(span.1 - span.0)
+    ))
+}
+
+/// A pace check that misses: the user's time stays the target, and the
+/// projection is said against it. Pure.
+pub fn off_pace_text(pct: u8, title: &str, job: &Job, miss_at: i64, now: i64) -> String {
+    let lead = lead_line(job).map(|l| format!("{l} ")).unwrap_or_default();
+    let basis = pace_basis(job, now).unwrap_or_else(|| basis_line(job, now));
+    format!(
+        "{lead}Off pace for {}: projected {} ({basis}). “{title}”, {pct}% into its time; the Chief is on it.",
+        when_label(job.due_at, now),
+        when_label(miss_at, now),
+    )
 }
 
 /* ------------------------------------------------------------ the card */
@@ -513,7 +525,10 @@ pub fn card_text(mark: Mark, title: &str, job: &Job, now: i64) -> String {
     let honest = honest_line(job, now);
     let lead = lead_line(job).map(|l| format!("{l} ")).unwrap_or_default();
     match mark {
-        Mark::Pace(pct) => format!("{lead}“{title}” is {pct}% into its time. {honest}"),
+        Mark::Pace(pct) => match projected_miss(job, now) {
+            Some(miss_at) => off_pace_text(pct, title, job, miss_at, now),
+            None => format!("{lead}“{title}” is {pct}% into its time. {honest}"),
+        },
         Mark::Warn => format!(
             "{lead}“{title}” is due {due} ({} left). Not done yet. {honest}",
             left_label(job.due_at - now)
@@ -556,11 +571,11 @@ pub fn card_blocks(text: &str, options: Vec<Value>) -> Option<Value> {
 /// time out; the Chief acts on it. Pure.
 pub fn manager_prompt(owner: &str, title: &str, job: &Job, miss_at: i64, now: i64) -> String {
     let lead = lead_line(job).map(|l| format!("{l} ")).unwrap_or_default();
+    let due = when_label(job.due_at, now);
     format!(
-        "[Deadline: the app] {lead}{owner}’s “{title}” was promised for {}, and its counted pace misses it: {} Act now as a manager would, without waiting for {owner} to report:\n1. Re-forecast from the measured pace only (the counted time is {}); never from a hope.\n2. Name the bottleneck: what is slowing the count.\n3. Add or move agents only where the work splits without clashing. If two pieces would touch the same files, don't add an agent for them: they clash, and the work stays with one.\n4. Cut scope the goal doesn't need, and say what you cut.\n5. Tell the user the new forecast and what was cut, leading with the number (N of M) and the new time before anything else.",
-        when_label(job.due_at, now),
-        basis_line(job, now),
+        "[Deadline: the app] {lead}{owner}’s “{title}” is due {due}, and its counted pace misses it: projected {}. {} The user's time stays the target: work to hit {due}, and don't move it; only the user moves it. Act now as a manager would, without waiting for {owner} to report:\n1. Re-forecast from the measured pace only; never from a hope.\n2. Name the bottleneck: what is slowing the count.\n3. Add or move agents only where the work splits without clashing. If two pieces would touch the same files, don't add an agent for them: they clash, and the work stays with one.\n4. Cut scope the goal doesn't need, and say what you cut.\n5. Tell the user what you changed and the new projection against {due}, leading with the number (N of M) before anything else. The next pace check shows whether it pulled back.",
         when_label(miss_at, now),
+        basis_line(job, now),
     )
 }
 
@@ -643,7 +658,7 @@ pub fn section(open: &[Task], now: i64) -> Option<String> {
         return None;
     }
     Some(format!(
-        "## Deadlines the user gave\n\nTimes in the user's own words, kept by the app. The app checks the counted pace 10% into the time and posts a card at a quarter of the time left and at the deadline whatever you do; a pace that misses it is told to the Chief at once. Never state a time you can't show: count what is still open with task_update (open_count, total_count, unit) and the app works the time out from your rate; with no count the honest answer is \"not sized yet, count by HH:MM\". Every status you give leads with the number for what the user asked for (\"screens matching the prototype: 1 of 27\") before any process check. To move a time, use move_to_forecast with the reason; the user is told the old time, the new one and why.{}",
+        "## Deadlines the user gave\n\nTimes in the user's own words, kept by the app. The app checks the counted pace 10% into the time and posts a card at a quarter of the time left and at the deadline whatever you do; a pace that misses it is told to the Chief at once. Never state a time you can't show: count what is still open with task_update (open_count, total_count, unit) and the app works the time out from your rate; with no count the honest answer is \"not sized yet, count by HH:MM\". Every status you give leads with the number for what the user asked for (\"screens matching the prototype: 1 of 27\") before any process check. Never move the user's time yourself: work to hit it and tell them the projection; only they move it (the Keep going button on the app's line, or a time they type), and then they are told the old time, the new one and why.{}",
         lines.concat()
     ))
 }
@@ -830,24 +845,18 @@ pub fn from_update(agent_id: &str, id: &str, args: &Value, now: i64) -> String {
             .filter(|v| !v.is_empty())
     };
     let (open, total, unit) = (int("open_count"), int("total_count"), text("unit"));
-    let want_move = args.get("move_to_forecast").and_then(|v| v.as_bool()) == Some(true);
-    let why = text("why").unwrap_or("").to_string();
+    let want_move = args.get("move_to_forecast").is_some();
     let mut said = String::new();
     tasks::update_job(agent_id, id, |j| {
         if let Some(open) = open {
             apply_counts(j, open, total.unwrap_or(0), unit.unwrap_or(""), now);
             said.push_str(&format!(" Counted: {}", basis_line(j, now)));
         }
-        if want_move {
-            match move_to_forecast(j, &why, now) {
-                Ok(()) => said.push_str(
-                    " Deadline moved; the user is told the old time, the new one and why.",
-                ),
-                Err(e) => said.push_str(&format!(" Not moved: {e}")),
-            }
-        }
     });
-    if open.is_none() && !want_move && args.get("forecast_in_minutes").is_some() {
+    if want_move {
+        said.push_str(" Not moved: only the user moves their time, by their own word (the Keep going button on the app's line, or a time they type). Work to hit it, and tell them the projection.");
+    }
+    if open.is_none() && args.get("forecast_in_minutes").is_some() {
         said.push_str(" A time you state isn't recorded: count the open work (open_count, total_count, unit) and the app works the time out from your rate.");
     }
     said
@@ -896,15 +905,6 @@ pub fn tick(app: &AppHandle) {
                 }
                 continue;
             }
-            if let Some(m) = job.moved.clone() {
-                tasks::update_job(&agent.id, &t.id, |j| j.moved = None);
-                let msg = super::runner::new_message(
-                    &agent.id,
-                    MessageKind::Agent,
-                    moved_line(&t.title, &m, now),
-                );
-                let _ = super::runner::record(app, msg);
-            }
             let due = marks(&job, now);
             if due.is_empty() {
                 continue;
@@ -912,9 +912,11 @@ pub fn tick(app: &AppHandle) {
             let miss = projected_miss(&job, now);
             tasks::update_job(&agent.id, &t.id, |j| settle(j, &due, now));
             for m in &due {
-                if let Mark::Pace(pct) = *m {
+                if let Mark::Pace(_) = *m {
                     // On pace: one quiet line, no turn. No count yet: the
-                    // count nudge below. A projected miss says so now, with its reason.
+                    // count nudge below. A projected miss: the off-pace card
+                    // against the user's own time, which stays the target;
+                    // only their word moves it (its Keep going button).
                     if miss.is_none() {
                         if rate(&job, now).is_some() {
                             let line = card_text(*m, &t.title, &job, now);
@@ -922,27 +924,8 @@ pub fn tick(app: &AppHandle) {
                                 super::runner::new_message(&agent.id, MessageKind::Note, line);
                             let _ = super::runner::record(app, msg);
                         }
-                    } else {
-                        let why = format!(
-                            "{pct}% into the time, the counted pace misses it. {}",
-                            basis_line(&job, now)
-                        );
-                        let mut moved = None;
-                        tasks::update_job(&agent.id, &t.id, |j| {
-                            if move_to_forecast(j, &why, now).is_ok() {
-                                moved = j.moved.take();
-                            }
-                        });
-                        if let Some(mv) = moved {
-                            let msg = super::runner::new_message(
-                                &agent.id,
-                                MessageKind::Agent,
-                                moved_line(&t.title, &mv, now),
-                            );
-                            let _ = super::runner::record(app, msg);
-                        }
+                        continue;
                     }
-                    continue;
                 }
                 post(app, &agent.id, &t.title, &job, *m, now);
             }
