@@ -20,6 +20,7 @@
  *   The default run includes catchup-dir2, chat-spec, reply, cards-tonight, tasks and nested-list.
  *   pnpm qa:web --themes dark            # one theme
  *   pnpm qa:web --size 375x667           # another phone (default 402x874)
+ *   pnpm qa:web --phases turn-place      # Acme Site's chat while its turn runs here, in a room, in another conversation (not in the default run)
  *   pnpm qa:web --phases send            # a send, frame by frame (not in the default run)
  *   pnpm qa:web --phases perf            # a 5,000-line chat: first render and scroll jank (not in the default run)
  *   pnpm qa:web --phases net             # requests the Mac sees and React renders: cold start, tabs, chats, reconnect, a streaming reply (not in the default run)
@@ -3440,6 +3441,17 @@ const keyFrames = (name) => async (page, theme) => {
   log('frames', `${name} key`, theme);
 };
 
+/** `--turn-place`: Acme Site's chat while its turn runs here, in a room, in another conversation (#24). */
+const TURN_PLACE = (place, check) => [
+  {
+    name: `turn-place-${place}`,
+    route: '/chat/site',
+    ready: 'Acme Site',
+    settle: 3500,
+    check,
+  },
+];
+
 /** `--live-work`: what agents are doing, live (QA 2 on Cypress, Finance gone quiet). */
 const LIVE_WORK = [
   {
@@ -4789,6 +4801,22 @@ async function main() {
     await page.goto(`${WEB}/agents`);
     await sleep(4000);
     await each(LIVE_WORK);
+  }
+
+  if (phase('turn-place')) {
+    for (const [place, check] of [
+      ['here', 'Working row: “Reading the Q3 revenue sheet” (this chat’s own turn)'],
+      ['room', 'Working row: “Working in a room”; none of “Reading the Q3 revenue sheet”'],
+      [
+        'elsewhere',
+        'Working row: “Working in another conversation”; none of “Reading the Q3 revenue sheet”',
+      ],
+    ]) {
+      await startMock('--turn-place', place);
+      await page.goto(`${WEB}/chat/site`);
+      await sleep(4000);
+      await each(TURN_PLACE(place, check));
+    }
   }
 
   if (phase('importing')) {
