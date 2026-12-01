@@ -206,12 +206,11 @@ pub enum RelayError {
     Unavailable(String),
 }
 
-/// How long an approval waits before its one retry after a 429.
-const APPROVAL_RETRY: Duration = Duration::from_secs(2);
-
-/// Reply and message pushes one phone may take per hour. Approvals never count
-/// against it, and the relay's own 429s were the cause of missed alerts when a
-/// busy day sent ~900 reply pushes from one Mac.
+/// Reply and message pushes one phone may take in a rolling hour. The relay allows
+/// 60 sends per phone per clock hour, approvals included
+/// (services/push-relay/src/index.ts:47, SEND_PER_DEVICE), and a refused send still
+/// counts against it. Capping replies at 20 leaves at least 40 for approvals. Approvals
+/// never count against this cap.
 pub const REPLY_PUSHES_PER_HOUR: usize = 20;
 
 /// The per-phone hourly budget for reply and message pushes.
@@ -221,15 +220,22 @@ pub struct PhoneBudget {
 }
 
 impl PhoneBudget {
-    pub fn allow(&mut self, device: &str, now: Instant) -> bool {
+    /// The pushes to this phone in the last hour, after dropping older ones.
+    fn recent(&mut self, device: &str, now: Instant) -> &mut Vec<Instant> {
         let hour = Duration::from_secs(3600);
         let times = self.sent.entry(device.to_string()).or_default();
         times.retain(|t| now.saturating_duration_since(*t) < hour);
-        if times.len() >= REPLY_PUSHES_PER_HOUR {
-            return false;
-        }
-        times.push(now);
-        true
+        times
+    }
+
+    /// Room for one more reply push to this phone this hour. Does not spend it.
+    pub fn has_room(&mut self, device: &str, now: Instant) -> bool {
+        self.recent(device, now).len() < REPLY_PUSHES_PER_HOUR
+    }
+
+    /// Count a reply push that was actually sent.
+    pub fn record(&mut self, device: &str, now: Instant) {
+        self.recent(device, now).push(now);
     }
 }
 
@@ -291,10 +297,9 @@ impl Notifier for ApnsPush<'_> {
             agent: opaque(&alert.agent_id),
             badge: alert.badge,
         };
-        let mut result = self.relay.send(self.installation, &body).await;
-        if let (Err(RelayError::RateLimited(_)), PushKind::NeedsYou) = (&result, alert.kind) {
-            tokio::time::sleep(APPROVAL_RETRY).await;
-            result = self.relay.send(self.installation, &body).await;
+        let result = self.relay.send(self.installation, &body).await;
+        if let (Err(RelayError::RateLimited(why)), PushKind::NeedsYou) = (&result, alert.kind) {
+            tracing::warn!(device = %device.id, "[Companion] an approval was refused with 429: {why}");
         }
         match result {
             Ok(()) => Delivery::Sent,
@@ -783,7 +788,7 @@ pub async fn deliver_all(c: &Companion, alert: &PushAlert, now: u64) -> Vec<Stri
                 .budget
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .allow(&device.id, Instant::now())
+                .has_room(&device.id, Instant::now())
         {
             tracing::info!(
                 device = %device.id,
@@ -821,7 +826,16 @@ pub async fn deliver_all(c: &Companion, alert: &PushAlert, now: u64) -> Vec<Stri
             "[Companion] push"
         );
         match delivery {
-            Delivery::Sent => sent.push(device.id.clone()),
+            Delivery::Sent => {
+                if alert.kind != PushKind::NeedsYou {
+                    c.push
+                        .budget
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .record(&device.id, Instant::now());
+                }
+                sent.push(device.id.clone())
+            }
             Delivery::NotReachable => {}
             Delivery::TokenGone => {
                 let _ = c.registry.write(|s| {
@@ -1128,17 +1142,66 @@ mod tests {
         let mut budget = PhoneBudget::default();
         let now = Instant::now();
         for _ in 0..REPLY_PUSHES_PER_HOUR {
-            assert!(budget.allow("dev_a", now));
+            assert!(budget.has_room("dev_a", now));
+            budget.record("dev_a", now);
         }
-        assert!(!budget.allow("dev_a", now), "the 21st reply push is held");
         assert!(
-            budget.allow("dev_b", now),
+            !budget.has_room("dev_a", now),
+            "the next reply push is held"
+        );
+        assert!(
+            budget.has_room("dev_b", now),
             "another phone has its own budget"
         );
     }
 
+    #[test]
+    fn replies_leave_the_relays_hourly_room_for_approvals() {
+        // services/push-relay/src/index.ts:47 (SEND_PER_DEVICE): 60 sends per phone per hour.
+        const RELAY_SEND_PER_DEVICE: usize = 60;
+        assert!(REPLY_PUSHES_PER_HOUR < RELAY_SEND_PER_DEVICE);
+        assert!(REPLY_PUSHES_PER_HOUR + 40 <= RELAY_SEND_PER_DEVICE);
+    }
+
     #[tokio::test]
-    async fn an_approval_refused_with_429_is_sent_again_once() {
+    async fn reply_pushes_stop_at_the_hourly_cap_and_an_approval_still_goes() {
+        let (c, relay, id) = setup(BuildKind::Official);
+        set_enabled(&c, true).await.unwrap();
+        set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production)
+            .await
+            .unwrap();
+        let conn = c.open_conn(&id, true).unwrap();
+        c.set_foreground(conn, false);
+        // The burst cap is a separate limit: clear it so this test measures the hourly one.
+        for n in 0..REPLY_PUSHES_PER_HOUR {
+            *c.push.limiter.lock().unwrap() = Limiter::default();
+            assert_eq!(
+                deliver_all(&c, &alert(PushKind::Finished), 10 + n as u64).await,
+                vec![id.clone()]
+            );
+        }
+        *c.push.limiter.lock().unwrap() = Limiter::default();
+        assert!(
+            deliver_all(&c, &alert(PushKind::Finished), 99)
+                .await
+                .is_empty(),
+            "the 21st reply push is held"
+        );
+        assert_eq!(
+            deliver_all(&c, &alert(PushKind::NeedsYou), 100).await,
+            vec![id.clone()],
+            "an approval after the cap still goes"
+        );
+        let sends = relay
+            .calls()
+            .iter()
+            .filter(|x| x.starts_with("send "))
+            .count();
+        assert_eq!(sends, REPLY_PUSHES_PER_HOUR + 1);
+    }
+
+    #[tokio::test]
+    async fn an_approval_refused_with_429_is_not_retried() {
         let (c, relay, id) = setup(BuildKind::Official);
         set_enabled(&c, true).await.unwrap();
         set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production)
@@ -1147,16 +1210,15 @@ mod tests {
         *relay.send_error.lock().unwrap() = Some(RelayError::RateLimited(
             "push service answered 429 rate_limited".into(),
         ));
-        assert_eq!(
-            deliver_all(&c, &alert(PushKind::NeedsYou), 1).await,
-            vec![id.clone()]
-        );
+        assert!(deliver_all(&c, &alert(PushKind::NeedsYou), 1)
+            .await
+            .is_empty());
         let sends = relay
             .calls()
             .iter()
             .filter(|x| x.starts_with("send "))
             .count();
-        assert_eq!(sends, 2, "the approval was tried, refused, then sent again");
+        assert_eq!(sends, 1, "one send, refused, and no retry");
     }
 
     #[test]
