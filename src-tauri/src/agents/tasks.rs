@@ -268,10 +268,11 @@ pub struct Job {
     /// When the 25% card went out (ms), 0 before.
     #[serde(default)]
     pub warned_at: i64,
-    /// When the early pace check (10% into the time given) ran (ms), 0
-    /// before. A moved time keeps it: the check is once per time the user gave.
+    /// The latest pace check run, as a percent of the time given (10, 25 or
+    /// 50; the 75% one is the warning card), 0 before. A moved time keeps
+    /// it: each check runs once per time the user gave.
     #[serde(default)]
-    pub early_at: i64,
+    pub paced: u8,
     /// When the deadline's own card went out (ms), 0 before.
     #[serde(default)]
     pub due_posted_at: i64,

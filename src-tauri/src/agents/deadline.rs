@@ -8,10 +8,11 @@
 //!    deadline reaches the user at once ([`Mark::WontMake`]).
 //! 3. At the deadline minus 25% and at the deadline the app posts one card,
 //!    done or not done and the honest new time, with no model turn ([`tick`]).
-//!    At 10% into the time given the app also checks the counted pace
-//!    ([`early_at`], [`projected_miss`]): a projected miss moves the time at
-//!    once with its reason and wakes the Chief with the manager's steps
-//!    ([`manager_prompt`]); an on-pace job stays quiet.
+//!    At 10%, 25% and 50% into the time given the app also checks the
+//!    counted pace ([`pace_due`], [`projected_miss`]): a projected miss moves
+//!    the time at once with its reason and wakes the Chief with the manager's
+//!    steps ([`manager_prompt`]), as a miss at the 75% card does; on pace is
+//!    one quiet line and no turn.
 //! 4. The deadline stays in the agent's briefing, and the Chief's for the
 //!    whole team, until the line is closed ([`section`], [`team_section`]).
 
@@ -193,7 +194,7 @@ pub fn apply_due(job: &mut Job, due_at: i64, now: i64) {
     job.set_at = now;
     job.scope_at = now;
     job.warned_at = 0;
-    job.early_at = 0;
+    job.paced = 0;
     job.due_posted_at = 0;
     job.miss_told_for = 0;
     job.stalled = None;
@@ -396,9 +397,31 @@ pub fn needs_forecast(job: &Job) -> bool {
     job.deadline && job.forecast_set_at < job.scope_at.max(job.set_at)
 }
 
+/// The pace checks, as a percent of the time given. The 75% one is the
+/// warning card ([`warn_at`]), so it isn't here.
+pub const PACE_CHECKS: [u8; 3] = [10, 25, 50];
+
+/// When a pace check falls: `pct`% into the time the user gave. Pure.
+pub fn pace_mark(job: &Job, pct: u8) -> i64 {
+    job.set_at + (job.due_at - job.set_at).max(0) * i64::from(pct) / 100
+}
+
 /// The early pace check: 10% into the time the user gave. Pure.
 pub fn early_mark(job: &Job) -> i64 {
-    job.set_at + (job.due_at - job.set_at).max(0) / 10
+    pace_mark(job, 10)
+}
+
+/// The pace check due now, if any: the latest one passed and not yet run,
+/// before the warning card (a late tick runs one check, never a pile). Pure.
+pub fn pace_due(job: &Job, now: i64) -> Option<u8> {
+    if now >= warn_at(job) || now >= job.due_at {
+        return None;
+    }
+    PACE_CHECKS
+        .iter()
+        .rev()
+        .find(|&&p| p > job.paced && now >= pace_mark(job, p))
+        .copied()
 }
 
 /// The time the counted pace gives when it is past the deadline, else none.
@@ -417,8 +440,8 @@ pub fn warn_at(job: &Job) -> i64 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
-    /// 10% into the time given: the pace is checked, no card.
-    Early,
+    /// 10%, 25% or 50% into the time given: the pace is checked, no card.
+    Pace(u8),
     /// A quarter of the time is left.
     Warn,
     /// The deadline itself.
@@ -437,12 +460,12 @@ pub fn marks(job: &Job, now: i64) -> Vec<Mark> {
         return vec![Mark::Due];
     }
     let mut out = Vec::new();
-    let early = job.early_at == 0 && now >= early_mark(job) && now < job.due_at;
-    if early {
-        out.push(Mark::Early);
+    let pace = pace_due(job, now);
+    if let Some(pct) = pace {
+        out.push(Mark::Pace(pct));
     }
-    // The early check moves a projected miss itself; the card would repeat it.
-    let moved_now = early && projected_miss(job, now).is_some();
+    // A pace check moves a projected miss itself; the card would repeat it.
+    let moved_now = pace.is_some() && projected_miss(job, now).is_some();
     if job.forecast_at > job.due_at && job.miss_told_for < job.forecast_set_at && !moved_now {
         out.push(Mark::WontMake);
     }
@@ -456,7 +479,7 @@ pub fn marks(job: &Job, now: i64) -> Vec<Mark> {
 pub fn settle(job: &mut Job, marks: &[Mark], now: i64) {
     for m in marks {
         match m {
-            Mark::Early => job.early_at = now,
+            Mark::Pace(pct) => job.paced = job.paced.max(*pct),
             Mark::Warn => job.warned_at = now,
             Mark::Due => {
                 job.due_posted_at = now;
@@ -490,7 +513,7 @@ pub fn card_text(mark: Mark, title: &str, job: &Job, now: i64) -> String {
     let honest = honest_line(job, now);
     let lead = lead_line(job).map(|l| format!("{l} ")).unwrap_or_default();
     match mark {
-        Mark::Early => format!("{lead}“{title}” is 10% into its time. {honest}"),
+        Mark::Pace(pct) => format!("{lead}“{title}” is {pct}% into its time. {honest}"),
         Mark::Warn => format!(
             "{lead}“{title}” is due {due} ({} left). Not done yet. {honest}",
             left_label(job.due_at - now)
@@ -528,8 +551,8 @@ pub fn card_blocks(text: &str, options: Vec<Value>) -> Option<Value> {
     serde_json::to_value(set).ok()
 }
 
-/// The Chief's prompt when the counted pace misses the time at the 10% or
-/// 25% check: what a human manager does. The app has already worked the new
+/// The Chief's prompt when the counted pace misses the time at a pace check
+/// (10, 25 or 50%) or the 75% warning: what a human manager does. The app has already worked the new
 /// time out; the Chief acts on it. Pure.
 pub fn manager_prompt(owner: &str, title: &str, job: &Job, miss_at: i64, now: i64) -> String {
     let lead = lead_line(job).map(|l| format!("{l} ")).unwrap_or_default();
@@ -545,6 +568,32 @@ pub fn manager_prompt(owner: &str, title: &str, job: &Job, miss_at: i64, now: i6
 /// busy; quiet hours and Save my limits still hold. Pure over the app's state.
 fn may_wake_chief() -> bool {
     !super::quiet::holding_now() && super::usage_plan::mode().0 != super::usage_plan::Mode::Save
+}
+
+/// The words for a Chief's hand-off of a goal with no time: a manager
+/// follows it up anyway. Pure.
+pub fn follow_up_line(name: &str) -> String {
+    format!(" No time on this from the user: set a check-in for it now with schedule_check_in, at the time you'd expect {name}'s first result, and follow it up until it's done or the user drops it.")
+}
+
+/// Said back to the Chief when it hands a teammate work: none when the
+/// sender isn't the Chief, the line already has a deadline, or the message
+/// itself names a time.
+pub fn check_in_hint(is_main: bool, target_id: &str, ask_id: &str, body: &str) -> String {
+    if !is_main {
+        return String::new();
+    }
+    let has_time = tasks::find(target_id, ask_id)
+        .and_then(|t| t.job)
+        .is_some_and(|j| j.deadline)
+        || local_at(store::now_ms()).is_some_and(|now| parse_due(body, now).is_some());
+    if has_time {
+        return String::new();
+    }
+    let name = store::get(target_id)
+        .map(|a| a.name)
+        .unwrap_or_else(|_| "them".to_string());
+    follow_up_line(&name)
 }
 
 /* ------------------------------------------------------- the briefing */
@@ -698,7 +747,7 @@ pub fn user_said(app: &AppHandle, agent_id: &str, text: &str) {
         if let Some((owner, owner_name, task)) = foreign_line(agent_id, text) {
             tasks::update_job(&owner, &task.id, |j| apply_due(j, due, now));
             let line = format!(
-                "Deadline noted: {} for “{}” on {}’s line. The app will post where it stands in {}’s chat at 10%, a quarter of the time left and at the deadline.",
+                "Deadline noted: {} for “{}” on {}’s line. The app checks the pace at 10%, 25% and halfway, and posts where it stands in {}’s chat with a quarter of the time left and at the deadline.",
                 when_label(due, now),
                 task.title,
                 owner_name,
@@ -725,7 +774,7 @@ pub fn user_said(app: &AppHandle, agent_id: &str, text: &str) {
                     now,
                 ),
                 None => format!(
-                    "Deadline noted: {} for “{}”. The app will post where it stands at a quarter of the time left and at the deadline.",
+                    "Deadline noted: {} for “{}”. The app checks the pace at 10%, 25% and halfway, and posts where it stands with a quarter of the time left and at the deadline.",
                     when_label(due, now),
                     t.title
                 ),
@@ -863,11 +912,19 @@ pub fn tick(app: &AppHandle) {
             let miss = projected_miss(&job, now);
             tasks::update_job(&agent.id, &t.id, |j| settle(j, &due, now));
             for m in &due {
-                if *m == Mark::Early {
-                    // On pace: quiet. A projected miss says so now, with its reason.
-                    if miss.is_some() {
+                if let Mark::Pace(pct) = *m {
+                    // On pace: one quiet line, no turn. No count yet: the
+                    // count nudge below. A projected miss says so now, with its reason.
+                    if miss.is_none() {
+                        if rate(&job, now).is_some() {
+                            let line = card_text(*m, &t.title, &job, now);
+                            let msg =
+                                super::runner::new_message(&agent.id, MessageKind::Note, line);
+                            let _ = super::runner::record(app, msg);
+                        }
+                    } else {
                         let why = format!(
-                            "10% into the time, the counted pace misses it. {}",
+                            "{pct}% into the time, the counted pace misses it. {}",
                             basis_line(&job, now)
                         );
                         let mut moved = None;
@@ -889,7 +946,7 @@ pub fn tick(app: &AppHandle) {
                 }
                 post(app, &agent.id, &t.title, &job, *m, now);
             }
-            let checked = due.iter().any(|m| matches!(m, Mark::Early | Mark::Warn));
+            let checked = due.iter().any(|m| matches!(m, Mark::Pace(_) | Mark::Warn));
             if let (true, Some(miss_at), Some(chief)) = (checked, miss, chief_id()) {
                 if may_wake_chief() {
                     let text = manager_prompt(&agent.name, &t.title, &job, miss_at, now);
@@ -898,7 +955,7 @@ pub fn tick(app: &AppHandle) {
             }
             let asks = due
                 .iter()
-                .any(|m| matches!(m, Mark::Early | Mark::Warn | Mark::Due));
+                .any(|m| matches!(m, Mark::Pace(_) | Mark::Warn | Mark::Due));
             if asks && needs_forecast(&job) && may_wake(&agent.id) {
                 let text = format!(
                     "[Deadline: the app] “{}” is due {}. Count what is still open now: task_update on {} with open_count, total_count and unit. The app works the time out from your counts; don't state one yourself. If it is past {}, tell the user right away. Lead the status with the number for what they asked for (N of M), before any process check. Don't start other work first.",

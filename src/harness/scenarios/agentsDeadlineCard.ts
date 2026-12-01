@@ -45,7 +45,7 @@ const ASK = [
   msg('user', 'Get Maverick matching the prototype by 5pm.', 120),
   msg(
     'note',
-    `Deadline noted: ${clock(0)} for “${TITLE}”. The app will post where it stands at 10%, a quarter of the time left and at the deadline.`,
+    `Deadline noted: ${clock(0)} for “${TITLE}”. The app checks the pace at 10%, 25% and halfway, and posts where it stands with a quarter of the time left and at the deadline.`,
     119
   ),
 ];
@@ -98,6 +98,14 @@ const MANAGER = msg(
   { id: 'm-manager' }
 );
 
+// 25% into the time and on pace: one quiet line, no card, no turn.
+const ON_PACE = msg(
+  'note',
+  `Screens matching the prototype: 15 of 27. “${TITLE}” is 25% into its time. On pace for ${clock(-42)}, inside the deadline. Basis: 12 left of 27 ${UNIT}, 15 per hour closed over the last 30 min, so about 48 min.`,
+  10,
+  { id: 'm-on-pace' }
+);
+
 const chat = (extra: unknown[]) => [...ASK, ...extra];
 
 const commands = (extra: unknown[]) => ({
@@ -135,6 +143,13 @@ export const agentsDeadlineCardScenarios: Scenario[] = [
     'agents-deadline-early-miss',
     'Agents — 10% check: the miss is moved at once, the Chief re-plans',
     [EARLY, MANAGER],
+    WIDE,
+    '.agent-chat'
+  ),
+  one(
+    'agents-deadline-on-pace',
+    'Agents — 25% check on pace: one quiet line, no turn',
+    [ON_PACE],
     WIDE,
     '.agent-chat'
   ),

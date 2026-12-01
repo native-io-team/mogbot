@@ -64,6 +64,29 @@ Chief tells you.
 Reminders don't go out in quiet hours, in "Save my limits", while you are driving an agent yourself
 (Take over) or while it is busy.
 
+## When you give a time
+
+Say a time ("by 5pm", "in 2 hours", "tonight") and the app keeps it as that task's deadline. A quiet
+"Deadline noted" line shows how it read your words. A time you tell the Chief about another agent's
+work goes on that agent's task.
+
+A time it promises you comes from counted work, not a guess. The agent counts what is still open, the
+app measures how fast it is closing, and the time is worked out from that: "60 rows left, 15 an hour
+over the last 2 hours, so about 4 h". With no count yet you see "Not sized yet" and when it will be
+counted. Every update leads with the number for what you asked for ("Screens matching the
+prototype: 1 of 27") before anything else.
+
+The Chief checks the pace the way a manager would: 10%, 25% and halfway into the time you gave. On
+pace, you get one quiet line. If the count says it will miss, the time moves straight away with the old
+time, the new one and why, and the Chief acts on it: it finds what is slowing the work, adds an agent
+only where the work splits without two of them editing the same files, cuts what the goal doesn't
+need, and tells you the new time and what changed before you ask. With a quarter of the time left, and
+at the deadline itself, a card says done or not done with the honest time, and Keep going, Done and
+Stop buttons. A miss never waits for you to ask.
+
+Work the Chief hands out without a time gets a check-in it sets itself, and it follows that work up
+until it is done or you drop it.
+
 ## Decisions come one at a time
 
 When other agents need you to decide something, your Chief of Staff brings them to you one at a time:

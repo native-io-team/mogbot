@@ -137,7 +137,7 @@ fn a_new_word_makes_the_forecast_stale_until_a_newer_one() {
 #[test]
 fn a_forecast_past_the_deadline_is_a_wont_make_card_once() {
     let mut j = job(0, 10 * 60_000);
-    j.early_at = 1;
+    j.paced = 50;
     apply_forecast(&mut j, 30, 60_000);
     assert_eq!(marks(&j, 61_000), vec![Mark::WontMake]);
     settle(&mut j, &[Mark::WontMake], 61_000);
@@ -147,7 +147,7 @@ fn a_forecast_past_the_deadline_is_a_wont_make_card_once() {
     assert_eq!(marks(&j, 121_000), vec![Mark::WontMake]);
     // A forecast inside the deadline says nothing.
     let mut ok = job(0, 60 * 60_000);
-    ok.early_at = 1;
+    ok.paced = 50;
     apply_forecast(&mut ok, 10, 60_000);
     assert!(marks(&ok, 61_000).is_empty());
 }
@@ -183,7 +183,7 @@ fn a_quarter_of_the_time_given_before_the_deadline_is_the_warning() {
     // 2 hours given at 15:00 for 17:00: the mark is 16:30.
     let (set, due) = (900 * 60_000, 1_020 * 60_000);
     let mut j = job(set, due);
-    j.early_at = 1;
+    j.paced = 50;
     assert_eq!(warn_at(&j), due - 30 * 60_000);
     assert!(marks(&j, warn_at(&j) - 1).is_empty());
     assert_eq!(marks(&j, warn_at(&j)), vec![Mark::Warn]);
@@ -206,7 +206,7 @@ fn the_deadline_itself_posts_once_and_a_miss_is_never_left_for_the_user_to_ask()
     assert!(marks(&late, due + 5).is_empty());
     // The warning once sent is not sent twice.
     let mut w = job(set, due);
-    w.early_at = 1;
+    w.paced = 50;
     settle(&mut w, &[Mark::Warn], due - 1);
     assert!(marks(&w, due - 1).is_empty());
 }
@@ -529,14 +529,14 @@ fn the_early_check_is_at_ten_percent_of_the_time_given() {
     let j = job(set, due);
     assert_eq!(early_mark(&j), 3_600_000);
     assert!(marks(&j, early_mark(&j) - 1).is_empty());
-    assert_eq!(marks(&j, early_mark(&j)), vec![Mark::Early]);
+    assert_eq!(marks(&j, early_mark(&j)), vec![Mark::Pace(10)]);
     let mut done = j.clone();
-    settle(&mut done, &[Mark::Early], early_mark(&j));
+    settle(&mut done, &[Mark::Pace(10)], early_mark(&j));
     assert!(marks(&done, early_mark(&j) + 1).is_empty(), "once");
     let mut moved = j.clone();
     apply_due(&mut moved, due, 5);
     assert_eq!(
-        moved.early_at, 0,
+        moved.paced, 0,
         "a time the user gives starts the check over"
     );
 }
@@ -548,9 +548,9 @@ fn a_projected_miss_at_the_early_check_is_moved_at_once_with_its_reason() {
     j.set_at = now - 12 * 60_000;
     j.due_at = j.set_at + 2 * 3_600_000;
     assert_eq!(projected_miss(&j, now), Some(now + 4 * 3_600_000));
-    assert_eq!(marks(&j, now), vec![Mark::Early]);
+    assert_eq!(marks(&j, now), vec![Mark::Pace(10)]);
     let old = j.due_at;
-    settle(&mut j, &[Mark::Early], now);
+    settle(&mut j, &[Mark::Pace(10)], now);
     move_to_forecast(
         &mut j,
         "10% into the time, the counted pace misses it.",
@@ -560,8 +560,8 @@ fn a_projected_miss_at_the_early_check_is_moved_at_once_with_its_reason() {
     let m = j.moved.clone().unwrap();
     assert_eq!((m.from, m.to), (old, now + 4 * 3_600_000));
     assert!(moved_line("Maverick", &m, now).contains("Why: 10% into the time"));
-    assert_eq!(j.early_at, now, "moving keeps the check from running twice");
-    assert!(!marks(&j, early_mark(&j) + 1).contains(&Mark::Early));
+    assert_eq!(j.paced, 10, "moving keeps the check from running twice");
+    assert!(!marks(&j, early_mark(&j) + 1).contains(&Mark::Pace(10)));
 }
 
 #[test]
@@ -583,7 +583,7 @@ fn a_projected_miss_wakes_the_chief_with_the_managers_steps() {
     let tick = src("deadline.rs");
     assert!(tick.contains("manager_prompt(&agent.name, &t.title, &job, miss_at, now)"));
     assert!(tick.contains("super::runner::enqueue(app, &chief, text, super::runner::From::App)"));
-    assert!(tick.contains("matches!(m, Mark::Early | Mark::Warn)"));
+    assert!(tick.contains("matches!(m, Mark::Pace(_) | Mark::Warn)"));
 }
 
 #[test]
@@ -598,9 +598,10 @@ fn a_job_on_pace_stays_quiet_at_the_early_check() {
     // 10 hours given: 4 hours of work fits.
     let (j, now) = early_job(10);
     assert_eq!(projected_miss(&j, now), None);
-    assert_eq!(marks(&j, now), vec![Mark::Early], "the check runs");
+    assert_eq!(marks(&j, now), vec![Mark::Pace(10)], "the check runs");
     let tick = src("deadline.rs");
-    assert!(tick.contains("if *m == Mark::Early { // On pace: quiet. A projected miss says so now, with its reason. if miss.is_some() {"));
+    assert!(tick.contains("if let Mark::Pace(pct) = *m {"));
+    assert!(tick.contains("if miss.is_none() { if rate(&job, now).is_some() { let line = card_text(*m, &t.title, &job, now); let msg = super::runner::new_message(&agent.id, MessageKind::Note, line);"));
     // No count, no rate: nothing to project, so nothing to move.
     let blank = job(0, 10 * 3_600_000);
     assert_eq!(projected_miss(&blank, 3_600_000), None);
@@ -623,7 +624,7 @@ fn the_early_miss_move_is_not_followed_by_a_second_wont_make_card() {
     j.due_at = j.set_at + 2 * 3_600_000;
     assert_eq!(
         marks(&j, now),
-        vec![Mark::Early],
+        vec![Mark::Pace(10)],
         "the move says it; no card"
     );
 }
@@ -666,4 +667,101 @@ fn a_time_given_to_the_chief_about_one_named_agent_lands_on_that_agents_line() {
     assert!(pick_foreign("Native Builder by 5pm", &named).is_none());
     assert!(src("deadline.rs")
         .contains("if let Some((owner, owner_name, task)) = foreign_line(agent_id, text)"));
+}
+
+/* 10. the Chief as a manager: pace checks at 10, 25, 50 and 75% */
+
+#[test]
+fn the_pace_is_checked_at_ten_twenty_five_and_fifty_percent_and_the_card_at_seventy_five() {
+    // 10 hours given: checks at 1h, 2h30, 5h; the warning card at 7h30.
+    let (set, due) = (0, 10 * 3_600_000);
+    let mut j = job(set, due);
+    assert_eq!(PACE_CHECKS, [10, 25, 50]);
+    assert_eq!(pace_mark(&j, 25), 9_000_000);
+    assert_eq!(pace_mark(&j, 50), 18_000_000);
+    assert_eq!(marks(&j, 3_600_000), vec![Mark::Pace(10)]);
+    settle(&mut j, &[Mark::Pace(10)], 3_600_000);
+    assert!(marks(&j, 9_000_000 - 1).is_empty());
+    assert_eq!(marks(&j, 9_000_000), vec![Mark::Pace(25)]);
+    settle(&mut j, &[Mark::Pace(25)], 9_000_000);
+    assert_eq!(marks(&j, 18_000_000), vec![Mark::Pace(50)]);
+    settle(&mut j, &[Mark::Pace(50)], 18_000_000);
+    assert!(marks(&j, 18_000_001).is_empty(), "each once");
+    assert_eq!(marks(&j, warn_at(&j)), vec![Mark::Warn], "75% is the card");
+    // A late tick runs the latest check once, never a pile, and none after 75%.
+    let fresh = job(set, due);
+    assert_eq!(marks(&fresh, 20_000_000), vec![Mark::Pace(50)]);
+    assert_eq!(marks(&fresh, warn_at(&fresh)), vec![Mark::Warn]);
+}
+
+#[test]
+fn a_projected_miss_at_twenty_five_or_fifty_percent_moves_the_time_and_wakes_the_chief() {
+    // 6 hours given, 3 in (50%); the counted pace needs 4 more.
+    let set = 20 * 3_600_000;
+    let now = set + 3 * 3_600_000;
+    let mut j = job(set, set + 6 * 3_600_000);
+    j.paced = 25;
+    sized(&mut j, now);
+    assert!(projected_miss(&j, now).is_some());
+    assert_eq!(
+        marks(&j, now),
+        vec![Mark::Pace(50)],
+        "moved, so no second card"
+    );
+    let t = src("deadline.rs");
+    assert!(t.contains("\"{pct}% into the time, the counted pace misses it. {}\""));
+    assert!(
+        t.contains("let checked = due.iter().any(|m| matches!(m, Mark::Pace(_) | Mark::Warn));")
+    );
+}
+
+#[test]
+fn on_pace_at_a_check_is_one_quiet_line_and_no_turn() {
+    // 10 hours given, 25% in, 4 hours of counted work: on pace.
+    let set = 20 * 3_600_000;
+    let now = set + 9_000_000;
+    let mut j = job(set, set + 10 * 3_600_000);
+    j.paced = 10;
+    sized(&mut j, now);
+    assert_eq!(projected_miss(&j, now), None);
+    assert_eq!(marks(&j, now), vec![Mark::Pace(25)]);
+    let line = card_text(Mark::Pace(25), "Match the prototype", &j, now);
+    assert!(
+        line.starts_with("Rows: 62 of 122."),
+        "the number leads: {line}"
+    );
+    assert!(line.contains("60 left of 122 rows"), "{line}");
+    assert!(line.contains("is 25% into its time. On pace for"), "{line}");
+    // The line is a note, and the Chief is woken only on a miss.
+    let t = src("deadline.rs");
+    assert!(
+        t.contains("MessageKind::Note, line); let _ = super::runner::record(app, msg); } } else {")
+    );
+    assert!(t.contains("if let (true, Some(miss_at), Some(chief)) = (checked, miss, chief_id())"));
+}
+
+#[test]
+fn a_goal_handed_off_with_no_time_gets_a_check_in_from_the_chief() {
+    let line = follow_up_line("Maverick Layout Dev");
+    assert!(
+        line.contains("set a check-in for it now with schedule_check_in"),
+        "{line}"
+    );
+    assert!(
+        line.contains("Maverick Layout Dev's first result"),
+        "{line}"
+    );
+    assert!(
+        line.contains("follow it up until it's done or the user drops it"),
+        "{line}"
+    );
+    let d = src("deadline.rs");
+    // Only the Chief, only with no time on the line or in the message.
+    assert!(d.contains("if !is_main { return String::new(); }"));
+    assert!(d.contains(".is_some_and(|j| j.deadline) || local_at(store::now_ms()).is_some_and(|now| parse_due(body, now).is_some());"));
+    let m = src("mcp.rs");
+    assert!(m.contains(
+        "let follow = super::deadline::check_in_hint(caller.is_main, &target.id, &ask_id, body);"
+    ));
+    assert!(m.contains("don't wait for it.{plan}{dup}{follow}\""));
 }
