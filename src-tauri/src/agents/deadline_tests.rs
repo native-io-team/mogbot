@@ -867,7 +867,17 @@ fn a_time_moves_only_on_the_users_word_and_then_says_old_new_and_why() {
     assert!(d.contains("Not moved: only the user moves their time, by typing a new one."));
     // The user's typed time moves it,
     // and that is when old, new and why are posted.
-    assert!(d.contains("tasks::update_job(agent_id, &t.id, |j| apply_due(j, due, now));"));
+    assert!(d.contains(
+        "tasks::update_job(agent_id, &t.id, |j| { asked = j.ask_open.clone(); apply_due(j, due, now) });"
+    ));
+    // Nothing else in the app moves it: the two typed-time paths and a
+    // time given just before the line existed (`take_pending`), no more.
+    assert_eq!(d.matches("apply_due(j, due, now)").count(), 2);
+    assert_eq!(
+        d.matches("apply_due(").count(),
+        4,
+        "the fn, two typed paths, take_pending"
+    );
     assert!(d.contains("why: \"you gave a new time.\".into()"));
     let mut j = job(0, 17 * 3_600_000);
     j.paced = 10;
