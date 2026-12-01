@@ -20,6 +20,7 @@
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -199,8 +200,37 @@ pub enum RelayError {
     UnknownDevice,
     /// The installation secret was refused (the relay forgot this Mac).
     Unauthorized,
-    /// Anything else: offline, rate limited, not configured, a provider error.
+    /// The push service said slow down (HTTP 429). Approvals get one retry.
+    RateLimited(String),
+    /// Anything else: offline, not configured, a provider error.
     Unavailable(String),
+}
+
+/// How long an approval waits before its one retry after a 429.
+const APPROVAL_RETRY: Duration = Duration::from_secs(2);
+
+/// Reply and message pushes one phone may take per hour. Approvals never count
+/// against it, and the relay's own 429s were the cause of missed alerts when a
+/// busy day sent ~900 reply pushes from one Mac.
+pub const REPLY_PUSHES_PER_HOUR: usize = 20;
+
+/// The per-phone hourly budget for reply and message pushes.
+#[derive(Default)]
+pub struct PhoneBudget {
+    sent: HashMap<String, Vec<Instant>>,
+}
+
+impl PhoneBudget {
+    pub fn allow(&mut self, device: &str, now: Instant) -> bool {
+        let hour = Duration::from_secs(3600);
+        let times = self.sent.entry(device.to_string()).or_default();
+        times.retain(|t| now.saturating_duration_since(*t) < hour);
+        if times.len() >= REPLY_PUSHES_PER_HOUR {
+            return false;
+        }
+        times.push(now);
+        true
+    }
 }
 
 /// The relay's HTTP API, as a seam for tests.
@@ -261,11 +291,16 @@ impl Notifier for ApnsPush<'_> {
             agent: opaque(&alert.agent_id),
             badge: alert.badge,
         };
-        match self.relay.send(self.installation, &body).await {
+        let mut result = self.relay.send(self.installation, &body).await;
+        if let (Err(RelayError::RateLimited(_)), PushKind::NeedsYou) = (&result, alert.kind) {
+            tokio::time::sleep(APPROVAL_RETRY).await;
+            result = self.relay.send(self.installation, &body).await;
+        }
+        match result {
             Ok(()) => Delivery::Sent,
             Err(RelayError::Gone | RelayError::UnknownDevice) => Delivery::TokenGone,
             Err(RelayError::Unauthorized) => Delivery::Forgotten,
-            Err(RelayError::Unavailable(why)) => {
+            Err(RelayError::RateLimited(why) | RelayError::Unavailable(why)) => {
                 tracing::info!("[Companion] push not delivered: {why}");
                 Delivery::NotReachable
             }
@@ -279,6 +314,10 @@ fn classify(code: u16, body: &str) -> RelayError {
         401 => RelayError::Unauthorized,
         404 => RelayError::UnknownDevice,
         410 => RelayError::Gone,
+        429 => RelayError::RateLimited(format!(
+            "push service answered {}",
+            refusal_words(code, body)
+        )),
         _ => RelayError::Unavailable(format!(
             "push service answered {}",
             refusal_words(code, body)
@@ -471,6 +510,8 @@ pub struct Push {
     relay: Mutex<Option<Arc<dyn Relay>>>,
     /// Bursts across agents, as at the desk: a few pushes, then quiet a while.
     limiter: Mutex<Limiter>,
+    /// Reply and message pushes per phone per hour (approvals are not counted).
+    budget: Mutex<PhoneBudget>,
 }
 
 impl Default for Push {
@@ -480,6 +521,7 @@ impl Default for Push {
                 relay_url().map(|url| Arc::new(HttpRelay::new(url)) as Arc<dyn Relay>),
             ),
             limiter: Mutex::new(Limiter::default()),
+            budget: Mutex::new(PhoneBudget::default()),
         }
     }
 }
@@ -735,6 +777,21 @@ pub async fn deliver_all(c: &Companion, alert: &PushAlert, now: u64) -> Vec<Stri
     }
     let mut sent = Vec::new();
     for device in targets {
+        if alert.kind != PushKind::NeedsYou
+            && !c
+                .push
+                .budget
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .allow(&device.id, Instant::now())
+        {
+            tracing::info!(
+                device = %device.id,
+                kind = ?alert.kind,
+                "[Companion] no push: this phone's reply pushes for the hour are used up"
+            );
+            continue;
+        }
         if !register(c, relay.as_ref(), &device).await {
             tracing::info!(
                 device = %device.id,
@@ -1064,6 +1121,50 @@ mod tests {
             .unwrap();
         assert_eq!(status, PushStatus::SelfBuild);
         assert!(!relay.calls().iter().any(|c| c.starts_with("register")));
+    }
+
+    #[test]
+    fn a_phone_gets_a_capped_number_of_reply_pushes_an_hour_and_each_phone_its_own() {
+        let mut budget = PhoneBudget::default();
+        let now = Instant::now();
+        for _ in 0..REPLY_PUSHES_PER_HOUR {
+            assert!(budget.allow("dev_a", now));
+        }
+        assert!(!budget.allow("dev_a", now), "the 21st reply push is held");
+        assert!(
+            budget.allow("dev_b", now),
+            "another phone has its own budget"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_approval_refused_with_429_is_sent_again_once() {
+        let (c, relay, id) = setup(BuildKind::Official);
+        set_enabled(&c, true).await.unwrap();
+        set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production)
+            .await
+            .unwrap();
+        *relay.send_error.lock().unwrap() = Some(RelayError::RateLimited(
+            "push service answered 429 rate_limited".into(),
+        ));
+        assert_eq!(
+            deliver_all(&c, &alert(PushKind::NeedsYou), 1).await,
+            vec![id.clone()]
+        );
+        let sends = relay
+            .calls()
+            .iter()
+            .filter(|x| x.starts_with("send "))
+            .count();
+        assert_eq!(sends, 2, "the approval was tried, refused, then sent again");
+    }
+
+    #[test]
+    fn a_429_is_its_own_kind_of_refusal() {
+        assert_eq!(
+            classify(429, r#"{"error":"rate_limited"}"#),
+            RelayError::RateLimited("push service answered 429 rate_limited".into())
+        );
     }
 
     #[tokio::test]
