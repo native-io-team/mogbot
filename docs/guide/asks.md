@@ -77,17 +77,24 @@ counted. Every update leads with the number for what you asked for ("Screens mat
 prototype: 1 of 27") before anything else.
 
 The Chief checks the pace the way a manager would: 10%, 25% and halfway into the time you gave. On
-pace, you get one quiet line. If the count says it will miss, you see it straight away, against your
-time: "Off pace for 5:00 PM: projected 9:00 PM", with the count and the rate. Your time stays the
-target. The Chief works to hit it: it finds what is slowing the work, adds an agent only where the
-work splits without two of them editing the same files, cuts what the goal doesn't need, and tells you
-what it changed and the new projection. The next check shows whether that pulled it back. With a
-quarter of the time left, and at the deadline itself, a card says done or not done with the honest
-time, and Keep going, Done and Stop buttons. A miss never waits for you to ask.
+pace, you get one quiet line. If the count says it will miss, the Chief doesn't ask you for a later
+time: it does whatever it takes to hit yours. It finds what is slowing the work, splits it so more
+agents work in parallel wherever they won't edit the same files, and pushes the agent doing it. Then
+you get one line: "Off pace for 5:00 PM: projected 9:00 PM. On it: …" with what it changed. The next
+check shows whether that pulled it back. A miss never waits for you to ask.
 
-Only you move a time: press the Keep going button on one of those cards, which shows the projected
-time it sends ("Keep going, by 9:00 PM", or "Keep going, tomorrow by 8:20 AM" when it falls on
-another day), or type a new one ("Friday by 9am" works too). The chat then shows the old time, the new one and why. A time on another day always names the day.
+It asks you only for what only you can give, and early, at the check that finds it: more of your
+usage when the extra work won't fit before the refill ("Hitting 5 PM needs ~2 h more; 40 min left
+until the refill at 6 PM: spend it, or move the time?"), something that's yours to unblock (an OK, a
+login), or cutting part of the goal, which is always your call. In Save my limits it adds no agents
+and asks about usage instead.
+
+With a quarter of the time left, and at the deadline itself, a card says done or not done with the
+honest time, and plain Keep going, Done and Stop buttons. A time on another day names the day
+("tomorrow 9:00 AM").
+
+Only you move a time, by typing a new one ("by 9pm", "tomorrow by 9am", "Friday by 9am"). The chat
+then shows the old time, the new one and why.
 
 Work the Chief hands out without a time gets a check-in it sets itself, and it follows that work up
 until it is done or you drop it.

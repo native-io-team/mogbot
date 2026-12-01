@@ -9,12 +9,14 @@
 //! 3. At the deadline minus 25% and at the deadline the app posts one card,
 //!    done or not done and the honest new time, with no model turn ([`tick`]).
 //!    At 10%, 25% and 50% into the time given the app also checks the
-//!    counted pace ([`pace_due`], [`projected_miss`]): a projected miss posts
-//!    "Off pace for 5:00 PM: projected 9:00 PM" against the user's own time,
-//!    which stays the target, and wakes the Chief with the manager's steps
-//!    ([`manager_prompt`]), as a miss at the 75% card does; on pace is one
-//!    quiet line and no turn. Only the user's word moves a time (a Keep going
-//!    button, or a time they type), and then old, new and why are posted.
+//!    counted pace ([`pace_due`], [`projected_miss`]): a projected miss asks
+//!    the user nothing. It wakes the Chief to do whatever it takes to hit the
+//!    user's own time ([`manager_prompt`]), as a miss at the 75% card does,
+//!    and the Chief then says "Off pace for 5:00 PM: projected 9:00 PM. On it:
+//!    …" in one line; when it can't be woken the app posts that line itself
+//!    ([`says`]). On pace is one quiet line and no turn. The buttons never
+//!    carry a time: only a time the user types moves it, and then old, new
+//!    and why are posted.
 //! 4. The deadline stays in the agent's briefing, and the Chief's for the
 //!    whole team, until the line is closed ([`section`], [`team_section`]).
 
@@ -533,7 +535,7 @@ pub fn off_pace_text(pct: u8, title: &str, job: &Job, miss_at: i64, now: i64) ->
     let lead = lead_line(job).map(|l| format!("{l} ")).unwrap_or_default();
     let basis = pace_basis(job, now).unwrap_or_else(|| basis_line(job, now));
     format!(
-        "{lead}Off pace for {}: projected {} ({basis}). “{title}”, {pct}% into its time; the Chief is on it.",
+        "{lead}Off pace for {}: projected {} ({basis}). “{title}”, {pct}% into its time.",
         when_label(job.due_at, now),
         when_label(miss_at, now),
     )
@@ -575,43 +577,41 @@ pub fn card_text(mark: Mark, title: &str, job: &Job, now: i64) -> String {
     }
 }
 
-/// The three buttons, as the user's own words when pressed. "Keep going"
-/// carries the honest projected time as the new deadline when there is one,
-/// and then the button says exactly what it sends ("Keep going, by 9:00 PM"):
-/// a reply the user never saw is not their word (`blocks::unseen_answer`), so
-/// a time hidden behind a plain label would never move their deadline.
-pub fn card_options(title: &str, job: &Job, now: i64) -> Vec<Value> {
-    let at = (job.forecast_at > now && job.forecast_set_at > 0)
-        .then(|| keep_at(job.forecast_at, now))
-        .flatten();
-    let keep = match at {
-        Some(at) => {
-            let said = format!("Keep going, {at}");
-            json!({"label": said, "reply": said, "recommended": true})
-        }
-        None => {
-            json!({"label": "Keep going", "reply": format!("Keep going on “{title}”."), "recommended": true})
-        }
-    };
+/// The three plain buttons, as the user's own words when pressed. None
+/// carries a time: people off pace don't pick a later time, they want it hit
+/// (Julian, 1 Dec 2026), so only a time the user types moves it. `_job` and
+/// `_now` stay so a card is always built from the job it is about.
+pub fn card_options(title: &str, _job: &Job, _now: i64) -> Vec<Value> {
     vec![
-        keep,
+        json!({"label": "Keep going", "reply": format!("Keep going on “{title}”."), "recommended": true}),
         json!({"label": "Done", "reply": format!("“{title}” is done; close it.")}),
         json!({"label": "Stop", "reply": format!("Stop “{title}”; drop it.")}),
     ]
 }
 
-/// The projected time as words [`parse_due`] reads back to that same moment:
-/// "by 9:00 PM" today, "tomorrow by 9:00 AM", "Friday by 9:00 AM" within the
-/// week. Never "by tomorrow 9:00 AM" (that reads as tomorrow at 5 PM). Further
-/// out, none: a weekday then names two days. Pure.
-pub fn keep_at(at_ms: i64, now_ms: i64) -> Option<String> {
-    let (at, now) = (local_at(at_ms)?, local_at(now_ms)?);
-    let clock = at.format("%-I:%M %p");
-    match (at.date() - now.date()).num_days() {
-        0 => Some(format!("by {clock}")),
-        1 => Some(format!("tomorrow by {clock}")),
-        2..=6 => Some(format!("{} by {clock}", at.format("%A"))),
-        _ => None,
+/// What the app itself shows for one mark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Says {
+    /// Nothing from the app: the Chief's own line follows, or there is
+    /// nothing measured to say.
+    Nothing,
+    /// One quiet line, no buttons.
+    Line,
+    /// The card with Keep going / Done / Stop.
+    Card,
+}
+
+/// A pace check never asks the user: on pace it is one quiet line (with a
+/// measured rate); off pace the Chief is woken and says what it changed, and
+/// only when it can't be woken does the app post the off-pace line itself.
+/// The 75% warning, the deadline and a won't-make are cards. Pure.
+pub fn says(mark: Mark, miss: bool, rated: bool, chief_woken: bool) -> Says {
+    match mark {
+        Mark::Pace(_) if !miss && rated => Says::Line,
+        Mark::Pace(_) if !miss => Says::Nothing,
+        Mark::Pace(_) if chief_woken => Says::Nothing,
+        Mark::Pace(_) => Says::Line,
+        Mark::Warn | Mark::Due | Mark::WontMake => Says::Card,
     }
 }
 
@@ -626,22 +626,39 @@ pub fn card_blocks(text: &str, options: Vec<Value>) -> Option<Value> {
 }
 
 /// The Chief's prompt when the counted pace misses the time at a pace check
-/// (10, 25 or 50%) or the 75% warning: what a human manager does. The app has already worked the new
-/// time out; the Chief acts on it. Pure.
-pub fn manager_prompt(owner: &str, title: &str, job: &Job, miss_at: i64, now: i64) -> String {
+/// (10, 25 or 50%) or the 75% warning: whatever it takes to hit the user's
+/// time, asking them only for what only they can give. `save`: the user chose
+/// Save my limits, so no agents are added and the usage ask goes instead.
+/// Pure.
+pub fn manager_prompt(
+    owner: &str,
+    title: &str,
+    job: &Job,
+    miss_at: i64,
+    now: i64,
+    save: bool,
+) -> String {
     let lead = lead_line(job).map(|l| format!("{l} ")).unwrap_or_default();
     let due = when_label(job.due_at, now);
+    let proj = when_label(miss_at, now);
+    let usage_ask = format!("\"Hitting {due} needs ~X more; Y left until the refill at Z: spend it, or move the time?\" with the numbers forecast_usage gives");
+    let usage = if save {
+        format!("The user chose Save my limits: add no agents and start no extra work. Ask instead, now: {usage_ask}.")
+    } else {
+        format!("Before adding work, check forecast_usage. If the added work won't fit before the refill, don't add it: ask {usage_ask}.")
+    };
     format!(
-        "[Deadline: the app] {lead}{owner}’s “{title}” is due {due}, and its counted pace misses it: projected {}. {} The user's time stays the target: work to hit {due}, and don't move it; only the user moves it. Act now as a manager would, without waiting for {owner} to report:\n1. Re-forecast from the measured pace only; never from a hope.\n2. Name the bottleneck: what is slowing the count.\n3. Add or move agents only where the work splits without clashing. If two pieces would touch the same files, don't add an agent for them: they clash, and the work stays with one.\n4. Cut scope the goal doesn't need, and say what you cut.\n5. Tell the user what you changed and the new projection against {due}, leading with the number (N of M) before anything else. The next pace check shows whether it pulled back.",
-        when_label(miss_at, now),
+        "[Deadline: the app] {lead}{owner}’s “{title}” is due {due}, and its counted pace misses it: projected {proj}. {} The user's time is the target and stays it: do whatever it takes to hit {due}. Never move it; only the user does, by typing a new time. Act now, as a manager would, without waiting for {owner} to report:\n1. Re-forecast from the measured pace only; never from a hope.\n2. Name the bottleneck: what is slowing the count.\n3. Split the work so it runs in parallel, and put more agents on it wherever the pieces don't touch the same files. If two pieces would touch the same files, don't add an agent for them: they clash, and the work stays with one.\n4. Push {owner} harder: tell it how many it must close per hour to hit {due}, and hold it to that at the next check.\n5. {usage}\n6. Ask the user only for what only they can give, early, at this check, in one ask: more usage (step 5), a block that is theirs (an OK, a login), or a scope cut. Never cut scope yourself: a cut is their call, so it is an ask, not a step.\n7. Then tell the user in one line, leading with the number: \"{lead}Off pace for {due}: projected {proj}. On it: <what you changed>.\" No question in it unless step 6 needs one. The next pace check shows whether it pulled back.",
         basis_line(job, now),
     )
 }
 
 /// The Chief may be woken for a projected miss even while the owning agent is
-/// busy; quiet hours and Save my limits still hold. Pure over the app's state.
+/// busy. Only quiet hours hold it: in Save my limits it is still woken, adds
+/// no agents and asks about usage instead ([`manager_prompt`]'s `save`). Pure
+/// over the app's state.
 fn may_wake_chief() -> bool {
-    !super::quiet::holding_now() && super::usage_plan::mode().0 != super::usage_plan::Mode::Save
+    !super::quiet::holding_now()
 }
 
 /// The words for a Chief's hand-off of a goal with no time: a manager
@@ -717,7 +734,7 @@ pub fn section(open: &[Task], now: i64) -> Option<String> {
         return None;
     }
     Some(format!(
-        "## Deadlines the user gave\n\nTimes in the user's own words, kept by the app. The app checks the counted pace 10% into the time and posts a card at a quarter of the time left and at the deadline whatever you do; a pace that misses it is told to the Chief at once. Never state a time you can't show: count what is still open with task_update (open_count, total_count, unit) and the app works the time out from your rate; with no count the honest answer is \"not sized yet, count by HH:MM\". Every status you give leads with the number for what the user asked for (\"screens matching the prototype: 1 of 27\") before any process check. Never move the user's time yourself: work to hit it and tell them the projection; only they move it (the Keep going button on the app's line, or a time they type), and then they are told the old time, the new one and why.{}",
+        "## Deadlines the user gave\n\nTimes in the user's own words, kept by the app. The app checks the counted pace 10% into the time and posts a card at a quarter of the time left and at the deadline whatever you do; a pace that misses it is told to the Chief at once. Never state a time you can't show: count what is still open with task_update (open_count, total_count, unit) and the app works the time out from your rate; with no count the honest answer is \"not sized yet, count by HH:MM\". Every status you give leads with the number for what the user asked for (\"screens matching the prototype: 1 of 27\") before any process check. Never move the user's time yourself: work to hit it and tell them the projection; only they move it, by typing a new time, and then they are told the old time, the new one and why.{}",
         lines.concat()
     ))
 }
@@ -913,7 +930,7 @@ pub fn from_update(agent_id: &str, id: &str, args: &Value, now: i64) -> String {
         }
     });
     if want_move {
-        said.push_str(" Not moved: only the user moves their time, by their own word (the Keep going button on the app's line, or a time they type). Work to hit it, and tell them the projection.");
+        said.push_str(" Not moved: only the user moves their time, by typing a new one. Work to hit it, and tell them the projection.");
     }
     if open.is_none() && args.get("forecast_in_minutes").is_some() {
         said.push_str(" A time you state isn't recorded: count the open work (open_count, total_count, unit) and the app works the time out from your rate.");
@@ -970,30 +987,26 @@ pub fn tick(app: &AppHandle) {
             }
             let miss = projected_miss(&job, now);
             tasks::update_job(&agent.id, &t.id, |j| settle(j, &due, now));
-            for m in &due {
-                if let Mark::Pace(_) = *m {
-                    // On pace: one quiet line, no turn. No count yet: the
-                    // count nudge below. A projected miss: the off-pace card
-                    // against the user's own time, which stays the target;
-                    // only their word moves it (its Keep going button).
-                    if miss.is_none() {
-                        if rate(&job, now).is_some() {
-                            let line = card_text(*m, &t.title, &job, now);
-                            let msg =
-                                super::runner::new_message(&agent.id, MessageKind::Note, line);
-                            let _ = super::runner::record(app, msg);
-                        }
-                        continue;
-                    }
-                }
-                post(app, &agent.id, &t.title, &job, *m, now);
-            }
+            // A miss at a check wakes the Chief, who works to hit the user's
+            // time and says what it changed; no question goes to the user.
             let checked = due.iter().any(|m| matches!(m, Mark::Pace(_) | Mark::Warn));
-            if let (true, Some(miss_at), Some(chief)) = (checked, miss, chief_id()) {
-                if may_wake_chief() {
-                    let text = manager_prompt(&agent.name, &t.title, &job, miss_at, now);
-                    super::runner::enqueue(app, &chief, text, super::runner::From::App);
+            let chief = chief_id().filter(|_| checked && miss.is_some() && may_wake_chief());
+            let rated = rate(&job, now).is_some();
+            for m in &due {
+                match says(*m, miss.is_some(), rated, chief.is_some()) {
+                    Says::Nothing => {}
+                    Says::Line => {
+                        let line = card_text(*m, &t.title, &job, now);
+                        let msg = super::runner::new_message(&agent.id, MessageKind::Note, line);
+                        let _ = super::runner::record(app, msg);
+                    }
+                    Says::Card => post(app, &agent.id, &t.title, &job, *m, now),
                 }
+            }
+            if let (Some(miss_at), Some(chief)) = (miss, chief) {
+                let save = super::usage_plan::mode().0 == super::usage_plan::Mode::Save;
+                let text = manager_prompt(&agent.name, &t.title, &job, miss_at, now, save);
+                super::runner::enqueue(app, &chief, text, super::runner::From::App);
             }
             let asks = due
                 .iter()

@@ -28,29 +28,15 @@ const when = (t: number, from: number) =>
     : days(t, from) === 1
       ? `tomorrow ${clockOnly(t)}`
       : `${weekday(t, 'short')} ${clockOnly(t)}`;
-// What the Keep going button says and sends (`deadline::keep_at`).
-const keepAt = (t: number, from: number) =>
-  days(t, from) === 0
-    ? `by ${clockOnly(t)}`
-    : days(t, from) === 1
-      ? `tomorrow by ${clockOnly(t)}`
-      : `${weekday(t, 'long')} by ${clockOnly(t)}`;
 const ago = (t: number) => Math.max(0, Math.round((now - t) / MIN));
 
 const TITLE = 'Maverick: match the prototype';
 
-// Keep going carries the projected time on its label, and sends exactly that:
-// a reply the user never saw would not be their word, so it couldn't move it.
-const keepGoing = (at: number | null, from: number) =>
-  at
-    ? {
-        label: `Keep going, ${keepAt(at, from)}`,
-        reply: `Keep going, ${keepAt(at, from)}`,
-        recommended: true,
-      }
-    : { label: 'Keep going', reply: `Keep going on “${TITLE}”.`, recommended: true };
+// Plain buttons only: none carries a time. Off pace people want the time
+// hit, not a later one to pick; only a time the user types moves it.
+const KEEP_GOING = { label: 'Keep going', reply: `Keep going on “${TITLE}”.`, recommended: true };
 
-const card = (text: string, keep: number | null, at: number, id: string) =>
+const card = (text: string, at: number, id: string) =>
   msg('agent', text, ago(at), {
     id,
     blocks: {
@@ -62,7 +48,7 @@ const card = (text: string, keep: number | null, at: number, id: string) =>
           summary: '',
           bare: true,
           options: [
-            keepGoing(keep, at),
+            KEEP_GOING,
             { label: 'Done', reply: `“${TITLE}” is done; close it.` },
             { label: 'Stop', reply: `Stop “${TITLE}”; drop it.` },
           ],
@@ -87,7 +73,6 @@ const UNIT = 'screens matching the prototype';
 // A quarter of the time left: 1 hour before D.
 const WARN = card(
   `Screens matching the prototype: 1 of 27. “${TITLE}” is due ${when(D, D - 60 * MIN)} (1h 00m left). Not done yet. 26 left of 27 ${UNIT}; no rate measured yet, so no time. Count again by ${when(D - 20 * MIN, D - 60 * MIN)}.`,
-  null,
   D - 60 * MIN,
   'm-warn'
 );
@@ -97,13 +82,12 @@ const MISS_AT = D - 40 * MIN;
 const HONEST = MISS_AT + 16 * 60 * MIN;
 const MISS = card(
   `Screens matching the prototype: 3 of 27. “${TITLE}” won’t make ${when(D, MISS_AT)}. Honest time: ${when(HONEST, MISS_AT)}. Basis: 24 left of 27 ${UNIT}, 1.5 per hour closed over the last 2h 00m, so about 16 h.`,
-  HONEST,
   MISS_AT,
   'm-miss'
 );
 
-// The user pressed “Keep going, …” on the won't-make card: their word moves it.
-const KEPT = msg('user', `Keep going, ${keepAt(HONEST, MISS_AT)}`, ago(MISS_AT + 4 * MIN), {
+// The user types a new time: only their word moves it.
+const KEPT = msg('user', `Make it tomorrow by ${clockOnly(HONEST)}.`, ago(MISS_AT + 4 * MIN), {
   id: 'm-kept',
 });
 
@@ -118,28 +102,21 @@ const MOVED = msg(
 const DUE_HONEST = D + 14 * 60 * MIN + 22 * MIN;
 const DUE = card(
   `Screens matching the prototype: 4 of 27. “${TITLE}” was due ${when(D, D)}. Not done. Honest time: ${when(DUE_HONEST, D)}. Basis: 23 left of 27 ${UNIT}, 1.6 per hour closed over the last 3h 00m, so about 14 h.`,
-  DUE_HONEST,
   D,
   'm-due'
 );
 
-// 10% into the time (24 min): 25 left at 5 an hour is 5 h, so it misses. The
-// user's time stays the target; the card says so against it, and the Chief
-// acts as a manager.
+// 10% into the time (24 min): 2 done is 5 an hour, 25 left is 5 h, so it
+// misses 5:00 PM. No question goes to the user: the Chief is woken, works to
+// hit the time, and says so in one line. Its changes double the rate: 25 left
+// at 10 an hour is 2h 30m from when it speaks.
 const EARLY_AT = SET + 24 * MIN;
 const PROJECTED = EARLY_AT + 300 * MIN;
-const EARLY = card(
-  `Screens matching the prototype: 2 of 27. Off pace for ${when(D, EARLY_AT)}: projected ${when(PROJECTED, EARLY_AT)} (25 left of 27, 5 per hour over the last 24 min). “${TITLE}”, 10% into its time; the Chief is on it.`,
-  PROJECTED,
-  EARLY_AT,
-  'm-early'
-);
-
-// Two minutes later: twice the rate leaves 25 at 10 an hour, 2h 30m.
+const SAID_AT = EARLY_AT + 2 * MIN;
 const MANAGER = msg(
   'agent',
-  `Screens matching the prototype: 2 of 27, 5 an hour, projected ${when(PROJECTED, EARLY_AT)} against ${when(D, EARLY_AT)}. The slow part is the settings screens. I put a second agent on the account screens (different files) and cut the print styles; the goal doesn’t need them. That makes it about 10 an hour, projected ${when(EARLY_AT + 152 * MIN, EARLY_AT)}. The 25% check will show it.`,
-  ago(EARLY_AT + 2 * MIN),
+  `Screens matching the prototype: 2 of 27. Off pace for ${when(D, SAID_AT)}: projected ${when(PROJECTED, SAID_AT)}. On it: a second agent now takes the account screens (different files), and Maverick Layout Dev has the settings screens at 10 an hour, so projected ${when(SAID_AT + 150 * MIN, SAID_AT)}. The 25% check will show it.`,
+  ago(SAID_AT),
   { id: 'm-manager' }
 );
 
@@ -161,7 +138,7 @@ const commands = (extra: unknown[]) => ({
 });
 
 const LOOKS =
-  'The Chief’s chat: the user’s ask, a quiet “Deadline noted” line, then the app’s card as one calm block: the sentence leading with the number asked for (1 of 27), then due time (a time on another day names it: “tomorrow 9:20 PM”), Not done, and a time only with its basis (count, rate, sum) or that it isn’t sized yet and three plain buttons (no heading, no Other row), Keep going (with the projected time on it when there is one, “Keep going, tomorrow by 9:20 AM”), Done, Stop. Every time adds up from the line’s own numbers. Nothing is accent-coloured except the recommended Keep going; a miss reads as plain words, not an alarm.';
+  'The Chief’s chat: the user’s ask, a quiet “Deadline noted” line, then the app’s card as one calm block: the sentence leading with the number asked for (1 of 27), then due time (a time on another day names it: “tomorrow 9:20 PM”), Not done, and a time only with its basis (count, rate, sum) or that it isn’t sized yet and three plain buttons (no heading, no Other row), Keep going, Done, Stop, none with a time on it. Off pace, the Chief says “Off pace for 5:00 PM: projected 6:24 PM. On it: …” in one line, with no buttons. Every time adds up from the line’s own numbers. Nothing is accent-coloured except the recommended Keep going; a miss reads as plain words, not an alarm.';
 
 const NARROW = { width: 760, height: 1100 };
 const WIDE = { width: 1280, height: 1100 };
@@ -187,8 +164,10 @@ export const agentsDeadlineCardScenarios: Scenario[] = [
   one('agents-deadline-warn', 'Agents — deadline card at 25% left, no new time yet', [WARN]),
   one(
     'agents-deadline-early-miss',
-    'Agents — 10% check: off pace against the user’s time, the Chief re-plans',
-    [EARLY, MANAGER]
+    'Agents — 10% check off pace: no question; the Chief re-plans and says so in one line',
+    [MANAGER],
+    WIDE,
+    '.agent-chat'
   ),
   one(
     'agents-deadline-on-pace',
@@ -198,7 +177,7 @@ export const agentsDeadlineCardScenarios: Scenario[] = [
     '.agent-chat'
   ),
   one('agents-deadline-miss', 'Agents — deadline card: won’t make it, honest time', [WARN, MISS]),
-  one('agents-deadline-moved', 'Agents — the user’s Keep going moves the time: old, new and why', [
+  one('agents-deadline-moved', 'Agents — a time the user types moves it: old, new and why', [
     MISS,
     KEPT,
     MOVED,

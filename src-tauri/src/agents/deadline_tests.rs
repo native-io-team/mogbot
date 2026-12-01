@@ -257,16 +257,10 @@ fn the_card_carries_three_buttons_and_valid_blocks() {
     sized(&mut j, now);
     let opts = card_options("Maverick", &j, now);
     let labels: Vec<&str> = opts.iter().map(|o| o["label"].as_str().unwrap()).collect();
-    assert_eq!(labels[1..], ["Done", "Stop"]);
-    assert!(labels[0].starts_with("Keep going, ") && labels[0].contains("by "), "{labels:?}");
+    assert_eq!(labels, ["Keep going", "Done", "Stop"]);
     let keep = opts[0]["reply"].as_str().unwrap();
     assert!(super::super::keep_going::says_keep_going(keep));
-    // Unsized: no time to carry, so the plain button names the task.
-    let plain = card_options("Maverick", &job(now - 3_600_000, now + 3_600_000), now);
-    assert_eq!(plain[0]["label"], "Keep going");
-    let plain = plain[0]["reply"].as_str().unwrap();
-    assert!(super::super::keep_going::says_keep_going(plain));
-    assert!(super::super::keep_going::names_task(plain, "Maverick"));
+    assert!(super::super::keep_going::names_task(keep, "Maverick"));
     let text = card_text(Mark::Due, "Maverick", &j, now);
     assert!(card_blocks(&text, opts).is_some());
 }
@@ -496,20 +490,48 @@ fn a_projected_miss_wakes_the_chief_with_the_managers_steps() {
     let (mut j, now) = early_job(2);
     j.due_at = now + 90 * 60_000;
     let miss = projected_miss(&j, now).unwrap();
-    let text = manager_prompt("Maverick Layout Dev", "Match the prototype", &j, miss, now);
+    let text = manager_prompt(
+        "Maverick Layout Dev",
+        "Match the prototype",
+        &j,
+        miss,
+        now,
+        false,
+    );
+    let due = when_label(j.due_at, now);
     for step in [
         "Re-forecast from the measured pace only",
         "Name the bottleneck",
-        "Add or move agents only where the work splits",
-        "Cut scope the goal doesn't need",
-        "Tell the user what you changed and the new projection against",
-        "The user's time stays the target: work to hit",
+        "do whatever it takes to hit",
+        "Split the work so it runs in parallel, and put more agents on it wherever the pieces don't touch the same files",
+        "Push Maverick Layout Dev harder",
+        "Before adding work, check forecast_usage",
+        "If the added work won't fit before the refill, don't add it: ask",
+        "Ask the user only for what only they can give, early, at this check",
+        "a block that is theirs (an OK, a login), or a scope cut",
+        "Never cut scope yourself: a cut is their call, so it is an ask, not a step",
+        "Never move it; only the user does, by typing a new time",
     ] {
         assert!(text.contains(step), "{step}: {text}");
     }
+    assert!(
+        text.contains(&format!("Hitting {due} needs ~X more; Y left until the refill at Z: spend it, or move the time?")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "Off pace for {due}: projected {}. On it: <what you changed>.",
+            when_label(miss, now)
+        )),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Cut scope the goal doesn't need"),
+        "a cut is the user's call"
+    );
     assert!(text.contains("60 left of 122 rows"), "{text}");
     let tick = src("deadline.rs");
-    assert!(tick.contains("manager_prompt(&agent.name, &t.title, &job, miss_at, now)"));
+    assert!(tick.contains("let save = super::usage_plan::mode().0 == super::usage_plan::Mode::Save; let text = manager_prompt(&agent.name, &t.title, &job, miss_at, now, save);"));
     assert!(tick.contains("super::runner::enqueue(app, &chief, text, super::runner::From::App)"));
     assert!(tick.contains("matches!(m, Mark::Pace(_) | Mark::Warn)"));
 }
@@ -517,8 +539,33 @@ fn a_projected_miss_wakes_the_chief_with_the_managers_steps() {
 #[test]
 fn a_projected_miss_wakes_the_chief_even_when_the_owner_is_busy_but_not_in_quiet_hours() {
     let t = src("deadline.rs");
-    assert!(t.contains("fn may_wake_chief() -> bool { !super::quiet::holding_now() && super::usage_plan::mode().0 != super::usage_plan::Mode::Save }"));
-    assert!(t.contains("if may_wake_chief() { let text = manager_prompt("));
+    assert!(t.contains("fn may_wake_chief() -> bool { !super::quiet::holding_now() }"));
+    assert!(t.contains(
+        "let chief = chief_id().filter(|_| checked && miss.is_some() && may_wake_chief());"
+    ));
+}
+
+#[test]
+fn save_my_limits_still_wakes_the_chief_but_it_adds_no_agents_and_asks_about_usage() {
+    let (j, now) = off_pace();
+    let miss = projected_miss(&j, now).unwrap();
+    let due = when_label(j.due_at, now);
+    let save = manager_prompt("A", "T", &j, miss, now, true);
+    assert!(
+        save.contains("The user chose Save my limits: add no agents and start no extra work. Ask instead, now:"),
+        "{save}"
+    );
+    assert!(
+        save.contains(&format!("Hitting {due} needs ~X more")),
+        "{save}"
+    );
+    let normal = manager_prompt("A", "T", &j, miss, now, false);
+    assert!(!normal.contains("add no agents"), "{normal}");
+    // Save is no longer silence: the wake check doesn't read the usage mode.
+    let t = src("deadline.rs");
+    let wake = &t[t.find("fn may_wake_chief()").unwrap()..];
+    let wake = &wake[..wake.find('}').unwrap()];
+    assert!(!wake.contains("Mode::Save"), "{wake}");
 }
 
 #[test]
@@ -527,9 +574,8 @@ fn a_job_on_pace_stays_quiet_at_the_early_check() {
     let (j, now) = early_job(10);
     assert_eq!(projected_miss(&j, now), None);
     assert_eq!(marks(&j, now), vec![Mark::Pace(10)], "the check runs");
-    let tick = src("deadline.rs");
-    assert!(tick.contains("if let Mark::Pace(pct) = *m {"));
-    assert!(tick.contains("if miss.is_none() { if rate(&job, now).is_some() { let line = card_text(*m, &t.title, &job, now); let msg = super::runner::new_message(&agent.id, MessageKind::Note, line);"));
+    assert_eq!(says(Mark::Pace(10), false, true, false), Says::Line);
+    assert_eq!(says(Mark::Pace(10), false, false, false), Says::Nothing);
     // No count, no rate: nothing to project, so nothing to move.
     let blank = job(0, 10 * 3_600_000);
     assert_eq!(projected_miss(&blank, 3_600_000), None);
@@ -538,7 +584,7 @@ fn a_job_on_pace_stays_quiet_at_the_early_check() {
 #[test]
 fn the_manager_prompt_refuses_an_agent_for_work_that_clashes_in_the_same_files() {
     let (j, now) = early_job(1);
-    let text = manager_prompt("A", "T", &j, now + 4 * 3_600_000, now);
+    let text = manager_prompt("A", "T", &j, now + 4 * 3_600_000, now, false);
     assert!(
         text.contains("If two pieces would touch the same files, don't add an agent for them"),
         "{text}"
@@ -628,11 +674,10 @@ fn on_pace_at_a_check_is_one_quiet_line_and_no_turn() {
     assert!(line.contains("60 left of 122 rows"), "{line}");
     assert!(line.contains("is 25% into its time. On pace for"), "{line}");
     // The line is a note, and the Chief is woken only on a miss.
+    assert_eq!(says(Mark::Pace(25), false, true, true), Says::Line);
     let t = src("deadline.rs");
-    assert!(
-        t.contains("MessageKind::Note, line); let _ = super::runner::record(app, msg); } continue; } } post(app, &agent.id, &t.title, &job, *m, now);")
-    );
-    assert!(t.contains("if let (true, Some(miss_at), Some(chief)) = (checked, miss, chief_id())"));
+    assert!(t.contains("Says::Line => { let line = card_text(*m, &t.title, &job, now); let msg = super::runner::new_message(&agent.id, MessageKind::Note, line);"));
+    assert!(t.contains("if let (Some(miss_at), Some(chief)) = (miss, chief) {"));
 }
 
 #[test]
@@ -710,13 +755,7 @@ fn a_miss_says_off_pace_against_the_users_time_with_the_count_and_rate() {
         text.starts_with("Rows: 62 of 122."),
         "the number leads: {text}"
     );
-    // Its Keep going button carries the projected time: the user's word moves it.
-    let opts = card_options("Maverick", &j, now);
-    assert!(
-        opts[0]["reply"].as_str().unwrap().contains(", by "),
-        "{opts:?}"
-    );
-    // The miss is a card (post), and the Chief is woken.
+    // The Chief is woken on it.
     let t = src("deadline.rs");
     assert!(
         t.contains("let checked = due.iter().any(|m| matches!(m, Mark::Pace(_) | Mark::Warn));")
@@ -740,73 +779,74 @@ fn later_checks_report_against_the_original_time() {
 }
 
 #[test]
-fn the_keep_going_button_shows_the_time_it_sends_so_pressing_it_is_the_users_word() {
-    // A reply the button didn't show is not the user's word (typed=false), so
-    // deadline::user_said never runs on it: the time must be on the label.
-    let (j, now) = off_pace();
-    let opts = card_options("Maverick", &j, now);
-    let (label, reply) = (
-        opts[0]["label"].as_str().unwrap(),
-        opts[0]["reply"].as_str().unwrap(),
-    );
-    let at = local_at(now + 4 * 3_600_000)
-        .unwrap()
-        .format("%-I:%M %p")
-        .to_string();
-    assert!(reply.contains(&format!("by {at}")), "{reply}");
-    assert!(
-        label.contains(&format!("by {at}")),
-        "the label carries it: {label}"
-    );
-    let blocks = card_blocks("x", opts).unwrap();
-    assert!(
-        !super::super::blocks::unseen_answer(&blocks, reply),
-        "pressing it must count as seen: {label} / {reply}"
-    );
-    // And the words it sends are a time the deadline parser reads.
-    let base = local_at(now).unwrap();
-    assert_eq!(
-        parse_due(reply, base).and_then(ms_of),
-        Some(now + 4 * 3_600_000),
-        "{reply}"
-    );
+fn no_deadline_button_carries_a_time() {
+    // Off pace people want the time hit, not a later one to pick (Julian, 1
+    // Dec 2026): a button with a time on it is the old question again.
+    let now = ms_of(at(18, 5)).unwrap();
+    let (off, off_now) = off_pace();
+    let mut tomorrow = job(now - 3_600_000, now + 3_600_000);
+    tomorrow.forecast_at = ms_of(at(9, 0) + Duration::days(1)).unwrap();
+    tomorrow.forecast_set_at = now;
+    for (j, at_ms) in [(off, off_now), (tomorrow, now)] {
+        let opts = card_options("Maverick", &j, at_ms);
+        let labels: Vec<&str> = opts.iter().map(|o| o["label"].as_str().unwrap()).collect();
+        assert_eq!(labels, ["Keep going", "Done", "Stop"]);
+        let base = local_at(at_ms).unwrap();
+        for o in &opts {
+            for k in ["label", "reply"] {
+                let words = o[k].as_str().unwrap();
+                assert_eq!(parse_due(words, base), None, "a time on a button: {words}");
+            }
+        }
+    }
 }
 
 #[test]
-fn a_keep_going_time_on_another_day_names_the_day_and_reads_back_to_that_moment() {
-    // 6:05 PM Monday 30 Nov; the projection falls tomorrow morning, then
-    // later in the week. The clock alone ("by 9:00 AM") reads as today.
-    let now = ms_of(at(18, 5)).unwrap();
-    for (days, want) in [
-        (0, "Keep going, by 11:00 PM"),
-        (1, "Keep going, tomorrow by 9:00 AM"),
-        (3, "Keep going, Thursday by 9:00 AM"),
-    ] {
-        let clock = if days == 0 { at(23, 0) } else { at(9, 0) };
-        let when = ms_of(clock + Duration::days(days)).unwrap();
-        let mut j = job(now - 3_600_000, now + 3_600_000);
-        j.forecast_at = when;
-        j.forecast_set_at = now;
-        let opts = card_options("Maverick", &j, now);
-        let reply = opts[0]["reply"].as_str().unwrap();
-        assert_eq!(reply, want);
-        assert_eq!(opts[0]["label"], want);
-        assert_eq!(
-            parse_due(reply, at(18, 5)).and_then(ms_of),
-            Some(when),
-            "{reply} must move the time to that exact moment"
-        );
+fn an_off_pace_check_posts_no_question_card() {
+    for pct in PACE_CHECKS {
+        // Off pace: never a card. The Chief's own line follows; when it
+        // can't be woken (quiet hours) the app posts the plain line.
+        assert_eq!(says(Mark::Pace(pct), true, true, true), Says::Nothing);
+        assert_eq!(says(Mark::Pace(pct), true, true, false), Says::Line);
+        assert_ne!(says(Mark::Pace(pct), true, false, false), Says::Card);
     }
-    // Over a week out a weekday names two days: no time on the button.
-    let mut j = job(now - 3_600_000, now + 3_600_000);
-    j.forecast_at = ms_of(at(9, 0) + Duration::days(9)).unwrap();
-    j.forecast_set_at = now;
-    assert_eq!(card_options("Maverick", &j, now)[0]["label"], "Keep going");
-    // A weekday in passing doesn't move the day.
+    // The 75% warning and the deadline keep their plain-button card.
+    assert_eq!(says(Mark::Warn, true, true, true), Says::Card);
+    assert_eq!(says(Mark::Due, true, true, true), Says::Card);
+    // The tick posts a card only through says().
+    let t = src("deadline.rs");
+    let tick = &t[t.find("pub fn tick").unwrap()..];
+    assert!(tick.contains("match says(*m, miss.is_some(), rated, chief.is_some()) {"));
+    assert_eq!(tick.matches("post(app,").count(), 1);
+    assert!(tick.contains("Says::Card => post(app, &agent.id, &t.title, &job, *m, now),"));
+    // The plain line says nothing the Chief hasn't done.
+    let (j, now) = off_pace();
+    let line = card_text(Mark::Pace(10), "Maverick", &j, now);
+    assert!(!line.contains("the Chief is on it"), "{line}");
+}
+
+#[test]
+fn a_typed_weekday_is_read_only_next_to_by_or_on() {
+    // Monday 30 Nov, 6:05 PM.
+    let now = at(18, 5);
     assert_eq!(
-        parse_due("send the monday report by 9pm", at(18, 5)),
+        parse_due("Friday by 9am", now),
+        Some(at(9, 0) + Duration::days(4))
+    );
+    assert_eq!(
+        parse_due("by Friday", now),
+        Some(at(17, 0) + Duration::days(4))
+    );
+    assert_eq!(
+        parse_due("tomorrow by 9am", now),
+        Some(at(9, 0) + Duration::days(1))
+    );
+    // A weekday in passing doesn't move the day; "sat" is a word.
+    assert_eq!(
+        parse_due("send the monday report by 9pm", now),
         Some(at(21, 0))
     );
+    assert_eq!(parse_due("it sat on my desk by 9pm", now), Some(at(21, 0)));
 }
 
 #[test]
@@ -831,8 +871,8 @@ fn the_moved_line_names_the_day_when_it_differs() {
 fn a_time_moves_only_on_the_users_word_and_then_says_old_new_and_why() {
     let d = src("deadline.rs");
     // The agent's ask to move is refused, said plainly.
-    assert!(d.contains("Not moved: only the user moves their time, by their own word"));
-    // The user's typed time (or the Keep going button's "by 9:00 PM") moves it,
+    assert!(d.contains("Not moved: only the user moves their time, by typing a new one."));
+    // The user's typed time moves it,
     // and that is when old, new and why are posted.
     assert!(d.contains("tasks::update_job(agent_id, &t.id, |j| apply_due(j, due, now));"));
     assert!(d.contains("why: \"you gave a new time.\".into()"));
