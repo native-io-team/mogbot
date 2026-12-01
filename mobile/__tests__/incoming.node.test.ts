@@ -338,3 +338,36 @@ describe('an alert', () => {
     expect(mac.unacked).toBe(1);
   });
 });
+
+describe('a line noticed in the background', () => {
+  // The first line opens the beat and goes at once; the next waits for it.
+  it('that a reconnect drops and replays reaches the notices as known, not new', () => {
+    const { incoming, log } = setup({
+      notices: [(m, known) => log.push(`notice ${m.id} ${known ? 'known' : 'new'}`)],
+    });
+    setAway(true);
+    incoming.event(line('m0', 0), at(0));
+    incoming.event(line('m1', 1), at(1));
+    expect(log).toContain('notice m1 new');
+    // The reconnect empties the batch before it lands; the Mac replays the line.
+    incoming.clear();
+    incoming.welcome();
+    incoming.event(line('m1', 1), at(1));
+    incoming.event(caughtUp(1));
+    expect(log.filter((l) => l === 'notice m1 new')).toHaveLength(1);
+    expect(log.filter((l) => l === 'notice m1 known')).toHaveLength(1);
+  });
+
+  it('from an earlier Mac epoch is noticed as new: it is a new Mac’s message', () => {
+    const { incoming, log } = setup({
+      notices: [(m, known) => log.push(`notice ${m.id} ${known ? 'known' : 'new'}`)],
+    });
+    setAway(true);
+    incoming.event(line('m0', 0), { epoch: 'old', seq: 0 });
+    incoming.event(line('m1', 1), { epoch: 'old', seq: 1 });
+    incoming.clear();
+    incoming.welcome();
+    incoming.event(line('m1', 1), { epoch: 'new', seq: 1 });
+    expect(log.filter((l) => l === 'notice m1 new')).toHaveLength(2);
+  });
+});

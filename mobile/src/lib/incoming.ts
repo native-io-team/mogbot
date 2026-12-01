@@ -61,6 +61,8 @@ export function createIncoming(deps: IncomingDeps, opts: IncomingOptions = {}): 
   const { away, ...batchOpts } = opts;
   /** Messages noticed as they came, in the background, and not stored yet: by id. */
   const early = new Map<string, AgentMessage>();
+  /** The Mac epoch `early` belongs to: a new one starts it over. */
+  let earlyEpoch: string | null = null;
   /** Where the cursor stays after an event that couldn't be applied. */
   let held: HeldCursor | null = null;
   /** How often each event of this epoch failed, by seq: kept over reconnects. */
@@ -138,6 +140,10 @@ export function createIncoming(deps: IncomingDeps, opts: IncomingOptions = {}): 
         guarded(() => {
           const m = asMessage(event.message);
           if (!m) return;
+          if (cursor && cursor.epoch !== earlyEpoch) {
+            early.clear();
+            earlyEpoch = cursor.epoch;
+          }
           notice(m, early.get(m.id) ?? stored(m));
           early.set(m.id, m);
         });
@@ -157,8 +163,9 @@ export function createIncoming(deps: IncomingDeps, opts: IncomingOptions = {}): 
     },
     flush: () => batch.flush(),
     clear() {
+      // `early` stays: a reconnect replays what was dropped here, and each
+      // message it names was already noticed, so it must not post again.
       batch.clear();
-      early.clear();
       held = null;
       tries = new Map();
     },
