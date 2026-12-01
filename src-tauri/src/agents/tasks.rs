@@ -119,7 +119,8 @@ pub fn update_schema() -> serde_json::Value {
             "note": { "type": "string", "description": "For waiting: what it waits on. For dropped: why." },
             "delivered_msg": { "type": "string", "description": "With state done: the id of the message of yours that delivered it (default: your last one)." },
             "archived": { "type": "boolean", "description": "Archive one of your finished lines (a Done or Dropped one)." },
-            "version": { "type": "integer", "description": "The line's version as `tasks list` showed it; a changed line refuses a stale update." }
+            "version": { "type": "integer", "description": "The line's version as `tasks list` showed it; a changed line refuses a stale update." },
+            "forecast_in_minutes": { "type": "integer", "description": "Your honest time to finish, in minutes from now. Give it whenever the briefing lists a deadline for this line and the user has spoken since your last one. The app tells the user at once if it is past their time." }
         },
         "required": ["id", "state"]
     })
@@ -244,6 +245,31 @@ pub struct Job {
     pub last_report_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stalled: Option<Stall>,
+    /// `due_at` is a time the user gave (`deadline`), not the app's default.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deadline: bool,
+    /// When the user gave it (ms); the 25% mark counts from here.
+    #[serde(default)]
+    pub set_at: i64,
+    /// The agent's own honest finish time (ms), 0 until it states one.
+    #[serde(default)]
+    pub forecast_at: i64,
+    /// When it stated it (ms).
+    #[serde(default)]
+    pub forecast_set_at: i64,
+    /// The last time the user spoke while this was open: what is wanted may
+    /// have changed, so the forecast is stale until a newer one.
+    #[serde(default)]
+    pub scope_at: i64,
+    /// When the 25% card went out (ms), 0 before.
+    #[serde(default)]
+    pub warned_at: i64,
+    /// When the deadline's own card went out (ms), 0 before.
+    #[serde(default)]
+    pub due_posted_at: i64,
+    /// The `forecast_set_at` the user was last told "won't make it" about.
+    #[serde(default)]
+    pub miss_told_for: i64,
 }
 
 impl Task {
@@ -1183,7 +1209,31 @@ pub fn own_section(open: &[Task], now: i64) -> Option<String> {
 }
 
 pub fn briefing_for(agent: &store::Agent) -> Option<String> {
-    own_section(&open_of(&agent.id), store::now_ms())
+    let (open, now) = (open_of(&agent.id), store::now_ms());
+    let list = own_section(&open, now);
+    let dl = super::deadline::section(&open, now);
+    match (dl, list) {
+        (Some(d), Some(l)) => Some(format!("{d}\n\n{l}")),
+        (d, l) => d.or(l),
+    }
+}
+
+/// Lines with a deadline the user gave that still need the app: open ones,
+/// and finished ones whose deadline card hasn't gone out.
+pub fn deadline_lines(agent_id: &str) -> Vec<Task> {
+    let now = store::now_ms();
+    read(agent_id)
+        .into_iter()
+        .filter(|t| {
+            t.job.as_ref().is_some_and(|j| {
+                j.deadline
+                    && (t.state.is_open()
+                        || (t.state == State::Done
+                            && j.due_posted_at == 0
+                            && j.due_at > now - 3 * 24 * 3_600_000))
+            })
+        })
+        .collect()
 }
 
 /// The `tasks` tool's text answer for `caller`.
@@ -1240,6 +1290,9 @@ pub fn run_add(caller: &store::Agent, args: &serde_json::Value) -> Result<String
             }
         });
     }
+    if !id.is_empty() {
+        super::deadline::take_pending(&caller.id, &id, store::now_ms());
+    }
     Ok(if dup {
         format!("Already on your list as {id}; kept as one.")
     } else {
@@ -1271,7 +1324,16 @@ pub fn run_update(caller: &store::Agent, args: &serde_json::Value) -> Result<Str
         .get("version")
         .and_then(|v| v.as_u64())
         .map(|v| v.min(u32::MAX as u64) as u32);
-    set_checked(&caller.id, id, state, s("note"), expected).map(|t| format!("{t}: {word}."))
+    let forecast = args
+        .get("forecast_in_minutes")
+        .and_then(|v| v.as_i64())
+        .filter(|m| *m > 0);
+    set_checked(&caller.id, id, state, s("note"), expected).map(|t| {
+        if let Some(m) = forecast {
+            super::deadline::forecast(&caller.id, id, m, store::now_ms());
+        }
+        format!("{t}: {word}.")
+    })
 }
 
 fn list_text(l: &Load, now: i64) -> String {
