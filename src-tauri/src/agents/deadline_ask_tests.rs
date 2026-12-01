@@ -473,4 +473,13 @@ fn an_owners_done_with_proof_stays_open_until_the_chiefs_check() {
             && p.contains("state done")
             && p.contains("state doing")
     );
+    // The Chief's standing instructions say the same, pinned here rather
+    // than beside the text so one edit to prompts.rs can't loosen both.
+    let chief = crate::agents::prompts::CHIEF_INSTRUCTIONS;
+    for needed in [
+        "an agent's word alone isn't done: its done puts the line in Checking, still open, and only your check closes it",
+        "(task_update with `owner`, state done) or sends it back with what's missing (state doing, `note`)",
+    ] {
+        assert!(chief.contains(needed), "Chief instructions lost: {needed}");
+    }
 }
