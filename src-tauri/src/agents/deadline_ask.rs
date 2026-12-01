@@ -29,14 +29,14 @@ use tauri::AppHandle;
 
 use chrono::{Datelike, Duration, NaiveDateTime};
 
-use super::deadline::{clock_at, lead_line, local_at, weekday_of, when_label};
+use super::deadline::{clock_at, local_at, weekday_of, when_label};
 use super::store::{self, AgentRef, ApprovalStatus, MessageKind};
 use super::tasks::{self, Job, State};
 use crate::errors::CommandError;
 
 pub const TOOL: &str = "deadline_ask";
 
-pub const DESCRIPTION: &str = "Only when a goal with the user's time can't be hit even after you re-planned and added agents: usage won't fit before the refill, a block only the user can clear, or more work than the time. The app posts ONE card in your chat that leads with the count and your reason, then the ways out as buttons, and it reaches the user everywhere (Catch up, the phone, its Lock Screen). `owner` (the agent whose goal it is, or yourself), `task` (its line id), `reason` (one sentence with the numbers: \"Even with 3 agents this lands 9:40 PM: usage runs out at 6:10 PM, refill 11 PM.\"), `lands_at` (your honest projection from the measured pace, a day and time: \"tomorrow 9:40 PM\"; becomes Move to …), `use_more` (only when spending more limit gets it done: how much, from forecast_usage, \"~30% of this week's limit\"), `cut_to` + `cut_count` (only with a real cut you propose: the scope in the user's words, \"the 12 main screens\", and how many that is). Hold off is always offered. One card per goal: while it waits, don't ask again or post the question in words; you're woken with the answer. Never use it for a miss you can still recover: do the work instead.";
+pub const DESCRIPTION: &str = "Only when a goal with the user's time can't be hit even after you re-planned and added agents: usage won't fit before the refill, a block only the user can clear, or more work than the time. The app posts ONE card in your chat that leads with the count and your reason, then the ways out as buttons, and it reaches the user everywhere (Catch up, the phone, its Lock Screen). `owner` (the agent whose goal it is, or yourself), `task` (its line id), `reason` (one sentence with the numbers: \"Even with 3 agents this lands 9:40 PM: usage runs out at 4:40 PM with 6 left, refill 8:40 PM.\"), `lands_at` (your honest projection from the measured pace, a day and time: \"tomorrow 9:40 PM\"; becomes Move to …), `use_more` (only when spending more limit gets it done: how much, from forecast_usage, \"~30% of this week's limit\"), `cut_to` + `cut_count` (only with a real cut you propose: the scope in the user's words, \"the 12 main screens\", and how many that is). Hold off is always offered. One card per goal: while it waits, don't ask again or post the question in words; you're woken with the answer. Never use it for a miss you can still recover: do the work instead.";
 
 pub fn schema() -> Value {
     json!({
@@ -84,7 +84,7 @@ pub struct Ask {
     pub owner: AgentRef,
     pub task_id: String,
     pub title: String,
-    /// "Screens matching the prototype: 2 of 27. Even with 3 agents …"
+    /// "2 of 27. Even with 3 agents …": the number and the reason only.
     pub text: String,
     pub options: Vec<Choice>,
 }
@@ -152,7 +152,7 @@ pub fn read_lands_at(text: &str, now: NaiveDateTime) -> Option<NaiveDateTime> {
 /// Whether the Chief may post a card for this goal now: it has the user's
 /// time, isn't held, and no card for it is waiting. Pure.
 pub fn may_ask(job: &Job) -> bool {
-    job.deadline && !job.held && job.ask_open.is_empty()
+    job.deadline && !job.held && job.checking_at == 0 && job.ask_open.is_empty()
 }
 
 /// The card from the Chief's words, checked against the job. Pure.
@@ -220,12 +220,21 @@ pub fn build(
         label: "Hold off".into(),
         act: Act::Hold,
     });
-    let lead = lead_line(job).map(|l| format!("{l} ")).unwrap_or_default();
+    // The card's title says the time it can't make and its source names the
+    // goal, so the body is only the number and the reason.
+    let count = job
+        .counts
+        .last()
+        .map(|&(_, open)| {
+            let total = job.total.max(open);
+            format!("{} of {total}. ", total - open)
+        })
+        .unwrap_or_default();
     Ok(Ask {
         owner,
         task_id: task_id.to_string(),
         title: title.to_string(),
-        text: format!("{lead}“{title}” can’t make {}. {reason}", when_label(job.due_at, now)),
+        text: format!("{count}{reason}"),
         options,
     })
 }

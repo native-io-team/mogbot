@@ -2006,19 +2006,42 @@ fn task_update(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: 
             runner::enqueue_reply_from(app, &assigner.id, body, peer(caller), hop, outside);
         }
     }
-    // A goal with the user's time closed: the Chief checks it against what
-    // was asked, or sends it back (done means checked).
-    if state == "done" && !caller.is_main {
-        let goal = before
+    // An owner's done on a goal with the user's time went to Checking: one
+    // quiet line in its chat, and the Chief is woken to check it against
+    // what was asked (only its pass closes the line).
+    if state == "done" && !caller.is_main && arg(args, "owner").is_none() {
+        let was_checking = before
             .as_ref()
-            .and_then(|t| Some((t, t.job.as_ref().filter(|j| j.deadline)?)));
-        if let Some((t, job)) = goal {
+            .and_then(|t| t.job.as_ref())
+            .is_some_and(|j| j.checking_at > 0);
+        let now_checking = before
+            .as_ref()
+            .and_then(|t| super::tasks::find(&caller.id, &t.id))
+            .and_then(|t| Some((t.job.clone().filter(|j| j.deadline && j.checking_at > 0)?, t)));
+        if let (false, Some((job, t))) = (was_checking, now_checking) {
+            let line = super::deadline::checking_line(&t.title);
+            let _ = runner::record(app, runner::new_message(&caller.id, MessageKind::Note, line));
             if let Some(chief) = store::list().ok().and_then(|l| l.into_iter().find(|a| a.is_main)) {
-                let job = super::tasks::find(&caller.id, &t.id)
-                    .and_then(|t| t.job)
-                    .unwrap_or_else(|| job.clone());
                 let prompt = super::deadline::check_done_prompt(&caller.name, &t.id, &t.title, &job);
                 runner::enqueue(app, &chief.id, prompt, runner::From::App);
+            }
+        }
+    }
+    // The Chief's check: a pass closes the owner's line with one line in its
+    // chat; a send-back reopens it and the owner is woken with what's missing.
+    if let (true, Some(owner)) = (caller.is_main, arg(args, "owner")) {
+        let target = store::find_addressed(owner).ok().flatten();
+        let line = target
+            .as_ref()
+            .and_then(|a| Some((a, super::tasks::find(&a.id, arg(args, "id")?)?)));
+        if let Some((target, t)) = line {
+            if state == "done" {
+                let text = format!("Checked “{}”: it holds. Done.", t.title);
+                let _ = runner::record(app, runner::new_message(&target.id, MessageKind::Note, text));
+            } else {
+                let why = arg(args, "note").unwrap_or("");
+                let text = super::deadline::sent_back_prompt(&t.title, why);
+                runner::enqueue(app, &target.id, text, runner::From::App);
             }
         }
     }

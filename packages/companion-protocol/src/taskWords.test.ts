@@ -70,3 +70,12 @@ describe('task words', () => {
     expect([g.doing.length, g.next.length, g.waits.length, g.done.length]).toEqual([1, 1, 1, 1]);
   });
 });
+
+describe('Checking', () => {
+  it('reads Checking while the Chief checks an owner’s done, never Done', async () => {
+    const { taskStateLabel } = await import('./tasks');
+    expect(taskStateLabel(t({ state: 'doing', job: { checking_at: at(15) } }))).toBe('Checking');
+    expect(taskStateLabel(t({ state: 'doing', job: {} }))).toBe('Doing');
+    expect(taskStateLabel(t({ state: 'done', job: { checking_at: 0 } }))).toBe('Done');
+  });
+});

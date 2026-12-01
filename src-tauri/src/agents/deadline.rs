@@ -470,7 +470,8 @@ pub enum Mark {
 /// miss, so a "won't make it" never doubles it. Pure.
 pub fn marks(job: &Job, now: i64) -> Vec<Mark> {
     // On hold (the user's Hold off): no checks and no cards until a new time.
-    if !job.deadline || job.held {
+    // In Checking: the Chief's check settles it, not the clock.
+    if !job.deadline || job.held || job.checking_at > 0 {
         return Vec::new();
     }
     if job.due_posted_at == 0 && now >= job.due_at {
@@ -654,7 +655,7 @@ pub fn manager_prompt(
         "Before adding work, check forecast_usage. If the added work won't fit before the refill, don't add it: ask with deadline_ask (step 8), use_more set to what it needs.".to_string()
     };
     format!(
-        "[Deadline: the app] {lead}{owner}’s “{title}” is due {due}, and its counted pace misses it: projected {proj}. {} The user's time is the target and stays it: do whatever it takes to hit {due}. Never move it; only the user does, by typing a new time. Act now, as a manager would, without waiting for {owner} to report:\n1. Re-forecast from the measured pace only; never from a hope.\n2. Name the bottleneck: what is slowing the count.\n3. Split the work so it runs in parallel, and put more agents on it wherever the pieces don't touch the same files. If two pieces would touch the same files, don't add an agent for them: they clash, and the work stays with one.\n4. Push {owner} harder: tell it how many it must close per hour to hit {due}, and hold it to that at the next check.\n5. {usage}\n6. Ask the user only for what only they can give, early, at this check, in one ask: more usage (step 5), a block that is theirs (an OK, a login), or a scope cut. Never cut scope yourself: a cut is their call, so it is a button on the card (step 8), not a step.\n7. Then tell the user in one line, leading with the number: \"{lead}Off pace for {due}: projected {proj}. On it: <what you changed>.\" No question in it unless step 6 needs one. The next pace check shows whether it pulled back.\n8. If even with all of that it can't be hit (usage won't fit before the refill, a block only the user can clear, or more work than the time), don't just say so: call deadline_ask now, once, with the reason and the numbers, your honest projection (lands_at), the usage that would get it done (use_more, only if spending more does) and a cut you propose (cut_to, cut_count). It is the one card the user answers; don't also ask in words.\n9. Done means checked: the goal closes only at {lead_m} with a result card holding the proof (shots, a test run), checked by you against what was asked. {owner}'s word alone isn't done; if it falls short, send it back.",
+        "[Deadline: the app] {lead}{owner}’s “{title}” is due {due}, and its counted pace misses it: projected {proj}. {} The user's time is the target and stays it: do whatever it takes to hit {due}. Never move it; only the user does, by typing a new time. Act now, as a manager would, without waiting for {owner} to report:\n1. Re-forecast from the measured pace only; never from a hope.\n2. Name the bottleneck: what is slowing the count.\n3. Split the work so it runs in parallel, and put more agents on it wherever the pieces don't touch the same files. If two pieces would touch the same files, don't add an agent for them: they clash, and the work stays with one.\n4. Push {owner} harder: tell it how many it must close per hour to hit {due}, and hold it to that at the next check.\n5. {usage}\n6. Ask the user only for what only they can give, early, at this check, in one ask: more usage (step 5), a block that is theirs (an OK, a login), or a scope cut. Never cut scope yourself: a cut is their call, so it is a button on the card (step 8), not a step.\n7. Then tell the user in one line, leading with the number: \"{lead}Off pace for {due}: projected {proj}. On it: <what you changed>.\" No question in it unless step 6 needs one. The next pace check shows whether it pulled back.\n8. If even with all of that it can't be hit (usage won't fit before the refill, a block only the user can clear, or more work than the time), don't just say so: call deadline_ask now, once, with the reason and the numbers, your honest projection (lands_at), the usage that would get it done (use_more, only if spending more does) and a cut you propose (cut_to, cut_count). It is the one card the user answers; don't also ask in words.\n9. Done means checked: the goal closes only at {lead_m} with a result card holding the proof (shots, a test run), checked by you against what was asked. {owner}'s done puts the line in Checking, still open; only your pass closes it (task_update with owner, state done). If it falls short, send it back (state doing, note: what's missing).",
         basis_line(job, now),
         lead_m = job_m_of_m(job),
     )
@@ -721,9 +722,23 @@ pub fn done_refusal(job: &Job, has_result: bool) -> Option<String> {
 pub fn check_done_prompt(owner: &str, task_id: &str, title: &str, job: &Job) -> String {
     let lead = lead_line(job).map(|l| format!("{l} ")).unwrap_or_default();
     format!(
-        "[Deadline: the app] {lead}{owner} closed “{title}” ({task_id}) as done. Done means checked: open its result card and check the proof against what the user asked for (every item, the shots or the test run, not {owner}'s word). If it holds, tell the user in one line, leading with the number. If it falls short, task_assign it back to {owner} saying exactly what's missing; never tell the user it's done."
+        "[Deadline: the app] {lead}{owner} says “{title}” ({task_id}) is done. It is in Checking, still open: only your check closes it. Open its result card and check the proof against what the user asked for (every item, the shots or the test run, not {owner}'s word). If it holds, close it with task_update (owner \"{owner}\", id \"{task_id}\", state done) and tell the user in one line, leading with the number. If it falls short, send it back with task_update (owner \"{owner}\", id \"{task_id}\", state doing, note: exactly what's missing); {owner} is told. Never tell the user it's done before your check passes."
     )
 }
+
+/// The quiet line in the owner's chat when its done goes to the check.
+/// Pure.
+pub fn checking_line(title: &str) -> String {
+    format!("Checking “{title}”: the Chief checks it against what was asked before it counts as done.")
+}
+
+/// What the owner is told when the Chief's check sends a line back. Pure.
+pub fn sent_back_prompt(title: &str, why: &str) -> String {
+    format!("[Deadline: the Chief's check] “{title}” isn't done yet: {why} Fix that, count it again, share the proof on a result card, then mark it done.")
+}
+
+/// The owner's reply when its done goes to the check. Pure.
+pub const CHECKING_REPLY: &str = "checking. Not closed yet: the Chief checks your proof against what was asked and closes it, or sends it back with what's missing. Go on to your next line.";
 
 /// The words for a Chief's hand-off of a goal with no time: a manager
 /// follows it up anyway. Pure.

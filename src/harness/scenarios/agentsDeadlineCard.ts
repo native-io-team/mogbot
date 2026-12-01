@@ -129,14 +129,22 @@ const ON_PACE = msg(
   { id: 'm-on-pace' }
 );
 
-// The same 10% check, after the Chief re-planned: even with 3 agents it
-// lands 4h 40m late, because usage runs out at 6:10 PM and refills at 11 PM.
-// So it posts the one "can't make it" card (`deadline_ask`); only its Move
+// The 25% check (1 h in) after the re-plan: 5 of 27, 6 an hour with 3
+// agents. 22 left needs 3h 40m, but usage runs out at 4:40 PM with 6 left and
+// refills at 8:40 PM, so the best is 9:40 PM. The Chief says the number in one
+// line and posts the one "can't make it" card (`deadline_ask`); only its Move
 // button carries a time, with the day named.
-const ASKED_AT = SAID_AT + 2 * MIN;
+const CHECK_AT = SET + 60 * MIN;
+const ASKED_AT = CHECK_AT + 2 * MIN;
 const LANDS = D + 280 * MIN;
-const USAGE_OUT = D + 70 * MIN;
-const REFILL = D + 360 * MIN;
+const USAGE_OUT = D - 20 * MIN;
+const REFILL = D + 220 * MIN;
+const CHECKED = msg(
+  'agent',
+  `Screens matching the prototype: 5 of 27 at the 25% check, 6 an hour with 3 agents. Still short of ${when(D, CHECK_AT)}.`,
+  ago(CHECK_AT + MIN),
+  { id: 'm-checked' }
+);
 const day = (t: number, from: number) =>
   days(t, from) === 0 ? `today ${clockOnly(t)}` : when(t, from);
 const WAYS = [
@@ -151,7 +159,8 @@ const WAYS = [
   { label: `Move to ${day(LANDS, ASKED_AT)}`, act: { kind: 'move', at: LANDS } },
   { label: 'Hold off', act: { kind: 'hold' } },
 ];
-const ASK_TEXT = `Screens matching the prototype: 2 of 27. “${TITLE}” can’t make ${when(D, ASKED_AT)}. Even with 3 agents this lands ${when(LANDS, ASKED_AT)}: usage runs out at ${when(USAGE_OUT, ASKED_AT)}, refill ${when(REFILL, ASKED_AT)}.`;
+// The body is the number and the reason: the title says the time, the source the goal.
+const ASK_TEXT = `5 of 27. Even with 3 agents this lands ${when(LANDS, ASKED_AT)}: usage runs out at ${when(USAGE_OUT, ASKED_AT)} with 6 left, refill ${when(REFILL, ASKED_AT)}.`;
 const askCard = (status: 'pending' | 'allowed', choice?: string) =>
   msg('approval', '', ago(ASKED_AT), {
     id: 'm-ask',
@@ -179,7 +188,7 @@ const ANSWERS: [string, string, unknown[]][] = [
     WAYS[0].label,
     [
       AFTER(
-        `Screens matching the prototype: 2 of 27. Spending it: a third agent takes the onboarding screens (different files), and Save my limits doesn’t hold this goal. Projected ${when(D - 20 * MIN, ASKED_AT + 3 * MIN)}.`,
+        `Screens matching the prototype: 5 of 27. Spending it: a fourth agent takes the onboarding screens (different files), and Save my limits doesn’t hold this goal. 8 an hour, so projected ${when(ASKED_AT + 3 * MIN + 165 * MIN, ASKED_AT + 3 * MIN)}.`,
         3
       ),
     ],
@@ -189,7 +198,7 @@ const ANSWERS: [string, string, unknown[]][] = [
     WAYS[1].label,
     [
       AFTER(
-        `Main screens matching the prototype: 2 of 12. Cut recorded; Maverick Layout Dev is recounting against it. Projected ${when(D - 30 * MIN, ASKED_AT + 3 * MIN)}.`,
+        `Main screens matching the prototype: 4 of 12. Cut recorded; Maverick Layout Dev recounted against it. 8 left at 6 an hour, so projected ${when(ASKED_AT + 3 * MIN + 80 * MIN, ASKED_AT + 3 * MIN)}.`,
         3
       ),
     ],
@@ -204,7 +213,7 @@ const ANSWERS: [string, string, unknown[]][] = [
         ago(ASKED_AT + 2 * MIN)
       ),
       AFTER(
-        `Screens matching the prototype: 2 of 27. Holding ${clockOnly(LANDS)} now: on pace for it at the current 3 agents.`,
+        `Screens matching the prototype: 5 of 27. Holding ${clockOnly(LANDS)} now: on pace for it at the current 3 agents.`,
         3
       ),
     ],
@@ -214,7 +223,7 @@ const ANSWERS: [string, string, unknown[]][] = [
     WAYS[3].label,
     [
       AFTER(
-        `“${TITLE}” is on hold at 2 of 27; ${when(D, ASKED_AT)} stays on record. Nothing runs on it until you give a time.`,
+        `“${TITLE}” is on hold at 5 of 27; ${when(D, ASKED_AT)} stays on record. Nothing runs on it until you give a time.`,
         3
       ),
     ],
@@ -268,14 +277,14 @@ const ASKS: Scenario[] = [
   one(
     'agents-deadline-cant-make',
     'Agents — even with more agents it can’t make the time: one card, four ways out',
-    [MANAGER, askCard('pending')],
+    [MANAGER, CHECKED, askCard('pending')],
     WIDE,
     '.agent-deadline-ask'
   ),
   one(
     'agents-deadline-cant-make-narrow',
     'Agents — the can’t-make-it card, narrow window',
-    [MANAGER, askCard('pending')],
+    [MANAGER, CHECKED, askCard('pending')],
     NARROW,
     '.agent-deadline-ask'
   ),
@@ -283,7 +292,7 @@ const ASKS: Scenario[] = [
     one(
       `agents-deadline-cant-make-${id}`,
       `Agents — can’t make it, answered: ${label}`,
-      [MANAGER, askCard('allowed', label), ...after],
+      [MANAGER, CHECKED, askCard('allowed', label), ...after],
       WIDE,
       '.agent-chat'
     )

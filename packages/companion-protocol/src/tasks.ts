@@ -34,6 +34,10 @@ export interface AgentTask {
   seen?: boolean;
   /** Moved out of Done (after 3 days, or by hand); never deleted. */
   archived?: boolean;
+  /** A goal with the user's time (the Mac's Job, snake_case on disk).
+   * `checking_at`: the owner said done with its proof; it stays open until
+   * the Chief's check passes it. */
+  job?: { checking_at?: number };
 }
 
 /** One agent's list: open asks oldest first, the last few closed. */
@@ -81,7 +85,9 @@ export function endOfDayLabel(e: Pick<EndOfDay, 'on' | 'at'> | null | undefined)
 }
 
 /** The state's word in a list. */
-export function taskStateLabel(t: Pick<AgentTask, 'state' | 'waitingOn'>): string {
+export function taskStateLabel(t: Pick<AgentTask, 'state' | 'waitingOn' | 'job'>): string {
+  if (t.state !== 'done' && t.state !== 'dropped' && (t.job?.checking_at ?? 0) > 0)
+    return 'Checking';
   switch (t.state) {
     case 'doing':
       return 'Doing';

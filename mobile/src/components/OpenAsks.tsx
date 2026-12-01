@@ -55,7 +55,7 @@ export function OpenAsks({ agentId }: { agentId: string }) {
             <Row
               key={t.id}
               label={t.title}
-              value={taskStateLabel({ state: t.state })}
+              value={taskStateLabel(t)}
               detail={
                 t.waitingOn
                   ? `On ${t.waitingOn}`

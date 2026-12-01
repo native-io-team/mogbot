@@ -89,8 +89,9 @@ login), or cutting part of the goal, which is always your call. In Save my limit
 and asks about usage instead.
 
 When even that can't hit your time, the Chief says so on one card, and you can walk away until
-then. It leads with the number and the reason ("2 of 27. Even with 3 agents this lands 9:40 PM:
-usage runs out at 6:10 PM, refill 11 PM."), then the ways out:
+then. Its title says the time it can't make, and it leads with the number and the reason ("5 of
+27. Even with 3 agents this lands 9:40 PM: usage runs out at 4:40 PM with 6 left, refill 8:40
+PM."), then the ways out:
 
 - **Use more usage (~30% of this week's limit)**, only when spending more gets it done. The work
   goes on, and Save my limits doesn't hold that goal.
@@ -102,8 +103,10 @@ Each acts as soon as you tap it, from the desk, the phone, Catch up or the Lock 
 one card per goal: a second miss before you answer adds nothing.
 
 A goal is done only when it's checked. The agent counts it at all of it ("27 of 27") and shares a
-result card with the proof (screenshots, a test run), and the Chief checks that against what you
-asked before telling you. An agent saying "done" isn't enough; work that falls short goes back.
+result card with the proof (screenshots, a test run). Its line then reads **Checking**, still open,
+while the Chief checks the proof against what you asked. Only the Chief's pass marks it Done and
+tells you; work that falls short goes back to the agent with what's missing. A line never reads
+Done before it's checked.
 
 With a quarter of the time left, and at the deadline itself, a card says done or not done with the
 honest time, and plain Keep going, Done and Stop buttons. A time on another day names the day
