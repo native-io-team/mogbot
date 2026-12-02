@@ -139,6 +139,12 @@ pub(in crate::agents) fn system_prompt_for(
         super::usage_plan::mode().0,
         agent.is_main,
     ));
+    // At my desk / Away (`presence`): changes only when the status does.
+    prompt.push_str("\n\n## The user's desk\n\n");
+    prompt.push_str(&super::super::presence::describe(
+        super::super::presence::now(),
+        super::super::presence::rules_now(),
+    ));
     // How much to do on its own: the user's level, or the strictest for a
     // turn answering outside text. Fixed per level, so the cache holds.
     prompt.push_str("\n\n");

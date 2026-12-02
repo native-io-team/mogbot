@@ -291,6 +291,9 @@ fn post(app: &AppHandle, alert: &Alert, kind: PushKind) {
         });
         return;
     }
+    // Away (`presence`): desk banners wait, counted in the welcome back; the
+    // phones below still hear it, since that's how the user hears away.
+    let away_holds = kind != PushKind::NeedsYou && super::presence::rules_now().hold_banners;
     // The phones, unless the user is at the desk (`at_desk`): each connected
     // phone gets the alert over its socket (companion/alerts.rs), and one
     // that can't hear it a content-free push (companion/push.rs).
@@ -308,6 +311,10 @@ fn post(app: &AppHandle, alert: &Alert, kind: PushKind) {
     // sound, even for an agent the Chief made mid-run that nobody muted.
     #[cfg(debug_assertions)]
     if std::env::var_os("SHIPSTUDIO_AGENTS_SILENT").is_some() {
+        return;
+    }
+    if away_holds {
+        super::welcome_back::hold(&alert.title);
         return;
     }
     // An approval always goes, as it does to a phone (`companion/alerts.rs`):

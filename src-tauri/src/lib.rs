@@ -370,6 +370,8 @@ pub fn run() {
             stray_browsers::spawn();
             // Agents' check-ins and routines: one tick a minute, only while open.
             agents::schedule::spawn(_app.handle().clone());
+            // At my desk / Away: the lock and idle read every 15 s.
+            agents::presence::spawn(_app.handle().clone());
             // "When…" routines: their checks, on their own minute tick.
             agents::watch::spawn(_app.handle().clone());
             // Slack: the chosen conversations read from this Mac, replies settled.

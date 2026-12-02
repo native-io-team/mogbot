@@ -1,0 +1,167 @@
+//! Welcome back: one line in the Chief's chat when the user returns to the
+//! desk (`presence`), composed from the app's records with no model turn, the
+//! same way as the morning brief (`brief`): what each agent did while they
+//! were away, cards waiting (oldest first), what failed, what the away queue
+//! ran, and how many desk notifications were held.
+//!
+//! Desk banners held while away live here too ([`hold`]): approvals never
+//! wait (`notify::post`), phone pushes still go, and the held ones are only
+//! counted on the way back, never replayed.
+//!
+//! At most once per return, and not at all for a short absence with nothing
+//! to say ([`SHORT_MS`]).
+
+use std::sync::Mutex;
+
+use super::store::{self, MessageKind};
+
+pub const HEAD: &str = "Welcome back";
+/// An absence shorter than this posts only when something waits.
+pub const SHORT_MS: i64 = 15 * 60_000;
+
+static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// A desk banner held while away: who posted it.
+pub fn hold(agent_name: &str) {
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    if !held.iter().any(|n| n == agent_name) {
+        held.push(agent_name.to_string());
+    }
+}
+
+fn take_held() -> Vec<String> {
+    std::mem::take(&mut *HELD.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+fn hm(ms: i64) -> String {
+    use chrono::TimeZone;
+    chrono::Local
+        .timestamp_millis_opt(ms)
+        .single()
+        .map(|t| t.format("%H:%M").to_string())
+        .unwrap_or_default()
+}
+
+/// The text, from the brief's own lines for the time away. `None` when there
+/// is nothing worth a line. Pure apart from the clock's zone.
+pub fn compose(
+    brief: Option<String>,
+    away_since: i64,
+    held: &[String],
+    ran: &[super::away_queue::Item],
+) -> Option<String> {
+    let mut extra = Vec::new();
+    if !ran.is_empty() {
+        extra.push(String::new());
+        extra.push("**Ran while you were away**".into());
+        for item in ran.iter().take(8) {
+            let who = store::get(&item.agent_id)
+                .map(|a| a.name)
+                .unwrap_or_else(|_| "An agent".into());
+            extra.push(format!("- {who}: {}", item.what));
+        }
+    }
+    if !held.is_empty() {
+        extra.push(String::new());
+        let names = match held {
+            [a] => a.clone(),
+            [a, b] => format!("{a} and {b}"),
+            [a, b, rest @ ..] => format!("{a}, {b} and {} more", rest.len()),
+            [] => String::new(),
+        };
+        extra.push(format!("Notifications held while you were away: {names}."));
+    }
+    let body = match brief {
+        Some(b) => {
+            // The brief's opening line, renamed: "Morning brief, Tuesday 2
+            // December: 2 cards wait for you." → "Welcome back (away since
+            // 14:02): 2 cards wait for you."
+            let mut lines = b.lines();
+            let first = lines.next().unwrap_or_default();
+            let gist = first.split_once(": ").map(|(_, g)| g).unwrap_or(first);
+            let rest: Vec<&str> = lines.collect();
+            let mut out = vec![format!("{HEAD} (away since {}): {gist}", hm(away_since))];
+            out.extend(rest.iter().map(|l| l.to_string()));
+            out
+        }
+        None if extra.is_empty() => return None,
+        None => vec![format!("{HEAD} (away since {}).", hm(away_since))],
+    };
+    let mut out = body;
+    out.extend(extra);
+    Some(out.join("\n"))
+}
+
+/// The user is back at the desk: post the line in the Chief's chat.
+pub fn post(app: &tauri::AppHandle, away_since: i64, now: i64) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let facts =
+            tokio::task::spawn_blocking(move || super::brief::facts_now(None, away_since, now))
+                .await;
+        let brief = match facts {
+            // A short absence speaks only for what waits or failed; the
+            // routines planned today aren't news on the way back.
+            Ok(Ok(mut f)) => {
+                f.today.clear();
+                let short = now - away_since < SHORT_MS;
+                if short && f.waiting.is_empty() && f.failed.is_empty() {
+                    None
+                } else {
+                    super::brief::compose(&f, false, &chrono::Local, now)
+                }
+            }
+            _ => None,
+        };
+        let held = take_held();
+        let ran = super::away_queue::take_released();
+        let Some(text) = compose(brief, away_since, &held, &ran) else {
+            return;
+        };
+        let Some(chief) = store::list()
+            .ok()
+            .and_then(|l| l.into_iter().find(|a| a.is_main))
+        else {
+            return;
+        };
+        let message = super::runner::new_message(&chief.id, MessageKind::Agent, text);
+        if let Err(e) = super::runner::record(&app, message) {
+            tracing::warn!(error = %e, "welcome back");
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_brief_opening_becomes_welcome_back() {
+        let brief = "Morning brief, Tuesday 2 December: 2 cards wait for you.\n\n**Needs you**\n- Scout: Send the post?".to_string();
+        let got = compose(Some(brief), 0, &[], &[]).unwrap();
+        assert!(got.starts_with("Welcome back (away since "));
+        assert!(got.contains("): 2 cards wait for you."));
+        assert!(got.contains("- Scout: Send the post?"));
+        assert!(!got.contains("Morning brief"));
+    }
+
+    #[test]
+    fn nothing_to_say_posts_nothing() {
+        assert_eq!(compose(None, 0, &[], &[]), None);
+    }
+
+    #[test]
+    fn held_banners_are_counted_not_replayed() {
+        let held = vec!["Finance".to_string(), "Inbox".into(), "Scout".into()];
+        let got = compose(None, 0, &held, &[]).unwrap();
+        assert!(got.contains("Notifications held while you were away: Finance, Inbox and 1 more."));
+    }
+
+    #[test]
+    fn a_banner_held_twice_by_one_agent_counts_once() {
+        let _ = take_held();
+        hold("Finance");
+        hold("Finance");
+        assert_eq!(take_held(), vec!["Finance".to_string()]);
+    }
+}

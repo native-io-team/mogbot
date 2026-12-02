@@ -452,7 +452,10 @@ pub fn gather<Tz: TimeZone>(records: &[AgentRecords], since: i64, tz: &Tz, now: 
         let mut errors: Vec<&AgentMessage> = Vec::new();
         for m in recent {
             match m.kind {
-                MessageKind::Agent if m.text.trim_start().starts_with(HEAD) && a.is_main => {}
+                MessageKind::Agent
+                    if (m.text.trim_start().starts_with(HEAD)
+                        || m.text.trim_start().starts_with(super::welcome_back::HEAD))
+                        && a.is_main => {}
                 MessageKind::Agent => {
                     if let Some(card) = &m.result {
                         match results.iter_mut().find(|(id, _)| *id == card.id) {
@@ -1195,7 +1198,11 @@ pub fn after_greeting(log: &[AgentMessage], whole: bool) -> &[AgentMessage] {
 const LOG_READ: usize = 400;
 
 /// The facts now, from disk, with what was prepared.
-fn facts_now(prepared: Option<&Prepared>, since: i64, now: i64) -> Result<Facts, CommandError> {
+pub(crate) fn facts_now(
+    prepared: Option<&Prepared>,
+    since: i64,
+    now: i64,
+) -> Result<Facts, CommandError> {
     let agents = store::list()?;
     let logs: Vec<Vec<AgentMessage>> = agents
         .iter()

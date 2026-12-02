@@ -1,0 +1,184 @@
+use super::*;
+use serde_json::json;
+
+const MIN: i64 = 60_000;
+
+fn signals(locked: bool, idle_min: Option<i64>) -> Signals {
+    Signals {
+        locked,
+        idle_ms: idle_min.map(|m| m * MIN),
+    }
+}
+
+#[test]
+fn auto_is_at_the_desk_until_idle_reaches_the_setting() {
+    let s = Saved::default();
+    assert_eq!(effective(&s, signals(false, Some(0)), 0), Status::Desk);
+    assert_eq!(effective(&s, signals(false, Some(9)), 0), Status::Desk);
+    assert_eq!(effective(&s, signals(false, Some(10)), 0), Status::Away);
+    let s = Saved {
+        idle_minutes: 30,
+        ..Saved::default()
+    };
+    assert_eq!(effective(&s, signals(false, Some(10)), 0), Status::Desk);
+}
+
+#[test]
+fn idle_that_cant_be_read_never_says_away() {
+    assert_eq!(
+        effective(&Saved::default(), signals(false, None), 0),
+        Status::Desk
+    );
+}
+
+#[test]
+fn a_locked_screen_is_away_even_over_a_manual_desk_pick() {
+    let s = Saved {
+        mode: Mode::Desk,
+        ..Saved::default()
+    };
+    assert_eq!(effective(&s, signals(true, Some(0)), 0), Status::Away);
+    // Unlocking goes back to the pick, however long the idle.
+    assert_eq!(effective(&s, signals(false, Some(600)), 0), Status::Desk);
+}
+
+#[test]
+fn a_manual_away_holds_while_the_user_types() {
+    let s = Saved {
+        mode: Mode::Away,
+        ..Saved::default()
+    };
+    assert_eq!(effective(&s, signals(false, Some(0)), 0), Status::Away);
+}
+
+#[test]
+fn a_pick_with_an_end_goes_back_to_auto_at_that_time() {
+    let s = Saved {
+        mode: Mode::Away,
+        until: Some(100 * MIN),
+        ..Saved::default()
+    };
+    assert_eq!(s.mode_at(99 * MIN), Mode::Away);
+    assert_eq!(s.mode_at(100 * MIN), Mode::Auto);
+    assert_eq!(
+        effective(&s, signals(false, Some(0)), 100 * MIN),
+        Status::Desk
+    );
+}
+
+#[test]
+fn the_default_rules_keep_the_screen_off_at_the_desk_and_hold_banners_away() {
+    let s = Saved::default();
+    assert!(!s.rules(Status::Desk).screen);
+    assert!(!s.rules(Status::Desk).hold_banners);
+    assert!(s.rules(Status::Away).screen);
+    assert!(s.rules(Status::Away).hold_banners);
+}
+
+#[test]
+fn an_old_file_without_rules_reads_with_the_defaults() {
+    let s: Saved = serde_json::from_value(json!({ "mode": "away" })).unwrap();
+    assert_eq!(s.mode, Mode::Away);
+    assert_eq!(s.idle_minutes, DEFAULT_IDLE_MINUTES);
+    assert_eq!(s.desk, Rules::DESK);
+    assert_eq!(s.away, Rules::AWAY);
+}
+
+#[test]
+fn transitions_name_going_away_and_coming_back_once_each() {
+    let mut cell = None;
+    assert_eq!(
+        transition(&mut cell, Status::Desk, 1),
+        Change::First(Status::Desk)
+    );
+    assert_eq!(transition(&mut cell, Status::Desk, 2), Change::None);
+    assert_eq!(transition(&mut cell, Status::Away, 3), Change::WentAway);
+    assert_eq!(transition(&mut cell, Status::Away, 4), Change::None);
+    assert_eq!(
+        transition(&mut cell, Status::Desk, 5),
+        Change::CameBack { away_since: 3 }
+    );
+}
+
+#[test]
+fn starting_up_away_is_no_departure() {
+    let mut cell = None;
+    assert_eq!(
+        transition(&mut cell, Status::Away, 1),
+        Change::First(Status::Away)
+    );
+}
+
+#[test]
+fn the_tool_reads_modes_ends_and_idle() {
+    let (m, u, i) = wanted(&json!({ "mode": "away", "for_minutes": 30 }), 0).unwrap();
+    assert_eq!(m, Some(Mode::Away));
+    assert_eq!(u, Some(Some(30 * MIN)));
+    assert_eq!(i, None);
+    // A pick without an end clears an old one.
+    let (_, u, _) = wanted(&json!({ "mode": "desk" }), 0).unwrap();
+    assert_eq!(u, Some(None));
+    // Only the idle wait leaves the pick alone.
+    let (m, u, i) = wanted(&json!({ "idle_minutes": 20 }), 0).unwrap();
+    assert_eq!((m, u, i), (None, None, Some(20)));
+}
+
+#[test]
+fn the_tool_refuses_what_it_cant_mean() {
+    for bad in [
+        json!({}),
+        json!({ "mode": "gone" }),
+        json!({ "mode": "away", "for_minutes": 0 }),
+        json!({ "mode": "auto", "for_minutes": 30 }),
+        json!({ "idle_minutes": 0 }),
+        json!({ "idle_minutes": 1000 }),
+    ] {
+        assert!(wanted(&bad, 0).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn the_tool_is_never_for_outside_text() {
+    assert!(call(&json!({ "mode": "away" }), true, 0).is_err());
+}
+
+#[test]
+fn the_briefing_line_says_what_the_status_allows() {
+    let desk = describe(
+        Now {
+            status: Status::Desk,
+            since: 0,
+        },
+        Rules::DESK,
+    );
+    assert!(desk.contains("at their desk"));
+    assert!(desk.contains("Never open a visible window"));
+    assert!(desk.contains("queue_for_away"));
+    let away = describe(
+        Now {
+            status: Status::Away,
+            since: 0,
+        },
+        Rules::AWAY,
+    );
+    assert!(away.contains("away from their desk"));
+    assert!(away.contains("may use the screen"));
+    assert!(!away.contains("Never open"));
+}
+
+#[test]
+fn a_locked_screen_reads_as_away_in_the_label() {
+    let s = Saved {
+        mode: Mode::Desk,
+        ..Saved::default()
+    };
+    assert!(label(&s).contains("locked screen still counts as away"));
+}
+
+#[test]
+fn at_the_desk_the_engine_gets_no_browser() {
+    let env = engine_env(false);
+    assert!(env.contains(&("BROWSER", "none")));
+    assert!(env.contains(&("MOGBOT_DESK", "1")));
+    assert!(engine_env(true).is_empty());
+}
