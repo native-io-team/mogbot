@@ -1,16 +1,21 @@
 //! Task hygiene: old open lines the app proposes to close, by plain rules,
 //! with one tap to close them and one Undo that puts each back exactly.
 //!
-//! Only lines open longer than [`OLD_MS`] are looked at. A line is proposed
-//! when it was delivered (a result card or reply after it names it), replaced
-//! (a newer open line says the same thing), or never started (nothing moved
-//! it in a day and it isn't waiting on the user). Nothing here closes a line
+//! Only lines open longer than [`OLD_MS`] are looked at, never one the user
+//! put on hold. A line is proposed when it was delivered (its own delivered
+//! message, or a result card after it that names it or says the same),
+//! replaced (a newer open line says the same thing, unless the older one
+//! carries the user's own time or bar), or never started (nothing moved it in
+//! a day, it isn't waiting on the user, and it isn't the user's own ask: an
+//! untouched user ask is a miss the Chief's board shows as stale, never
+//! something to drop quietly, and a line with a time still ahead isn't
+//! late). Nothing here closes a line
 //! on its own: the user's tap does ([`close`]), and [`undo`] restores every
 //! line still as the close left it (a line changed since is left alone).
 
 use serde::{Deserialize, Serialize};
 
-use super::tasks::{self, likeness, State, Task, SAME};
+use super::tasks::{self, likeness, Source, State, Task, SAME};
 
 /// How long a line must be open before hygiene looks at it.
 pub const OLD_MS: i64 = 24 * 3_600_000;
@@ -63,7 +68,8 @@ pub struct Pick {
 pub struct Said {
     pub at: i64,
     pub text: String,
-    /// A result card's title (a reply only counts when it names the line's id).
+    /// A result card's title. Only result cards deliver: a reply naming the
+    /// id may only be "starting <id>".
     pub result: bool,
 }
 
@@ -72,25 +78,42 @@ fn delivered(t: &Task, said: &[Said]) -> bool {
     t.delivered_msg.is_some()
         || said
             .iter()
-            .filter(|s| s.at > t.created_at)
-            .any(|s| s.text.contains(&t.id) || (s.result && likeness(&s.text, &t.title) >= SAME))
+            .filter(|s| s.result && s.at > t.created_at)
+            .any(|s| s.text.contains(&t.id) || likeness(&s.text, &t.title) >= SAME)
+}
+
+/// The user's own time (not one the team set) or bar on the line.
+fn carries_users_terms(t: &Task) -> bool {
+    t.job
+        .as_ref()
+        .is_some_and(|j| (j.deadline && !j.team_time) || !j.done_when.trim().is_empty())
+}
+
+/// A time on the line that hasn't come yet.
+fn due_ahead(t: &Task, now: i64) -> bool {
+    t.job.as_ref().is_some_and(|j| j.due_at > now)
 }
 
 /// The open lines hygiene would close, in list order. Pure.
 pub fn picks(open: &[Task], said: &[Said], now: i64) -> Vec<Pick> {
     open.iter()
         .filter(|t| t.state.is_open() && now - t.created_at >= OLD_MS)
+        .filter(|t| !t.job.as_ref().is_some_and(|j| j.held))
         .filter_map(|t| {
             let why = if delivered(t, said) {
                 Why::Delivered
-            } else if open.iter().any(|n| {
-                n.id != t.id
-                    && n.state.is_open()
-                    && n.created_at > t.created_at
-                    && likeness(&n.title, &t.title) >= REPLACED_LIKENESS
-            }) {
+            } else if !carries_users_terms(t)
+                && open.iter().any(|n| {
+                    n.id != t.id
+                        && n.state.is_open()
+                        && n.created_at > t.created_at
+                        && likeness(&n.title, &t.title) >= REPLACED_LIKENESS
+                })
+            {
                 Why::Replaced
-            } else if t.state != State::Waiting
+            } else if t.source != Source::User
+                && !due_ahead(t, now)
+                && t.state != State::Waiting
                 && t.state != State::Doing
                 && now - t.updated_at >= OLD_MS
                 && t.updated_at == t.created_at
@@ -110,7 +133,8 @@ pub fn picks(open: &[Task], said: &[Said], now: i64) -> Vec<Pick> {
 }
 
 /// "Close 12 old lines? 8 delivered, 3 replaced by newer ones, 1 never
-/// started." `None` when there is nothing to propose. Pure.
+/// started.", then each line's title and why, so the user can judge each
+/// one, not a number. `None` when there is nothing to propose. Pure.
 pub fn proposal_text(picks: &[Pick]) -> Option<String> {
     if picks.is_empty() {
         return None;
@@ -126,10 +150,22 @@ pub fn proposal_text(picks: &[Pick]) -> Option<String> {
     .map(|(c, w)| format!("{c} {w}"))
     .collect();
     let lines = if picks.len() == 1 { "line" } else { "lines" };
+    let each: Vec<String> = picks
+        .iter()
+        .map(|p| {
+            let why = match p.why {
+                Why::Delivered => "delivered",
+                Why::Replaced => "replaced by a newer line",
+                Why::NeverStarted => "never started",
+            };
+            format!("\n- {} ({why})", p.title)
+        })
+        .collect();
     Some(format!(
-        "Close {} old {lines}? {}.",
+        "Close {} old {lines}? {}.{}",
         picks.len(),
-        parts.join(", ")
+        parts.join(", "),
+        each.concat()
     ))
 }
 

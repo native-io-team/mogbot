@@ -1,10 +1,13 @@
 use super::*;
-use crate::agents::tasks::new_task_for_tests;
+use crate::agents::tasks::{new_task_for_tests, Job, Source};
 
 const H: i64 = 3_600_000;
 
+/// An ask from another agent (a user's own ask is never proposed as never
+/// started).
 fn line(title: &str, created: i64) -> Task {
     let mut t = new_task_for_tests(title, State::Next);
+    t.source = Source::Agent;
     t.created_at = created;
     t.updated_at = created;
     t
@@ -39,8 +42,8 @@ fn each_rule_picks_its_own_line() {
         },
         Said {
             at: 20 * H,
-            text: format!("Done with [{}].", by_id.id),
-            result: false,
+            text: format!("Result for [{}]", by_id.id),
+            result: true,
         },
         // A reply that only shares words isn't proof.
         Said {
@@ -97,13 +100,12 @@ fn the_proposal_counts_each_reason() {
         p(Why::Replaced),
         p(Why::NeverStarted),
     ];
-    assert_eq!(
-        proposal_text(&all).unwrap(),
-        "Close 4 old lines? 2 delivered, 1 replaced by newer ones, 1 never started."
-    );
+    assert!(proposal_text(&all)
+        .unwrap()
+        .starts_with("Close 4 old lines? 2 delivered, 1 replaced by newer ones, 1 never started."));
     assert_eq!(
         proposal_text(&[p(Why::NeverStarted)]).unwrap(),
-        "Close 1 old line? 1 never started."
+        "Close 1 old line? 1 never started.\n- x (never started)"
     );
     assert!(proposal_text(&[]).is_none());
 }
@@ -167,4 +169,98 @@ fn a_line_changed_since_is_neither_closed_nor_undone() {
     list[0].version += 1;
     assert_eq!(undo_in(&mut list, &closed), 0);
     assert_eq!(list[0].state, State::Doing);
+}
+
+#[test]
+fn a_reply_naming_the_id_doesnt_deliver_it() {
+    let now = 100 * H;
+    let mut t = line("Wire the close card", 10 * H);
+    t.updated_at = 90 * H;
+    let said = [Said {
+        at: 20 * H,
+        text: format!("Starting {} now", t.id),
+        result: false,
+    }];
+    assert!(picks(&[t], &said, now).is_empty());
+}
+
+#[test]
+fn held_lines_user_asks_and_lines_due_later_are_never_proposed_as_never_started() {
+    let now = 100 * H;
+    let mut held = line("Held line from the Chief", 10 * H);
+    held.job = Some(Job {
+        held: true,
+        ..Job::default()
+    });
+    let mut users = line("The user's own old ask", 10 * H);
+    users.source = Source::User;
+    let mut later = line("Due tomorrow from the Chief", 10 * H);
+    later.job = Some(Job {
+        deadline: true,
+        due_at: now + 20 * H,
+        ..Job::default()
+    });
+    let plain = line("Plain untouched agent ask", 10 * H);
+    let p = picks(&[held, users, later, plain.clone()], &[], now);
+    assert_eq!(p.len(), 1, "{p:?}");
+    assert_eq!(p[0].id, plain.id);
+}
+
+#[test]
+fn an_older_line_with_the_users_time_or_bar_isnt_replaced() {
+    let now = 100 * H;
+    let mut timed = line("Ship the onboarding fix", 10 * H);
+    timed.updated_at = 90 * H;
+    timed.job = Some(Job {
+        deadline: true,
+        due_at: now - H,
+        ..Job::default()
+    });
+    let mut barred = line("Ship the pricing page fix", 10 * H);
+    barred.updated_at = 90 * H;
+    barred.job = Some(Job {
+        done_when: "all four pages match".into(),
+        ..Job::default()
+    });
+    let n1 = line("Ship the onboarding fix now", 50 * H);
+    let n2 = line("Ship the pricing page fix now", 50 * H);
+    let p = picks(&[timed.clone(), barred.clone(), n1, n2], &[], now);
+    assert!(
+        p.iter().all(|p| p.id != timed.id && p.id != barred.id),
+        "{p:?}"
+    );
+    // The team's own time doesn't protect it.
+    let mut team = timed.clone();
+    if let Some(j) = team.job.as_mut() {
+        j.team_time = true;
+    }
+    let n3 = line("Ship the onboarding fix now", 50 * H);
+    let p = picks(&[team.clone(), n3], &[], now);
+    assert_eq!(
+        p.iter().find(|p| p.id == team.id).map(|p| p.why),
+        Some(Why::Replaced)
+    );
+}
+
+#[test]
+fn the_card_names_each_line_and_why() {
+    let p = |title: &str, why| Pick {
+        id: "x".into(),
+        title: title.into(),
+        why,
+        version: 1,
+    };
+    let text = proposal_text(&[
+        p("Draft the pricing copy", Why::Delivered),
+        p("Fix the send button", Why::Replaced),
+    ])
+    .unwrap();
+    assert!(
+        text.contains("\n- Draft the pricing copy (delivered)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n- Fix the send button (replaced by a newer line)"),
+        "{text}"
+    );
 }
