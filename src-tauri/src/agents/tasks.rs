@@ -86,7 +86,9 @@ pub fn assign_schema() -> serde_json::Value {
         "properties": {
             "agent": { "type": "string", "description": "The teammate's name." },
             "title": { "type": "string", "description": "The job, one line." },
-            "note": { "type": "string", "description": "Optional context for them." }
+            "note": { "type": "string", "description": "Optional context for them." },
+            "done_when": { "type": "string", "description": "The bar, one line: what must be true for it to count as done (the Chief must give it). Their done waits on your check against it." },
+            "due_in_minutes": { "type": "integer", "description": "Minutes from now it's due (the user's time, when they gave one). It gets the pace checks." }
         },
         "required": ["agent", "title"]
     })
@@ -312,6 +314,12 @@ pub struct Job {
     /// check passes it (done) or sends it back.
     #[serde(default)]
     pub checking_at: i64,
+    /// Times the Chief's check sent it back, and the latest fault in its
+    /// words: kept in the owner's briefing until it passes.
+    #[serde(default)]
+    pub sent_back: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fault: String,
 }
 
 /// A deadline the user moved: the old time, the new one and why.
@@ -608,6 +616,13 @@ pub fn cap_own(tasks: &mut [Task], now: i64) {
         t.updated_at = now;
         t.bump();
     }
+}
+
+/// A goal with the user's time or a written bar: an owner's done on it
+/// waits in Checking until the Chief passes it against the bar. The Chief's
+/// own done closes it. Pure.
+pub fn goes_to_checking(job: &Job, by_chief: bool) -> bool {
+    !by_chief && (job.deadline || !job.done_when.trim().is_empty())
 }
 
 /// A real ask (the user's, a teammate's, or assigned), not the agent's own
@@ -1124,9 +1139,55 @@ pub fn assign(
     outside: bool,
     hop_ok: bool,
 ) -> Result<(String, bool), String> {
+    assign_goal(target, caller, title, note, None, outside, hop_ok)
+}
+
+/// What a goal the Chief hands out carries: its bar, and its time when
+/// there is one.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Goal {
+    pub done_when: String,
+    pub due_in_minutes: Option<i64>,
+}
+
+/// A goal's bar and time on its job: a time makes it a deadline with pace
+/// checks from now. Pure.
+pub fn set_goal(j: &mut Job, g: &Goal, now: i64) {
+    let bar = g.done_when.trim();
+    if !bar.is_empty() {
+        j.done_when = bar.chars().take(200).collect();
+    }
+    if let Some(m) = g.due_in_minutes.filter(|m| *m > 0) {
+        j.due_at = now + m.min(7 * 24 * 60) * 60_000;
+        j.deadline = true;
+        j.set_at = now;
+    }
+}
+
+/// The Chief's goal without a bar is refused with what's missing. Pure.
+pub fn goal_refusal(by_chief: bool, goal: Option<&Goal>) -> Option<String> {
+    let bar = goal.map(|g| g.done_when.trim()).unwrap_or("");
+    (by_chief && bar.is_empty()).then(|| {
+        "Not assigned: a goal you hand out carries its bar. Give `done_when`: one line on what must be true for it to count as done (the number, the pages, the proof), and `due_in_minutes` when there's a time. You check their done against it.".to_string()
+    })
+}
+
+/// [`assign`] with the goal's bar and time.
+pub fn assign_goal(
+    target: &store::Agent,
+    caller: &store::Agent,
+    title: &str,
+    note: Option<&str>,
+    goal: Option<&Goal>,
+    outside: bool,
+    hop_ok: bool,
+) -> Result<(String, bool), String> {
     let title = title_of(title);
     if title.is_empty() {
         return Err("`title` is empty.".into());
+    }
+    if let Some(why) = goal_refusal(caller.is_main, goal) {
+        return Err(why);
     }
     let now = store::now_ms();
     let from = AgentRef {
@@ -1143,9 +1204,12 @@ pub fn assign(
             assigned_in(tasks, &caller.id),
         )?;
         let (id, dup) = add_in(tasks, title, Source::Assigned, Some(from), now);
-        if let (false, Some(n)) = (dup, note) {
-            if let Some(t) = tasks.iter_mut().find(|t| t.id == id) {
+        if let Some(t) = tasks.iter_mut().find(|t| t.id == id) {
+            if let (false, Some(n)) = (dup, note) {
                 t.note = Some(clip(n, 200));
+            }
+            if let (Some(g), Some(j)) = (goal, t.job.as_mut()) {
+                set_goal(j, g, now);
             }
         }
         Ok((id, dup))
@@ -1302,6 +1366,18 @@ pub fn own_section(open: &[Task], now: i64) -> Option<String> {
             )),
             State::Stuck => line.push_str(" — stuck"),
             _ => {}
+        }
+        if let Some(j) = &t.job {
+            if !j.done_when.trim().is_empty() {
+                line.push_str(&format!("; done when: {}", clip(j.done_when.trim(), 120)));
+            }
+            if j.sent_back > 0 && !j.fault.is_empty() {
+                line.push_str(&format!(
+                    "; sent back {}x by the Chief's check: {}",
+                    j.sent_back,
+                    clip(&j.fault, 140)
+                ));
+            }
         }
         if out.chars().count() + line.chars().count() > OWN_CAP {
             out.push_str("\n- …more (call `tasks`)");
@@ -1464,7 +1540,7 @@ pub fn run_update(caller: &store::Agent, args: &serde_json::Value) -> Result<Str
                 }
                 // An owner's done with its proof goes to Checking: the line
                 // stays open and only the Chief's check closes it.
-                if job.deadline && !caller.is_main {
+                if goes_to_checking(&job, caller.is_main) {
                     let extra = super::deadline::from_update(&caller.id, &t.id, args, store::now_ms());
                     let at = store::now_ms();
                     update_job(&caller.id, &t.id, |j| j.checking_at = at);
@@ -1506,7 +1582,10 @@ fn check_update(
     match state {
         State::Done => {
             set(&target.id, &t.id, State::Done, note)?;
-            update_job(&target.id, &t.id, |j| j.checking_at = 0);
+            update_job(&target.id, &t.id, |j| {
+                j.checking_at = 0;
+                j.fault.clear();
+            });
             Ok(format!(
                 "“{}” on {}'s list: done, checked by you. Tell the user in one line, leading with the number.",
                 t.title, target.name
@@ -1515,7 +1594,11 @@ fn check_update(
         State::Doing | State::Next => {
             let why = note.ok_or("Sending it back needs `note`: exactly what's missing.")?;
             set(&target.id, &t.id, state, Some(why))?;
-            update_job(&target.id, &t.id, |j| j.checking_at = 0);
+            update_job(&target.id, &t.id, |j| {
+                j.checking_at = 0;
+                j.sent_back += 1;
+                j.fault = clip(why, 200);
+            });
             Ok(format!(
                 "“{}” is open again on {}'s list; they're told what's missing.",
                 t.title, target.name

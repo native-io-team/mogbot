@@ -1931,11 +1931,22 @@ fn task_assign(app: &AppHandle, caller: &store::Agent, _turn: Option<u64>, args:
         }
     };
     let hop_ok = runner::next_hop(&caller.id).is_some();
-    let (id, dup) =
-        match super::tasks::assign(&target, caller, title, arg(args, "note"), outside, hop_ok) {
-            Ok(r) => r,
-            Err(why) => return error(why),
-        };
+    let goal = super::tasks::Goal {
+        done_when: arg(args, "done_when").unwrap_or("").to_string(),
+        due_in_minutes: args.get("due_in_minutes").and_then(Value::as_i64),
+    };
+    let (id, dup) = match super::tasks::assign_goal(
+        &target,
+        caller,
+        title,
+        arg(args, "note"),
+        Some(&goal),
+        outside,
+        hop_ok,
+    ) {
+        Ok(r) => r,
+        Err(why) => return error(why),
+    };
     let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
     if dup {
         return text(format!(
@@ -2017,7 +2028,7 @@ fn task_update(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: 
         let now_checking = before
             .as_ref()
             .and_then(|t| super::tasks::find(&caller.id, &t.id))
-            .and_then(|t| Some((t.job.clone().filter(|j| j.deadline && j.checking_at > 0)?, t)));
+            .and_then(|t| Some((t.job.clone().filter(|j| j.checking_at > 0)?, t)));
         if let (false, Some((job, t))) = (was_checking, now_checking) {
             let line = super::deadline::checking_line(&t.title);
             let _ = runner::record(app, runner::new_message(&caller.id, MessageKind::Note, line));

@@ -418,7 +418,7 @@ fn an_owners_done_with_proof_stays_open_until_the_chiefs_check() {
     assert_eq!(done_refusal(&j, true), None, "M of M with proof");
     // The owner's done writes Checking and returns before the line is set.
     let t = src("agents/tasks.rs");
-    let checking = t.find("if job.deadline && !caller.is_main { let extra = super::deadline::from_update(&caller.id, &t.id, args, store::now_ms()); let at = store::now_ms(); update_job(&caller.id, &t.id, |j| j.checking_at = at); return Ok(").unwrap();
+    let checking = t.find("if goes_to_checking(&job, caller.is_main) { let extra = super::deadline::from_update(&caller.id, &t.id, args, store::now_ms()); let at = store::now_ms(); update_job(&caller.id, &t.id, |j| j.checking_at = at); return Ok(").unwrap();
     let write = t
         .find("set_checked(&caller.id, id, state, s(\"note\"), expected).map(")
         .unwrap();

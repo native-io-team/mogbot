@@ -724,8 +724,12 @@ pub fn done_refusal(job: &Job, has_result: bool) -> Option<String> {
 /// Pure.
 pub fn check_done_prompt(owner: &str, task_id: &str, title: &str, job: &Job) -> String {
     let lead = lead_line(job).map(|l| format!("{l} ")).unwrap_or_default();
+    let bar = match job.done_when.trim() {
+        "" => String::new(),
+        b => format!(" Its bar: {b}."),
+    };
     format!(
-        "[Deadline: the app] {lead}{owner} says “{title}” ({task_id}) is done. It is in Checking, still open: only your check closes it. Open its result card and check the proof against what the user asked for (every item, the shots or the test run, not {owner}'s word). If it holds, close it with task_update (owner \"{owner}\", id \"{task_id}\", state done) and tell the user in one line, leading with the number. If it falls short, send it back with task_update (owner \"{owner}\", id \"{task_id}\", state doing, note: exactly what's missing); {owner} is told. Never tell the user it's done before your check passes."
+        "[Deadline: the app] {lead}{owner} says “{title}” ({task_id}) is done.{bar} It is in Checking, still open: only your check closes it. Open its result card and check the proof against the bar and what the user asked for (every item, the shots or the test run, not {owner}'s word). If it holds, close it with task_update (owner \"{owner}\", id \"{task_id}\", state done) and tell the user in one line, leading with the number. If it falls short, send it back with task_update (owner \"{owner}\", id \"{task_id}\", state doing, note: exactly what's missing); {owner} is told. Never tell the user it's done before your check passes."
     )
 }
 
