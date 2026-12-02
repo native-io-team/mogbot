@@ -412,6 +412,17 @@ export function useAppCommands({
         },
       },
       {
+        id: 'agents.deskStatus',
+        title: 'Status: at my desk or away…',
+        icon: <SettingsIcon size={14} />,
+        category: 'settings',
+        keywords: ['at my desk', 'away', 'presence', 'idle', 'screen', 'windows', 'focus', 'auto'],
+        run: () => {
+          requestSettingsTabOnOpen('status');
+          openModal('settings');
+        },
+      },
+      {
         id: 'agents.quietHours',
         title: 'Quiet hours…',
         icon: <SettingsIcon size={14} />,

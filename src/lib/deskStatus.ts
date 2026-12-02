@@ -1,0 +1,47 @@
+/**
+ * At my desk / Away (`agents::presence`): the desk's wrappers, words and
+ * the hook every part of it reads. The same status the phone sets
+ * (`agents.setDeskStatus`) and agents set from chat (`set_presence`).
+ *
+ * @module lib/deskStatus
+ */
+import { invoke } from '@tauri-apps/api/core';
+import type {
+  DeskMode,
+  DeskRules,
+  DeskStatus,
+  DeskStatusChange,
+} from '../../packages/companion-protocol/src/deskStatus';
+
+export type { DeskMode, DeskRules, DeskStatus, DeskStatusChange };
+
+/** The Mac says the status or its settings changed. */
+export const DESK_EVENT = 'agents-presence-changed';
+
+export const getDeskStatus = () => invoke<DeskStatus>('agents_desk_status');
+export const setDeskStatus = (change: DeskStatusChange) =>
+  invoke<DeskStatus>('agents_set_desk_status', { change });
+
+/** The row's words for what holds now. */
+export function statusLabel(s: Pick<DeskStatus, 'status'>): string {
+  return s.status === 'away' ? 'Away' : 'At my desk';
+}
+
+/** Auto's line: "Away when locked or idle 10 min". */
+export function autoDetail(idleMinutes: number): string {
+  return `Away when locked or idle ${idleMinutes} min`;
+}
+
+/** The status row's second line, only when it says something the first doesn't. */
+export function statusDetail(s: DeskStatus): string | null {
+  if (s.mode === 'auto') return null;
+  if (s.until) {
+    const t = new Date(s.until);
+    const hm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+    return `Until ${hm}`;
+  }
+  return null;
+}
+
+/** The idle waits Settings offers. */
+export const IDLE_CHOICES = [5, 10, 15, 30, 60] as const;

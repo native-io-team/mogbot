@@ -465,11 +465,15 @@ export const agentsSetQuietHours = {
 export const agentsDeskStatus = {
   "away": {
     "holdBanners": true,
-    "screen": true
+    "runQueue": true,
+    "screen": true,
+    "welcomeBack": true
   },
   "desk": {
     "holdBanners": false,
-    "screen": false
+    "runQueue": true,
+    "screen": false,
+    "welcomeBack": true
   },
   "idleMinutes": 10,
   "mode": "away",
@@ -481,11 +485,15 @@ export const agentsDeskStatus = {
 export const agentsSetDeskStatus = {
   "away": {
     "holdBanners": true,
-    "screen": true
+    "runQueue": true,
+    "screen": true,
+    "welcomeBack": true
   },
   "desk": {
     "holdBanners": false,
-    "screen": false
+    "runQueue": true,
+    "screen": false,
+    "welcomeBack": true
   },
   "idleMinutes": 10,
   "mode": "desk",

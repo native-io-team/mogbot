@@ -24,6 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps 
 import { flushSync } from 'react-dom';
 import { HomeSidebar } from '../workspace/HomeSidebar';
 import { AgentsSidebar, AgentsSidebarActions, CatchUpRow, InFlightBell } from './AgentsSidebar';
+import { DeskStatusRow } from './DeskStatusRow';
 import { SideBySideToggle } from '../workspace/SideBySideToggle';
 import { DropdownDivider, DropdownItem } from '../primitives/Dropdown';
 import { PhoneMenuItem } from '../phone/PhoneIndicator';
@@ -1192,13 +1193,18 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                 </>
               }
               pinnedContent={
-                <CatchUpRow
-                  count={needsYouCount}
-                  waiting={waitingNames}
-                  open={catchUpOpen}
-                  collapsed={sidebarProps.isSidebarHidden ?? false}
-                  onOpen={openCatchUp}
-                />
+                <>
+                  <SidebarBoundary part="status" message="Your status couldn’t be shown.">
+                    <DeskStatusRow collapsed={sidebarProps.isSidebarHidden ?? false} />
+                  </SidebarBoundary>
+                  <CatchUpRow
+                    count={needsYouCount}
+                    waiting={waitingNames}
+                    open={catchUpOpen}
+                    collapsed={sidebarProps.isSidebarHidden ?? false}
+                    onOpen={openCatchUp}
+                  />
+                </>
               }
               listContent={
                 <SidebarBoundary>

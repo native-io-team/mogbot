@@ -206,3 +206,39 @@ fn a_change_from_settings_is_checked() {
     let ok: Change = serde_json::from_value(json!({ "mode": "desk", "until": 50 })).unwrap();
     assert!(checked(ok, 10).is_ok());
 }
+
+#[test]
+fn the_desk_never_gets_the_screen_from_settings() {
+    let c: Change = serde_json::from_value(json!({
+        "desk": { "screen": true, "holdBanners": false, "welcomeBack": true, "runQueue": true }
+    }))
+    .unwrap();
+    let s = applied(Saved::default(), &c);
+    assert!(!s.desk.screen);
+    // The rest of the block is taken as asked.
+    let c: Change = serde_json::from_value(json!({
+        "desk": { "screen": false, "holdBanners": true, "welcomeBack": false, "runQueue": true }
+    }))
+    .unwrap();
+    let s = applied(Saved::default(), &c);
+    assert!(s.desk.hold_banners && !s.desk.welcome_back);
+}
+
+#[test]
+fn an_old_rules_block_reads_with_welcome_back_and_the_queue_on() {
+    let r: Rules = serde_json::from_value(json!({ "screen": true, "holdBanners": true })).unwrap();
+    assert!(r.welcome_back && r.run_queue);
+}
+
+#[test]
+fn a_new_pick_clears_an_old_end_unless_it_brings_its_own() {
+    let s = Saved {
+        mode: Mode::Away,
+        until: Some(99),
+        ..Saved::default()
+    };
+    let c: Change = serde_json::from_value(json!({ "mode": "desk" })).unwrap();
+    assert_eq!(applied(s.clone(), &c).until, None);
+    let c: Change = serde_json::from_value(json!({ "mode": "desk", "until": 500 })).unwrap();
+    assert_eq!(applied(s, &c).until, Some(500));
+}

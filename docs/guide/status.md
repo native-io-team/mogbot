@@ -1,0 +1,38 @@
+---
+title: At my desk or away
+order: 13
+---
+
+Your **status** tells your agents whether you're at your computer. It sits at the top of the
+Agents sidebar: **At my desk** or **Away**.
+
+## At my desk
+
+While you work, your agents stay out of your way:
+
+- They never open a window, bring an app forward or take over your cursor.
+- In your Chrome they work in tabs behind yours, folded into their own group.
+- Anything that needs the screen waits until you step away.
+
+When you come back after being away, the Chief of Staff says what happened and what waits for you.
+
+## Away
+
+Your agents may use the screen and your Chrome, and the work that waited for you to step away
+runs. Notifications on your computer wait for your return; your phone still gets them. Anything that
+spends money or sends something as you still asks first, whatever your status.
+
+## How it switches
+
+Click the status to pick **At my desk**, **Away** or **Auto**. Auto switches to Away when your screen
+locks, or after 10 minutes with no typing or mouse, and back when you return. A pick you make holds
+until you change it, except that a locked screen always counts as away.
+
+You can also tell any agent ("I'm stepping away for an hour"), or set it from your phone.
+
+## The rules
+
+**Settings → Status** lists what each status allows. Opening windows and taking focus at your desk
+are always off. The rest are yours to switch: the welcome back, notifications at your desk, using
+the screen and Chrome while you're away, holding notifications while away, running the work that
+waited, and how long with no input counts as away.

@@ -161,6 +161,17 @@ export const baseCommands: CommandMap = {
   // Quiet hours on, 22:00–07:00, so Settings shows the times.
   agents_quiet_hours: { start: 22 * 60, end: 7 * 60 },
   agents_set_quiet_hours: null,
+  // At my desk, switching by itself (`agents::presence`).
+  agents_desk_status: {
+    mode: 'auto',
+    idleMinutes: 10,
+    desk: { screen: false, holdBanners: false, welcomeBack: true, runQueue: true },
+    away: { screen: true, holdBanners: true, welcomeBack: true, runQueue: true },
+    setAt: 0,
+    status: 'desk',
+    since: 0,
+  },
+  agents_set_desk_status: null,
   // The morning brief as it starts: on, 08:00, nothing on a quiet day.
   agents_morning_brief: { on: true, at: 8 * 60, always: false },
   agents_end_of_day: { on: true, at: 18 * 60 },

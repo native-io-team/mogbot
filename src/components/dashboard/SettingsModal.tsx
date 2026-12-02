@@ -33,6 +33,7 @@ import {
   PhonePage,
 } from '../agents/AgentsSettings';
 import { ConnectedPage } from '../agents/ConnectedPage';
+import { DeskStatusPage } from '../agents/DeskStatusPage';
 import { AccentColorSetting } from './AccentColorSetting';
 import { AccountPage } from './AccountPage';
 import { ThemeSetting } from './ThemeSetting';
@@ -92,6 +93,7 @@ import {
   AgentsIcon,
   BellIcon,
   ContrastIcon,
+  DesktopIcon,
   FolderIcon,
   GlobeIcon,
   LoginIcon,
@@ -133,6 +135,7 @@ const NAV_ICONS: Record<SettingsPage, React.ReactNode> = {
   connected: <PlugIcon size={14} />,
   agents: <AgentsIcon size={14} />,
   independence: <ShieldCheckIcon size={14} />,
+  status: <DesktopIcon size={14} />,
   accounts: <ActivityIcon size={14} />,
   phone: <MobileIcon size={14} />,
   notifications: <BellIcon size={14} />,
@@ -575,6 +578,8 @@ export function SettingsModal({
         );
       case 'independence':
         return <IndependencePage />;
+      case 'status':
+        return <DeskStatusPage />;
       case 'accounts':
         return <AccountsPage />;
       case 'phone':

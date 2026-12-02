@@ -21,6 +21,10 @@ export interface DeskRules {
   screen: boolean;
   /** Desk banners wait (approvals never do). */
   holdBanners: boolean;
+  /** At the desk: the Chief's welcome back on return. */
+  welcomeBack: boolean;
+  /** Away: work queued for the screen runs. */
+  runQueue: boolean;
 }
 
 export interface DeskStatus {

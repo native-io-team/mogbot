@@ -61,16 +61,30 @@ pub struct Rules {
     pub screen: bool,
     /// Desk banners wait for the status to change (approvals never wait).
     pub hold_banners: bool,
+    /// At the desk: the Chief's welcome back when the user returns.
+    #[serde(default = "yes")]
+    pub welcome_back: bool,
+    /// Away: work queued for the screen runs (`away_queue`).
+    #[serde(default = "yes")]
+    pub run_queue: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Rules {
     pub const DESK: Rules = Rules {
         screen: false,
         hold_banners: false,
+        welcome_back: true,
+        run_queue: true,
     };
     pub const AWAY: Rules = Rules {
         screen: true,
         hold_banners: true,
+        welcome_back: true,
+        run_queue: true,
     };
 }
 
@@ -268,11 +282,15 @@ pub fn tick(app: &tauri::AppHandle) {
         Shift::First(_) => {}
         Shift::WentAway => {
             tracing::info!("[Agents] desk status: away");
-            super::away_queue::release(app, at);
+            if get().away.run_queue {
+                super::away_queue::release(app, at);
+            }
         }
         Shift::CameBack { away_since } => {
             tracing::info!("[Agents] desk status: at the desk");
-            super::welcome_back::post(app, away_since, at);
+            if get().desk.welcome_back {
+                super::welcome_back::post(app, away_since, at);
+            }
         }
     }
     let _ = tauri::Emitter::emit(app, EVENT, ());
@@ -498,29 +516,34 @@ pub fn checked(c: Change, now: i64) -> Result<Change, String> {
     Ok(c)
 }
 
+/// `saved` with a checked change made. At the desk windows and focus stay
+/// off whatever is asked: a rule, not a switch. Pure.
+pub fn applied(mut s: Saved, c: &Change) -> Saved {
+    if let Some(m) = c.mode {
+        s.mode = m;
+        if c.until.is_none() {
+            s.until = None;
+        }
+    }
+    if let Some(u) = c.until {
+        s.until = u;
+    }
+    if let Some(i) = c.idle_minutes {
+        s.idle_minutes = i;
+    }
+    if let Some(r) = c.desk {
+        s.desk = Rules { screen: false, ..r };
+    }
+    if let Some(r) = c.away {
+        s.away = r;
+    }
+    s
+}
+
 /// Apply a checked change from Settings or the phone (the user's own).
 pub fn apply(c: Change, now: i64) -> Result<Saved, CommandError> {
     let c = checked(c, now).map_err(CommandError::expected)?;
-    update(now, |s| {
-        if let Some(m) = c.mode {
-            s.mode = m;
-            if c.until.is_none() {
-                s.until = None;
-            }
-        }
-        if let Some(u) = c.until {
-            s.until = u;
-        }
-        if let Some(i) = c.idle_minutes {
-            s.idle_minutes = i;
-        }
-        if let Some(r) = c.desk {
-            s.desk = r;
-        }
-        if let Some(r) = c.away {
-            s.away = r;
-        }
-    })
+    update(now, |s| *s = applied(s.clone(), &c))
 }
 
 /* ------------------------------------------------------------ the tool */

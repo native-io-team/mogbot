@@ -18,6 +18,7 @@ export type SettingsPage =
   | 'connected'
   | 'agents'
   | 'independence'
+  | 'status'
   | 'accounts'
   | 'phone'
   | 'notifications'
@@ -96,6 +97,24 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
       'admins',
       'admin activity',
       'recently deleted',
+    ],
+  },
+  {
+    id: 'status',
+    title: 'Status',
+    lead: 'At my desk or away, and what each lets your agents do.',
+    keywords: [
+      'at my desk',
+      'away',
+      'presence',
+      'active',
+      'inactive',
+      'idle',
+      'screen',
+      'windows',
+      'focus',
+      'welcome back',
+      'hijack',
     ],
   },
   {

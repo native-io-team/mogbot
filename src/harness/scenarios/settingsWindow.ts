@@ -22,6 +22,8 @@ const WHAT_EACH_SHOWS: Record<SettingsPage, string> = {
     'What agents run on first (New agents start on, a model per engine, the Routines line), then On this Mac (menu bar, quick message, keep awake, keep running when closed, open at login, stopped previews, battery), Disk space when it shows, and Bring agents in with Import….',
   independence:
     'Your team: one line, then the four-stop slider (no title of its own, the page says Independence) on Steady with a neutral thumb, its line and the always-asks line. Then What agents can reach: the lead, the team’s lines with no Independence line, the enforced note, and no presets anywhere. Then Each agent’s independence with no level box (the slider above is it), then Admins.',
+  status:
+    'When you’re at your desk (two Locked rows, two switches), Auto switch with Idle time, When you’re away (three switches, one Locked row).',
   accounts:
     'The usage and accounts groups exactly as they are elsewhere: this page only places them.',
   phone:
