@@ -2232,11 +2232,12 @@ export function createMockServer(opts: MockOptions = {}) {
             : [ask('dl_a', ASKED, 'allowed', { choice: options[story].label })];
     messages.set('chief', [
       asked,
+      // Ask at D − 240, 10% check 24 min in: 2 done in 24 min puts 27 at 324 min, D + 84.
       line(
         'dl_c10',
-        D - 215 * MIN,
+        D - 216 * MIN,
         'agent',
-        `Screens matching the prototype: 2 of 27 at the 10% check. On pace for ${clock(D)} if it speeds up.`
+        `Screens matching the prototype: 2 of 27 at the 10% check. Behind pace for ${clock(D)}: projected ${clock(D + 84 * MIN)}.`
       ),
       check,
       ...tail,
