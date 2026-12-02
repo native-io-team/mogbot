@@ -132,6 +132,9 @@ fn the_tool_refuses_what_it_cant_mean() {
         json!({ "mode": "gone" }),
         json!({ "mode": "away", "for_minutes": 0 }),
         json!({ "mode": "auto", "for_minutes": 30 }),
+        // An end with no pick would end the user's own pick (CTO, 2 Dec).
+        json!({ "idle_minutes": 240, "for_minutes": 1 }),
+        json!({ "for_minutes": 5 }),
         json!({ "idle_minutes": 0 }),
         json!({ "idle_minutes": 1000 }),
     ] {
@@ -278,4 +281,15 @@ fn the_tool_asks_on_any_change_that_brings_away_sooner() {
     assert!(arm.contains("super::presence::could_bring_away("));
     assert!(arm.contains("!runner::users_own_ask(&caller.id)"));
     assert!(!arm.contains("== Some(\"away\")"));
+}
+
+#[test]
+fn an_end_alone_never_slips_past_the_card() {
+    let desk = Saved {
+        mode: Mode::Desk,
+        ..Saved::default()
+    };
+    // Refused outright, so it can't end the desk pick without asking.
+    assert!(wanted(&json!({ "idle_minutes": 240, "for_minutes": 1 }), 0).is_err());
+    assert!(!could_bring_away(&desk, &json!({ "idle_minutes": 240, "for_minutes": 1 }), 0));
 }

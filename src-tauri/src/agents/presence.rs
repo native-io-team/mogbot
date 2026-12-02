@@ -603,6 +603,11 @@ pub fn wanted(args: &serde_json::Value, now: i64) -> Result<Wanted, String> {
     if mode.is_none() && idle.is_none() {
         return Err("Say a `mode` (auto, desk, away) or `idle_minutes`.".into());
     }
+    // An end belongs to a pick: alone it would end the user's own pick
+    // (`{idle_minutes: 240, for_minutes: 1}` ended "At my desk" with no card).
+    if mode.is_none() && args.get("for_minutes").is_some() {
+        return Err("`for_minutes` goes with a `mode` (desk or away).".into());
+    }
     if mode == Some(Mode::Auto) && args.get("for_minutes").is_some() {
         return Err("`for_minutes` goes with desk or away, not auto.".into());
     }
