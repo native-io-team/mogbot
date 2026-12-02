@@ -7878,6 +7878,26 @@ was overloaded.
   board. Observed 1 Dec 2026: 511 of 515 open lines were marked the user's, mostly agents' own steps.
 - **Busy** is a plain rule: 10 or more to do, or one open line over a day with no movement (a line
   waiting on the user doesn't count). Never a model's judgement.
+- **The team check (`agents/orchestra.rs`).** The app, not a model turn, looks at every open goal
+  every 10 minutes (Settings: 5, 10, 15, 30 or off; `orchestra.json`), so the Chief no longer keeps
+  the team going with a chain of one-time check-ins that dies when one run forgets to book the next.
+  An owner with an open goal, not working, nothing queued, no check-in of its own coming and no
+  movement for 45 minutes (a change to the line, a carry-on turn, a count) is woken by the app, once
+  per quiet stretch; still quiet 20 minutes after that wake, the Chief hears it. A done waiting on the
+  Chief's check for 10 minutes and a goal past its time wake the Chief too; a goal with no written
+  bar rides along. The Chief is never woken while working, at most 4 times an hour, a fact again only
+  after 2 hours; in Save my limits it's one line in the Chief's chat, no turn. The wake leads with
+  numbers and asks for action, never "work is happening".
+- **Goals carry a bar.** `task_assign` takes `done_when` (the bar) and `due_in_minutes`; the Chief's
+  hand-off without a bar is refused with what's missing, and a time makes it a deadline with the pace
+  checks. Any goal with a bar or a time goes to Checking on its owner's done
+  (`tasks::goes_to_checking`); a send-back records the fault (`job.sent_back`, `job.fault`), and the
+  owner's briefing carries the bar and the fault until the Chief's check passes it.
+- **The away plan (`agents/away.rs`, `away_plan`).** When the user goes to bed or away, the Chief
+  sets a target on every open goal of the team, not only the hot ones: the app lists the open goals
+  itself (a user's or an assigned line with a job, open, not held) and refuses the plan while any has
+  no bar, naming each. Accepted, each target goes on its line (time defaults to when the user is
+  back), the window is kept in `away.json`, and the plan is one line in the Chief's chat.
 - **The board.** The Chief's briefing carries every agent's job (its role in a few words), open
   count, oldest age, overloaded or stuck flag, what it is doing now and its first ask, capped at
   1,400 characters, plus who has nothing open. `message_agent` tells the sender when another agent
