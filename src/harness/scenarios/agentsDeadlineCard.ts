@@ -161,7 +161,7 @@ const WAYS = [
 ];
 // The body is the number and the reason: the title says the time, the source the goal.
 const ASK_TEXT = `5 of 27. Even with 3 agents this lands ${when(LANDS, ASKED_AT)}: usage runs out at ${when(USAGE_OUT, ASKED_AT)} with 6 left, refill ${when(REFILL, ASKED_AT)}.`;
-const askCard = (status: 'pending' | 'allowed', choice?: string) =>
+const askCard = (status: 'pending' | 'allowed' | 'expired', choice?: string, setAside?: string) =>
   msg('approval', '', ago(ASKED_AT), {
     id: 'm-ask',
     approval: {
@@ -171,6 +171,7 @@ const askCard = (status: 'pending' | 'allowed', choice?: string) =>
       status,
       risk: 'low',
       ...(choice ? { choice } : {}),
+      ...(setAside ? { setAside } : {}),
       deadline: {
         owner: { id: 'layout', name: 'Maverick Layout Dev' },
         taskId: 't1',
@@ -230,6 +231,35 @@ const ANSWERS: [string, string, unknown[]][] = [
   ],
 ];
 
+// The card set aside, never answered (`deadline_ask::SET_ASIDE_*`): the
+// user typed a new time while it waited, or its goal closed.
+const TYPED_AT = ASKED_AT + 6 * MIN;
+const TYPED_DUE = D + 150 * MIN;
+const SET_ASIDE_TYPED = [
+  msg('user', `Make it ${clockOnly(TYPED_DUE)}.`, ago(TYPED_AT)),
+  msg(
+    'note',
+    `Time moved on “${TITLE}”: was ${when(D, TYPED_AT)}, now ${when(TYPED_DUE, TYPED_AT)}. Why: you gave a new time.`,
+    ago(TYPED_AT + MIN)
+  ),
+];
+const DROPPED_AT = ASKED_AT + 8 * MIN;
+const SET_ASIDE_CLOSED = [
+  msg('user', 'Drop the prototype matching; the brief changed.', ago(DROPPED_AT)),
+  AFTER(`Dropped “${TITLE}” at 5 of 27, as you said. Maverick Layout Dev has stopped on it.`, 9),
+];
+
+// Done means checked: the owner counts 27 of 27 with a result card, its line
+// reads Checking, the Chief checks the proof and closes it; at the time the
+// app posts the quiet done line (`deadline::done_line`).
+const FINISHED_AT = D - 25 * MIN;
+const CHECKED_DONE = msg(
+  'agent',
+  `Screens matching the prototype: 27 of 27. Checked each against the prototype on Maverick Layout Dev’s result card: it holds. Closed.`,
+  ago(FINISHED_AT + 4 * MIN)
+);
+const DONE_LINE = msg('note', `“${TITLE}” was done before ${when(D, D)}.`, ago(D));
+
 const chat = (extra: unknown[]) => [...ASK, ...extra];
 
 // A card still waiting counts on the Chief, as the Mac's `refresh_pending` does.
@@ -287,6 +317,37 @@ const ASKS: Scenario[] = [
     [MANAGER, CHECKED, askCard('pending')],
     NARROW,
     '.agent-deadline-ask'
+  ),
+  one(
+    'agents-deadline-cant-make-set-aside-new-time',
+    'Agents — can’t make it, set aside: the user typed a new time',
+    [
+      MANAGER,
+      CHECKED,
+      askCard('expired', undefined, 'Set aside: you gave a new time.'),
+      ...SET_ASIDE_TYPED,
+    ],
+    WIDE,
+    '.agent-deadline-ask'
+  ),
+  one(
+    'agents-deadline-cant-make-set-aside-closed',
+    'Agents — can’t make it, set aside: the goal closed',
+    [
+      MANAGER,
+      CHECKED,
+      askCard('expired', undefined, 'Set aside: that goal is closed.'),
+      ...SET_ASIDE_CLOSED,
+    ],
+    WIDE,
+    '.agent-deadline-ask'
+  ),
+  one(
+    'agents-deadline-checked-done',
+    'Agents — done means checked: 27 of 27, the Chief’s check, then the done line',
+    [MANAGER, CHECKED, CHECKED_DONE, DONE_LINE],
+    WIDE,
+    '.agent-chat'
   ),
   ...ANSWERS.map(([id, label, after]) =>
     one(

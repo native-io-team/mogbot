@@ -13,6 +13,7 @@ import { IconButton } from '../primitives/IconButton';
 import { TextField } from '../primitives/TextField';
 import { getTaskBoard, isChecking, type AgentTask } from '../../lib/agentTasks';
 import { addAgentTask, type TaskCounts } from '../../lib/agents';
+import { TASK_CHECKING } from '../../../packages/companion-protocol/src/taskWords';
 
 export const TASK_COPY = {
   title: 'Tasks',
@@ -83,7 +84,7 @@ function clock(ms: number): string {
 function sub(task: AgentTask): string {
   const at = clock(task.createdAt);
   if (task.state === 'dropped') return task.note ? `Dropped · ${task.note}` : 'Dropped';
-  if (isChecking(task)) return 'Checking · the Chief checks it against what was asked';
+  if (isChecking(task)) return TASK_CHECKING;
   if ((task.source === 'agent' || task.source === 'assigned') && task.from)
     return `from ${task.from.name} · ${at}`;
   if (task.state === 'waiting' && task.waitingOn) return `${task.waitingOn}`;

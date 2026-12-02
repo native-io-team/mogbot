@@ -72,7 +72,7 @@ const MAX_MS = Number(opt('--max-ms', 'QA_MAX_MS', 75 * 60 * 1000));
 const PHASES = opt(
   '--phases',
   'QA_PHASES',
-  'demo,fresh,first-run,live,cached,impostor,bars,usage-accounts,folders,heavy,importing,team-setup,live-work,engine,probe,torture,catchup-dir2,chat-spec,reply,cards-tonight,tasks,nested-list,cards-gallery'
+  'demo,fresh,first-run,live,cached,impostor,bars,usage-accounts,folders,heavy,importing,team-setup,live-work,engine,probe,torture,catchup-dir2,chat-spec,reply,cards-tonight,tasks,deadline,nested-list,cards-gallery'
 ).split(',');
 const phase = (name) => PHASES.includes(name);
 // Ports other tools in this repo own: the desktop app, its harness, the phone's Metro.
@@ -5458,6 +5458,87 @@ async function main() {
         name: 'tasks-empty',
         check:
           'The empty list: “Nothing on the list” and “Nothing on the list. Ask for something and it lands here.”',
+      });
+    }
+  }
+
+  if (phase('deadline')) {
+    // A goal with the user's time (`deadline_ask`, mock `--deadline`): the Chief's
+    // "can't make it" card waiting, after each answer, set aside twice, the
+    // checked done line; then Designer's list with a line in Checking.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--deadline', '--tasks');
+      await dropCaches(page);
+      await page.goto(`${WEB}/chat/chief`);
+      await sleep(7000);
+      await scrollChatToEnd(page);
+      await sleep(600);
+      await screen(page, theme, {
+        name: 'deadline-card-waiting',
+        check:
+          'Newest: “Can’t make 5:00 PM”, source “Maverick Layout Dev · Maverick: match the prototype”, “5 of 27. Even with 3 agents this lands 9:40 PM: usage runs out at 4:40 PM with 6 left, refill 8:40 PM.”, then four outlined rows alike: Use more usage (~30% of this week’s limit), Cut to the 12 main screens, Move to today 9:40 PM, Hold off; above, the quiet “… was done before 5:00 PM.” line',
+      });
+      for (const [name, text, check] of [
+        [
+          'deadline-answered-use-more',
+          'You chose: Use more usage',
+          'A folded card: “You chose: Use more usage (~30% of this week’s limit)”, the source and the 5 of 27 line under it',
+        ],
+        [
+          'deadline-answered-cut',
+          'You chose: Cut to',
+          'A folded card: “You chose: Cut to the 12 main screens”',
+        ],
+        [
+          'deadline-answered-move',
+          'You chose: Move to',
+          'A folded card: “You chose: Move to today 9:40 PM”',
+        ],
+        ['deadline-answered-hold', 'You chose: Hold off', 'A folded card: “You chose: Hold off”'],
+        [
+          'deadline-checked-done',
+          'was done before',
+          'The Chief: “27 of 27. Checked each against the prototype … it holds. Closed.”, then the quiet ““Maverick: match the prototype” was done before 5:00 PM.”',
+        ],
+      ]) {
+        await scrollToIncludes(text)(page);
+        await sleep(600);
+        await screen(page, theme, { name, check });
+      }
+      // A set-aside card folds to “Set aside”, as every closed card does; open,
+      // it says why. The DOM is newest first: 0 the closed goal's, 1 the typed time's.
+      const openSetAside = (n) =>
+        page.clickWhere(
+          `() => [...document.querySelectorAll('[data-testid="receipt"]')].filter((e) => e.textContent.includes('Set aside'))[${n}]`,
+          `set-aside receipt ${n}`
+        );
+      for (const [n, name, check] of [
+        [
+          1,
+          'deadline-set-aside-new-time',
+          'Opened: “Set aside” with the source and the 5 of 27 line, then “You gave a new time.”; under it “Make it 7:30 PM.” and “Time moved … was 5:00 PM, now 7:30 PM. Why: you gave a new time.”',
+        ],
+        [
+          0,
+          'deadline-set-aside-closed',
+          'Opened: “Set aside” with the source and the 5 of 27 line, then “That goal is closed.”',
+        ],
+      ]) {
+        await scrollToIncludes('Make it')(page);
+        await sleep(400);
+        await openSetAside(n);
+        await sleep(800);
+        await screen(page, theme, { name, check });
+        await openSetAside(n);
+        await sleep(400);
+      }
+      await page.goto(`${WEB}/tasks?id=design`);
+      await sleep(5000);
+      await screen(page, theme, {
+        name: 'deadline-task-checking',
+        check:
+          'Designer’s list: under Doing, “Maverick: match the prototype” with “Checking · the Chief checks it against what was asked” under it (no “you asked”); the rest as in tasks-sheet',
       });
     }
   }

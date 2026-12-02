@@ -111,6 +111,7 @@ function selfSigned(dir: string) {
     lostPictures: args.includes('--lost-pictures'),
     sheetMessages: args.includes('--sheet-messages'),
     agentTraffic: args.includes('--agent-traffic'),
+    deadline: args.includes('--deadline'),
     ...(args.includes('--big-file-cut')
       ? { bigFile: 'cut' as const }
       : args.includes('--big-file')

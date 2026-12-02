@@ -133,7 +133,25 @@ function sidebarRow(id: string, title: string, looksRightWhen: string, paused = 
   };
 }
 
+// An owner's done on a goal with the user's time: the line stays open and
+// reads Checking until the Chief's check (`tasks::check_update`).
+const CHECKING = [
+  task('t6', 'Maverick: match the prototype', 'doing', 240, {
+    updatedAt: NOW - 3 * MIN,
+    job: { checking_at: NOW - 3 * MIN },
+  }),
+  ...OPEN.slice(1),
+];
+
 export const agentsTasksScenarios: Scenario[] = [
+  scenario(
+    'panel-checking',
+    'the task panel, a goal in Checking',
+    'The task panel: under Doing, “Maverick: match the prototype” with the sub line “Checking · the Chief checks it against what was asked” (no time, no “you asked”); the other lines as in the plain panel.',
+    { doing: 'Maverick: match the prototype', toDo: 2, waits: 1 },
+    LOAD(CHECKING, RECENT),
+    { steps: [...OPEN_TASKS], requires: '.agent-tasks__group' }
+  ),
   scenario(
     'line-doing',
     'quiet header, working',
