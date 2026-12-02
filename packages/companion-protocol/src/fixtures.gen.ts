@@ -462,6 +462,37 @@ export const agentsQuietHours = {
 export const agentsSetQuietHours = {
   "window": null
 } satisfies Result<'agents.setQuietHours'>;
+export const agentsDeskStatus = {
+  "away": {
+    "holdBanners": true,
+    "screen": true
+  },
+  "desk": {
+    "holdBanners": false,
+    "screen": false
+  },
+  "idleMinutes": 10,
+  "mode": "away",
+  "setAt": 0,
+  "since": 1699990000000,
+  "status": "away",
+  "until": 1700000000000
+} satisfies Result<'agents.deskStatus'>;
+export const agentsSetDeskStatus = {
+  "away": {
+    "holdBanners": true,
+    "screen": true
+  },
+  "desk": {
+    "holdBanners": false,
+    "screen": false
+  },
+  "idleMinutes": 10,
+  "mode": "desk",
+  "setAt": 0,
+  "since": 1699990000000,
+  "status": "desk"
+} satisfies Result<'agents.setDeskStatus'>;
 export const agentsMorningBrief = {
   "always": false,
   "at": 480,
@@ -5727,6 +5758,8 @@ export const frames = [
       "agents.spare.spendNow",
       "agents.quietHours",
       "agents.setQuietHours",
+      "agents.deskStatus",
+      "agents.setDeskStatus",
       "agents.morningBrief",
       "agents.setMorningBrief",
       "agents.tasks",

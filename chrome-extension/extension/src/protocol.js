@@ -33,6 +33,7 @@ export const CODES = {
   cdp: 'cdp',
   protected: 'protected',
   busy: 'busy',
+  desk: 'desk',
   internal: 'internal',
 };
 

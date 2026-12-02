@@ -132,6 +132,9 @@ pub enum ErrorCode {
     /// The tab hasn't answered the last input event yet, so no other is
     /// sent to it (one sent now would wait behind it and land late).
     Busy,
+    /// The user is at their desk and Chrome has no window to put a
+    /// background tab in: it waits for them to step away.
+    Desk,
     /// Anything else.
     Internal,
     /// A code from a newer extension this build doesn't know.
@@ -172,6 +175,10 @@ pub enum Op {
         url: String,
         #[serde(default)]
         color: Option<String>,
+        /// The user is at their desk (`presence`): no new window, the tab
+        /// opens behind in a collapsed group and is never made active.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        desk: bool,
     },
     /// One of the agent's tabs, as it is now.
     TabGet { agent: String, tab_id: i64 },

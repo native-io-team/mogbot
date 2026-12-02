@@ -163,15 +163,20 @@ export class Tabs {
     });
   }
 
-  /** A new tab for `agent`, in its own group in the agents' window. */
-  async open(agent, label, url, color) {
+  /**
+   * A new tab for `agent`, in its own group in the agents' window. With
+   * `desk` (the user is at their desk) no window is made or raised: the tab
+   * opens behind, never active, in a collapsed group of a window already
+   * there (the agents' own, else the one the user used last).
+   */
+  async open(agent, label, url, color, desk = false) {
     await this.ready;
     if (typeof agent !== 'string' || !agent) throw new ExtError(CODES.badRequest, 'no agent');
     if (!isWebUrl(url)) throw new ExtError(CODES.badRequest, 'only http and https pages open');
-    const tab = await this.opening(() => this.create(url));
+    const tab = await this.opening(() => (desk ? this.createBehind(url) : this.create(url)));
     this.state.tabs[tab.id] = { agent, label: String(label || '').slice(0, 40) };
     await this.save();
-    await this.group(agent, label, tab.id, tab.windowId, color);
+    await this.group(agent, label, tab.id, tab.windowId, color, desk);
     // The first load runs with nothing attached; driving starts after it.
     await this.loaded(tab.id);
     return this.info(await this.chrome.tabs.get(tab.id), agent);
@@ -182,6 +187,35 @@ export class Tabs {
     return first || (await this.chrome.tabs.create({ windowId, url, active: true }));
   }
 
+  /** At the desk: a background tab in a window already open, or none. */
+  async createBehind(url) {
+    let windowId = null;
+    if (this.state.windowId != null) {
+      try {
+        await this.chrome.windows.get(this.state.windowId);
+        windowId = this.state.windowId;
+      } catch {
+        this.state.windowId = null;
+        this.state.groups = {};
+      }
+    }
+    if (windowId == null) {
+      try {
+        const w = await this.chrome.windows.getLastFocused({ windowTypes: ['normal'] });
+        windowId = w && w.id;
+      } catch {
+        windowId = null;
+      }
+    }
+    if (windowId == null) {
+      throw new ExtError(
+        CODES.desk,
+        'the user is at their desk and Chrome has no window open: this waits for them to step away'
+      );
+    }
+    return this.chrome.tabs.create({ windowId, url, active: false });
+  }
+
   /** One window-or-tab creation at a time, so two agents opening at once
    * don't each make an agents' window. */
   opening(f) {
@@ -190,7 +224,7 @@ export class Tabs {
     return run;
   }
 
-  async group(agent, label, tabId, windowId, color) {
+  async group(agent, label, tabId, windowId, color, collapse = false) {
     try {
       let groupId = this.state.groups[agent];
       if (groupId != null) {
@@ -212,6 +246,8 @@ export class Tabs {
       } else {
         await this.chrome.tabs.group({ tabIds: [tabId], groupId });
       }
+      // At the desk the group folds away, so the user's tab strip stays theirs.
+      if (collapse) await this.chrome.tabGroups.update(groupId, { collapsed: true });
     } catch {
       // A tab outside a group still works; the group is only a label.
     }

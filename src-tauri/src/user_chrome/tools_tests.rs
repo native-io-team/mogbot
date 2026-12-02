@@ -245,3 +245,13 @@ fn the_smallest_control_under_a_click_names_it() {
     assert_eq!(smallest_under(&boxes, 50.0, 50.0), None);
     assert_eq!(smallest_under(&boxes, 900.0, 900.0), None);
 }
+
+#[test]
+fn only_an_extension_that_opens_tabs_behind_is_asked_to_at_the_desk() {
+    assert!(!opens_behind("0.1.1"));
+    assert!(!opens_behind("0.1"));
+    assert!(!opens_behind(""));
+    assert!(opens_behind("0.1.2"));
+    assert!(opens_behind("0.2.0"));
+    assert!(opens_behind("1.0.0"));
+}

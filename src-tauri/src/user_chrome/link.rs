@@ -63,6 +63,7 @@ impl CallError {
                 ErrorCode::AttachFailed => format!("Chrome wouldn't let the app drive that tab ({}). If DevTools is open on it, it has to be closed first.", e.message),
                 ErrorCode::Protected => "Chrome doesn't let extensions use that page (Chrome's own pages and the Web Store). Use another page.".into(),
                 ErrorCode::NotAllowed => format!("The extension refused that ({}).", e.message),
+                ErrorCode::Desk => "The user is at their desk and Chrome has no window open, so no tab can open behind their work. Put it on queue_for_away.".into(),
                 ErrorCode::Busy => "Chrome hasn't finished your last click or key on that tab yet (it may not be painting the tab), so nothing more was sent. Read the page to see where it got to, then try again.".into(),
                 _ => format!("Chrome said: {}", e.message),
             },

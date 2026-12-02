@@ -89,16 +89,28 @@ export function fakeChrome() {
       },
     },
     tabGroups: {
+      updates: [],
       get: async () => ({ windowId: 1 }),
-      update: async () => ({}),
+      update: async (id, props) => {
+        chrome.tabGroups.updates.push({ id, ...props });
+        return {};
+      },
     },
     windows: {
       onRemoved: listeners(),
+      created: 0,
+      /** The user's own window, when the test puts one there. */
+      userWindow: null,
+      async getLastFocused() {
+        if (!chrome.windows.userWindow) throw new Error('No window');
+        return chrome.windows.userWindow;
+      },
       async get(id) {
         if (!windows.has(id)) throw new Error('No window');
         return windows.get(id);
       },
       async create({ url }) {
+        chrome.windows.created += 1;
         const w = { id: 1 };
         windows.set(1, w);
         const t = {

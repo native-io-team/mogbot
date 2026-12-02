@@ -18,7 +18,7 @@ export async function handle(op, { tabs, cdp }) {
     case 'tabs_list':
       return tabs.list();
     case 'tabs_open':
-      return tabs.open(op.agent, op.label, op.url, op.color);
+      return tabs.open(op.agent, op.label, op.url, op.color, op.desk === true);
     case 'tab_get':
       return tabs.get(op.agent, tabId(op));
     case 'tab_close':

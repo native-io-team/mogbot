@@ -354,6 +354,12 @@ fn tab_for(agent: &str, conn: &Conn, id: Option<i64>) -> Result<Owned, String> {
 /// frame: a pointer move to an agent's tab behind another agent's waited
 /// out Chrome's 5 s input timeout every time.
 fn to_front(conn: &Conn, agent: &str, tab: &Owned) -> Result<(), String> {
+    // At the desk the tab stays behind (`presence`): reading, pictures,
+    // clicks and keys work on a tab Chrome isn't showing (spike, 2 Dec:
+    // 1 ms, 27 ms, 2 ms, 2 ms); only a pointer move waits, so none is sent.
+    if !may_bring_forward() {
+        return Ok(());
+    }
     conn.call(
         Op::TabFocus {
             agent: agent.into(),
@@ -389,6 +395,31 @@ fn click(p: &ExtPage, x: f64, y: f64) -> Result<(), String> {
         p.press_at(x, y)
     }
 }
+
+/// Whether the tab may be brought to the front: not while the user is at
+/// their desk (`presence`), where agents' tabs stay in the background.
+fn may_bring_forward() -> bool {
+    crate::agents::presence::screen_allowed()
+}
+
+/// The first extension that opens tabs behind at the desk (`desk` on
+/// `tabs_open`); an older one would make a window, so at the desk it isn't
+/// asked to open anything.
+pub const DESK_SINCE: (u64, u64, u64) = (0, 1, 2);
+
+/// Whether an extension of `version` opens tabs behind at the desk. Pure.
+pub fn opens_behind(version: &str) -> bool {
+    let mut parts = version.trim().split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    let v = (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    );
+    v >= DESK_SINCE
+}
+
+/// Hover at the desk: the tab stays behind, and a move waits for a frame.
+const DESK_HOVER: &str = "The user is at their desk, so your tab stays in the background, and pointing at something only works on a shown tab. Click instead, or put it on queue_for_away.";
 
 /// Hover where Chrome isn't painting: a move would wait for a frame.
 const NOT_PAINTED_HOVER: &str = "Chrome isn't showing the agents' window right now (it's minimised, or covered by other windows), and pointing at something only works where Chrome paints. Click instead, or ask the user to bring that Chrome window back.";
@@ -848,6 +879,9 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
                     "You have {MAX_TABS} tabs open: close one first (close_tab)."
                 ));
             }
+            if !may_bring_forward() && !opens_behind(&conn.extension_version) {
+                return Err("The user is at their desk, and this Chrome's extension is too old to open a tab behind their work (it would open a window). Put it on queue_for_away; it updates by itself.".into());
+            }
             let v = conn
                 .call(
                     Op::TabsOpen {
@@ -855,6 +889,7 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
                         label: label.chars().take(40).collect(),
                         url,
                         color: None,
+                        desk: !may_bring_forward(),
                     },
                     T,
                 )
@@ -916,15 +951,8 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
         }
         "screenshot" => {
             let tab = tab_for(agent, &conn, tab_arg(args))?;
-            // Chrome paints only the shown tab of a window.
-            conn.call(
-                Op::TabFocus {
-                    agent: agent.into(),
-                    tab_id: tab.tab_id,
-                },
-                T,
-            )
-            .map_err(line_of)?;
+            // A background tab pictures fine; the front only when allowed.
+            to_front(&conn, agent, &tab)?;
             let (jpeg, w, h) = page(&conn, agent, &tab).screenshot()?;
             use base64::Engine as _;
             Ok(vec![
@@ -946,7 +974,12 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
             };
             if name == "hover" {
                 if !p.painted() {
-                    return Err(NOT_PAINTED_HOVER.into());
+                    return Err(if may_bring_forward() {
+                        NOT_PAINTED_HOVER
+                    } else {
+                        DESK_HOVER
+                    }
+                    .into());
                 }
                 p.hover(x, y)?;
                 return Ok(vec![text(

@@ -483,3 +483,48 @@ test('the attach functions take exactly their own arguments', () => {
     );
   }
 });
+
+test('at the desk a tab opens behind in the user’s window, folded, never a new window', async () => {
+  const { chrome } = fakeChrome();
+  chrome.windows.userWindow = { id: 42 };
+  const tabs = new Tabs(chrome);
+  const cdp = new Cdp(chrome, tabs);
+  const a = await handle(
+    { kind: 'tabs_open', agent: 'ana', label: 'Ana', url: 'https://example.com/', desk: true },
+    { tabs, cdp }
+  );
+  assert.equal(chrome.windows.created, 0, 'no window made');
+  assert.equal(a.window_id, 42);
+  assert.equal(a.active, false, 'the user’s tab stays in front');
+  assert.ok(
+    chrome.tabGroups.updates.some((u) => u.collapsed === true),
+    'the group folds away'
+  );
+});
+
+test('at the desk with no Chrome window, opening waits for away', async () => {
+  const { chrome } = fakeChrome();
+  const tabs = new Tabs(chrome);
+  const cdp = new Cdp(chrome, tabs);
+  await assert.rejects(
+    handle(
+      { kind: 'tabs_open', agent: 'ana', label: 'Ana', url: 'https://example.com/', desk: true },
+      { tabs, cdp }
+    ),
+    (e) => e.code === CODES.desk
+  );
+  assert.equal(chrome.windows.created, 0);
+});
+
+test('away, a tab opens in the agents’ own window as before', async () => {
+  const { chrome } = fakeChrome();
+  chrome.windows.userWindow = { id: 42 };
+  const tabs = new Tabs(chrome);
+  const cdp = new Cdp(chrome, tabs);
+  const a = await handle(
+    { kind: 'tabs_open', agent: 'ana', label: 'Ana', url: 'https://example.com/' },
+    { tabs, cdp }
+  );
+  assert.equal(chrome.windows.created, 1);
+  assert.equal(a.window_id, 1);
+});
