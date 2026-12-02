@@ -200,7 +200,11 @@ pub fn shutdown_sync() -> usize {
     QUITTING.store(true, Ordering::SeqCst);
     mark_quitting();
     super::dev_servers::stop_all_sync();
-    procs::kill_all_sync()
+    let stopped = procs::kill_all_sync();
+    // The last changes to the registry (at most a second's worth) are saved
+    // before the app is gone.
+    crate::agents::store::flush_registry();
+    stopped
 }
 
 /// Every turn in flight is cut off by a clean quit, not by anything it did:

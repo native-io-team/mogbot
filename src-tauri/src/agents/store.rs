@@ -821,6 +821,7 @@ pub fn tests_lock() -> std::sync::MutexGuard<'static, ()> {
 
 #[cfg(test)]
 pub fn set_root_for_tests(path: Option<PathBuf>) {
+    flush_registry();
     *ROOT_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = path;
 }
 
@@ -1130,20 +1131,139 @@ fn harden_tree(dir: &Path, depth: usize) {
     }
 }
 
-/// Written twice: the copy is what [`recover_registry`] falls back on if the
-/// main file is ever torn.
+/// The registry as the next disk write will put it: written at most once a
+/// second, the last state wins (see [`write_registry`]). Reads see it before
+/// the file does. Its path is kept with it, so a write for a test's root never
+/// lands in another one.
+struct Pending {
+    path: PathBuf,
+    registry: Registry,
+}
+
+#[derive(Default)]
+struct Flush {
+    pending: Option<Pending>,
+    /// The flusher thread is alive (it exits when nothing is pending).
+    running: bool,
+}
+
+static FLUSH: LazyLock<Mutex<Flush>> = LazyLock::new(|| Mutex::new(Flush::default()));
+/// One disk write of the registry at a time, so snapshots land in the order
+/// they were taken: a flush on quit must not be overtaken by an older one.
+static FLUSH_WRITE: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+/// How often the registry reaches the disk while it changes: a turn's
+/// records (a line, an unread count, a preview) each rewrote the whole file,
+/// dozens of times a minute while agents work.
+const REGISTRY_FLUSH_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+
+#[cfg(test)]
+pub(crate) static REGISTRY_DISK_WRITES: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+/// Records `registry` as the state to save. The disk gets it within a second
+/// (a thread does it), or at [`flush_registry`] on quit and at each turn's end.
+/// A crash in that second loses only those changes; the messages are already
+/// in their own logs.
 fn write_registry(registry: &Registry) -> Result<(), CommandError> {
-    let value = registry.to_value()?;
-    let json = serde_json::to_vec_pretty(&value).map_err(|e| super::err_other(e.to_string()))?;
     let path = registry_path()?;
     *REGISTRY_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    write_atomic(&path, &json)?;
+    let mut flush = FLUSH.lock().unwrap_or_else(|e| e.into_inner());
+    flush.pending = Some(Pending {
+        path,
+        registry: registry.clone(),
+    });
+    if !flush.running {
+        flush.running = true;
+        let spawned = std::thread::Builder::new()
+            .name("registry-flush".into())
+            .spawn(flusher);
+        if spawned.is_err() {
+            // No thread: save now, so nothing waits on one that never runs.
+            flush.running = false;
+            let pending = flush.pending.take();
+            drop(flush);
+            if let Some(pending) = pending {
+                write_pending(&pending)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The flusher: one write per [`REGISTRY_FLUSH_EVERY`] while there is
+/// something to save, then it exits.
+fn flusher() {
+    loop {
+        std::thread::sleep(REGISTRY_FLUSH_EVERY);
+        let _write = FLUSH_WRITE.lock().unwrap_or_else(|e| e.into_inner());
+        let next = {
+            let mut flush = FLUSH.lock().unwrap_or_else(|e| e.into_inner());
+            match flush.pending.take() {
+                Some(p) => p,
+                None => {
+                    flush.running = false;
+                    return;
+                }
+            }
+        };
+        if let Err(e) = write_pending(&next) {
+            // Kept for the next try, unless a newer state came meanwhile.
+            tracing::warn!("[Agents] registry not saved yet, trying again: {e}");
+            FLUSH
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .pending
+                .get_or_insert(next);
+        }
+    }
+}
+
+/// Save the registry now, if a change is waiting: on quit, and when a turn
+/// ends, so what a turn did is on disk when it is shown as done.
+pub fn flush_registry() {
+    let _write = FLUSH_WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let next = FLUSH.lock().unwrap_or_else(|e| e.into_inner()).pending.take();
+    if let Some(p) = next {
+        if let Err(e) = write_pending(&p) {
+            tracing::warn!("[Agents] registry not saved: {e}");
+            FLUSH
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .pending
+                .get_or_insert(p);
+        }
+    }
+}
+
+/// The registry a waiting save holds for `path`, if there is one.
+fn pending_registry(path: &Path) -> Option<Registry> {
+    FLUSH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .pending
+        .as_ref()
+        .filter(|p| p.path == path)
+        .map(|p| p.registry.clone())
+}
+
+/// Written twice: the copy is what [`recover_registry`] falls back on if the
+/// main file is ever torn.
+fn write_pending(pending: &Pending) -> Result<(), CommandError> {
+    let path = &pending.path;
+    let registry = &pending.registry;
+    let value = registry.to_value()?;
+    let json = serde_json::to_vec_pretty(&value).map_err(|e| super::err_other(e.to_string()))?;
+    *REGISTRY_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    write_atomic(path, &json)?;
+    #[cfg(test)]
+    REGISTRY_DISK_WRITES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     // The version just written is what the next read would parse: kept, so
     // the first `list()` after each write (a chat line's preview, an unread
     // count) doesn't read and parse the whole file again. Built from what
     // went to disk, not the in-memory copy, so a field that isn't saved
     // isn't served either. Same length, else something else wrote since.
-    if let Some(stamp) = FileStamp::of(&path).filter(|s| s.len == json.len() as u64) {
+    if let Some(stamp) = FileStamp::of(path).filter(|s| s.len == json.len() as u64) {
         if let Some(written) = Registry::from_value(value) {
             *REGISTRY_CACHE.lock().unwrap_or_else(|e| e.into_inner()) =
                 Some((path.clone(), stamp, written));
@@ -1188,6 +1308,9 @@ pub fn list() -> Result<Vec<Agent>, CommandError> {
 /// damaged and needs [`recover_registry`], which only a lock holder may run.
 fn read_registry_unlocked() -> Result<Option<Registry>, CommandError> {
     let path = registry_path()?;
+    if let Some(waiting) = pending_registry(&path) {
+        return Ok(Some(waiting));
+    }
     // Stamped *before* reading: a write that lands in between leaves the
     // cached copy with an older stamp, so the next read parses again.
     let stamp = FileStamp::of(&path);

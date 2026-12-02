@@ -228,6 +228,13 @@ pub fn back_up_in(
             if len(&dest) > len(source) {
                 return Ok(false);
             }
+            // The engine only appends to its transcript, so a copy that is
+            // still a prefix of it needs just the bytes after the copy's end.
+            // Copying the whole file on every turn wrote the whole conversation
+            // again (a 68 MB transcript, about every turn, on Julian's Mac).
+            if dest.is_file() && is_prefix(&dest, source) {
+                return append_rest(source, &dest);
+            }
             copy_replacing(source, &dest)?;
             Ok(true)
         }
@@ -261,6 +268,51 @@ pub fn back_up_in(
             Ok(true)
         }
     }
+}
+
+/// The longest tail compared when checking that a copy is a prefix of its
+/// source: enough to catch a copy from another conversation or a rewritten
+/// file, cheap to read every turn.
+const PREFIX_CHECK: u64 = 64 * 1024;
+
+/// Whether `copy` is a prefix of `source`, judged by the last bytes of
+/// `copy` (a torn append is still a prefix, so it is continued, not redone).
+fn is_prefix(copy: &Path, source: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let (d, s) = (len(copy), len(source));
+    if d == 0 || d > s {
+        return false;
+    }
+    let n = d.min(PREFIX_CHECK);
+    let tail = |p: &Path| -> Option<Vec<u8>> {
+        let mut f = std::fs::File::open(p).ok()?;
+        f.seek(SeekFrom::Start(d - n)).ok()?;
+        let mut buf = vec![0u8; n as usize];
+        f.read_exact(&mut buf).ok()?;
+        Some(buf)
+    };
+    matches!((tail(copy), tail(source)), (Some(a), Some(b)) if a == b)
+}
+
+/// Append what `source` has beyond `copy` to `copy`, in place, and keep its
+/// modified time as the source's (the next turn's "nothing new" check reads
+/// it). Returns whether anything was written.
+fn append_rest(source: &Path, copy: &Path) -> std::io::Result<bool> {
+    use std::io::{Seek, SeekFrom, Write};
+    let from = len(copy);
+    if len(source) <= from {
+        return Ok(false);
+    }
+    let mut input = std::fs::File::open(source)?;
+    input.seek(SeekFrom::Start(from))?;
+    let mut rest = Vec::new();
+    std::io::Read::read_to_end(&mut input, &mut rest)?;
+    let mut out = std::fs::OpenOptions::new().append(true).open(copy)?;
+    out.write_all(&rest)?;
+    if let Some(at) = modified(source) {
+        let _ = out.set_modified(at);
+    }
+    Ok(true)
 }
 
 /// Whether the agent's own copy of `session` is in `home`.
@@ -490,6 +542,46 @@ mod tests {
             claude_folder(Path::new(&format!("/{}", "a".repeat(300)))),
             None
         );
+    }
+
+    #[test]
+    fn a_growing_transcript_is_appended_to_its_copy_not_copied_again() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let (mac, home, cwd) = (
+            dir.path().join("mac"),
+            dir.path().join("home"),
+            dir.path().join("cwd"),
+        );
+        std::fs::create_dir_all(&cwd).unwrap();
+        let folder = claude_folder(&cwd).unwrap();
+        let live = mac
+            .join("projects")
+            .join(&folder)
+            .join(format!("{SID}.jsonl"));
+        write(&live, "one\ntwo\n");
+        let roots = [mac.clone()];
+        assert!(back_up_in(Engine::Claude, &roots, &home, SID).unwrap());
+        let copy = home.join(DIR).join(format!("{SID}.jsonl"));
+        let inode = |p: &Path| std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(p).unwrap());
+        let before = inode(&copy);
+
+        // The engine appends a turn: the copy follows in place.
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&live)
+            .unwrap()
+            .write_all(b"three\n")
+            .unwrap();
+        assert!(back_up_in(Engine::Claude, &roots, &home, SID).unwrap());
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "one\ntwo\nthree\n");
+        assert_eq!(
+            inode(&copy),
+            before,
+            "the whole transcript was copied again instead of its new bytes appended"
+        );
+        // Nothing new again.
+        assert!(!back_up_in(Engine::Claude, &roots, &home, SID).unwrap());
     }
 
     #[test]

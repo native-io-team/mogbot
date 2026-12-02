@@ -427,29 +427,52 @@ fn read_json<T: Default + for<'de> Deserialize<'de>>(
         .unwrap_or_default()
 }
 
+/// Disk writes of the usage files, counted in tests only.
+#[cfg(test)]
+pub(crate) static WRITES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn write_json<T: Serialize>(
     path: Result<std::path::PathBuf, CommandError>,
     value: &T,
 ) -> Result<(), CommandError> {
     let path = path?;
     let json = serde_json::to_vec_pretty(value).map_err(super::err_other)?;
+    #[cfg(test)]
+    WRITES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     super::store::write_atomic(&path, &json)
 }
 
+/// The file as it would be written, for telling a real change from a no-op.
+fn as_written<T: Serialize>(value: &T) -> Option<Vec<u8>> {
+    serde_json::to_vec_pretty(value).ok()
+}
+
+/// Written only when the change altered the file. A change that left it as
+/// it was (a mode set to what it is, a routine tag with no turn to tag, a
+/// reading already stored) was rewriting the whole file on every call: the
+/// usage files are read and rewritten by every turn, and a no-op is most of
+/// them.
 fn change_plan<T>(
     f: impl FnOnce(&mut PlanFile) -> Result<T, CommandError>,
 ) -> Result<T, CommandError> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut file: PlanFile = read_json(plan_path());
+    let before = as_written(&file);
     let out = f(&mut file)?;
-    write_json(plan_path(), &file)?;
+    if as_written(&file) != before {
+        write_json(plan_path(), &file)?;
+    }
     Ok(out)
 }
 
 fn change_readings(f: impl FnOnce(&mut ReadingsFile)) {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut file: ReadingsFile = read_json(readings_path());
+    let before = as_written(&file);
     f(&mut file);
+    if as_written(&file) == before {
+        return;
+    }
     if let Err(e) = write_json(readings_path(), &file) {
         tracing::warn!("[Agents] usage readings not saved: {e}");
     }
@@ -1047,6 +1070,27 @@ mod tests {
         assert!(!ask_first(Mode::Save, Some(2.0), false));
         assert!(ask_first(Mode::Save, None, true));
         assert!(!ask_first(Mode::Save, None, false));
+    }
+
+    #[test]
+    fn a_change_that_alters_nothing_writes_no_usage_file() {
+        with_root(|| {
+            set_mode(Mode::Normal, NOW).unwrap();
+            let before = WRITES.load(std::sync::atomic::Ordering::SeqCst);
+            // Already Normal: nothing changes.
+            set_mode(Mode::Normal, NOW + 1).unwrap();
+            // No turn of this routine's to tag.
+            tag_routine("nobody", 0, NOW, "daily");
+            assert_eq!(
+                WRITES.load(std::sync::atomic::Ordering::SeqCst),
+                before,
+                "a no-op change rewrote a usage file"
+            );
+            // A real change still lands.
+            set_mode(Mode::Save, NOW + 2).unwrap();
+            assert_eq!(WRITES.load(std::sync::atomic::Ordering::SeqCst), before + 1);
+            assert_eq!(mode().0, Mode::Save);
+        });
     }
 
     fn with_root(f: impl FnOnce()) {

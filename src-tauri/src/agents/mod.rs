@@ -220,6 +220,8 @@ pub mod templates;
 pub mod tidy;
 pub mod tool_hints;
 pub mod transcript;
+#[cfg(test)]
+mod disk_writes_bench;
 pub mod tray;
 pub mod tray_accounts;
 pub mod turn_end;
