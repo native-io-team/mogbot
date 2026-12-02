@@ -634,7 +634,10 @@ function twoClaudeUsage(
 }
 
 /** `out`: the two-Claude cast with this Mac's account at its weekly limit too. */
-function outUsage(plan: typeof real.agentsUsagePlan, now: number): typeof real.agentsUsagePlan {
+function outUsage(
+  plan: typeof real.agentsUsagePlan,
+  now: number
+): typeof real.agentsUsagePlan {
   const p = plan as unknown as UsageInventory;
   const outUntil = now + 52 * 3_600_000;
   const mac = p.accounts.find((a) => a.engine === 'claude' && a.id === 'default');
@@ -1748,68 +1751,32 @@ export function createMockServer(opts: MockOptions = {}) {
         text,
         ...extra,
       });
-      const pics = [
-        'A · Pricing at Wide (#89)',
-        'B · Footer links (#94)',
-        'C · Hero crop (#101)',
-      ].map((caption, i) => ({
-        caption,
-        file: attach(
-          'chief',
-          'chief_dec_2',
-          `fix-${i + 1}.png`,
-          'image/png',
-          cafePage(i as 0 | 1 | 2, true)
-        ),
-      }));
+      const pics = ['A · Pricing at Wide (#89)', 'B · Footer links (#94)', 'C · Hero crop (#101)'].map(
+        (caption, i) => ({
+          caption,
+          file: attach('chief', 'chief_dec_2', `fix-${i + 1}.png`, 'image/png', cafePage(i as 0 | 1 | 2, true)),
+        })
+      );
       log.push(
         step(0, '1 of 3'),
-        decision(
-          'chief_dec_1',
-          100,
-          'Where should the staging site live? Vercel is the simplest for Native App. It already runs there, and each push gives you a preview link you can open from your phone.',
-          [
-            {
-              kind: 'choices',
-              summary: 'Where should the staging site live?',
-              question: 'Where should the staging site live?',
-              ...owner('native', 'Native App'),
-              decision: 'd1',
-              options: [
-                {
-                  label: 'Vercel',
-                  reply: 'Vercel',
-                  description: 'Example: each push gives you a preview link on your phone.',
-                  why: 'Native App already runs there.',
-                  recommended: true,
-                },
-                {
-                  label: 'Netlify',
-                  reply: 'Netlify',
-                  description: 'Example: works, but needs a second login and setup.',
-                },
-              ],
-            },
-          ]
-        ),
-        {
-          id: 'chief_dec_u1',
-          agentId: 'chief',
-          ts: t0 + 200,
-          kind: 'user',
-          text: 'Vercel',
-          answers: 'chief_dec_1',
-        },
+        decision('chief_dec_1', 100, 'Where should the staging site live? Vercel is the simplest for Native App. It already runs there, and each push gives you a preview link you can open from your phone.', [
+          {
+            kind: 'choices',
+            summary: 'Where should the staging site live?',
+            question: 'Where should the staging site live?',
+            ...owner('native', 'Native App'),
+            decision: 'd1',
+            options: [
+              { label: 'Vercel', reply: 'Vercel', description: 'Example: each push gives you a preview link on your phone.', why: 'Native App already runs there.', recommended: true },
+              { label: 'Netlify', reply: 'Netlify', description: 'Example: works, but needs a second login and setup.' },
+            ],
+          },
+        ]),
+        { id: 'chief_dec_u1', agentId: 'chief', ts: t0 + 200, kind: 'user', text: 'Vercel', answers: 'chief_dec_1' },
         step(300, 'Sent to Native App: “Vercel”', { peer: { id: 'native', name: 'Native App' } }),
         // The user's next message, then a repeat the Mac refused (`agents/answered.rs`):
         // one quiet line, no new card, right under the Vercel answer it points at.
-        {
-          id: 'chief_dec_u1b',
-          agentId: 'chief',
-          ts: t0 + 330,
-          kind: 'user',
-          text: 'What is open for Native App?',
-        },
+        { id: 'chief_dec_u1b', agentId: 'chief', ts: t0 + 330, kind: 'user', text: 'What is open for Native App?' },
         step(360, 'Already answered: Vercel (2 days ago, in Chief of Staff)'),
         step(400, '2 of 3'),
         decision(
@@ -1817,12 +1784,7 @@ export function createMockServer(opts: MockOptions = {}) {
           500,
           'Three fixes from tonight, each with what it looks like now. Which first?',
           [
-            ...pics.map((p) => ({
-              kind: 'image' as const,
-              summary: p.caption,
-              caption: p.caption,
-              file: p.file,
-            })),
+            ...pics.map((p) => ({ kind: 'image' as const, summary: p.caption, caption: p.caption, file: p.file })),
             {
               kind: 'choices',
               summary: 'Which fix first?',
@@ -1830,69 +1792,31 @@ export function createMockServer(opts: MockOptions = {}) {
               ...owner('acme', 'Acme Site'),
               decision: 'd2',
               options: [
-                {
-                  label: 'A · Pricing at Wide',
-                  reply: 'Start with the pricing cards at Wide.',
-                  description: 'Example: the three plans sit side by side again.',
-                  why: 'It is the page clients open first.',
-                  recommended: true,
-                },
-                {
-                  label: 'B · Footer links',
-                  reply: 'Start with the footer links.',
-                  description: 'Example: the two dead links go to the new pages.',
-                },
-                {
-                  label: 'C · Hero crop',
-                  reply: 'Start with the hero crop.',
-                  description: 'Example: the photo keeps its faces at phone width.',
-                },
+                { label: 'A · Pricing at Wide', reply: 'Start with the pricing cards at Wide.', description: 'Example: the three plans sit side by side again.', why: 'It is the page clients open first.', recommended: true },
+                { label: 'B · Footer links', reply: 'Start with the footer links.', description: 'Example: the two dead links go to the new pages.' },
+                { label: 'C · Hero crop', reply: 'Start with the hero crop.', description: 'Example: the photo keeps its faces at phone width.' },
               ],
             },
           ],
           pics.map((p) => p.file)
         ),
         step(600, '3 of 3'),
-        decision(
-          'chief_dec_3',
-          700,
-          'What should Lead Gen say in the follow-up? You can tap one, or type your own. Your own words go to Lead Gen exactly as you wrote them.',
-          [
-            {
-              kind: 'choices',
-              summary: 'What should the follow-up say?',
-              question: 'What should the follow-up say?',
-              ...owner('lead', 'Lead Gen'),
-              decision: 'd3',
-              options: [
-                {
-                  label: 'Keep it short',
-                  reply: 'Keep it short.',
-                  description: 'Example: two lines, one question at the end.',
-                  why: 'Their last two replies were one line.',
-                  recommended: true,
-                },
-                {
-                  label: 'Mention a case study',
-                  reply: 'Mention a case study.',
-                  description: 'Example: one line about a client they already know.',
-                },
-              ],
-            },
-          ]
-        ),
+        decision('chief_dec_3', 700, 'What should Lead Gen say in the follow-up? You can tap one, or type your own. Your own words go to Lead Gen exactly as you wrote them.', [
+          {
+            kind: 'choices',
+            summary: 'What should the follow-up say?',
+            question: 'What should the follow-up say?',
+            ...owner('lead', 'Lead Gen'),
+            decision: 'd3',
+            options: [
+              { label: 'Keep it short', reply: 'Keep it short.', description: 'Example: two lines, one question at the end.', why: 'Their last two replies were one line.', recommended: true },
+              { label: 'Mention a case study', reply: 'Mention a case study.', description: 'Example: one line about a client they already know.' },
+            ],
+          },
+        ]),
         // Typed (or dictated) on the card: the user's own words, sent on to Lead Gen.
-        {
-          id: 'chief_dec_u3',
-          agentId: 'chief',
-          ts: t0 + 800,
-          kind: 'user',
-          text: 'Lead with Globex, mention their June launch',
-          answers: 'chief_dec_3',
-        },
-        step(900, 'Sent to Lead Gen: “Lead with Globex, mention their June launch”', {
-          peer: { id: 'lead', name: 'Lead Gen' },
-        })
+        { id: 'chief_dec_u3', agentId: 'chief', ts: t0 + 800, kind: 'user', text: 'Lead with Globex, mention their June launch', answers: 'chief_dec_3' },
+        step(900, 'Sent to Lead Gen: “Lead with Globex, mention their June launch”', { peer: { id: 'lead', name: 'Lead Gen' } })
       );
       log.sort((a, b) => a.ts - b.ts);
     }
@@ -2328,10 +2252,7 @@ export function createMockServer(opts: MockOptions = {}) {
         label: 'Use more usage (~30% of this week’s limit)',
         act: { kind: 'use_more', amount: '~30% of this week’s limit' },
       },
-      {
-        label: 'Cut to the 12 main screens',
-        act: { kind: 'cut', scope: 'the 12 main screens', total: 12 },
-      },
+      { label: 'Cut to the 12 main screens', act: { kind: 'cut', scope: 'the 12 main screens', total: 12 } },
       { label: `Move to today ${clock(LANDS)}`, act: { kind: 'move', at: LANDS } },
       { label: 'Hold off', act: { kind: 'hold' } },
     ];
@@ -2346,21 +2267,10 @@ export function createMockServer(opts: MockOptions = {}) {
           status,
           risk: 'low',
           ...more,
-          deadline: {
-            owner: { id: 'design', name: 'Maverick Layout Dev' },
-            taskId: 't1',
-            title: TITLE,
-            text,
-            options,
-          },
+          deadline: { owner: { id: 'design', name: 'Maverick Layout Dev' }, taskId: 't1', title: TITLE, text, options },
         },
       });
-    const asked = line(
-      'dl_u',
-      D - 240 * MIN,
-      'user',
-      `Get Maverick matching the prototype by ${clock(D)}.`
-    );
+    const asked = line('dl_u', D - 240 * MIN, 'user', `Get Maverick matching the prototype by ${clock(D)}.`);
     const check = line(
       'dl_c',
       D - 179 * MIN,

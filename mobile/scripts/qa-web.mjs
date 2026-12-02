@@ -1493,7 +1493,6 @@ const PROBE_RESTARTED = [
   },
 ];
 
-/** The web build's tab pill sits over the top of the list: hidden for shots of what's under it. */
 /** Tap the Agents home's status row, whatever it says. */
 const tapStatusRow = (page) =>
   page.clickWhere(`() => document.querySelector('[aria-label^="Status: "]')`, 'the status row');
@@ -4831,7 +4830,7 @@ async function main() {
         ready: 'Usage',
         act: scrollToText('Conversation length'),
         check:
-          "The sheet's foot: “Conversation length”, Acme Site’s conversation 90% full, its figure and its bar in ink, never amber (H-09: usage is neutral at every level)",
+          'The sheet\'s foot: “Conversation length”, Acme Site’s conversation 90% full, its figure and its bar in ink, never amber (H-09: usage is neutral at every level)',
       },
     ]);
     for (const variant of ['two-claude', 'one-read', 'stale']) {
@@ -6154,8 +6153,7 @@ async function main() {
       await sleep(28000);
       await screen(page, theme, {
         name: 'deny-116-freed',
-        check:
-          'At 37 s: Deny and Allow tappable again, “Still waiting for your Mac…” still under them',
+        check: 'At 37 s: Deny and Allow tappable again, “Still waiting for your Mac…” still under them',
       });
     }
   }
