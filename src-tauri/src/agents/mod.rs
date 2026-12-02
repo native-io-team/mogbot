@@ -117,6 +117,8 @@ pub mod failure;
 pub mod files;
 pub mod folders;
 pub mod follow_up;
+pub mod deadline;
+pub mod deadline_ask;
 pub mod keep_going;
 pub mod forecast;
 pub mod full_send;

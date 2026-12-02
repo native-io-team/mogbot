@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentTask, AgentTasks } from './tasks';
-import { taskGroups, taskLine, taskMenuLine, taskSubLine } from './taskWords';
+import { TASK_CHECKING, taskGroups, taskLine, taskMenuLine, taskSubLine } from './taskWords';
 
 const at = (h: number, m = 0) => new Date(2026, 10, 19, h, m).getTime();
 const t = (over: Partial<AgentTask> = {}): AgentTask => ({
@@ -54,6 +54,15 @@ describe('task words', () => {
     );
   });
 
+  it('says Checking for an open line the Chief still has to check, desk and phone alike', () => {
+    const checking = t({ state: 'doing', job: { checking_at: at(16) } });
+    expect(taskSubLine(checking)).toBe(TASK_CHECKING);
+    expect(TASK_CHECKING).toBe('Checking · the Chief checks it against what was asked');
+    // Closed, it's what it was: the check is over.
+    expect(taskSubLine({ ...checking, state: 'done' })).toBe('you asked 09:00');
+    expect(taskSubLine(t({ state: 'doing', job: { checking_at: 0 } }))).toBe('you asked 09:00');
+  });
+
   it('groups in a fixed order, Done being today only', () => {
     const now = at(23);
     const g = taskGroups(
@@ -68,5 +77,14 @@ describe('task words', () => {
       now
     );
     expect([g.doing.length, g.next.length, g.waits.length, g.done.length]).toEqual([1, 1, 1, 1]);
+  });
+});
+
+describe('Checking', () => {
+  it('reads Checking while the Chief checks an owner’s done, never Done', async () => {
+    const { taskStateLabel } = await import('./tasks');
+    expect(taskStateLabel(t({ state: 'doing', job: { checking_at: at(15) } }))).toBe('Checking');
+    expect(taskStateLabel(t({ state: 'doing', job: {} }))).toBe('Doing');
+    expect(taskStateLabel(t({ state: 'done', job: { checking_at: 0 } }))).toBe('Done');
   });
 });

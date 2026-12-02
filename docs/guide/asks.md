@@ -64,6 +64,63 @@ Chief tells you.
 Reminders don't go out in quiet hours, in "Save my limits", while you are driving an agent yourself
 (Take over) or while it is busy.
 
+## When you give a time
+
+Say a time ("by 5pm", "in 2 hours", "tonight") and the app keeps it as that task's deadline. A quiet
+"Deadline noted" line shows how it read your words. A time you tell the Chief about another agent's
+work goes on that agent's task.
+
+A time it promises you comes from counted work, not a guess. The agent counts what is still open, the
+app measures how fast it is closing, and the time is worked out from that: "60 rows left, 15 an hour
+over the last 2 hours, so about 4 h". With no count yet you see "Not sized yet" and when it will be
+counted. Every update leads with the number for what you asked for ("Screens matching the
+prototype: 1 of 27") before anything else.
+
+The Chief checks the pace the way a manager would: 10%, 25% and halfway into the time you gave. On
+pace, you get one quiet line. If the count says it will miss, the Chief doesn't ask you for a later
+time: it does whatever it takes to hit yours. It finds what is slowing the work, splits it so more
+agents work in parallel wherever they won't edit the same files, and pushes the agent doing it. Then
+you get one line: "Off pace for 5:00 PM: projected 9:00 PM. On it: …" with what it changed. The next
+check shows whether that pulled it back. A miss never waits for you to ask.
+
+It asks you only for what only you can give, and early, at the check that finds it: more of your
+usage when the extra work won't fit before the refill, something that's yours to unblock (an OK, a
+login), or cutting part of the goal, which is always your call. In Save my limits it adds no agents
+and asks about usage instead.
+
+When even that can't hit your time, the Chief says so on one card, and you can walk away until
+then. Its title says the time it can't make, and it leads with the number and the reason ("5 of
+27. Even with 3 agents this lands 9:40 PM: usage runs out at 4:40 PM with 6 left, refill 8:40
+PM."), then the ways out:
+
+- **Use more usage (~30% of this week's limit)**, only when spending more gets it done. The work
+  goes on, and Save my limits doesn't hold that goal.
+- **Cut to the 12 main screens**, the cut the Chief proposes. The count starts again against it.
+- **Move to tomorrow 9:40 PM**, its honest time. This is the only button that ever carries a time.
+- **Hold off** pauses the goal and keeps its time on record. No checks until you give a time again.
+
+Each acts as soon as you tap it, from the desk, the phone, Catch up or the Lock Screen. There is
+one card per goal: a second miss before you answer adds nothing. The card waits until you answer
+it, even across a restart or a Stop. Typing a new time for that goal sets the card aside, so an old
+button can't undo what you typed, and a later miss can bring a new card. A goal that closes while
+its card waits (done, checked or dropped) sets the card aside too.
+
+A goal is done only when it's checked. The agent counts it at all of it ("27 of 27") and shares a
+result card with the proof (screenshots, a test run). Its line then reads **Checking**, still open,
+while the Chief checks the proof against what you asked. Only the Chief's pass marks it Done and
+tells you; work that falls short goes back to the agent with what's missing. A line never reads
+Done before it's checked.
+
+With a quarter of the time left, and at the deadline itself, a card says done or not done with the
+honest time, and plain Keep going, Done and Stop buttons. A time on another day names the day
+("tomorrow 9:00 AM").
+
+Only you move a time, by typing a new one ("by 9pm", "tomorrow by 9am", "Friday by 9am"). The chat
+then shows the old time, the new one and why.
+
+Work the Chief hands out without a time gets a check-in it sets itself, and it follows that work up
+until it is done or you drop it.
+
 ## Decisions come one at a time
 
 When other agents need you to decide something, your Chief of Staff brings them to you one at a time:

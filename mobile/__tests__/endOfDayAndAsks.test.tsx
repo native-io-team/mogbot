@@ -162,5 +162,8 @@ describe('Open asks on the agent sheet', () => {
     expect(taskStateLabel({ state: 'doing' })).toBe('Doing');
     expect(taskStateLabel({ state: 'waiting', waitingOn: 'Dana' })).toBe('Waiting on Dana');
     expect(taskStateLabel({ state: 'stuck' })).toBe('Stuck');
+    // An owner's done on a goal with the user's time, until the Chief's check.
+    expect(taskStateLabel({ state: 'doing', job: { checking_at: 1 } })).toBe('Checking');
+    expect(taskStateLabel({ state: 'done', job: { checking_at: 1 } })).toBe('Done');
   });
 });

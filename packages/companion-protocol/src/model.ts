@@ -19,6 +19,7 @@ import type { BlockSet } from './blocks';
 import type { SettingsProposal } from './policy';
 import type { LearnSkills, SkillCard } from './skills';
 import type { CrossoverAsk, CrossoverAway } from './crossover';
+import type { DeadlineAsk } from './deadlineAsk';
 
 /** What a planned action is (`agents/plan_grant.rs`, `Kind`). */
 export type PlanKind =
@@ -867,6 +868,11 @@ export interface Approval {
    * Check again, Deny means Not now. Never a login.
    */
   front?: { site: string; account?: string };
+  /**
+   * The Chief's "can't make it" card (`deadline_ask`): the goal, the number
+   * and reason, and the ways out, answered by index (`choice`).
+   */
+  deadline?: DeadlineAsk;
   /**
    * A login card (`request_login`): which app, what the agent may do, and the
    * ways in, best first. Every way in runs on the Mac (`agents.loginStart`);

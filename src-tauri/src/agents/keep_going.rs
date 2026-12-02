@@ -323,7 +323,9 @@ pub fn pick(open: &[Task], now: i64) -> Option<&Task> {
         .filter(|t| matches!(t.state, State::Doing | State::Next))
         .filter(|t| {
             t.job.as_ref().is_some_and(|j| {
-                j.stalled.is_none() || (j.stalled == Some(Stall::DayCap) && day_rolled(j, now))
+                j.checking_at == 0
+                    && (j.stalled.is_none()
+                        || (j.stalled == Some(Stall::DayCap) && day_rolled(j, now)))
             })
         })
         .min_by_key(|t| t.job.as_ref().map(|j| j.due_at).unwrap_or(i64::MAX))

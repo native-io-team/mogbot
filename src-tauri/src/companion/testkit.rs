@@ -3258,6 +3258,7 @@ pub fn settings_card() -> crate::agents::store::AgentMessage {
         slack_reply: None,
         risk: None,
         send_from: None,
+        deadline: None,
     });
     m
 }
@@ -3440,6 +3441,7 @@ pub fn login_card() -> crate::agents::store::AgentMessage {
             site: None,
         }),
         send_from: None,
+        deadline: None,
     });
     m
 }

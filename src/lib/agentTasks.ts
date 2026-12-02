@@ -21,7 +21,16 @@ export interface AgentTask {
   waitingOn?: string;
   note?: string;
   chased: number;
+  /** A goal with the user's time (`agents/tasks.rs` Job, snake_case on disk). */
+  job?: { checking_at?: number };
 }
+
+/**
+ * The owner said done with its proof; open until the Chief's check passes it.
+ * A done or dropped line never reads Checking, as on the phone (`taskSubLine`).
+ */
+export const isChecking = (t: Pick<AgentTask, 'state' | 'job'>): boolean =>
+  t.state !== 'done' && t.state !== 'dropped' && (t.job?.checking_at ?? 0) > 0;
 
 export interface AgentLoad {
   agentId: string;

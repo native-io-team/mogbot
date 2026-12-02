@@ -39,7 +39,16 @@ export interface CatchGroup {
 export function answersHere(m: AgentMessage | undefined): boolean {
   const a = m?.approval;
   if (!a || a.status !== 'pending') return false;
-  return !(a.login || a.secret || a.prompt || a.connector || a.stepIn || a.crossover || a.front);
+  return !(
+    a.login ||
+    a.secret ||
+    a.prompt ||
+    a.connector ||
+    a.stepIn ||
+    a.crossover ||
+    a.front ||
+    a.deadline
+  );
 }
 
 /**

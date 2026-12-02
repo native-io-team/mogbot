@@ -69,7 +69,7 @@ export function BlockChoices({
   chief?: boolean;
 }) {
   if (block.questions?.length) return <BlockQuestionsText block={block} answering={answering} />;
-  if (chief) return <ChiefChoice block={block} answering={answering} />;
+  if (chief && !block.bare) return <ChiefChoice block={block} answering={answering} />;
   return <OneChoice block={block} answering={answering} />;
 }
 
@@ -325,7 +325,7 @@ function BlockQuestionsText({ block, answering }: { block: ChoicesBlock; answeri
 }
 
 function OneChoice({ block, answering }: { block: ChoicesBlock; answering: Answering }) {
-  if (block.owner && block.ownerName) return <ForAgent block={block} answering={answering} />;
+  if (!block.bare && block.owner && block.ownerName) return <ForAgent block={block} answering={answering} />;
   return <PlainChoice block={block} answering={answering} />;
 }
 
@@ -505,7 +505,7 @@ function PlainChoice({ block, answering }: { block: ChoicesBlock; answering: Ans
           );
         })}
       </View>
-      {answering.live && (
+      {answering.live && !block.bare && (
         <T variant="caption" color={colors.textMuted}>
           Or type your own reply below
         </T>

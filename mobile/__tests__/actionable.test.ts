@@ -14,6 +14,9 @@ import {
   answerOf,
   approvalNotice,
   categories,
+  choiceOf,
+  DEADLINE_PREFIX,
+  deadlineCategory,
   redact,
   type AnswerDeps,
   REPLY_CATEGORY,
@@ -267,5 +270,78 @@ describe('answering from a notification', () => {
       'unreachable'
     );
     expect(calls.some((c) => c.startsWith('answer'))).toBe(false);
+  });
+});
+
+describe('the Chief’s can’t-make-it card from the Lock Screen', () => {
+  const ways = [
+    'Use more usage (~30% of this week’s limit)',
+    'Cut to the 12 main screens',
+    'Move to today 9:40 PM',
+    'Hold off',
+  ];
+  const deadline = {
+    owner: { id: 'layout', name: 'Maverick Layout Dev' },
+    taskId: 't1',
+    title: 'Maverick: match the prototype',
+    text: 'Screens matching the prototype: 2 of 27. “Maverick: match the prototype” can’t make 5:00 PM. Even with 3 agents this lands 9:40 PM: usage runs out at 6:10 PM, refill 11 PM.',
+    options: [
+      { label: ways[0], act: { kind: 'use_more' as const, amount: '~30% of this week’s limit' } },
+      { label: ways[1], act: { kind: 'cut' as const, scope: 'the 12 main screens', total: 12 } },
+      { label: ways[2], act: { kind: 'move' as const, at: 1 } },
+      { label: ways[3], act: { kind: 'hold' as const } },
+    ],
+  };
+
+  it('gets its own buttons, one per way out, each the words it says', () => {
+    const n = approvalNotice(who, card({ title: 'Can’t make 5:00 PM', deadline }));
+    expect(n?.categoryIdentifier).toBe(`${DEADLINE_PREFIX}r1`);
+    expect(n?.body).toBe(deadline.text);
+    expect(n?.category?.actions.map((a) => a.buttonTitle)).toEqual(ways);
+    expect(n?.data).toEqual({
+      agentId: 'site',
+      messageId: 'm1',
+      requestId: 'r1',
+      kind: 'approval',
+    });
+  });
+
+  it('asks for the unlock on iOS for every way out, and opens the app on Android', () => {
+    const ios = deadlineCategory('r1', ways, 'ios');
+    for (const a of ios.actions) {
+      expect(a.options).toEqual({ opensAppToForeground: false, isAuthenticationRequired: true });
+    }
+    for (const a of deadlineCategory('r1', ways, 'android').actions) {
+      expect(a.options?.opensAppToForeground).toBe(true);
+    }
+  });
+
+  it('maps a tap to its way out by index, and nothing else to one', () => {
+    const ids = deadlineCategory('r1', ways, 'ios').actions.map((a) => a.identifier);
+    expect(ids.map(choiceOf)).toEqual([0, 1, 2, 3]);
+    expect(choiceOf(ACTION.allow)).toBeNull();
+    expect(choiceOf('choice-9')).toBeNull();
+  });
+
+  it('answers with the picked index through the Mac', async () => {
+    const calls: string[] = [];
+    const d: AnswerDeps = {
+      waitLive: () => Promise.resolve(true),
+      answer: (agentId, requestId, allow, choice) =>
+        Promise.resolve(void calls.push(`answer ${agentId} ${requestId} ${allow} ${choice}`)),
+      describe: String,
+      tell: () => Promise.resolve(),
+      dismiss: (agentId, messageId) =>
+        Promise.resolve(void calls.push(`dismiss ${agentId} ${messageId}`)),
+    };
+    await expect(
+      answerFromAlert({ agentId: 'chief', messageId: 'm1', requestId: 'r1' }, true, d, 3)
+    ).resolves.toBe('answered');
+    expect(calls).toEqual(['answer chief r1 true 3', 'dismiss chief m1']);
+  });
+
+  it('opens in full when its words would be cut', () => {
+    const long = { ...deadline, text: `${deadline.text} ${'More words. '.repeat(20)}` };
+    expect(approvalNotice(who, card({ deadline: long }))?.categoryIdentifier).toBe(CATEGORY.review);
   });
 });

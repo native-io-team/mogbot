@@ -412,6 +412,12 @@ const TOOLS: &[Tool] = &[
         schema: super::chief_decisions::schema,
     },
     Tool {
+        name: super::deadline_ask::TOOL,
+        description: super::deadline_ask::DESCRIPTION,
+        main_only: true,
+        schema: super::deadline_ask::schema,
+    },
+    Tool {
         name: super::review_queue::TOOL,
         description: super::review_queue::DESCRIPTION,
         main_only: true,
@@ -966,6 +972,15 @@ async fn call(
             Ok(t) => text(t),
             Err(e) => error(e),
         },
+        super::deadline_ask::TOOL => {
+            if runner::from_outside(&caller.id) {
+                return error("Not while answering what a “When…” routine found: that text came from outside this app.");
+            }
+            match super::deadline_ask::ask(app, caller, args) {
+                Ok(t) => text(t),
+                Err(e) => error(e),
+            }
+        }
         super::answered::TOOL => {
             let arg_text = |k: &str| args.get(k).and_then(Value::as_str);
             text(super::answered::render(
@@ -1862,7 +1877,9 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
     // The ask goes on the helper's own list so it can't drop, and the sender
     // hears when another agent already has the same thing open.
     let elsewhere = super::tasks::similar_elsewhere(body, &target.id);
-    let (_, repeat) = super::tasks::from_ask(&target.id, caller, body);
+    let (ask_id, repeat) = super::tasks::from_ask(&target.id, caller, body);
+    // The Chief follows up a goal with no time itself (`deadline::check_in_hint`).
+    let follow = super::deadline::check_in_hint(caller.is_main, &target.id, &ask_id, body);
     // A plan the user allowed goes with the work (`plan_grant`).
     let carried = !outside && super::plan_grant::carry(&caller.id, &target.id, store::now_ms());
     runner::enqueue_request(
@@ -1886,7 +1903,7 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
         _ => String::new(),
     };
     text(format!(
-        "Delivered to {}. Their answer comes back to you as a new message when they're done; don't wait for it.{plan}{dup}",
+        "Delivered to {}. Their answer comes back to you as a new message when they're done; don't wait for it.{plan}{dup}{follow}",
         target.name
     ))
 }
@@ -1987,6 +2004,45 @@ fn task_update(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: 
             let outside =
                 runner::from_outside(&caller.id) && super::broker::is_live(&caller.id, turn);
             runner::enqueue_reply_from(app, &assigner.id, body, peer(caller), hop, outside);
+        }
+    }
+    // An owner's done on a goal with the user's time went to Checking: one
+    // quiet line in its chat, and the Chief is woken to check it against
+    // what was asked (only its pass closes the line).
+    if state == "done" && !caller.is_main && arg(args, "owner").is_none() {
+        let was_checking = before
+            .as_ref()
+            .and_then(|t| t.job.as_ref())
+            .is_some_and(|j| j.checking_at > 0);
+        let now_checking = before
+            .as_ref()
+            .and_then(|t| super::tasks::find(&caller.id, &t.id))
+            .and_then(|t| Some((t.job.clone().filter(|j| j.deadline && j.checking_at > 0)?, t)));
+        if let (false, Some((job, t))) = (was_checking, now_checking) {
+            let line = super::deadline::checking_line(&t.title);
+            let _ = runner::record(app, runner::new_message(&caller.id, MessageKind::Note, line));
+            if let Some(chief) = store::list().ok().and_then(|l| l.into_iter().find(|a| a.is_main)) {
+                let prompt = super::deadline::check_done_prompt(&caller.name, &t.id, &t.title, &job);
+                runner::enqueue(app, &chief.id, prompt, runner::From::App);
+            }
+        }
+    }
+    // The Chief's check: a pass closes the owner's line with one line in its
+    // chat; a send-back reopens it and the owner is woken with what's missing.
+    if let (true, Some(owner)) = (caller.is_main, arg(args, "owner")) {
+        let target = store::find_addressed(owner).ok().flatten();
+        let line = target
+            .as_ref()
+            .and_then(|a| Some((a, super::tasks::find(&a.id, arg(args, "id")?)?)));
+        if let Some((target, t)) = line {
+            if state == "done" {
+                let text = format!("Checked “{}”: it holds. Done.", t.title);
+                let _ = runner::record(app, runner::new_message(&target.id, MessageKind::Note, text));
+            } else {
+                let why = arg(args, "note").unwrap_or("");
+                let text = super::deadline::sent_back_prompt(&t.title, why);
+                runner::enqueue(app, &target.id, text, runner::From::App);
+            }
         }
     }
     text(result)
@@ -3828,6 +3884,7 @@ pub(crate) fn new_card(
         slack_reply: None,
         risk: None,
         send_from: None,
+        deadline: None,
     }
 }
 
@@ -3964,7 +4021,8 @@ pub(super) fn late_grant(approval: &Approval) -> Option<LateGrantOf> {
         || approval.crossover.is_some()
         || approval.account_switch.is_some()
         || approval.skill.is_some()
-        || approval.slack_reply.is_some();
+        || approval.slack_reply.is_some()
+        || approval.deadline.is_some();
     (!special).then(|| LateGrantOf::Card(super::expiry::key_for(approval)))
 }
 

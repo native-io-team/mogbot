@@ -74,6 +74,7 @@ import { AgentPeerStatus } from './AgentPeerStatus';
 import { SecretCard } from './AgentSecretCard';
 import { LoginCard } from './AgentLoginCard';
 import { CrossoverCard } from './AgentCrossoverCard';
+import { DeadlineAskCard } from './AgentDeadlineAskCard';
 import {
   answeredWords,
   cantAlwaysAllow,
@@ -1392,6 +1393,17 @@ const ApprovalCardBody = memo(function ApprovalCard({
         message={message}
         onAnswer={(id, allow, always) => onAnswer(id, allow, always)}
         arrived={arrived}
+      />
+    );
+  }
+  // "Can't make 5:00 PM": the ways out, answered by index.
+  if (approval.deadline) {
+    return (
+      <DeadlineAskCard
+        message={message}
+        onAnswer={(id, choice) => onAnswer(id, true, false, undefined, choice)}
+        arrived={arrived}
+        compact={compact}
       />
     );
   }

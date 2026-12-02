@@ -26,7 +26,7 @@ import {
   startDemo,
   watchLifecycle,
 } from '../lib/session';
-import { answerOf, replyOf, requestIdOf } from '../lib/actionable';
+import { answerOf, choiceOf, replyOf, requestIdOf } from '../lib/actionable';
 import { screenshotPairLink, screenshotRoute } from '../lib/screenshots';
 import { pair, parseLink } from '../lib/pairing';
 import { getApp, useApp } from '../lib/store';
@@ -200,6 +200,17 @@ export default function RootLayout() {
       const reply = replyOf(response.actionIdentifier, response.userText);
       if (reply !== null) {
         void send(target.agentId, reply).catch(() => {});
+        return;
+      }
+      // A way out on a deadline card's notification: answered by its index.
+      const choice = choiceOf(response.actionIdentifier);
+      if (choice !== null) {
+        const requestId = requestIdOf(response.notification.request);
+        void answerFromNotification(
+          { ...target, ...(requestId ? { requestId } : {}) },
+          true,
+          choice
+        );
         return;
       }
       // Allow / Deny on the notification: answered without opening anything.

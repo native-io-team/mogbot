@@ -43,6 +43,41 @@ import { pairedComputer } from './computer';
 /** Action ids, as the response hands them back. */
 export const ACTION = { allow: 'allow', deny: 'deny', review: 'review', reply: 'reply' } as const;
 
+/**
+ * The Chief's "can't make it" card (`deadline_ask`): its own category per
+ * card, one button per way out (up to four), each titled with the words it
+ * says. Every one asks for Face ID / the passcode first on iOS (it changes
+ * the user's goal); on Android, where it can't, it opens the app.
+ */
+export const DEADLINE_PREFIX = 'ask-deadline:';
+const CHOICE_PREFIX = 'choice-';
+
+export function deadlineCategory(
+  requestId: string,
+  labels: readonly string[],
+  platform: string
+): Notifications.NotificationCategory {
+  const ios = platform === 'ios';
+  return {
+    identifier: `${DEADLINE_PREFIX}${requestId}`,
+    actions: labels.slice(0, 4).map((label, i) => ({
+      identifier: `${CHOICE_PREFIX}${i}`,
+      buttonTitle: label,
+      options: ios
+        ? { opensAppToForeground: false, isAuthenticationRequired: true }
+        : { opensAppToForeground: true },
+    })),
+    options: { previewPlaceholder: PLACEHOLDER, showTitle: true },
+  };
+}
+
+/** Which way out a tapped button picked, by index; null for any other button. */
+export function choiceOf(actionIdentifier: string): number | null {
+  if (!actionIdentifier.startsWith(CHOICE_PREFIX)) return null;
+  const n = Number(actionIdentifier.slice(CHOICE_PREFIX.length));
+  return Number.isInteger(n) && n >= 0 && n < 4 ? n : null;
+}
+
 /** One category per pair of words, and Review for the rest. */
 export const CATEGORY = {
   answer: 'ask-answer',
@@ -222,7 +257,9 @@ export interface ApprovalNotice {
   title: string;
   subtitle?: string;
   body: string;
-  categoryIdentifier: CategoryId;
+  categoryIdentifier: CategoryId | `${typeof DEADLINE_PREFIX}${string}`;
+  /** A card's own buttons, registered before it is posted (a deadline card). */
+  category?: Notifications.NotificationCategory;
   /** Ids only. */
   data: { agentId: string; messageId: string; requestId: string; kind: 'approval' };
 }
@@ -250,6 +287,28 @@ export function approvalNotice(
     return {
       ...base,
       body: `${clip(redact(askingLine(a)).text)}. Open the app to answer.`,
+      categoryIdentifier: CATEGORY.review,
+    };
+  }
+  // "Can't make 5:00 PM": the number and reason, and the ways out as buttons.
+  if (a.deadline && a.deadline.options.length > 0) {
+    const text = redact(a.deadline.text);
+    const labels = a.deadline.options.map((o) => o.label);
+    const fits = !text.masked && text.text.length <= BODY_MAX && labels.length <= 4;
+    if (fits) {
+      const category = deadlineCategory(a.requestId, labels, Platform.OS);
+      return {
+        ...base,
+        subtitle: redact(a.title).text,
+        body: text.text,
+        categoryIdentifier: category.identifier as `${typeof DEADLINE_PREFIX}${string}`,
+        category,
+      };
+    }
+    return {
+      ...base,
+      subtitle: redact(a.title).text,
+      body: clip(text.text),
       categoryIdentifier: CATEGORY.review,
     };
   }
@@ -290,7 +349,8 @@ export function answerOf(actionIdentifier: string): boolean | null {
 export interface AnswerDeps {
   /** Resolves true once the Mac is answering, false if it isn't within the wait. */
   waitLive: () => Promise<boolean>;
-  answer: (agentId: string, requestId: string, allow: boolean) => Promise<unknown>;
+  /** `choice`: the way out picked on a deadline card, by index. */
+  answer: (agentId: string, requestId: string, allow: boolean, choice?: number) => Promise<unknown>;
   /** The Mac's refusal in a sentence ("That request was already answered."). */
   describe: (e: unknown) => string;
   /** Tell the user it didn't land, with the card to open. */
@@ -312,7 +372,8 @@ export const unreachable = () =>
 export async function answerFromAlert(
   target: { agentId: string; messageId?: string; requestId?: string },
   allow: boolean,
-  deps: AnswerDeps
+  deps: AnswerDeps,
+  choice?: number
 ): Promise<AnswerOutcome> {
   const back: Target = {
     agentId: target.agentId,
@@ -328,9 +389,10 @@ export async function answerFromAlert(
     return 'unreachable';
   }
   try {
-    await deps.answer(target.agentId, target.requestId, allow);
+    await deps.answer(target.agentId, target.requestId, allow, choice);
   } catch (e) {
-    await deps.tell(back, `Not ${allow ? 'allowed' : 'denied'} from here: ${deps.describe(e)}`);
+    const what = choice !== undefined ? 'answered' : allow ? 'allowed' : 'denied';
+    await deps.tell(back, `Not ${what} from here: ${deps.describe(e)}`);
     return 'refused';
   }
   if (target.messageId) await deps.dismiss(target.agentId, target.messageId);

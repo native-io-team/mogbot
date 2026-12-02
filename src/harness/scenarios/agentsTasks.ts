@@ -133,7 +133,76 @@ function sidebarRow(id: string, title: string, looksRightWhen: string, paused = 
   };
 }
 
+// An owner's done on a goal with the user's time: the line stays open and
+// reads Checking until the Chief's check (`tasks::check_update`). On a Maverick
+// agent, as in the deadline scenes (`agentsDeadlineCard.ts`).
+const MAV = 'layout';
+const MAV_NAME = 'Maverick Layout Dev';
+const MAV_ROLE = 'Builds the Maverick screens to match the prototype.';
+const CHECKING_SCENE: Scenario = {
+  id: 'agents-tasks-panel-checking',
+  title: 'Agents — the task panel, a goal in Checking',
+  looksRightWhen:
+    'Maverick Layout Dev’s task panel: under Doing, “Maverick: match the prototype” with the sub line “Checking · the Chief checks it against what was asked” (no time, no “you asked”); Next has the settings and account screens; no tooltip over the header.',
+  requires: '.agent-tasks__group',
+  openSelector: AGENTS_TAB,
+  viewport: VIEW,
+  // The menu hands focus back to ⋯ as it closes, and a focused ⋯ shows its
+  // tooltip over the header: focus goes to the message box, the pointer off ⋯.
+  pointAt: '.agent-tasks__count',
+  commands: {
+    agents_overview: overview([
+      agent(MAV, MAV_NAME, {
+        color: 'purple',
+        role: MAV_ROLE,
+        minutesAgo: 3,
+        tasks: { doing: 'Maverick: match the prototype', toDo: 2, waits: 0 },
+      }),
+    ]),
+    agents_messages: () => [
+      msg('user', 'Match the 27 Maverick screens to the prototype.', 240, { agentId: MAV }),
+      msg(
+        'agent',
+        'All 27 screens match the prototype. Sent the result card to the Chief for its check.',
+        3,
+        {
+          agentId: MAV,
+        }
+      ),
+    ],
+    agents_task_board: [
+      {
+        agentId: MAV,
+        name: MAV_NAME,
+        role: MAV_ROLE,
+        doing: 'Maverick: match the prototype',
+        open: [
+          task('t6', 'Maverick: match the prototype', 'doing', 240, {
+            source: 'agent',
+            from: { id: 'chief', name: 'Chief of Staff' },
+            updatedAt: NOW - 3 * MIN,
+            job: { checking_at: NOW - 3 * MIN },
+          }),
+          task('t7', 'Tidy the settings screens’ spacing', 'next', 60),
+          task('t8', 'Rename the account screens’ files', 'next', 45),
+        ],
+        recent: [task('t9', 'Pull the prototype’s screen list', 'done', 230)],
+        overloaded: false,
+        overloadedWhy: null,
+        stuck: 0,
+      },
+    ],
+  },
+  steps: [
+    { click: `[data-agent-id="${MAV}"]` },
+    ...OPEN_TASKS,
+    { focus: '.agent-composer__input' },
+    { wait: 300 },
+  ],
+};
+
 export const agentsTasksScenarios: Scenario[] = [
+  CHECKING_SCENE,
   scenario(
     'line-doing',
     'quiet header, working',

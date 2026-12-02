@@ -509,6 +509,54 @@ pub struct Approval {
     /// Absent when it doesn't: the card then says only "goes out as you".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_from: Option<String>,
+    /// The Chief's "can't make it" card (`agents/deadline_ask.rs`): a goal
+    /// the user's time can't be hit for, and the ways out as buttons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<super::deadline_ask::Ask>,
+}
+
+impl Approval {
+    /// A pending card the app owns (no tool call behind it), low risk:
+    /// answering it only tells the app what the user wants.
+    pub fn app_card(request_id: String, title: String, detail: String) -> Self {
+        Approval {
+            request_id,
+            title,
+            detail,
+            summary: None,
+            status: ApprovalStatus::Pending,
+            tool: None,
+            input: None,
+            always: None,
+            always_allowed: false,
+            note: None,
+            prompt: None,
+            choice: None,
+            secret: None,
+            connector: None,
+            login: None,
+            set_aside: None,
+            expiry: None,
+            answered_from: None,
+            always_note: None,
+            risk_note: None,
+            always_refused: false,
+            from_outside: None,
+            front: None,
+            settings: None,
+            plan: None,
+            handoff: None,
+            gate: None,
+            step_in: None,
+            crossover: None,
+            account_switch: None,
+            skill: None,
+            slack_reply: None,
+            risk: Some(Risk::Low),
+            send_from: None,
+            deadline: None,
+        }
+    }
 }
 
 /// `Approval::risk`.

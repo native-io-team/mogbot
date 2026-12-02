@@ -2233,6 +2233,7 @@ fn card_message(agent: &Agent, r: LoginRequest) -> AgentMessage {
         slack_reply: None,
         risk: None,
         send_from: None,
+        deadline: None,
     });
     card
 }
@@ -2361,6 +2362,7 @@ pub fn migrate_pending(app: Option<&AppHandle>) -> usize {
                 slack_reply: None,
                 risk: None,
                 send_from: None,
+                deadline: None,
             });
             let new = match app {
                 Some(app) => runner::record_own(app, card).map(|_| ()),
@@ -3457,6 +3459,7 @@ mod tests {
             slack_reply: None,
             risk: None,
             send_from: None,
+            deadline: None,
         });
         // Written the way an older build wrote it: no `login` key at all.
         let line = serde_json::to_string(&card).unwrap();
@@ -3754,6 +3757,7 @@ mod tests {
             slack_reply: None,
             risk: None,
             send_from: None,
+            deadline: None,
         });
         store::append_message(&card).unwrap();
         store::refresh_pending(&a.id);

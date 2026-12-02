@@ -55,6 +55,10 @@ pub fn enqueue_user_in(
         super::quiet::user_wrote(store::now_ms());
         // A stalled job picks up again on their word (`keep_going`).
         crate::agents::keep_going::user_spoke(agent_id, typed.as_deref());
+        // A time they gave is the job's deadline; any word makes its forecast stale.
+        if let Some(words) = typed.as_deref() {
+            crate::agents::deadline::user_said(app, agent_id, words);
+        }
         // A follow-up not run yet goes into their turn instead (`follow_up`).
         if let Some(note) = super::follow_up::fold_into_user_turn(agent_id) {
             add_nudge(agent_id, &note);

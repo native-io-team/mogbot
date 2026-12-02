@@ -71,7 +71,7 @@ pub const ASSIGN_TOOL: &str = "task_assign";
 pub const MAX_ASSIGNED: usize = 5;
 
 pub const ADD_DESCRIPTION: &str = "Put an ask on your task list before you reply: one line in the user's words (a user ask you can't finish in this reply, or a step you owe). Asks other agents send you are added for you.";
-pub const UPDATE_DESCRIPTION: &str = "Move one of your task lines: `state` doing (one at a time), next, waiting (it waits on the user: say what in `note`), done, or dropped (`note` says why: a line is never removed without a reason). Mark an ask `done` once you've delivered it.";
+pub const UPDATE_DESCRIPTION: &str = "Move one of your task lines: `state` doing (one at a time), next, waiting (it waits on the user: say what in `note`), done, or dropped (`note` says why: a line is never removed without a reason). Mark an ask `done` once you've delivered it. A goal with the user's time goes to Checking on done: it stays open until the Chief's check passes it.";
 
 pub const ASSIGN_DESCRIPTION: &str = "Put a task on a teammate's list (it lands in their Next with \"from you\", and their chat says so; they aren't woken). Use it to hand over a job they own without messaging them; use `message_agent` when you need an answer. `agent` is their name, `title` the job in one line, `note` optional context. Not for yourself (use `task_add`); at most 5 open on one teammate. They can hand it back with a reason, which comes to you as a message.";
 
@@ -119,7 +119,11 @@ pub fn update_schema() -> serde_json::Value {
             "note": { "type": "string", "description": "For waiting: what it waits on. For dropped: why." },
             "delivered_msg": { "type": "string", "description": "With state done: the id of the message of yours that delivered it (default: your last one)." },
             "archived": { "type": "boolean", "description": "Archive one of your finished lines (a Done or Dropped one)." },
-            "version": { "type": "integer", "description": "The line's version as `tasks list` showed it; a changed line refuses a stale update." }
+            "version": { "type": "integer", "description": "The line's version as `tasks list` showed it; a changed line refuses a stale update." },
+            "open_count": { "type": "integer", "description": "How many of what the user asked for are still not done, counted now (screens matching, rows open). The app works the finish time out from your counts over time; you never state a time yourself." },
+            "total_count": { "type": "integer", "description": "How many there are in all." },
+            "unit": { "type": "string", "description": "What is counted, in the user's words (\"screens matching the prototype\")." },
+            "owner": { "type": "string", "description": "Chief only: the teammate whose line in Checking you checked. state done passes it; state doing with `note` sends it back." }
         },
         "required": ["id", "state"]
     })
@@ -244,6 +248,73 @@ pub struct Job {
     pub last_report_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stalled: Option<Stall>,
+    /// `due_at` is a time the user gave (`deadline`), not the app's default.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deadline: bool,
+    /// When the user gave it (ms); the 25% mark counts from here.
+    #[serde(default)]
+    pub set_at: i64,
+    /// The agent's own honest finish time (ms), 0 until it states one.
+    #[serde(default)]
+    pub forecast_at: i64,
+    /// When it stated it (ms).
+    #[serde(default)]
+    pub forecast_set_at: i64,
+    /// The last time the user spoke while this was open: what is wanted may
+    /// have changed, so the forecast is stale until a newer one.
+    #[serde(default)]
+    pub scope_at: i64,
+    /// When the 25% card went out (ms), 0 before.
+    #[serde(default)]
+    pub warned_at: i64,
+    /// The latest pace check run, as a percent of the time given (10, 25 or
+    /// 50; the 75% one is the warning card), 0 before. A moved time keeps
+    /// it: each check runs once per time the user gave.
+    #[serde(default)]
+    pub paced: u8,
+    /// When the deadline's own card went out (ms), 0 before.
+    #[serde(default)]
+    pub due_posted_at: i64,
+    /// The `forecast_set_at` the user was last told "won't make it" about.
+    #[serde(default)]
+    pub miss_told_for: i64,
+    /// What the user asked for, counted ("screens matching the prototype").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unit: String,
+    /// How many of it there are in all, as last counted.
+    #[serde(default)]
+    pub total: u32,
+    /// Counts of what is still open, newest last: (ms, open). A promised
+    /// time is worked out from these and nothing else.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub counts: Vec<(i64, u32)>,
+    /// The "can't make it" card waiting on the user for this goal (its
+    /// request id), empty when none: one at a time (`deadline_ask`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ask_open: String,
+    /// The user chose Use more usage: Save my limits doesn't hold this goal.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spend_ok: bool,
+    /// The user chose Hold off: no pace checks or cards until they give a
+    /// time again; the time stays on record.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
+    /// The scope the user cut it to, in their words; `total` is its count.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub scope_cut: String,
+    /// Checking: the owner said done with its proof (ms), 0 when not. The
+    /// line stays open, with no carry-ons or pace cards, until the Chief's
+    /// check passes it (done) or sends it back.
+    #[serde(default)]
+    pub checking_at: i64,
+}
+
+/// A deadline the user moved: the old time, the new one and why.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Moved {
+    pub from: i64,
+    pub to: i64,
+    pub why: String,
 }
 
 impl Task {
@@ -329,12 +400,31 @@ fn write(agent_id: &str, tasks: &[Task]) {
 }
 
 fn edit<T>(agent_id: &str, f: impl FnOnce(&mut Vec<Task>) -> T) -> T {
-    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut tasks = read(agent_id);
-    let out = f(&mut tasks);
-    prune(&mut tasks, store::now_ms());
-    write(agent_id, &tasks);
+    let (out, cards) = {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tasks = read(agent_id);
+        let out = f(&mut tasks);
+        let cards = closed_cards(&mut tasks);
+        prune(&mut tasks, store::now_ms());
+        write(agent_id, &tasks);
+        (out, cards)
+    };
+    // Outside the list's lock: the card lives in the Chief's chat.
+    super::deadline_ask::set_aside_closed(&cards);
     out
+}
+
+/// Lines no longer open whose goal still holds a "can't make it" card,
+/// however they closed (the Chief's pass, a done, a drop): the claim goes
+/// and its card's id is returned to be set aside. Pure.
+pub fn closed_cards(tasks: &mut [Task]) -> Vec<String> {
+    tasks
+        .iter_mut()
+        .filter(|t| !t.state.is_open())
+        .filter_map(|t| t.job.as_mut())
+        .filter(|j| !j.ask_open.is_empty())
+        .map(|j| std::mem::take(&mut j.ask_open))
+        .collect()
 }
 
 /// Old finished tasks leave; the list stays bounded. Pure.
@@ -1183,7 +1273,31 @@ pub fn own_section(open: &[Task], now: i64) -> Option<String> {
 }
 
 pub fn briefing_for(agent: &store::Agent) -> Option<String> {
-    own_section(&open_of(&agent.id), store::now_ms())
+    let (open, now) = (open_of(&agent.id), store::now_ms());
+    let list = own_section(&open, now);
+    let dl = super::deadline::section(&open, now);
+    match (dl, list) {
+        (Some(d), Some(l)) => Some(format!("{d}\n\n{l}")),
+        (d, l) => d.or(l),
+    }
+}
+
+/// Lines with a deadline the user gave that still need the app: open ones,
+/// and finished ones whose deadline card hasn't gone out.
+pub fn deadline_lines(agent_id: &str) -> Vec<Task> {
+    let now = store::now_ms();
+    read(agent_id)
+        .into_iter()
+        .filter(|t| {
+            t.job.as_ref().is_some_and(|j| {
+                j.deadline
+                    && (t.state.is_open()
+                        || (t.state == State::Done
+                            && j.due_posted_at == 0
+                            && j.due_at > now - 3 * 24 * 3_600_000))
+            })
+        })
+        .collect()
 }
 
 /// The `tasks` tool's text answer for `caller`.
@@ -1240,6 +1354,9 @@ pub fn run_add(caller: &store::Agent, args: &serde_json::Value) -> Result<String
             }
         });
     }
+    if !id.is_empty() {
+        super::deadline::take_pending(&caller.id, &id, store::now_ms());
+    }
     Ok(if dup {
         format!("Already on your list as {id}; kept as one.")
     } else {
@@ -1267,11 +1384,95 @@ pub fn run_update(caller: &store::Agent, args: &serde_json::Value) -> Result<Str
     if state == State::Dropped && s("note").is_none() {
         return Err("A line is never dropped without a reason: say why in `note`.".into());
     }
+    // The Chief's check on another agent's line in Checking.
+    if let Some(owner) = s("owner") {
+        return check_update(caller, owner, id, state, s("note"));
+    }
     let expected = args
         .get("version")
         .and_then(|v| v.as_u64())
         .map(|v| v.min(u32::MAX as u64) as u32);
-    set_checked(&caller.id, id, state, s("note"), expected).map(|t| format!("{t}: {word}."))
+    // Done means checked: a goal with the user's time closes only with its
+    // count at M of M and a result card with the proof, never on a word.
+    // Counts sent in this same call land first.
+    if state == State::Done {
+        if let Some(t) = find(&caller.id, id) {
+            if let Some(mut job) = t.job.clone() {
+                if let Some(open) = args.get("open_count").and_then(|v| v.as_u64()) {
+                    let total = args.get("total_count").and_then(|v| v.as_u64()).unwrap_or(0);
+                    super::deadline::apply_counts(&mut job, open.min(u32::MAX as u64) as u32, total.min(u32::MAX as u64) as u32, "", store::now_ms());
+                }
+                let since = job.set_at;
+                let has_result = store::messages(&caller.id, 200)
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|m| m.result.is_some() && m.ts >= since);
+                if let Some(why) = super::deadline::done_refusal(&job, has_result) {
+                    // The counts are still worth keeping.
+                    let extra = super::deadline::from_update(&caller.id, &t.id, args, store::now_ms());
+                    return Err(format!("{why}{extra}"));
+                }
+                // An owner's done with its proof goes to Checking: the line
+                // stays open and only the Chief's check closes it.
+                if job.deadline && !caller.is_main {
+                    let extra = super::deadline::from_update(&caller.id, &t.id, args, store::now_ms());
+                    let at = store::now_ms();
+                    update_job(&caller.id, &t.id, |j| j.checking_at = at);
+                    return Ok(format!("{}: {}{extra}", t.title, super::deadline::CHECKING_REPLY));
+                }
+            }
+        }
+    }
+    set_checked(&caller.id, id, state, s("note"), expected).map(|t| {
+        let extra = super::deadline::from_update(&caller.id, id, args, store::now_ms());
+        format!("{t}: {word}.{extra}")
+    })
+}
+
+/// `task_update` with `owner`: the Chief's check of a line in Checking.
+/// Done passes it (the line closes); doing or next sends it back with
+/// what's missing in `note`.
+fn check_update(
+    caller: &store::Agent,
+    owner: &str,
+    id: &str,
+    state: State,
+    note: Option<&str>,
+) -> Result<String, String> {
+    if !caller.is_main {
+        return Err("Only the Chief checks another agent's line. Use one of your own lines' ids, with no `owner`.".into());
+    }
+    let target = match store::find_addressed(owner) {
+        Ok(Some(a)) => a,
+        _ => return Err(format!("There's no agent called {owner}. list_agents shows who exists.")),
+    };
+    let t = find(&target.id, id).ok_or_else(|| format!("No line {id} on {}'s list.", target.name))?;
+    if !t.job.as_ref().is_some_and(|j| j.checking_at > 0) {
+        return Err(format!(
+            "“{}” isn't in Checking: only a line {} said done with its proof waits on your check.",
+            t.title, target.name
+        ));
+    }
+    match state {
+        State::Done => {
+            set(&target.id, &t.id, State::Done, note)?;
+            update_job(&target.id, &t.id, |j| j.checking_at = 0);
+            Ok(format!(
+                "“{}” on {}'s list: done, checked by you. Tell the user in one line, leading with the number.",
+                t.title, target.name
+            ))
+        }
+        State::Doing | State::Next => {
+            let why = note.ok_or("Sending it back needs `note`: exactly what's missing.")?;
+            set(&target.id, &t.id, state, Some(why))?;
+            update_job(&target.id, &t.id, |j| j.checking_at = 0);
+            Ok(format!(
+                "“{}” is open again on {}'s list; they're told what's missing.",
+                t.title, target.name
+            ))
+        }
+        _ => Err("A line in Checking is passed (state done) or sent back (state doing, `note` says what's missing).".into()),
+    }
 }
 
 fn list_text(l: &Load, now: i64) -> String {

@@ -78,6 +78,7 @@ import {
   ReviewOnMacCard,
 } from './ApprovalCard';
 import { PromptCard } from './PromptCard';
+import { DeadlineCard } from './DeadlineCard';
 import { SecretCard } from './SecretCard';
 import { DraftCard } from './DraftCard';
 import { LoginCard } from './LoginCard';
@@ -375,6 +376,17 @@ const MessageRowBody = memo(function MessageRowBody({
           />
         ) : (
           <ReviewOnMacCard approval={message.approval} />
+        );
+      }
+      if (message.approval?.deadline) {
+        return (
+          <DeadlineCard
+            message={message}
+            approval={message.approval}
+            ask={message.approval.deadline}
+            agent={agent}
+            onError={onError}
+          />
         );
       }
       if (message.approval?.prompt) {

@@ -1979,6 +1979,17 @@ pub async fn answer_approval_from(
         let (a, r) = (agent_id.clone(), request_id.clone());
         blocking(move || Ok(store::find_approval(&a, &r)?.filter(|c| c.login.is_some()))).await?
     };
+    // The Chief's "can't make it" card: the option picked acts at once.
+    let deadline = {
+        let (a, r) = (agent_id.clone(), request_id.clone());
+        blocking(move || Ok(store::find_approval(&a, &r)?.filter(|c| c.deadline.is_some()))).await?
+    };
+    if deadline.is_some() {
+        return blocking(move || {
+            agents::deadline_ask::answer(&app, &agent_id, &request_id, choice, Some(source))
+        })
+        .await;
+    }
     // "Bring your Chrome window to the front": Check again or Not now.
     let front = {
         let (a, r) = (agent_id.clone(), request_id.clone());
@@ -2404,6 +2415,11 @@ pub(crate) fn answer_card_from(
         .ok_or_else(|| CommandError::expected("That request no longer exists."))?;
     if approval.status != store::ApprovalStatus::Pending {
         return Err(agents::answer_gate::lost(agent_id, request_id));
+    }
+    // A "can't make it" card takes one of its own answers, from the user
+    // (`deadline_ask::answer`): never a plain yes, an admin or a rule.
+    if approval.deadline.is_some() {
+        return Err(CommandError::expected("Pick one of the card's answers."));
     }
     // A retired "needs you in its browser" card: nothing can act on it.
     if approval.step_in.is_some() {

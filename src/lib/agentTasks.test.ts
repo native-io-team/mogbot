@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { asksLine, taskAge, withOpenAsks, type AgentLoad, type AgentTask } from './agentTasks';
+import {
+  asksLine,
+  isChecking,
+  taskAge,
+  withOpenAsks,
+  type AgentLoad,
+  type AgentTask,
+} from './agentTasks';
 
 const task = (title: string, createdAt = 0): AgentTask => ({
   id: title,
@@ -42,5 +49,12 @@ describe('agent task board', () => {
       'one · +3 more'
     );
     expect(asksLine(load('A', [task('one')]))).toBe('one');
+  });
+  it('reads Checking only on an open line, never a done or dropped one (as the phone)', () => {
+    const checked = { ...task('Maverick: match the prototype'), job: { checking_at: 5 } };
+    expect(isChecking({ ...checked, state: 'doing' })).toBe(true);
+    expect(isChecking({ ...checked, state: 'done' })).toBe(false);
+    expect(isChecking({ ...checked, state: 'dropped' })).toBe(false);
+    expect(isChecking({ ...checked, state: 'doing', job: { checking_at: 0 } })).toBe(false);
   });
 });

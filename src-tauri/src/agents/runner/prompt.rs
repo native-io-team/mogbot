@@ -205,6 +205,12 @@ pub(in crate::agents) fn system_prompt_for(
             prompt.push_str("\n\n");
             prompt.push_str(&m);
         }
+        if let Some(deadlines) =
+            crate::agents::deadline::team_section(crate::agents::store::now_ms())
+        {
+            prompt.push_str("\n\n");
+            prompt.push_str(&deadlines);
+        }
         if let Some(board) = crate::agents::tasks::board_for_chief() {
             prompt.push_str("\n\n");
             prompt.push_str(&board);
