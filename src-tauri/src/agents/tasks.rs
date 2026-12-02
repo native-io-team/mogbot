@@ -320,6 +320,11 @@ pub struct Job {
     pub sent_back: u32,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub fault: String,
+    /// The time is the Chief's (or a teammate's) target, not one the user
+    /// gave: it gets the pace checks, but a miss goes to the Chief, never a
+    /// card asking the user to move it. A time the user gives clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub team_time: bool,
 }
 
 /// A deadline the user moved: the old time, the new one and why.
@@ -1150,16 +1155,19 @@ pub struct Goal {
     pub due_in_minutes: Option<i64>,
 }
 
-/// A goal's bar and time on its job: a time makes it a deadline with pace
-/// checks from now. Pure.
+/// A goal's bar and time on its job. A time only fills one in where the
+/// line has none, as the team's target (`team_time`) with pace checks from
+/// now: a time already there (above all the user's own) is never moved.
+/// Pure.
 pub fn set_goal(j: &mut Job, g: &Goal, now: i64) {
     let bar = g.done_when.trim();
     if !bar.is_empty() {
         j.done_when = bar.chars().take(200).collect();
     }
-    if let Some(m) = g.due_in_minutes.filter(|m| *m > 0) {
+    if let (Some(m), false) = (g.due_in_minutes.filter(|m| *m > 0), j.deadline) {
         j.due_at = now + m.min(7 * 24 * 60) * 60_000;
         j.deadline = true;
+        j.team_time = true;
         j.set_at = now;
     }
 }

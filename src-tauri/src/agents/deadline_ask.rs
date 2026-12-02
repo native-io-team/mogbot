@@ -152,7 +152,7 @@ pub fn read_lands_at(text: &str, now: NaiveDateTime) -> Option<NaiveDateTime> {
 /// Whether the Chief may post a card for this goal now: it has the user's
 /// time, isn't held, and no card for it is waiting. Pure.
 pub fn may_ask(job: &Job) -> bool {
-    job.deadline && !job.held && job.checking_at == 0 && job.ask_open.is_empty()
+    job.deadline && !job.team_time && !job.held && job.checking_at == 0 && job.ask_open.is_empty()
 }
 
 /// The card from the Chief's words, checked against the job. Pure.

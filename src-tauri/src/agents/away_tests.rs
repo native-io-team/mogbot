@@ -78,6 +78,12 @@ fn only_open_unheld_asks_are_goals() {
     let mut own = row("Mail", "b", "y", Job::default());
     own.task.source = Source::Own;
     assert!(!is_open_goal(&own.task));
+    let mut waiting = row("Mail", "w2", "v", Job::default());
+    waiting.task.state = State::Waiting;
+    assert!(
+        !is_open_goal(&waiting.task),
+        "waiting on the user, who is leaving"
+    );
     let held = row(
         "Mail",
         "c",
@@ -150,4 +156,58 @@ fn the_plan_is_refused_until_complete_then_written_on_each_line() {
     assert_eq!(ja.due_at - ja.set_at, 300 * 60_000);
     // Now both carry a target: an empty plan is accepted.
     assert!(plan(&chief, &json!({ "back_in_minutes": 60, "targets": [] })).is_ok());
+}
+
+/// A user's own time is never moved by a target: only a line with no time
+/// gets one, and that one is the team's (no card to the user).
+#[test]
+fn a_target_never_moves_the_users_own_time() {
+    use crate::agents::tasks::set_goal;
+    let mut users = Job::default();
+    crate::agents::deadline::apply_due(&mut users, 5_000_000, 1_000);
+    let away = Goal {
+        done_when: "Dana has the Friday date in writing".into(),
+        due_in_minutes: Some(600),
+    };
+    set_goal(&mut users, &away, 2_000);
+    assert_eq!((users.due_at, users.set_at), (5_000_000, 1_000));
+    assert!(users.deadline && !users.team_time);
+    assert_eq!(users.done_when, "Dana has the Friday date in writing");
+
+    let mut none = Job::default();
+    set_goal(&mut none, &away, 2_000);
+    assert!(none.deadline && none.team_time);
+    assert_eq!(none.due_at, 2_000 + 600 * 60_000);
+    // A later target doesn't move the team's time either.
+    let sooner = Goal {
+        due_in_minutes: Some(5),
+        ..away.clone()
+    };
+    set_goal(&mut none, &sooner, 3_000);
+    assert_eq!(none.due_at, 2_000 + 600 * 60_000);
+    // The user giving a time makes it theirs.
+    crate::agents::deadline::apply_due(&mut none, 9_000_000, 4_000);
+    assert!(!none.team_time);
+}
+
+/// A miss on the team's own time never asks the user: the card is a line,
+/// the can't-make card is refused, and the Chief's prompt says whose time it is.
+#[test]
+fn the_teams_own_time_never_asks_the_user() {
+    use crate::agents::deadline::{for_time, Says, TEAM_TIME_NOTE};
+    assert_eq!(for_time(Says::Card, true), Says::Line);
+    assert_eq!(for_time(Says::Card, false), Says::Card);
+    assert_eq!(for_time(Says::Nothing, true), Says::Nothing);
+    let team = Job {
+        deadline: true,
+        team_time: true,
+        ..Job::default()
+    };
+    assert!(!crate::agents::deadline_ask::may_ask(&team));
+    let users = Job {
+        team_time: false,
+        ..team
+    };
+    assert!(crate::agents::deadline_ask::may_ask(&users));
+    assert!(TEAM_TIME_NOTE.contains("not one the user gave"));
 }

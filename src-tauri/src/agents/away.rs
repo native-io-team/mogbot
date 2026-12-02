@@ -7,11 +7,13 @@
 //!
 //! `away_plan` (the Chief's) takes when the user is back and one target per
 //! open goal: its bar (`done_when`, what will be true) and its time. The app
-//! lists the open goals itself ([`open_goals`]: a user's or an assigned line
-//! with a job, open, not held, on any agent) and **refuses the plan while
-//! one has no target** ([`missing`]), naming each, so nothing is left out by
-//! the model's choice. A line that already has a bar and a time counts. On
-//! success each target is written on its line (`tasks::set_goal`: the pace
+//! lists the open goals itself ([`is_open_goal`]: a user's or an assigned
+//! line with a job, open and not waiting on the user, not held, any agent)
+//! and **refuses the plan while one has no target** ([`missing`]), naming
+//! each, so nothing is left out by the model's choice. A line that already
+//! has a bar and a time counts. A time only fills in where the line has none
+//! (a user's time is never moved), as the team's own target (`team_time`).
+//! On success each target is written on its line (`tasks::set_goal`: the pace
 //! checks and the Chief's check against the bar follow from there), the
 //! window is kept in `away.json`, and the plan is one line in the Chief's
 //! chat with every row. The team check (`orchestra`) runs all night either
@@ -80,13 +82,11 @@ pub struct Away {
     pub goals: usize,
 }
 
-/// A line that is an open goal worth a target. Pure.
+/// A line that is an open goal worth a target. A line waiting on the user
+/// isn't: the user is the one leaving, so nobody can move it. Pure.
 pub fn is_open_goal(t: &Task) -> bool {
     matches!(t.source, Source::User | Source::Assigned)
-        && matches!(
-            t.state,
-            State::Next | State::Doing | State::Stuck | State::Waiting
-        )
+        && matches!(t.state, State::Next | State::Doing | State::Stuck)
         && t.job.as_ref().is_some_and(|j| !j.held)
 }
 

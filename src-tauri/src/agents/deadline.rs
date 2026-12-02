@@ -232,6 +232,7 @@ pub fn left_label(ms: i64) -> String {
 pub fn apply_due(job: &mut Job, due_at: i64, now: i64) {
     job.due_at = due_at;
     job.deadline = true;
+    job.team_time = false;
     job.set_at = now;
     job.scope_at = now;
     job.warned_at = 0;
@@ -635,6 +636,19 @@ pub fn card_blocks(text: &str, options: Vec<Value>) -> Option<Value> {
     .ok()?;
     serde_json::to_value(set).ok()
 }
+
+/// A time the team set, not the user: the card that would ask the user to
+/// act on it is a quiet line instead. Pure.
+pub fn for_time(s: Says, team_time: bool) -> Says {
+    if team_time && s == Says::Card {
+        Says::Line
+    } else {
+        s
+    }
+}
+
+/// Before the Chief's miss prompt when the time is the team's own target.
+pub const TEAM_TIME_NOTE: &str = "[This time is a target you or a teammate set, not one the user gave: the user isn't asked about it and gets no card. Re-plan to hit it, or move it yourself if the plan was wrong, and tell the user only when their own goal is at risk; deadline_ask is only for the user's own times.] ";
 
 /// The Chief's prompt when the counted pace misses the time at a pace check
 /// (10, 25 or 50%) or the 75% warning: whatever it takes to hit the user's
@@ -1110,7 +1124,7 @@ pub fn tick(app: &AppHandle) {
                 .filter(|_| chief_hears_miss(&job, checked, miss.is_some()) && may_wake_chief());
             let rated = rate(&job, now).is_some();
             for m in &due {
-                match says(*m, miss.is_some(), rated, chief.is_some()) {
+                match for_time(says(*m, miss.is_some(), rated, chief.is_some()), job.team_time) {
                     Says::Nothing => {}
                     Says::Line => {
                         let line = card_text(*m, &t.title, &job, now);
@@ -1124,7 +1138,10 @@ pub fn tick(app: &AppHandle) {
                 // Use more usage on the card lifts Save my limits for this goal.
                 let save = super::usage_plan::mode().0 == super::usage_plan::Mode::Save
                     && !job.spend_ok;
-                let text = manager_prompt(&agent.name, &t.title, &job, miss_at, now, save);
+                let mut text = manager_prompt(&agent.name, &t.title, &job, miss_at, now, save);
+                if job.team_time {
+                    text.insert_str(0, TEAM_TIME_NOTE);
+                }
                 super::runner::enqueue(app, &chief, text, super::runner::From::App);
             }
             let asks = due
