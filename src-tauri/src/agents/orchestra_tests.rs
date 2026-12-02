@@ -29,16 +29,24 @@ fn a_quiet_owner_is_woken_once_then_the_chief_hears_it() {
     let now = 1_000 * M;
     let g = goal("Mail", "Draft the 12 intros", now - 50 * M);
     let mut memo = Memo::default();
-    let steps = decide(&[g.clone()], &s(), &memo, false, false, now);
+    let steps = decide(std::slice::from_ref(&g), &s(), &memo, false, false, now);
     assert!(
         matches!(&steps[..], [Step::WakeOwner(a, _, text)] if a == "mail" && text.contains("No movement in 50 min"))
     );
     settle(&mut memo, &steps, now);
     // Ten minutes on: woken, still quiet, not yet the Chief's.
-    assert!(decide(&[g.clone()], &s(), &memo, false, false, now + 10 * M).is_empty());
+    assert!(decide(
+        std::slice::from_ref(&g),
+        &s(),
+        &memo,
+        false,
+        false,
+        now + 10 * M
+    )
+    .is_empty());
     // Past STILL_QUIET_MS: the Chief is woken with it, never the owner twice.
     let later = now + STILL_QUIET_MS;
-    let steps = decide(&[g.clone()], &s(), &memo, false, false, later);
+    let steps = decide(std::slice::from_ref(&g), &s(), &memo, false, false, later);
     match &steps[..] {
         [Step::WakeChief(f)] => {
             assert_eq!(f[0].kind, Kind::Stalled);
@@ -52,7 +60,15 @@ fn a_quiet_owner_is_woken_once_then_the_chief_hears_it() {
     }
     settle(&mut memo, &steps, later);
     // Told once: not again within RETELL_MS.
-    assert!(decide(&[g.clone()], &s(), &memo, false, false, later + 30 * M).is_empty());
+    assert!(decide(
+        std::slice::from_ref(&g),
+        &s(),
+        &memo,
+        false,
+        false,
+        later + 30 * M
+    )
+    .is_empty());
     // It moved: a new quiet stretch starts over with the owner.
     let mut moved = g;
     moved.task.updated_at = later + 40 * M;
@@ -80,7 +96,7 @@ fn a_busy_booked_waiting_or_held_owner_is_left_alone() {
     own.task.source = Source::Own;
     for g in [busy, booked, waiting, held, own] {
         assert!(
-            decide(&[g.clone()], &s(), &memo, false, false, now).is_empty(),
+            decide(std::slice::from_ref(&g), &s(), &memo, false, false, now).is_empty(),
             "{}",
             g.agent
         );
@@ -124,7 +140,15 @@ fn no_bar_rides_along_but_never_wakes_alone() {
     let now = 1_000 * M;
     let mut g = goal("Mail", "Intros", now - 5 * M);
     g.task.job.as_mut().unwrap().done_when.clear();
-    assert!(decide(&[g.clone()], &s(), &Memo::default(), false, false, now).is_empty());
+    assert!(decide(
+        std::slice::from_ref(&g),
+        &s(),
+        &Memo::default(),
+        false,
+        false,
+        now
+    )
+    .is_empty());
     let mut c = goal("Designer", "Sidebar", now - 5 * M);
     c.task.job.as_mut().unwrap().checking_at = now - 20 * M;
     let steps = decide(&[g, c], &s(), &Memo::default(), false, false, now);
