@@ -447,12 +447,17 @@ describe('ApprovalCard Deny (issue 116)', () => {
     expect(screen.getByRole('button', { name: 'Deny' })).not.toBeDisabled();
   });
 
-  it('a Deny whose call never settles says it is still waiting, then is answerable again', async () => {
+  it('a Deny whose call never settles says it is still waiting, then is answerable again', () => {
     vi.useFakeTimers();
     try {
       const onAnswer = vi.fn(() => new Promise<void>(() => {}));
       render(
-        <ApprovalCard message={approvalMessage} agentName="Acme" paused={false} onAnswer={onAnswer} />
+        <ApprovalCard
+          message={approvalMessage}
+          agentName="Acme"
+          paused={false}
+          onAnswer={onAnswer}
+        />
       );
       act(() => {
         fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
