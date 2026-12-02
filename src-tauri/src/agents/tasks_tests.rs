@@ -815,3 +815,60 @@ fn a_goal_is_checked_against_its_bar_and_a_miss_goes_back_with_the_fault() {
     assert_eq!(done.state, State::Done);
     assert!(done.job.unwrap().fault.is_empty());
 }
+
+#[test]
+fn the_board_flags_over_cap_and_names_stale_lines_by_id() {
+    let now = 100 * H;
+    // 26 open asks, 4 untouched for 7 h, one of them waiting on the user.
+    let mut open: Vec<Task> = (0..26)
+        .map(|i| task(&format!("job {i} for hygiene"), Some("Chief"), now - H))
+        .collect();
+    for t in open.iter_mut().take(4) {
+        t.updated_at = now - 7 * H;
+    }
+    open[3].state = State::Waiting;
+    let ids: Vec<String> = open.iter().take(3).map(|t| t.id.clone()).collect();
+    let over = load("Builder", "Builds the app", open, now);
+    let text = board(&[over], now).unwrap();
+    assert!(
+        text.contains(&format!("OVER CAP ({BOARD_OVER_CAP})")),
+        "{text}"
+    );
+    assert!(text.contains("3 STALE ["), "{text}");
+    for id in &ids {
+        assert!(text.contains(&format!("{id} 7h")), "{id}: {text}");
+    }
+    assert!(text.contains("chase it (message_agent), hand it on (task_assign), or drop it"));
+    // Under the cap and fresh: neither flag.
+    let calm = load(
+        "Voice",
+        "Writes as the user",
+        vec![task("Draft the post", None, now - 5 * H)],
+        now,
+    );
+    let text = board(&[calm], now).unwrap();
+    assert!(
+        !text.contains("— OVER CAP") && !text.contains("STALE ["),
+        "{text}"
+    );
+}
+
+#[test]
+fn stale_shows_three_ids_then_a_count() {
+    let now = 100 * H;
+    let open: Vec<Task> = (0..5)
+        .map(|i| {
+            let mut t = task(&format!("old thing {i}"), Some("Chief"), 0);
+            t.updated_at = i as i64;
+            t
+        })
+        .collect();
+    let refs: Vec<&Task> = open.iter().collect();
+    assert_eq!(stale_asks(&refs, now).len(), 5);
+    assert_eq!(stale_asks(&refs, now)[0].updated_at, 0);
+    let text = board(&[load("Builder", "x", open, now)], now).unwrap();
+    assert!(
+        text.contains("5 STALE [") && text.contains(" +2]"),
+        "{text}"
+    );
+}

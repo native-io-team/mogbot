@@ -52,6 +52,14 @@ pub const CHASE_AGAIN_MS: i64 = 24 * 3_600_000;
 pub const OWN_OPEN: usize = 5;
 /// Why an own step left when a newer one came.
 pub const OWN_REPLACED: &str = "Replaced by newer steps";
+/// Open asks at which the Chief's board flags an agent as over its cap: the
+/// Chief clears it (chase, hand on, or drop with a reason).
+pub const BOARD_OVER_CAP: usize = 25;
+/// An open ask (not waiting on the user) this long with no movement is named
+/// on the Chief's board with its id, apart from the app's own nudges.
+pub const BOARD_STALE_MS: i64 = 6 * 3_600_000;
+/// Stale lines named per agent on the board.
+const BOARD_STALE_SHOWN: usize = 3;
 /// Most tasks kept per agent (done and dropped ones age out first).
 const KEEP: usize = 60;
 /// A finished task stays listed this long.
@@ -432,6 +440,12 @@ fn edit<T>(agent_id: &str, f: impl FnOnce(&mut Vec<Task>) -> T) -> T {
     out
 }
 
+/// Change an agent's saved list under its lock (task hygiene's close and
+/// undo).
+pub fn edit_list<T>(agent_id: &str, f: impl FnOnce(&mut Vec<Task>) -> T) -> T {
+    edit(agent_id, f)
+}
+
 /// Lines no longer open whose goal still holds a "can't make it" card,
 /// however they closed (the Chief's pass, a done, a drop): the claim goes
 /// and its card's id is returned to be set aside. Pure.
@@ -640,7 +654,11 @@ pub fn is_ask(t: &Task) -> bool {
 /// is left alone, so the agent's next update isn't refused as stale.
 pub fn update_job(agent_id: &str, id: &str, f: impl FnOnce(&mut Job)) {
     edit(agent_id, |tasks| {
-        if let Some(j) = tasks.iter_mut().find(|t| t.id == id).and_then(|t| t.job.as_mut()) {
+        if let Some(j) = tasks
+            .iter_mut()
+            .find(|t| t.id == id)
+            .and_then(|t| t.job.as_mut())
+        {
             f(j);
         }
     })
@@ -1296,7 +1314,7 @@ pub fn board(loads: &[Load], now: i64) -> Option<String> {
         return None;
     }
     let mut out = String::from(
-        "## Your board\n\nEvery agent's open asks, from the app's own lists. You manage from this: hand work to who owns that job (never two agents the same thing), give less to anyone overloaded, and when an ask is stuck or old, find out why and unblock it or tell the user. The app already nudges an agent twice about an ask that sits.\n",
+        "## Your board\n\nEvery agent's open asks, from the app's own lists. You manage from this: hand work to who owns that job (never two agents the same thing), give less to anyone overloaded, and when an ask is stuck or old, find out why and unblock it or tell the user. The app already nudges an agent twice about an ask that sits. An agent OVER CAP or a line named STALE is yours to clear this sweep: for each, chase it (message_agent), hand it on (task_assign), or drop it with the reason (task_update, owner and id); then one line to the user with the counts.\n",
     );
     for l in &busy {
         let asks: Vec<&Task> = l.open.iter().filter(|t| is_ask(t)).collect();
@@ -1312,6 +1330,28 @@ pub fn board(loads: &[Load], now: i64) -> Option<String> {
         );
         if let Some(why) = &l.overloaded_why {
             line.push_str(&format!(" — OVERLOADED ({why})"));
+        }
+        if asks.len() >= BOARD_OVER_CAP {
+            line.push_str(&format!(" — OVER CAP ({BOARD_OVER_CAP})"));
+        }
+        let stale = stale_asks(&asks, now);
+        if !stale.is_empty() {
+            let ids: Vec<String> = stale
+                .iter()
+                .take(BOARD_STALE_SHOWN)
+                .map(|t| format!("{} {}", t.id, age(now - t.updated_at)))
+                .collect();
+            let more = stale.len().saturating_sub(BOARD_STALE_SHOWN);
+            let more = if more > 0 {
+                format!(" +{more}")
+            } else {
+                String::new()
+            };
+            line.push_str(&format!(
+                " — {} STALE [{}{more}]",
+                stale.len(),
+                ids.join(", ")
+            ));
         }
         if l.stuck > 0 {
             line.push_str(&format!(" — {} stuck", l.stuck));
@@ -1341,6 +1381,19 @@ pub fn board(loads: &[Load], now: i64) -> Option<String> {
         }
     }
     Some(out)
+}
+
+/// Open asks with no movement for [`BOARD_STALE_MS`], oldest first; a line
+/// waiting on the user is theirs to move, so it never counts. Pure.
+pub fn stale_asks<'a>(asks: &[&'a Task], now: i64) -> Vec<&'a Task> {
+    let mut v: Vec<&Task> = asks
+        .iter()
+        .copied()
+        .filter(|t| is_ask(t) && t.state != State::Waiting)
+        .filter(|t| now - t.updated_at >= BOARD_STALE_MS)
+        .collect();
+    v.sort_by_key(|t| t.updated_at);
+    v
 }
 
 /// The Chief's briefing section.
@@ -1470,8 +1523,15 @@ pub fn run_add(caller: &store::Agent, args: &serde_json::Value) -> Result<String
         Some(super::runner::TurnAsker::Own) => (Source::Own, None),
     };
     let (id, dup) = add(&caller.id, title, source, from);
-    let done_when = args.get("done_when").and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty());
-    let due_in = args.get("due_in_minutes").and_then(|v| v.as_i64()).filter(|m| *m > 0);
+    let done_when = args
+        .get("done_when")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let due_in = args
+        .get("due_in_minutes")
+        .and_then(|v| v.as_i64())
+        .filter(|m| *m > 0);
     if !id.is_empty() && (done_when.is_some() || due_in.is_some()) {
         let now = store::now_ms();
         let due_at = match due_in {
@@ -1535,8 +1595,17 @@ pub fn run_update(caller: &store::Agent, args: &serde_json::Value) -> Result<Str
         if let Some(t) = find(&caller.id, id) {
             if let Some(mut job) = t.job.clone() {
                 if let Some(open) = args.get("open_count").and_then(|v| v.as_u64()) {
-                    let total = args.get("total_count").and_then(|v| v.as_u64()).unwrap_or(0);
-                    super::deadline::apply_counts(&mut job, open.min(u32::MAX as u64) as u32, total.min(u32::MAX as u64) as u32, "", store::now_ms());
+                    let total = args
+                        .get("total_count")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0);
+                    super::deadline::apply_counts(
+                        &mut job,
+                        open.min(u32::MAX as u64) as u32,
+                        total.min(u32::MAX as u64) as u32,
+                        "",
+                        store::now_ms(),
+                    );
                 }
                 let since = job.set_at;
                 let has_result = store::messages(&caller.id, 200)
@@ -1545,7 +1614,8 @@ pub fn run_update(caller: &store::Agent, args: &serde_json::Value) -> Result<Str
                     .any(|m| m.result.is_some() && m.ts >= since);
                 if let Some(why) = super::deadline::done_refusal(&job, has_result) {
                     // The counts are still worth keeping.
-                    let extra = super::deadline::from_update(&caller.id, &t.id, args, store::now_ms());
+                    let extra =
+                        super::deadline::from_update(&caller.id, &t.id, args, store::now_ms());
                     return Err(format!("{why}{extra}"));
                 }
                 // An owner's done with its proof goes to Checking: the line
@@ -1554,7 +1624,11 @@ pub fn run_update(caller: &store::Agent, args: &serde_json::Value) -> Result<Str
                     let extra = super::deadline::from_update(&caller.id, &t.id, args, store::now_ms());
                     let at = store::now_ms();
                     update_job(&caller.id, &t.id, |j| j.checking_at = at);
-                    return Ok(format!("{}: {}{extra}", t.title, super::deadline::CHECKING_REPLY));
+                    return Ok(format!(
+                        "{}: {}{extra}",
+                        t.title,
+                        super::deadline::CHECKING_REPLY
+                    ));
                 }
             }
         }
@@ -1580,9 +1654,14 @@ fn check_update(
     }
     let target = match store::find_addressed(owner) {
         Ok(Some(a)) => a,
-        _ => return Err(format!("There's no agent called {owner}. list_agents shows who exists.")),
+        _ => {
+            return Err(format!(
+                "There's no agent called {owner}. list_agents shows who exists."
+            ))
+        }
     };
-    let t = find(&target.id, id).ok_or_else(|| format!("No line {id} on {}'s list.", target.name))?;
+    let t =
+        find(&target.id, id).ok_or_else(|| format!("No line {id} on {}'s list.", target.name))?;
     if !t.job.as_ref().is_some_and(|j| j.checking_at > 0) {
         return Err(format!(
             "“{}” isn't in Checking: only a line {} said done with its proof waits on your check.",
