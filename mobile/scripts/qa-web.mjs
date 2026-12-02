@@ -1493,6 +1493,23 @@ const PROBE_RESTARTED = [
   },
 ];
 
+/** The web build's tab pill sits over the top of the list: hidden for shots of what's under it. */
+/** Tap the Agents home's status row, whatever it says. */
+const tapStatusRow = (page) =>
+  page.clickWhere(`() => document.querySelector('[aria-label^="Status: "]')`, 'the status row');
+
+const HIDE_TAB_PILL = `(() => {
+  for (const e of document.querySelectorAll('body *')) {
+    const r = e.getBoundingClientRect();
+    const t = e.innerText || '';
+    if (r.top < 120 && r.height > 30 && r.height < 90 && t.includes('Catch up') && t.includes('Projects'))
+      e.style.visibility = 'hidden';
+  }
+  // The large title floats over the list's first row on the web (iOS draws it above).
+  const list = document.querySelector('[aria-label^="Status: "]');
+  if (list) list.closest('div').parentElement.style.marginTop = '64px';
+})()`;
+
 /** Connected, everything the mock seeds. */
 const LIVE = [
   {
@@ -2967,6 +2984,59 @@ const LIVE = [
     act: scrollToText('Just does it'),
     check:
       'HOW MUCH IT DOES ON ITS OWN over one card: “Asks a lot” and “Just does it” at the ends, a track with four dots and a neutral thumb (never the accent), Careful · Steady · Bold · Unleashed under it with the chosen one stronger, the chosen stop’s line, then “Always asks before spending money.” and the count set on their own',
+  },
+  {
+    name: 'desk-status-home',
+    route: '/agents',
+    ready: 'At my desk',
+    act: async (page) => {
+      await page.eval(HIDE_TAB_PILL);
+    },
+    check:
+      'Under the usage glance or above the agents: one card “Status” in small grey over “At my desk”, a chevron at the right; neutral, no accent',
+  },
+  {
+    name: 'desk-status-menu',
+    route: '/agents',
+    ready: 'At my desk',
+    act: async (page) => {
+      await page.eval(HIDE_TAB_PILL);
+      await tapStatusRow(page);
+      await sleep(600);
+    },
+    check:
+      'A sheet titled “Your status”: At my desk, Away, Auto ✓, Rules…; under the title “Auto: away when locked or idle 10 min.”',
+    after: async (page) => {
+      await page.clickText('Cancel');
+      await sleep(300);
+    },
+  },
+  {
+    name: 'desk-status-away',
+    route: '/agents',
+    ready: 'At my desk',
+    act: async (page) => {
+      await page.eval(HIDE_TAB_PILL);
+      await tapStatusRow(page);
+      await sleep(600);
+      await page.clickText('Away');
+      await sleep(900);
+    },
+    check: 'The status card now reads “Away”, nothing else moved',
+    after: async (page) => {
+      await tapStatusRow(page);
+      await sleep(600);
+      await page.clickText('Auto');
+      await sleep(600);
+    },
+  },
+  {
+    name: 'desk-rules',
+    route: '/desk-rules',
+    ready: 'Status rules',
+    pages: 2,
+    check:
+      'Status rules: AT MY DESK (Open visible windows Locked, Welcome me back on, Ping me for messages on), AUTO SWITCH (on, Idle time 10 min), WHEN YOU’RE AWAY (three switches on) and the footer on spending or sending',
   },
   {
     name: 'settings-quiet-hours',
@@ -4761,7 +4831,7 @@ async function main() {
         ready: 'Usage',
         act: scrollToText('Conversation length'),
         check:
-          'The sheet\'s foot: “Conversation length”, Acme Site’s conversation 90% full, its figure and its bar in ink, never amber (H-09: usage is neutral at every level)',
+          "The sheet's foot: “Conversation length”, Acme Site’s conversation 90% full, its figure and its bar in ink, never amber (H-09: usage is neutral at every level)",
       },
     ]);
     for (const variant of ['two-claude', 'one-read', 'stale']) {
@@ -6084,7 +6154,8 @@ async function main() {
       await sleep(28000);
       await screen(page, theme, {
         name: 'deny-116-freed',
-        check: 'At 37 s: Deny and Allow tappable again, “Still waiting for your Mac…” still under them',
+        check:
+          'At 37 s: Deny and Allow tappable again, “Still waiting for your Mac…” still under them',
       });
     }
   }

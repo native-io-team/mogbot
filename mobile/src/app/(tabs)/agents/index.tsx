@@ -45,6 +45,7 @@ import { ChatView } from '../../../components/ChatView';
 import { GlanceRow } from '../../../components/usageStack';
 import { useGlance } from '../../../lib/glance';
 import { AgentAccent } from '../../../lib/accent';
+import { DeskStatusRow } from '../../../components/DeskStatusRow';
 import { MissionsRow } from '../../../components/MissionsRow';
 import { ConnectionBar, LinkProblem, useNow } from '../../../components/ConnectionPill';
 import { DemoCard } from '../../../components/DemoCard';
@@ -498,6 +499,7 @@ export default function Agents() {
           <ConnectionBar style={styles.connection} />
           <Refused />
           <ImportChoiceCard />
+          <DeskStatusRow />
           <MissionsRow />
           {glanceShown && glance && (
             <View style={styles.quota}>
