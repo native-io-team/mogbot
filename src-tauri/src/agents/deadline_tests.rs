@@ -529,7 +529,7 @@ fn a_projected_miss_wakes_the_chief_with_the_managers_steps() {
     );
     assert!(text.contains("60 left of 122 rows"), "{text}");
     let tick = src("deadline.rs");
-    assert!(tick.contains("let save = super::usage_plan::mode().0 == super::usage_plan::Mode::Save && !job.spend_ok; let text = manager_prompt(&agent.name, &t.title, &job, miss_at, now, save);"));
+    assert!(tick.contains("let save = super::usage_plan::mode().0 == super::usage_plan::Mode::Save && !job.spend_ok; let mut text = manager_prompt(&agent.name, &t.title, &job, miss_at, now, save); if job.team_time { text.insert_str(0, TEAM_TIME_NOTE); }"));
     assert!(tick.contains("super::runner::enqueue(app, &chief, text, super::runner::From::App)"));
     assert!(tick.contains("matches!(m, Mark::Pace(_) | Mark::Warn)"));
 }
@@ -809,7 +809,7 @@ fn an_off_pace_check_posts_no_question_card() {
     // The tick posts a card only through says().
     let t = src("deadline.rs");
     let tick = &t[t.find("pub fn tick").unwrap()..];
-    assert!(tick.contains("match says(*m, miss.is_some(), rated, chief.is_some()) {"));
+    assert!(tick.contains("match for_time( says(*m, miss.is_some(), rated, chief.is_some()), job.team_time, ) {"));
     assert_eq!(tick.matches("post(app,").count(), 1);
     assert!(tick.contains("Says::Card => post(app, &agent.id, &t.title, &job, *m, now),"));
     // The plain line says nothing the Chief hasn't done.
