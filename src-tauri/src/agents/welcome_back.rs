@@ -69,7 +69,7 @@ pub fn compose(
             [a, b, rest @ ..] => format!("{a}, {b} and {} more", rest.len()),
             [] => String::new(),
         };
-        extra.push(format!("Notifications held while you were away: {names}."));
+        extra.push(format!("Notifications held for you: {names}."));
     }
     let body = match brief {
         Some(b) => {
@@ -108,7 +108,8 @@ pub fn release_held(app: &tauri::AppHandle) {
     super::notify::alert_user(app, &chief.id, &body);
 }
 
-/// "While you were away, Finance, Inbox and 1 more posted." Pure.
+/// "Held for you: Finance, Inbox and 1 more posted." Pure. Not "while you were
+/// away": with Ping me off, banners held at the desk share the list.
 pub fn held_line(held: &[String]) -> Option<String> {
     let names = match held {
         [] => return None,
@@ -116,7 +117,7 @@ pub fn held_line(held: &[String]) -> Option<String> {
         [a, b] => format!("{a} and {b}"),
         [a, b, rest @ ..] => format!("{a}, {b} and {} more", rest.len()),
     };
-    Some(format!("While you were away, {names} posted."))
+    Some(format!("Held for you: {names} posted."))
 }
 
 /// The user is back at the desk: post the line in the Chief's chat.
@@ -181,7 +182,8 @@ mod tests {
     fn held_banners_are_counted_not_replayed() {
         let held = vec!["Finance".to_string(), "Inbox".into(), "Scout".into()];
         let got = compose(None, 0, &held, &[]).unwrap();
-        assert!(got.contains("Notifications held while you were away: Finance, Inbox and 1 more."));
+        assert!(got.contains("Notifications held for you: Finance, Inbox and 1 more."));
+        assert!(!got.contains("while you were away"));
     }
 
     #[test]
@@ -189,7 +191,7 @@ mod tests {
         assert_eq!(held_line(&[]), None);
         assert_eq!(
             held_line(&["Finance".into(), "Inbox".into(), "Scout".into()]).as_deref(),
-            Some("While you were away, Finance, Inbox and 1 more posted.")
+            Some("Held for you: Finance, Inbox and 1 more posted.")
         );
     }
 
