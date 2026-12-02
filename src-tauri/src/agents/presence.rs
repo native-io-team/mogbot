@@ -331,7 +331,7 @@ fn idle_ms() -> Option<i64> {
         // the window system already.
         let secs = unsafe { CGEventSourceSecondsSinceLastEventType(0, !0) };
         secs.is_finite()
-            .then(|| (secs * 1000.0) as i64)
+            .then_some((secs * 1000.0) as i64)
             .filter(|ms| *ms >= 0)
     }
     #[cfg(windows)]
@@ -540,11 +540,12 @@ pub fn schema() -> serde_json::Value {
     })
 }
 
+/// What `set_presence` asks to change: the pick, its end (`Some(None)`
+/// clears one), the idle wait.
+pub type Wanted = (Option<Mode>, Option<Option<i64>>, Option<u32>);
+
 /// What `set_presence`'s arguments ask for, checked. Pure.
-pub fn wanted(
-    args: &serde_json::Value,
-    now: i64,
-) -> Result<(Option<Mode>, Option<Option<i64>>, Option<u32>), String> {
+pub fn wanted(args: &serde_json::Value, now: i64) -> Result<Wanted, String> {
     let mode = match args.get("mode").and_then(serde_json::Value::as_str) {
         None => None,
         Some("auto") => Some(Mode::Auto),

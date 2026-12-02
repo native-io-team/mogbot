@@ -38,11 +38,9 @@ fn part_shows(part: &str) -> Option<&'static str> {
         })
         .unwrap_or(w.len());
     let w = &w[start..];
-    let Some(&cmd) = w.first() else {
-        return None;
-    };
+    let &cmd = w.first()?;
     let bin = cmd.rsplit('/').next().unwrap_or(cmd);
-    let has = |flag: &str| w.iter().any(|t| *t == flag);
+    let has = |flag: &str| w.contains(&flag);
     match bin {
         // `open` with anything at all brings an app or a page forward;
         // `open -g` keeps it in the background but still shows a window.
