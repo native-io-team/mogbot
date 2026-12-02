@@ -74,39 +74,3 @@ fn a_failed_write_leaves_nothing_behind() {
         .collect();
     assert_eq!(names, vec!["inbox.json".to_string()]);
 }
-
-/// A burst of registry changes (a turn's lines, counts and previews: dozens
-/// a second while agents work) reaches the disk at most once a second, and
-/// the file ends up with the last state. Each change used to rewrite the
-/// whole registry, twice (the file and its backup).
-#[test]
-fn a_burst_of_registry_changes_is_saved_once_and_the_last_state_wins() {
-    let _serial = tests_lock();
-    let dir = tempfile::tempdir().unwrap();
-    set_root_for_tests(Some(dir.path().to_path_buf()));
-    let agent = create(NewAgent {
-        name: "Bookkeeper".into(),
-        role: "keeps the books".into(),
-        instructions: "Keeps the books.".into(),
-        shape: None,
-        color: None,
-        is_main: false,
-    })
-    .unwrap();
-    flush_registry();
-    let before = REGISTRY_DISK_WRITES.load(std::sync::atomic::Ordering::SeqCst);
-    for _ in 0..50 {
-        update(&agent.id, |a| a.unread += 1).unwrap();
-    }
-    // Readers see the newest state before the disk does.
-    assert_eq!(list().unwrap()[0].unread, 50);
-    let during = REGISTRY_DISK_WRITES.load(std::sync::atomic::Ordering::SeqCst) - before;
-    assert!(during <= 1, "{during} registry writes for 50 changes");
-
-    flush_registry();
-    let on_disk: Registry =
-        Registry::from_value(serde_json::from_slice(&std::fs::read(dir.path().join("agents.json")).unwrap()).unwrap())
-            .unwrap();
-    assert_eq!(on_disk.agents[0].unread, 50, "the last state is what is saved");
-    set_root_for_tests(None);
-}

@@ -756,9 +756,6 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         }
         clear_room(&agent_id);
         notify::turn_ended(&app, &agent_id);
-        // What the turn changed in the registry is on disk before the turn
-        // counts as over (the registry is saved at most once a second).
-        crate::agents::store::flush_registry();
         // A long conversation is tidied now, between turns (`tidy`).
         maybe_tidy(&app, &agent_id, finished).await;
     }
