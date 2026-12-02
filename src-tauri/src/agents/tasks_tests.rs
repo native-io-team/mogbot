@@ -684,28 +684,46 @@ fn the_chiefs_goal_carries_a_bar_and_its_time_starts_the_pace_checks() {
         done_when: "  all 27 screens match the prototype, light and dark  ".into(),
         due_in_minutes: Some(120),
     };
-    assert!(goal_refusal(true, None).unwrap().contains("carries its bar"));
+    assert!(goal_refusal(true, None)
+        .unwrap()
+        .contains("carries its bar"));
     assert!(goal_refusal(true, Some(&Goal::default())).is_some());
     assert_eq!(goal_refusal(true, Some(&goal)), None);
     // Another agent's hand-off still goes through without one.
     assert_eq!(goal_refusal(false, None), None);
     let mut j = Job::default();
     set_goal(&mut j, &goal, 1_000);
-    assert_eq!(j.done_when, "all 27 screens match the prototype, light and dark");
+    assert_eq!(
+        j.done_when,
+        "all 27 screens match the prototype, light and dark"
+    );
     assert!(j.deadline);
     assert_eq!((j.set_at, j.due_at), (1_000, 1_000 + 120 * 60_000));
     let mut no_time = Job::default();
-    set_goal(&mut no_time, &Goal { due_in_minutes: None, ..goal }, 1_000);
+    set_goal(
+        &mut no_time,
+        &Goal {
+            due_in_minutes: None,
+            ..goal
+        },
+        1_000,
+    );
     assert!(!no_time.deadline);
 }
 
 #[test]
 fn a_done_on_any_goal_with_a_bar_waits_on_the_chiefs_check() {
     let mut j = Job::default();
-    assert!(!goes_to_checking(&j, false), "no bar, no time: the owner closes it");
+    assert!(
+        !goes_to_checking(&j, false),
+        "no bar, no time: the owner closes it"
+    );
     j.done_when = "the PR is green".into();
     assert!(goes_to_checking(&j, false));
-    assert!(!goes_to_checking(&j, true), "the Chief's own done closes it");
+    assert!(
+        !goes_to_checking(&j, true),
+        "the Chief's own done closes it"
+    );
     let timed = Job {
         deadline: true,
         ..Job::default()
@@ -723,8 +741,14 @@ fn the_owners_briefing_carries_the_bar_and_the_fault_it_was_sent_back_for() {
         ..Job::default()
     });
     let s = own_section(&[t], H).unwrap();
-    assert!(s.contains("done when: every row passes 4.5:1 in dark"), "{s}");
-    assert!(s.contains("sent back 2x by the Chief's check: the hover row is 3.9:1"), "{s}");
+    assert!(
+        s.contains("done when: every row passes 4.5:1 in dark"),
+        "{s}"
+    );
+    assert!(
+        s.contains("sent back 2x by the Chief's check: the hover row is 3.9:1"),
+        "{s}"
+    );
 }
 
 /// The real path: the Chief's assign without a bar is refused; with one, the
@@ -754,13 +778,23 @@ fn a_goal_is_checked_against_its_bar_and_a_miss_goes_back_with_the_fault() {
     };
     let chief = mk("Chief", true);
     let dev = mk("Layout", false);
-    let refused = assign_goal(&dev, &chief, "Fix the sidebar", None, None, false, true).unwrap_err();
+    let refused =
+        assign_goal(&dev, &chief, "Fix the sidebar", None, None, false, true).unwrap_err();
     assert!(refused.contains("carries its bar"), "{refused}");
     let goal = Goal {
         done_when: "every row passes 4.5:1".into(),
         due_in_minutes: None,
     };
-    let (id, _) = assign_goal(&dev, &chief, "Fix the sidebar", None, Some(&goal), false, true).unwrap();
+    let (id, _) = assign_goal(
+        &dev,
+        &chief,
+        "Fix the sidebar",
+        None,
+        Some(&goal),
+        false,
+        true,
+    )
+    .unwrap();
     let said = run_update(&dev, &serde_json::json!({ "id": id, "state": "done" })).unwrap();
     assert!(said.contains("checking"), "{said}");
     let line = find(&dev.id, &id).unwrap();
@@ -769,7 +803,10 @@ fn a_goal_is_checked_against_its_bar_and_a_miss_goes_back_with_the_fault() {
     let back = serde_json::json!({ "id": id, "state": "doing", "owner": "Layout", "note": "the hover row is 3.9:1" });
     run_update(&chief, &back).unwrap();
     let j = find(&dev.id, &id).unwrap().job.unwrap();
-    assert_eq!((j.sent_back, j.fault.as_str(), j.checking_at), (1, "the hover row is 3.9:1", 0));
+    assert_eq!(
+        (j.sent_back, j.fault.as_str(), j.checking_at),
+        (1, "the hover row is 3.9:1", 0)
+    );
 
     run_update(&dev, &serde_json::json!({ "id": id, "state": "done" })).unwrap();
     let pass = serde_json::json!({ "id": id, "state": "done", "owner": "Layout" });
