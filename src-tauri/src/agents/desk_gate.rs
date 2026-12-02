@@ -159,6 +159,38 @@ mod tests {
         }
     }
 
+    /// The gate sits first in `decide_inner`, before any grant, level or
+    /// plan can let the call through. Simulates the fault: the gate after
+    /// the grant check, or gone.
+    #[test]
+    fn the_gate_runs_before_any_grant_in_decide() {
+        let src = include_str!("mcp.rs");
+        let body = &src[src.find("async fn decide_inner(").expect("decide_inner")..];
+        let gate = body
+            .find("super::desk_gate::refusal(tool, input, super::presence::screen_allowed())")
+            .expect("the desk gate in decide_inner");
+        let grant = body
+            .find("if take_grant(&caller.id, tool, input)")
+            .expect("the grant check");
+        assert!(gate < grant, "the desk gate must come before any grant");
+        assert!(body[gate..grant].contains("return Decision::Deny(why);"));
+    }
+
+    /// Away holds desk banners only: the hold sits after the phones are
+    /// told, before the banner.
+    #[test]
+    fn away_holds_the_banner_after_the_phones_hear() {
+        let src = include_str!("notify.rs");
+        let post = &src[src.find("fn post(app: &AppHandle").expect("post")..];
+        let phones = post.find("crate::companion::push::raise").expect("phones");
+        let hold = post
+            .find("super::welcome_back::hold(&alert.title)")
+            .expect("the away hold");
+        let banner = post.find(".builder()").expect("the banner");
+        assert!(phones < hold && hold < banner);
+        assert!(post.contains("kind != PushKind::NeedsYou && super::presence::rules_now().hold_banners"));
+    }
+
     #[test]
     fn only_shell_calls_at_the_desk_are_judged() {
         let open = json!({ "command": "open https://x.com" });
