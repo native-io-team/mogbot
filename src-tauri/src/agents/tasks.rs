@@ -1314,7 +1314,7 @@ pub fn board(loads: &[Load], now: i64) -> Option<String> {
         return None;
     }
     let mut out = String::from(
-        "## Your board\n\nEvery agent's open asks, from the app's own lists. You manage from this: hand work to who owns that job (never two agents the same thing), give less to anyone overloaded, and when an ask is stuck or old, find out why and unblock it or tell the user. The app already nudges an agent twice about an ask that sits. An agent OVER CAP or a line named STALE is yours to clear this sweep: for each, chase it (message_agent), hand it on (task_assign), or drop it with the reason (task_update, owner and id); then one line to the user with the counts.\n",
+        "## Your board\n\nEvery agent's open asks, from the app's own lists. You manage from this: hand work to who owns that job (never two agents the same thing), give less to anyone overloaded, and when an ask is stuck or old, find out why and unblock it or tell the user. The app already nudges an agent twice about an ask that sits. An agent OVER CAP or a line named STALE is yours to clear this sweep: for each, chase it (message_agent), hand it on (task_assign), or drop it with the reason (task_update, owner and id). A line marked \"user's\" is an ask the user made: chase it or hand it on; if you drop one, name its title in your line to the user. Then one line to the user with the counts.\n",
     );
     for l in &busy {
         let asks: Vec<&Task> = l.open.iter().filter(|t| is_ask(t)).collect();
@@ -1339,7 +1339,14 @@ pub fn board(loads: &[Load], now: i64) -> Option<String> {
             let ids: Vec<String> = stale
                 .iter()
                 .take(BOARD_STALE_SHOWN)
-                .map(|t| format!("{} {}", t.id, age(now - t.updated_at)))
+                .map(|t| {
+                    let whose = if t.source == Source::User {
+                        " user's"
+                    } else {
+                        ""
+                    };
+                    format!("{} {}{whose}", t.id, age(now - t.updated_at))
+                })
                 .collect();
             let more = stale.len().saturating_sub(BOARD_STALE_SHOWN);
             let more = if more > 0 {
@@ -1384,12 +1391,14 @@ pub fn board(loads: &[Load], now: i64) -> Option<String> {
 }
 
 /// Open asks with no movement for [`BOARD_STALE_MS`], oldest first; a line
-/// waiting on the user is theirs to move, so it never counts. Pure.
+/// waiting on the user is theirs to move, and a line the user put on hold
+/// stays put, so neither counts. Pure.
 pub fn stale_asks<'a>(asks: &[&'a Task], now: i64) -> Vec<&'a Task> {
     let mut v: Vec<&Task> = asks
         .iter()
         .copied()
         .filter(|t| is_ask(t) && t.state != State::Waiting)
+        .filter(|t| !t.job.as_ref().is_some_and(|j| j.held))
         .filter(|t| now - t.updated_at >= BOARD_STALE_MS)
         .collect();
     v.sort_by_key(|t| t.updated_at);
@@ -1621,7 +1630,8 @@ pub fn run_update(caller: &store::Agent, args: &serde_json::Value) -> Result<Str
                 // An owner's done with its proof goes to Checking: the line
                 // stays open and only the Chief's check closes it.
                 if goes_to_checking(&job, caller.is_main) {
-                    let extra = super::deadline::from_update(&caller.id, &t.id, args, store::now_ms());
+                    let extra =
+                        super::deadline::from_update(&caller.id, &t.id, args, store::now_ms());
                     let at = store::now_ms();
                     update_job(&caller.id, &t.id, |j| j.checking_at = at);
                     return Ok(format!(

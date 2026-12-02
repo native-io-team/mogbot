@@ -839,6 +839,10 @@ fn the_board_flags_over_cap_and_names_stale_lines_by_id() {
         assert!(text.contains(&format!("{id} 7h")), "{id}: {text}");
     }
     assert!(text.contains("chase it (message_agent), hand it on (task_assign), or drop it"));
+    assert!(
+        text.contains("name its title in your line to the user"),
+        "{text}"
+    );
     // Under the cap and fresh: neither flag.
     let calm = load(
         "Voice",
@@ -871,4 +875,29 @@ fn stale_shows_three_ids_then_a_count() {
         text.contains("5 STALE [") && text.contains(" +2]"),
         "{text}"
     );
+}
+
+#[test]
+fn a_held_line_is_never_stale_and_a_users_own_ask_says_so() {
+    let now = 100 * H;
+    let mut held = task("Held by the user", None, now - 9 * H);
+    held.job = Some(Job {
+        held: true,
+        ..Job::default()
+    });
+    let users = task("Fix the login card", None, now - 8 * H);
+    let agents = task("Check the relay", Some("Chief"), now - 7 * H);
+    let users_id = users.id.clone();
+    let agents_id = agents.id.clone();
+    let held_id = held.id.clone();
+    let open = vec![held, users, agents];
+    let refs: Vec<&Task> = open.iter().collect();
+    let stale = stale_asks(&refs, now);
+    assert_eq!(stale.len(), 2, "held line counted");
+    assert!(stale.iter().all(|t| t.id != held_id));
+    let text = board(&[load("Builder", "x", open, now)], now).unwrap();
+    assert!(text.contains(&format!("{users_id} 8h user's")), "{text}");
+    assert!(text.contains(&format!("{agents_id} 7h")), "{text}");
+    assert!(!text.contains(&format!("{agents_id} 7h user's")), "{text}");
+    assert!(!text.contains(&held_id), "{text}");
 }
