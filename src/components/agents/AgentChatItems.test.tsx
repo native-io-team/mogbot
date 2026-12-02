@@ -419,3 +419,59 @@ describe('Replied to (agent traffic)', () => {
     expect(container.querySelector('.agent-peer[data-answer]')).toBeNull();
   });
 });
+
+describe('ApprovalCard Deny (issue 116)', () => {
+  it('a Deny that settles leaves the card answerable again if it is still pending', async () => {
+    const onAnswer = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ApprovalCard message={approvalMessage} agentName="Acme" paused={false} onAnswer={onAnswer} />
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('button', { name: 'Deny' })).not.toBeDisabled();
+  });
+
+  it('a Deny that fails leaves Deny enabled for another try', async () => {
+    const onAnswer = vi.fn().mockRejectedValue(new Error('busy'));
+    render(
+      <ApprovalCard message={approvalMessage} agentName="Acme" paused={false} onAnswer={onAnswer} />
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('button', { name: 'Deny' })).not.toBeDisabled();
+  });
+
+  it('a Deny whose call never settles says it is still waiting, then is answerable again', async () => {
+    vi.useFakeTimers();
+    try {
+      const onAnswer = vi.fn(() => new Promise<void>(() => {}));
+      render(
+        <ApprovalCard message={approvalMessage} agentName="Acme" paused={false} onAnswer={onAnswer} />
+      );
+      act(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+      });
+      expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled();
+      act(() => {
+        vi.advanceTimersByTime(4000);
+      });
+      // Busy: no retry offer yet, because the buttons are still held.
+      expect(screen.getByText('Still waiting on this Mac to answer.')).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(6000);
+      });
+      expect(screen.getByRole('button', { name: 'Deny' })).not.toBeDisabled();
+      expect(
+        screen.getByText('Still waiting on this Mac to answer. You can try again.')
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
