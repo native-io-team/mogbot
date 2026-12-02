@@ -67,6 +67,10 @@ pub struct Rules {
     /// Away: work queued for the screen runs (`away_queue`).
     #[serde(default = "yes")]
     pub run_queue: bool,
+    /// Away: what was held is kept for the welcome back (counted there);
+    /// off, it comes as one notification on the way back.
+    #[serde(default = "yes")]
+    pub keep_batch: bool,
 }
 
 fn yes() -> bool {
@@ -76,15 +80,19 @@ fn yes() -> bool {
 impl Rules {
     pub const DESK: Rules = Rules {
         screen: false,
-        hold_banners: false,
+        // "Ping me for messages" is off by default (B mock, 2 Dec): at the
+        // desk banners wait too; approvals never do.
+        hold_banners: true,
         welcome_back: true,
         run_queue: true,
+        keep_batch: true,
     };
     pub const AWAY: Rules = Rules {
         screen: true,
         hold_banners: true,
         welcome_back: true,
         run_queue: true,
+        keep_batch: true,
     };
 }
 
@@ -288,7 +296,11 @@ pub fn tick(app: &tauri::AppHandle) {
         }
         Shift::CameBack { away_since } => {
             tracing::info!("[Agents] desk status: at the desk");
-            if get().desk.welcome_back {
+            let saved = get();
+            if !saved.away.keep_batch {
+                super::welcome_back::release_held(app);
+            }
+            if saved.desk.welcome_back {
                 super::welcome_back::post(app, away_since, at);
             }
         }

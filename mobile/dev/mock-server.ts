@@ -1940,12 +1940,14 @@ export function createMockServer(opts: MockOptions = {}) {
   let independence: AgentIndependence = 'judgement';
   // Quiet hours (`agents::quiet`): on, 22:00–07:00, until the phone changes them.
   let quietWindow: { start: number; end: number } | null = { start: 22 * 60, end: 7 * 60 };
-  // At my desk / Away (`agents::presence`): Auto, at the desk.
+  // At my desk / Away (`agents::presence`): Auto, at the desk. The mock Mac
+  // has been idle this long (no lock).
+  const MOCK_IDLE_MIN = 5;
   let deskStatus: Record<string, unknown> = {
     mode: 'auto',
     idleMinutes: 10,
-    desk: { screen: false, holdBanners: false, welcomeBack: true, runQueue: true },
-    away: { screen: true, holdBanners: true, welcomeBack: true, runQueue: true },
+    desk: { screen: false, holdBanners: true, welcomeBack: true, runQueue: true, keepBatch: true },
+    away: { screen: true, holdBanners: true, welcomeBack: true, runQueue: true, keepBatch: true },
     setAt: 0,
     status: 'desk',
     since: Date.now() - 40 * 60_000,
@@ -5019,8 +5021,10 @@ export function createMockServer(opts: MockOptions = {}) {
       if (p.mode && p.until === undefined) delete next.until;
       if (p.until === null) delete next.until;
       if (p.desk) next.desk = { ...(p.desk as object), screen: false };
-      // Auto with no lock and the user typing: at the desk.
-      next.status = mode === 'auto' ? 'desk' : mode;
+      // Auto: the mock Mac has had no input for MOCK_IDLE_MIN minutes, so an
+      // idle wait that short reads Away (how qa:web shoots "Auto · Away").
+      const idle = (next.idleMinutes as number) ?? 10;
+      next.status = mode === 'auto' ? (idle <= MOCK_IDLE_MIN ? 'away' : 'desk') : mode;
       deskStatus = next;
       return deskStatus;
     },

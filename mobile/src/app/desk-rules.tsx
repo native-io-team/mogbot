@@ -58,14 +58,23 @@ export default function DeskRulesScreen() {
       >
         <SheetTitle>Status rules</SheetTitle>
         <Section title="At my desk">
-          <Row label="Open visible windows" detail="Agents stay out of sight" value="Locked" />
           <Row
-            label="Welcome me back"
-            detail="Review queue"
+            label="Open visible windows"
+            detail="Agents never open windows while you’re here."
+            value="Locked"
+          />
+          <Row
+            label="Take focus"
+            detail="Agents don’t move your cursor or change apps."
+            value="Locked"
+          />
+          <Row
+            label="Welcome me back with a review queue"
+            detail="Chief serves one item at a time."
             trailing={
               <RuleSwitch
                 on={status.desk.welcomeBack}
-                label="Welcome me back"
+                label="Welcome me back with a review queue"
                 onChange={(on) => desk({ welcomeBack: on })}
                 disabled={off}
               />
@@ -73,6 +82,7 @@ export default function DeskRulesScreen() {
           />
           <Row
             label="Ping me for messages"
+            detail="Off holds them for your return."
             last
             trailing={
               <RuleSwitch
@@ -87,7 +97,7 @@ export default function DeskRulesScreen() {
         <Section title="Auto switch">
           <Row
             label="Auto switch"
-            detail={autoLine(status.idleMinutes)}
+            detail={`${autoLine(status.idleMinutes)}. Your pick holds until you change it.`}
             trailing={
               <RuleSwitch
                 on={status.mode === 'auto'}
@@ -115,10 +125,7 @@ export default function DeskRulesScreen() {
             }
           />
         </Section>
-        <Section
-          title="When you’re away"
-          footer="Asking before spending or sending stays on at every status."
-        >
+        <Section title="When you’re away">
           <Row
             label="Use my screen and Chrome"
             trailing={
@@ -131,12 +138,11 @@ export default function DeskRulesScreen() {
             }
           />
           <Row
-            label="Hold messages, no pings"
-            detail="Your phone still gets them"
+            label="Hold messages to me, no pings"
             trailing={
               <RuleSwitch
                 on={status.away.holdBanners}
-                label="Hold messages, no pings"
+                label="Hold messages to me, no pings"
                 onChange={(on) => away({ holdBanners: on })}
                 disabled={off}
               />
@@ -144,7 +150,6 @@ export default function DeskRulesScreen() {
           />
           <Row
             label="Run queued screen work"
-            last
             trailing={
               <RuleSwitch
                 on={status.away.runQueue}
@@ -153,6 +158,23 @@ export default function DeskRulesScreen() {
                 disabled={off}
               />
             }
+          />
+          <Row
+            label="Keep the batch for my return"
+            trailing={
+              <RuleSwitch
+                on={status.away.keepBatch}
+                label="Keep the batch for my return"
+                onChange={(on) => away({ keepBatch: on })}
+                disabled={off}
+              />
+            }
+          />
+          <Row
+            label="Ask before spending or sending"
+            detail="Always on. The floor."
+            value="Locked"
+            last
           />
         </Section>
       </ScrollView>

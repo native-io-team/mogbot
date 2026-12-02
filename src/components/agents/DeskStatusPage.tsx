@@ -9,6 +9,7 @@
  */
 import { Row, Toggle } from './AgentSettingsRows';
 import { Dropdown, DropdownItem } from '../primitives/Dropdown';
+import { ChevronIcon } from '@/components/icons';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { useDeskStatus } from '../../hooks/useDeskStatus';
 import { toastFailure } from '../../lib/toastFailure';
@@ -30,7 +31,7 @@ export function DeskStatusPage() {
     <div className="agents-settings desk-rules">
       <section className="settings-group" aria-labelledby="desk-rules-desk">
         <h3 className="settings-group__title" id="desk-rules-desk">
-          When you’re at your desk
+          At my desk
         </h3>
         <div className="settings-section">
           <Row
@@ -44,7 +45,7 @@ export function DeskStatusPage() {
           </Row>
           <Row
             label="Welcome me back with a review queue"
-            description="The Chief serves one item at a time."
+            description="Chief serves one item at a time."
           >
             <Toggle
               on={status.desk.welcomeBack}
@@ -84,6 +85,7 @@ export function DeskStatusPage() {
               trigger={(p) => (
                 <button type="button" className="desk-rules__value" {...p}>
                   {status.idleMinutes} min
+                  <ChevronIcon size={10} className="desk-rules__chevron" />
                 </button>
               )}
             >
@@ -113,7 +115,7 @@ export function DeskStatusPage() {
               onChange={(on) => void away({ screen: on })}
             />
           </Row>
-          <Row label="Hold messages to me, no pings" description="Your phone still gets them.">
+          <Row label="Hold messages to me, no pings">
             <Toggle
               on={status.away.holdBanners}
               label="Hold messages to me, no pings"
@@ -127,7 +129,17 @@ export function DeskStatusPage() {
               onChange={(on) => void away({ runQueue: on })}
             />
           </Row>
-          <Row label="Ask before spending or sending" description="Always, at every status.">
+          <Row
+            label="Keep the batch for my return"
+            description="Off sends one notification when you’re back."
+          >
+            <Toggle
+              on={status.away.keepBatch}
+              label="Keep the batch for my return"
+              onChange={(on) => void away({ keepBatch: on })}
+            />
+          </Row>
+          <Row label="Ask before spending or sending" description="Always on. The floor.">
             <Locked />
           </Row>
         </div>

@@ -2992,7 +2992,7 @@ const LIVE = [
       await page.eval(HIDE_TAB_PILL);
     },
     check:
-      'Under the usage glance or above the agents: one card “Status” in small grey over “At my desk”, a chevron at the right; neutral, no accent',
+      'Under the usage glance or above the agents: one card “Status” in small grey over “Auto · At my desk”, a chevron at the right; neutral, no accent',
   },
   {
     name: 'desk-status-menu',
@@ -3004,7 +3004,7 @@ const LIVE = [
       await sleep(600);
     },
     check:
-      'A sheet titled “Your status”: At my desk, Away, Auto ✓, Rules…; under the title “Auto: away when locked or idle 10 min.”',
+      'The row reads “Auto · At my desk”. A sheet titled “Your status”: At my desk, Away, Auto ✓, Rules…; under the title “Auto: Away when locked or idle 10 min · now At my desk.”',
     after: async (page) => {
       await page.clickText('Cancel');
       await sleep(300);
@@ -3035,7 +3035,41 @@ const LIVE = [
     ready: 'Status rules',
     pages: 2,
     check:
-      'Status rules: AT MY DESK (Open visible windows Locked, Welcome me back on, Ping me for messages on), AUTO SWITCH (on, Idle time 10 min), WHEN YOU’RE AWAY (three switches on) and the footer on spending or sending',
+      'Status rules: AT MY DESK (Open visible windows Locked, Take focus Locked, Welcome me back with a review queue on, Ping me for messages OFF), AUTO SWITCH (on, Idle time 10 min ›), WHEN YOU’RE AWAY (Use my screen and Chrome, Hold messages to me, no pings, Run queued screen work, Keep the batch for my return all on; Ask before spending or sending Locked)',
+  },
+  {
+    name: 'desk-status-auto-away-menu',
+    route: '/agents',
+    ready: 'At my desk',
+    act: async (page) => {
+      await page.eval(HIDE_TAB_PILL);
+      // The mock Mac has been idle 5 min: Auto with a 5 min wait is Away.
+      await tapStatusRow(page);
+      await sleep(600);
+      await page.clickText('Rules…');
+      await sleep(900);
+      await page.clickText('Idle time');
+      await sleep(600);
+      await page.clickText('5 min');
+      await sleep(900);
+      await page.eval('history.back()');
+      await sleep(900);
+      await page.eval(HIDE_TAB_PILL);
+      await tapStatusRow(page);
+      await sleep(600);
+    },
+    check:
+      'The row reads “Auto · Away”. The sheet: At my desk, Away, Auto ✓; under the title “Auto: Away when locked or idle 5 min · now Away.”',
+    after: async (page) => {
+      await page.clickText('Rules…');
+      await sleep(900);
+      await page.clickText('Idle time');
+      await sleep(600);
+      await page.clickText('10 min');
+      await sleep(900);
+      await page.eval('history.back()');
+      await sleep(600);
+    },
   },
   {
     name: 'settings-quiet-hours',

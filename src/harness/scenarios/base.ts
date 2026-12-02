@@ -165,8 +165,8 @@ export const baseCommands: CommandMap = {
   agents_desk_status: {
     mode: 'auto',
     idleMinutes: 10,
-    desk: { screen: false, holdBanners: false, welcomeBack: true, runQueue: true },
-    away: { screen: true, holdBanners: true, welcomeBack: true, runQueue: true },
+    desk: { screen: false, holdBanners: true, welcomeBack: true, runQueue: true, keepBatch: true },
+    away: { screen: true, holdBanners: true, welcomeBack: true, runQueue: true, keepBatch: true },
     setAt: 0,
     status: 'desk',
     since: 0,

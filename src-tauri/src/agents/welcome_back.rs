@@ -92,6 +92,33 @@ pub fn compose(
     Some(out.join("\n"))
 }
 
+/// "Keep the batch for my return" off: what was held while away comes back
+/// as one notification instead of a count in the welcome back.
+pub fn release_held(app: &tauri::AppHandle) {
+    let held = take_held();
+    let Some(body) = held_line(&held) else {
+        return;
+    };
+    let Some(chief) = store::list()
+        .ok()
+        .and_then(|l| l.into_iter().find(|a| a.is_main))
+    else {
+        return;
+    };
+    super::notify::alert_user(app, &chief.id, &body);
+}
+
+/// "While you were away, Finance, Inbox and 1 more posted." Pure.
+pub fn held_line(held: &[String]) -> Option<String> {
+    let names = match held {
+        [] => return None,
+        [a] => a.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [a, b, rest @ ..] => format!("{a}, {b} and {} more", rest.len()),
+    };
+    Some(format!("While you were away, {names} posted."))
+}
+
 /// The user is back at the desk: post the line in the Chief's chat.
 pub fn post(app: &tauri::AppHandle, away_since: i64, now: i64) {
     let app = app.clone();
@@ -155,6 +182,15 @@ mod tests {
         let held = vec!["Finance".to_string(), "Inbox".into(), "Scout".into()];
         let got = compose(None, 0, &held, &[]).unwrap();
         assert!(got.contains("Notifications held while you were away: Finance, Inbox and 1 more."));
+    }
+
+    #[test]
+    fn a_batch_not_kept_says_who_posted_in_one_line() {
+        assert_eq!(held_line(&[]), None);
+        assert_eq!(
+            held_line(&["Finance".into(), "Inbox".into(), "Scout".into()]).as_deref(),
+            Some("While you were away, Finance, Inbox and 1 more posted.")
+        );
     }
 
     #[test]

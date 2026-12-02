@@ -70,7 +70,9 @@ fn a_pick_with_an_end_goes_back_to_auto_at_that_time() {
 fn the_default_rules_keep_the_screen_off_at_the_desk_and_hold_banners_away() {
     let s = Saved::default();
     assert!(!s.rules(Status::Desk).screen);
-    assert!(!s.rules(Status::Desk).hold_banners);
+    // "Ping me for messages" starts off at the desk (B mock).
+    assert!(s.rules(Status::Desk).hold_banners);
+    assert!(s.rules(Status::Away).keep_batch);
     assert!(s.rules(Status::Away).screen);
     assert!(s.rules(Status::Away).hold_banners);
 }
@@ -227,7 +229,7 @@ fn the_desk_never_gets_the_screen_from_settings() {
 #[test]
 fn an_old_rules_block_reads_with_welcome_back_and_the_queue_on() {
     let r: Rules = serde_json::from_value(json!({ "screen": true, "holdBanners": true })).unwrap();
-    assert!(r.welcome_back && r.run_queue);
+    assert!(r.welcome_back && r.run_queue && r.keep_batch);
 }
 
 #[test]

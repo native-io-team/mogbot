@@ -25,6 +25,8 @@ export interface DeskRules {
   welcomeBack: boolean;
   /** Away: work queued for the screen runs. */
   runQueue: boolean;
+  /** Away: what was held waits for the welcome back (off: one notification on return). */
+  keepBatch: boolean;
 }
 
 export interface DeskStatus {

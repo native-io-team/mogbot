@@ -7,7 +7,7 @@ import type { DeskMode } from '@shipstudio/companion-protocol';
 import { router } from 'expo-router';
 import { Alert, Pressable, View } from 'react-native';
 import { makeStyles, useColors } from '../lib/appearance';
-import { autoLine, statusWord, useDeskStatus } from '../lib/deskStatus';
+import { autoMenuLine, statusWord, useDeskStatus } from '../lib/deskStatus';
 import { haptic } from '../lib/haptics';
 import { describeError } from '../lib/session';
 import { iconSize, PRESSED, radius, space } from '../lib/theme';
@@ -39,14 +39,14 @@ export function DeskStatusRow() {
         { label: `Auto${tick(status.mode === 'auto')}`, run: () => void pick('auto') },
         { label: 'Rules…', run: () => router.push('/desk-rules') },
       ],
-      `Auto: ${autoLine(status.idleMinutes).toLowerCase()}.`
+      `Auto: ${autoMenuLine(status)}.`
     );
   };
   return (
     <View style={styles.wrap}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Status: ${word}${status.mode === 'auto' ? ', switching by itself' : ''}`}
+        accessibilityLabel={`Status: ${word}`}
         onPress={canSet ? open : undefined}
         style={({ pressed }) => [styles.row, pressed && PRESSED]}
       >

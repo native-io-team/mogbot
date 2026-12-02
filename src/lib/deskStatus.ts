@@ -22,14 +22,24 @@ export const getDeskStatus = () => invoke<DeskStatus>('agents_desk_status');
 export const setDeskStatus = (change: DeskStatusChange) =>
   invoke<DeskStatus>('agents_set_desk_status', { change });
 
-/** The row's words for what holds now. */
-export function statusLabel(s: Pick<DeskStatus, 'status'>): string {
+/** What holds now, in words. */
+export function stateWord(s: Pick<DeskStatus, 'status'>): string {
   return s.status === 'away' ? 'Away' : 'At my desk';
+}
+
+/** The row's words: "At my desk", or with Auto picked "Auto · Away". */
+export function statusLabel(s: Pick<DeskStatus, 'status' | 'mode'>): string {
+  return s.mode === 'auto' ? `Auto · ${stateWord(s)}` : stateWord(s);
 }
 
 /** Auto's line: "Away when locked or idle 10 min". */
 export function autoDetail(idleMinutes: number): string {
   return `Away when locked or idle ${idleMinutes} min`;
+}
+
+/** Auto's line in the menu, with what holds now: "… 10 min · now Away". */
+export function autoMenuDetail(s: Pick<DeskStatus, 'status' | 'idleMinutes'>): string {
+  return `${autoDetail(s.idleMinutes)} · now ${stateWord(s)}`;
 }
 
 /** The status row's second line, only when it says something the first doesn't. */

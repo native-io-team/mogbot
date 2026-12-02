@@ -33,6 +33,10 @@ You can also tell any agent ("I'm stepping away for an hour"), or set it from yo
 ## The rules
 
 **Settings → Status** lists what each status allows. Opening windows and taking focus at your desk
-are always off. The rest are yours to switch: the welcome back, notifications at your desk, using
-the screen and Chrome while you're away, holding notifications while away, running the work that
-waited, and how long with no input counts as away.
+are always off. The rest are yours to switch: the welcome back, notifications at your desk (off to
+start with: they wait for your return, and anything that needs your OK still notifies), using the
+screen and Chrome while you're away, holding notifications while away, running the work that waited,
+keeping what was held for the welcome back (off sends one notification when you're back), and how
+long with no input counts as away.
+
+With Auto picked, the status reads **Auto · At my desk** or **Auto · Away**.

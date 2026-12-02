@@ -1078,9 +1078,16 @@ body[data-agent-dragging] * {
 }
 
 .desk-rules__value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
   font: inherit;
   color: var(--text-secondary);
   background: none;
   border: none;
   cursor: pointer;
+}
+
+.desk-rules__chevron {
+  transform: rotate(-90deg);
 }

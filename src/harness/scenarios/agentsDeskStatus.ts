@@ -6,8 +6,8 @@ import type { Scenario } from '../types';
 import { AGENTS_TAB, overview, TEAM } from './agents';
 
 const RULES = {
-  desk: { screen: false, holdBanners: false, welcomeBack: true, runQueue: true },
-  away: { screen: true, holdBanners: true, welcomeBack: true, runQueue: true },
+  desk: { screen: false, holdBanners: true, welcomeBack: true, runQueue: true, keepBatch: true },
+  away: { screen: true, holdBanners: true, welcomeBack: true, runQueue: true, keepBatch: true },
 };
 
 export const DESK_AUTO = {
@@ -33,6 +33,9 @@ const AWAY_PICKED = {
   status: 'away',
 };
 
+/** Auto picked, and the screen locked or idle: Away for now. */
+const AUTO_AWAY = { ...DESK_AUTO, status: 'away' };
+
 const setDesk = (args: Record<string, unknown>) => {
   const change = (args.change ?? {}) as Record<string, unknown>;
   const mode = (change.mode as string) ?? 'auto';
@@ -47,9 +50,9 @@ const base = {
 export const agentsDeskStatusScenarios: Scenario[] = [
   {
     id: 'agents-desk-status',
-    title: 'Agents — status row: At my desk, switching by itself',
+    title: 'Agents — status row: Auto · At my desk',
     looksRightWhen:
-      'At the top of the sidebar, above Catch up, one compact row: a small filled grey dot, “At my desk”, and a quiet chevron at the right edge. It sits on the rows’ gutter, lines up with Catch up’s tile, and uses no accent colour.',
+      'At the top of the sidebar, above Catch up, one compact row: a small filled grey dot, “Auto · At my desk”, and a quiet chevron at the right edge. It sits on the rows’ gutter, lines up with Catch up’s tile, and uses no accent colour.',
     requires: '.desk-status__row',
     openSelector: AGENTS_TAB,
     clipSelector: '.workspace-sidebar',
@@ -59,12 +62,23 @@ export const agentsDeskStatusScenarios: Scenario[] = [
     id: 'agents-desk-status-menu',
     title: 'Agents — status menu open: At my desk, Away, Auto, Rules…',
     looksRightWhen:
-      'A menu under the status row: “At my desk”, “Away”, then “Auto” with “Away when locked or idle 10 min” in small grey under it and a tick on the right (Auto is the pick), a divider, then “Rules…”. Neutral, no accent fill.',
+      'The row reads “Auto · At my desk”. A menu under it: “At my desk”, “Away”, then “Auto” with “Away when locked or idle 10 min · now At my desk” in small grey under it and a tick on the right (Auto is the pick), a divider, then “Rules…”. Neutral, no accent fill.',
     requires: '.desk-status__row',
     openSelector: AGENTS_TAB,
     steps: [{ click: '.desk-status__row' }],
     clipSelector: '.workspace-sidebar',
     commands: { ...base, agents_desk_status: DESK_AUTO },
+  },
+  {
+    id: 'agents-desk-status-auto-away-menu',
+    title: 'Agents — status menu: Auto picked, Away for now',
+    looksRightWhen:
+      'The row reads “Auto · Away” with a hollow ring. The menu ticks Auto, its grey line ending “· now Away”; Rules… last.',
+    requires: '.desk-status__row',
+    openSelector: AGENTS_TAB,
+    steps: [{ click: '.desk-status__row' }],
+    clipSelector: '.workspace-sidebar',
+    commands: { ...base, agents_desk_status: AUTO_AWAY },
   },
   {
     id: 'agents-desk-status-away',
@@ -90,7 +104,7 @@ export const agentsDeskStatusScenarios: Scenario[] = [
     id: 'settings-desk-status',
     title: 'Settings — Status: the rules at the desk and away',
     looksRightWhen:
-      'Settings → Status. “When you’re at your desk”: Open visible windows and Take focus each say Locked in grey; Welcome me back with a review queue on; Ping me for messages on. “Auto switch”: Auto switch on, its line saying idle 10 min; Idle time “10 min”. “When you’re away”: Use my screen and Chrome on, Hold messages to me, no pings on (its line says the phone still gets them), Run queued screen work on, Ask before spending or sending Locked.',
+      'Settings → Status. “At my desk”: Open visible windows and Take focus each say Locked in grey; Welcome me back with a review queue on (“Chief serves one item at a time.”); Ping me for messages OFF (“Off holds them for your return.”). “Auto switch”: Auto switch on, its line saying idle 10 min; Idle time “10 min ›” with a chevron. “When you’re away”: Use my screen and Chrome on, Hold messages to me, no pings on, Run queued screen work on, Keep the batch for my return on, Ask before spending or sending Locked (“Always on. The floor.”).',
     command: 'settings.page.status',
     requires: '.desk-rules',
     commands: { ...base, agents_desk_status: DESK_AUTO },

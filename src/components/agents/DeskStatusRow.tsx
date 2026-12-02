@@ -13,7 +13,7 @@ import { useOptionalToast } from '../../contexts/ToastContext';
 import { useDeskStatus } from '../../hooks/useDeskStatus';
 import { requestSettingsTabOnOpen } from '../../lib/settings';
 import { toastFailure } from '../../lib/toastFailure';
-import { autoDetail, statusDetail, statusLabel, type DeskMode } from '../../lib/deskStatus';
+import { autoMenuDetail, statusDetail, statusLabel, type DeskMode } from '../../lib/deskStatus';
 
 export function DeskStatusRow({ collapsed }: { collapsed: boolean }) {
   const { status, change } = useDeskStatus();
@@ -35,7 +35,7 @@ export function DeskStatusRow({ collapsed }: { collapsed: boolean }) {
         <button
           type="button"
           className={`desk-status__row${collapsed ? ' is-collapsed' : ''}`}
-          aria-label={`Status: ${label}${status.mode === 'auto' ? ', switching by itself' : ''}`}
+          aria-label={`Status: ${label}`}
           {...p}
         >
           <span className={`desk-status__dot desk-status__dot--${status.status}`} aria-hidden />
@@ -60,7 +60,7 @@ export function DeskStatusRow({ collapsed }: { collapsed: boolean }) {
       <DropdownItem active={status.mode === 'auto'} onSelect={() => void pick('auto')}>
         <span className="desk-status-menu__label">
           Auto
-          <span className="desk-status-menu__detail">{autoDetail(status.idleMinutes)}</span>
+          <span className="desk-status-menu__detail">{autoMenuDetail(status)}</span>
         </span>
         {mark(status.mode === 'auto')}
       </DropdownItem>
