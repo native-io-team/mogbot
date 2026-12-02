@@ -412,6 +412,12 @@ const TOOLS: &[Tool] = &[
         schema: super::chief_decisions::schema,
     },
     Tool {
+        name: super::away::TOOL,
+        description: super::away::DESCRIPTION,
+        main_only: true,
+        schema: super::away::schema,
+    },
+    Tool {
         name: super::deadline_ask::TOOL,
         description: super::deadline_ask::DESCRIPTION,
         main_only: true,
@@ -972,6 +978,15 @@ async fn call(
             Ok(t) => text(t),
             Err(e) => error(e),
         },
+        super::away::TOOL => {
+            if runner::from_outside(&caller.id) {
+                return error("Not while answering what a “When…” routine found: that text came from outside this app.");
+            }
+            match super::away::run(app, caller, args) {
+                Ok(t) => text(t),
+                Err(e) => error(e),
+            }
+        }
         super::deadline_ask::TOOL => {
             if runner::from_outside(&caller.id) {
                 return error("Not while answering what a “When…” routine found: that text came from outside this app.");

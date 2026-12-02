@@ -112,6 +112,7 @@ pub mod egress;
 pub mod engine;
 pub mod eod;
 pub mod orchestra;
+pub mod away;
 pub mod expiry;
 pub mod exposure;
 pub mod failure;
