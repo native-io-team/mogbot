@@ -216,7 +216,7 @@ fn the_teams_own_time_never_asks_the_user() {
     assert!(!crate::agents::deadline_ask::may_ask(&team));
     let users = Job {
         team_time: false,
-        ..team
+        ..team.clone()
     };
     assert!(crate::agents::deadline_ask::may_ask(&users));
     assert!(TEAM_TIME_NOTE.contains("not one the user gave"));
