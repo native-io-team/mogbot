@@ -106,6 +106,7 @@ function selfSigned(dir: string) {
     holdAnswer: args.includes('--hold-answer'),
     mdTables: args.includes('--md-tables'),
     headerStates: args.includes('--header-states'),
+    deskAway: args.includes('--desk-away'),
     statesB: args.includes('--states-b'),
     tasksSlow: args.includes('--tasks-slow'),
     tasksFlaky: args.includes('--tasks-flaky'),

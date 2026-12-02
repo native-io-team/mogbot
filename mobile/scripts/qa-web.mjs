@@ -3038,40 +3038,6 @@ const LIVE = [
       'Status rules: AT MY DESK (Open visible windows Locked, Take focus Locked, Welcome me back with a review queue on, Ping me for messages OFF), AUTO SWITCH (on, Idle time 10 min ›), WHEN YOU’RE AWAY (Use my screen and Chrome, Hold messages to me, no pings, Run queued screen work, Keep the batch for my return all on; Ask before spending or sending Locked)',
   },
   {
-    name: 'desk-status-auto-away-menu',
-    route: '/agents',
-    ready: 'At my desk',
-    act: async (page) => {
-      await page.eval(HIDE_TAB_PILL);
-      // The mock Mac has been idle 5 min: Auto with a 5 min wait is Away.
-      await tapStatusRow(page);
-      await sleep(600);
-      await page.clickText('Rules…');
-      await sleep(900);
-      await page.clickText('Idle time');
-      await sleep(600);
-      await page.clickText('5 min');
-      await sleep(900);
-      await page.eval('history.back()');
-      await sleep(900);
-      await page.eval(HIDE_TAB_PILL);
-      await tapStatusRow(page);
-      await sleep(600);
-    },
-    check:
-      'The row reads “Auto · Away”. The sheet: At my desk, Away, Auto ✓; under the title “Auto: Away when locked or idle 5 min · now Away.”',
-    after: async (page) => {
-      await page.clickText('Rules…');
-      await sleep(900);
-      await page.clickText('Idle time');
-      await sleep(600);
-      await page.clickText('10 min');
-      await sleep(900);
-      await page.eval('history.back()');
-      await sleep(600);
-    },
-  },
-  {
     name: 'settings-quiet-hours',
     route: '/settings',
     ready: '22:00–07:00',
@@ -5823,6 +5789,26 @@ async function main() {
           'The earlier reply with the 4-column table: stacked rows, readable text, bubble as tall as its words',
       });
     }
+  }
+
+  if (phase('desk-auto-away')) {
+    // At my desk / Away: Auto picked and the Mac locked or idle (mock `--desk-away`).
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--desk-away');
+      await dropCaches(page);
+      await page.goto(`${WEB}/agents`);
+      await sleep(5000);
+      await page.eval(HIDE_TAB_PILL);
+      await tapStatusRow(page);
+      await sleep(800);
+      await screen(page, theme, {
+        name: 'desk-status-auto-away-menu',
+        check:
+          'The row reads “Auto · Away”. The sheet “Your status”: under the title “Auto: Away when locked or idle 10 min · now Away.”; At my desk, Away, Auto ✓, Rules…',
+      });
+    }
+    await startMock();
   }
 
   if (phase('quiet-header')) {

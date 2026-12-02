@@ -1064,9 +1064,19 @@ body[data-agent-dragging] * {
   gap: var(--spacing-2xs);
 }
 
+.desk-status-menu {
+  /* As wide as the sidebar's row: Auto's line wraps instead of running out. */
+  max-width: 15rem;
+}
+
+.desk-status-menu__label {
+  min-width: 0;
+}
+
 .desk-status-menu__detail {
   font-size: var(--font-size-body-sm);
   color: var(--text-muted);
+  white-space: normal;
 }
 
 .desk-status-menu__check {
