@@ -57,18 +57,6 @@
   cursor: default;
 }
 
-/* Going to the original: it pulses once. */
-@keyframes agent-reply-flash {
-  from {
-    background: color-mix(in srgb, var(--text-primary) 12%, transparent);
-  }
-}
-
-.agent-chat__row[data-flash] {
-  animation: agent-reply-flash 600ms ease-out;
-  border-radius: var(--radius-lg);
-}
-
 /* The message's one hover control (spec-message-hover.md): a quiet ⋯ beside
    the bubble on its outside edge, level with its first line, so a long
    message keeps it at the top. Only opacity changes on hover, never layout,
@@ -128,12 +116,6 @@
 @media (pointer: coarse), (max-width: 480px) {
   .agent-message__tools {
     display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .agent-chat__row[data-flash] {
-    animation: none;
   }
 }
 
