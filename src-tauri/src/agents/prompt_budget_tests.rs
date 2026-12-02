@@ -93,6 +93,17 @@ fn the_app_owned_system_prompt_stays_within_its_budget() {
             prompt.contains("\"I have no X tool\" is never an answer"),
             "{name}"
         );
+        // #117: no "can't" before the routes are tried; blocked, the reason.
+        assert!(
+            prompt.contains(
+                "nor an untried \"can't\": go down Getting access (a read-only repo: fork it)"
+            ),
+            "{name}"
+        );
+        assert!(
+            prompt.contains("Truly blocked: the real reason and what you tried."),
+            "{name}"
+        );
         assert!(prompt.contains("never decline ahead"), "{name}");
         assert!(prompt.contains("answer yes or no with"), "{name}");
         assert!(

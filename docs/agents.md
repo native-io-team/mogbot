@@ -477,6 +477,18 @@ and told the user its own line was wrong. Likewise, in "What it did" a Claude
 in Chrome call Claude Code refuses because no extension is connected reads
 as tried and failed, never "it wasn't allowed".
 
+**"Can't" with nothing tried** (`follow_up::untried_cant`, #117). A first-person
+"can't" about access ("I can't open a PR, I only have read access", "I don't
+have permission to push") in a reply that says nothing it tried gets the same
+one follow-up, naming the routes: its tools, a command on this Mac (a fork for
+a read-only repo), the user's Chrome, a teammate; still blocked, the real
+reason and what it tried. It stands when the reply says what it tried, gives an
+honest reason (not signed in, signed out), is about the floor (money,
+passwords, codes), asks, or passes on another agent's finding; a "can't" about
+the work rather than access ("I can't find the invoice") isn't checked.
+Observed: an agent said it couldn't open a PR on a read-only repo though
+forking was allowed.
+
 **Stop** ends the turn and drops the queue; it leaves a quiet
 "Stopped" note (your doing, not a failure). A turn is capped at 3 hours.
 

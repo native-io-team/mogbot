@@ -178,6 +178,71 @@ fn a_contradicted_cant_is_followed_up_with_who_can() {
     assert_eq!(decide(&turn, &[]), Decision::Nothing);
 }
 
+/// #117: "can't" for want of access, with nothing tried, gets one follow-up
+/// naming the routes (a fork for a read-only repo among them).
+#[test]
+fn an_untried_cant_is_followed_up_with_the_routes() {
+    let said = "I can't open a PR on that repo because I only have read-only access.";
+    let turn = Turn {
+        last_reply: Some(said),
+        ..Default::default()
+    };
+    let Decision::FollowUp(note) = decide(&turn, &[]) else {
+        panic!("not followed up");
+    };
+    assert!(note.contains(&format!("“{said}”")), "{note}");
+    assert!(note.contains("a read-only repo can be forked"), "{note}");
+    assert!(
+        note.contains("say the real reason and what you tried"),
+        "{note}"
+    );
+    for text in [
+        "I don't have permission to push to the client's repo, so the fix is on my branch.",
+        "I’m unable to post there from here.",
+        "We can't create the issue: the token's scope is read only.",
+    ] {
+        assert!(untried_cant(text).is_some(), "{text}");
+    }
+    // Still bounded like any follow-up: not after it acted, handed off or
+    // raised a card.
+    for t in [
+        Turn {
+            acted_after: true,
+            ..turn.clone()
+        },
+        Turn {
+            waiting: true,
+            ..turn.clone()
+        },
+        Turn {
+            card_open: true,
+            ..turn.clone()
+        },
+    ] {
+        assert_eq!(decide(&t, &[]), Decision::Nothing, "{t:?}");
+    }
+}
+
+/// What stands: what it tried, an honest reason, the floor, a question,
+/// someone else's finding, and "can't" about the work, not access.
+#[test]
+fn a_tried_or_honest_cant_stands() {
+    for text in [
+        "I tried a fork and gh: both refused (the org blocks forks), so I can't open the PR.",
+        "I can't open Linear: you aren't signed in to it in that Chrome profile.",
+        "I can't pay the invoice, that needs you.",
+        "I can't type a password for you.",
+        "Can I have access to the repo?",
+        "The Chief reports that I can't reach the repo with read access.",
+        "I can't find the invoice in the folder.",
+        "I can't tell which draft you meant.",
+        "I can't send that email without your OK.",
+        "Done: the PR is up from my fork.",
+    ] {
+        assert_eq!(untried_cant(text), None, "{text}");
+    }
+}
+
 fn check_in(follow_up: bool) -> CheckIn {
     let mut c: CheckIn = serde_json::from_value(serde_json::json!({
         "id": "f1", "note": "n", "nextAt": 0, "createdAt": 0
