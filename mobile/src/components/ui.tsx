@@ -512,16 +512,19 @@ export function Section({
   title,
   children,
   footer,
+  caps,
 }: {
   title?: string;
   children: ReactNode;
   footer?: string;
+  /** The title in small capitals ("AT MY DESK"), as the rules screens' mocks set it. */
+  caps?: boolean;
 }) {
   const styles = useStyles();
   const colors = useColors();
   return (
     <View style={styles.section}>
-      {title && <SectionTitle title={title} />}
+      {title && <SectionTitle title={title} style={caps ? styles.sectionCaps : undefined} />}
       <View style={styles.sectionBody}>{children}</View>
       {footer && (
         <T variant="small" color={colors.textMuted} style={styles.sectionFooter}>
@@ -787,6 +790,7 @@ const useStyles = makeStyles((colors) => ({
   iconButtonCompact: { width: 32, height: 32 },
   section: { marginBottom: space.xl },
   sectionTitle: { marginLeft: space.lg, marginBottom: space.sm },
+  sectionCaps: { textTransform: 'uppercase', letterSpacing: 0.4 },
   // Groups sit on a sheet or a grouped screen (surfacePanel): a fill and the
   // card's hairline, which in light is the site's ring around a white card.
   sectionBody: groupSurface(colors),

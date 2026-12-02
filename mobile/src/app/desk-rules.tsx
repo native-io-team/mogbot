@@ -57,7 +57,7 @@ export default function DeskRulesScreen() {
         contentContainerStyle={{ padding: space.lg, paddingTop: space.xl, gap: space.md }}
       >
         <SheetTitle>Status rules</SheetTitle>
-        <Section title="At my desk">
+        <Section title="At my desk" caps>
           <Row
             label="Open visible windows"
             detail="Agents never open windows while you’re here."
@@ -94,7 +94,7 @@ export default function DeskRulesScreen() {
             }
           />
         </Section>
-        <Section title="Auto switch">
+        <Section title="Auto switch" caps>
           <Row
             label="Auto switch"
             detail={`${autoLine(status.idleMinutes)}. Your pick holds until you change it.`}
@@ -125,7 +125,7 @@ export default function DeskRulesScreen() {
             }
           />
         </Section>
-        <Section title="When you’re away">
+        <Section title="When you’re away" caps>
           <Row
             label="Use my screen and Chrome"
             trailing={
