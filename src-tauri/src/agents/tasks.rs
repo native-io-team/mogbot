@@ -1376,7 +1376,8 @@ pub fn run_add(caller: &store::Agent, args: &serde_json::Value) -> Result<String
     // Only the user's own words make a user ask: a turn answering only
     // another agent adds that agent's ask (settled when it answers), and a
     // turn nobody asked for (a routine, a check-in) adds the agent's own
-    // step. With no turn running it is the user's, as before.
+    // step, as is a turn only outside text started (someone else's words never
+    // plant a job). With no turn running it is the user's, as before.
     let (source, from) = match super::runner::turn_asker(&caller.id) {
         None | Some(super::runner::TurnAsker::User) => (Source::User, None),
         Some(super::runner::TurnAsker::Agent(peer)) => (Source::Agent, Some(peer)),

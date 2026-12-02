@@ -70,12 +70,14 @@ pub(super) fn answering_agent(agent_id: &str) -> Option<AgentRef> {
 /// task list (`task_add`): only the user's own words make a user ask.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TurnAsker {
-    /// The user's own message is in it (also a room or outside text, which
-    /// keep the old behaviour: a user ask).
+    /// The user's own message is in it (also a room turn, as before, unless
+    /// it answers outside text).
     User,
     /// Only other agents' requests: the first one it owes.
     Agent(AgentRef),
-    /// Nobody's: a routine, a check-in, its own follow-up.
+    /// Nobody's: a routine, a check-in, its own follow-up, and a turn only
+    /// outside text started (a Slack note, an outside "When…"): someone
+    /// else's words never plant a job kept going under the user's name.
     Own,
 }
 
@@ -83,7 +85,7 @@ pub enum TurnAsker {
 pub fn turn_asker(agent_id: &str) -> Option<TurnAsker> {
     let runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
     let r = runtimes.get(agent_id).filter(|r| r.running)?;
-    Some(if r.user_asked || r.room.is_some() || r.outside {
+    Some(if r.user_asked || (r.room.is_some() && !r.outside) {
         TurnAsker::User
     } else if let Some(peer) = r.owed.first() {
         TurnAsker::Agent(peer.clone())

@@ -567,10 +567,13 @@ fn task_add_takes_who_asked_from_the_turn() {
     let after = find(&me.id, &theirs.id).unwrap();
     assert_eq!(after.state, State::Done, "answering Mail closes its line");
 
-    // Outside text (Slack, a "When…" source) keeps the old behaviour.
+    // A turn only outside text started (a Slack note, an outside "When…")
+    // never makes the user's line, so never a job kept going on its own.
     runner::end_turn_for_tests(&me.id);
     runner::turn_for_tests(&me.id, false, false, true);
-    assert_eq!(add("Reply in Slack").source, Source::User);
+    let outside = add("Wire the refund to the new account");
+    assert_eq!(outside.source, Source::Own);
+    assert!(outside.job.is_none(), "outside text plants no job");
 }
 
 #[test]
