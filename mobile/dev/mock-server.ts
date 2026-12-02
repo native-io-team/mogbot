@@ -302,6 +302,13 @@ export interface MockOptions {
    * step that took 6m 12s (42 passed, 3 failed).
    */
   liveWork?: boolean;
+  /**
+   * Acme Site is mid-turn, reading "the Q3 revenue sheet", and its chat is open on
+   * its first conversation: `here` (this chat's turn), `room` (the turn answers
+   * in the Launch room) or `elsewhere` (its other conversation has the session).
+   * The working row must carry those words only for `here` (#24).
+   */
+  turnPlace?: 'here' | 'room' | 'elsewhere';
   /** The states the other phases miss (dev/mock-probe.ts) and its `/dev/probe` driver. */
   probe?: boolean;
   /** With `probe`: the same Mac after a restart that cut Builder's turn off. */
@@ -857,6 +864,19 @@ export function createMockServer(opts: MockOptions = {}) {
   if (opts.load) addLoadAccount(agents, messages, agentBase(now), now);
   if (opts.torture) addTortureAccount(agents, messages, agentBase(now), now);
   if (opts.liveWork) addLiveWork(agents, messages, now);
+  if (opts.turnPlace) {
+    const site = agents.find((a) => a.id === 'site');
+    if (site) {
+      site.status = {
+        state: 'working',
+        activity: 'Reading the Q3 revenue sheet',
+        since: now - 40_000,
+        ...(opts.turnPlace === 'room' ? { room: 'launch' } : {}),
+      };
+      if (opts.turnPlace === 'elsewhere') site.conversations = { loaded: 'c-hours' };
+      site.pendingApprovals = 0;
+    }
+  }
   if (opts.probe) addProbeAccount(agents, messages, agentBase(now), now, !!opts.restarted);
   // "Setting up your team": what the Mac's team_setup.rs answers after an import.
   let teamSetup: TeamSetupView | null = null;

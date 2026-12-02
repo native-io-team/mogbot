@@ -17,6 +17,7 @@ import { formatClock, formatDate, workingLine } from './agents';
 import { isImportInterview } from './bars';
 import { replyIds, withoutEmptyTurns } from './agentTraffic';
 import { foldReports, isReportsFold, type ReportsFold } from './reports';
+import type { TurnPlace } from './conversations';
 import { foldRoomLines, type RoomFold } from './rooms';
 import type { PendingSend } from './sync';
 
@@ -144,7 +145,9 @@ export function chatItems(
   _draft: { id: string; text: string } | undefined,
   now = Date.now(),
   /** The Mac marks its answers to agents (`MAC_FEATURES.answers`). */
-  marked = false
+  marked = false,
+  // A turn answering in a room or in another conversation is not this chat's.
+  place: TurnPlace = 'here'
 ): Item[] {
   const out: Item[] = [];
   // A draft whose text block has ended while a tool runs still says it's
@@ -155,7 +158,14 @@ export function chatItems(
       kind: 'working',
       key: 'working',
       // Mid-import the bar above the composer says it; the row keeps its dots.
-      label: isImportInterview(agent.status.activity) ? '' : workingLine(agent),
+      label:
+        place === 'room'
+          ? 'Answering in a room'
+          : place === 'elsewhere'
+            ? 'Working in another conversation'
+            : isImportInterview(agent.status.activity)
+              ? ''
+              : workingLine(agent),
     });
   // Waiting on a card of this chat: the same row says "Needs your OK on 12 emails",
   // with a real Review (the bar's job; one place per surface).
