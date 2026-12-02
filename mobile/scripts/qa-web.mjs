@@ -5463,75 +5463,94 @@ async function main() {
   }
 
   if (phase('deadline')) {
-    // A goal with the user's time (`deadline_ask`, mock `--deadline`): the Chief's
-    // "can't make it" card waiting, after each answer, set aside twice, the
-    // checked done line; then Designer's list with a line in Checking.
+    // A goal with the user's time (`deadline_ask`, mock `--deadline=<story>`), one
+    // story per sitting so each chat ends where its story ends: the Chief's
+    // "can't make it" card waiting, each answer, set aside for a new time and for
+    // a closed goal; then Designer's list with a line in Checking.
+    const SOURCE = 'source “Maverick Layout Dev · Maverick: match the prototype”';
+    const ABOVE =
+      'above it only the ask and the 2 of 27 and 5 of 27 checks, nothing after the card';
+    // A set-aside card folds to “Set aside”, as every closed card does; open, it says why.
+    const openSetAside = () =>
+      page.clickWhere(
+        `() => [...document.querySelectorAll('[data-testid="receipt"]')].find((e) => e.textContent.includes('Set aside'))`,
+        'set-aside receipt'
+      );
+    const stories = [
+      {
+        story: 'waiting',
+        name: 'deadline-card-waiting',
+        check: `Newest, last in the chat: “Can’t make 5:00 PM”, ${SOURCE}, “5 of 27. Even with 3 agents this lands 9:40 PM: usage runs out at 4:40 PM with 6 left, refill 8:40 PM.”, then four outlined rows alike: Use more usage (~30% of this week’s limit), Cut to the 12 main screens, Move to today 9:40 PM, Hold off; ${ABOVE}`,
+      },
+      {
+        story: '0',
+        name: 'deadline-answered-use-more',
+        check: `Last: a folded card “You chose: Use more usage (~30% of this week’s limit)”, ${SOURCE}; ${ABOVE}`,
+      },
+      {
+        story: '1',
+        name: 'deadline-answered-cut',
+        check: `Last: a folded card “You chose: Cut to the 12 main screens”; ${ABOVE}`,
+      },
+      {
+        story: '2',
+        name: 'deadline-answered-move',
+        check: `Last: a folded card “You chose: Move to today 9:40 PM”; ${ABOVE}`,
+      },
+      {
+        story: '3',
+        name: 'deadline-answered-hold',
+        check: `Last: a folded card “You chose: Hold off”; ${ABOVE}`,
+      },
+      {
+        story: 'new-time',
+        name: 'deadline-set-aside-new-time',
+        open: true,
+        check: `Opened: “Set aside” with ${SOURCE} and the 5 of 27 line, then “You gave a new time.”; under it “Make it 7:30 PM.” and “Time moved … was 5:00 PM, now 7:30 PM. Why: you gave a new time.”, the last line`,
+      },
+      {
+        story: 'closed',
+        name: 'deadline-set-aside-closed',
+        open: true,
+        check: `Opened: “Set aside” with ${SOURCE} and the 5 of 27 line, then “That goal is closed.”; under it the Chief’s “27 of 27 … Closed.” and the quiet “… was done before 5:00 PM.”, the last line`,
+      },
+      {
+        story: 'closed',
+        name: 'deadline-checked-done',
+        check:
+          'Last: the Chief: “27 of 27. Checked each against the prototype … it holds. Closed.”, then the quiet ““Maverick: match the prototype” was done before 5:00 PM.”; the card above it folded “Set aside”, no card waiting',
+      },
+    ];
     for (const theme of THEMES) {
       await setTheme(page, theme);
-      await startMock('--deadline', '--tasks');
-      await dropCaches(page);
-      await page.goto(`${WEB}/chat/chief`);
-      await sleep(7000);
-      await scrollChatToEnd(page);
-      await sleep(600);
-      await screen(page, theme, {
-        name: 'deadline-card-waiting',
-        check:
-          'Newest: “Can’t make 5:00 PM”, source “Maverick Layout Dev · Maverick: match the prototype”, “5 of 27. Even with 3 agents this lands 9:40 PM: usage runs out at 4:40 PM with 6 left, refill 8:40 PM.”, then four outlined rows alike: Use more usage (~30% of this week’s limit), Cut to the 12 main screens, Move to today 9:40 PM, Hold off; above, the quiet “… was done before 5:00 PM.” line',
-      });
-      for (const [name, text, check] of [
-        [
-          'deadline-answered-use-more',
-          'You chose: Use more usage',
-          'A folded card: “You chose: Use more usage (~30% of this week’s limit)”, the source and the 5 of 27 line under it',
-        ],
-        [
-          'deadline-answered-cut',
-          'You chose: Cut to',
-          'A folded card: “You chose: Cut to the 12 main screens”',
-        ],
-        [
-          'deadline-answered-move',
-          'You chose: Move to',
-          'A folded card: “You chose: Move to today 9:40 PM”',
-        ],
-        ['deadline-answered-hold', 'You chose: Hold off', 'A folded card: “You chose: Hold off”'],
-        [
-          'deadline-checked-done',
-          'was done before',
-          'The Chief: “27 of 27. Checked each against the prototype … it holds. Closed.”, then the quiet ““Maverick: match the prototype” was done before 5:00 PM.”',
-        ],
-      ]) {
-        await scrollToIncludes(text)(page);
+      let running = null;
+      for (const { story, name, check, open } of stories) {
+        if (running !== story) {
+          // Each story starts from no copy of the chat: off the app first (it
+          // writes its copy on the way out and on a 4 s timer), then the copy
+          // dropped before the app's own scripts run on the next load, so no
+          // earlier story's lines come back.
+          await page.goto('about:blank');
+          await startMock(`--deadline=${story}`, '--tasks');
+          const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', {
+            source: `Object.keys(localStorage).filter((k) => /cache-.*\\.json$/.test(k)).forEach((k) => localStorage.removeItem(k))`,
+          });
+          await page.goto(`${WEB}/chat/chief`);
+          await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+          await sleep(7000);
+          running = story;
+        }
+        await scrollChatToEnd(page);
         await sleep(600);
+        if (open) {
+          await openSetAside();
+          await sleep(800);
+        }
         await screen(page, theme, { name, check });
-      }
-      // A set-aside card folds to “Set aside”, as every closed card does; open,
-      // it says why. The DOM is newest first: 0 the closed goal's, 1 the typed time's.
-      const openSetAside = (n) =>
-        page.clickWhere(
-          `() => [...document.querySelectorAll('[data-testid="receipt"]')].filter((e) => e.textContent.includes('Set aside'))[${n}]`,
-          `set-aside receipt ${n}`
-        );
-      for (const [n, name, check] of [
-        [
-          1,
-          'deadline-set-aside-new-time',
-          'Opened: “Set aside” with the source and the 5 of 27 line, then “You gave a new time.”; under it “Make it 7:30 PM.” and “Time moved … was 5:00 PM, now 7:30 PM. Why: you gave a new time.”',
-        ],
-        [
-          0,
-          'deadline-set-aside-closed',
-          'Opened: “Set aside” with the source and the 5 of 27 line, then “That goal is closed.”',
-        ],
-      ]) {
-        await scrollToIncludes('Make it')(page);
-        await sleep(400);
-        await openSetAside(n);
-        await sleep(800);
-        await screen(page, theme, { name, check });
-        await openSetAside(n);
-        await sleep(400);
+        if (open) {
+          await openSetAside();
+          await sleep(400);
+        }
       }
       await page.goto(`${WEB}/tasks?id=design`);
       await sleep(5000);

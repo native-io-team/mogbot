@@ -268,11 +268,13 @@ export interface MockOptions {
   /** The Chief's chat with agent traffic: replies to Ops, a "[nothing new]" turn, a batch, a card (1.1.3). */
   agentTraffic?: boolean;
   /**
-   * A goal with the user's time (`deadline_ask`): the Chief's chat with the
-   * "can't make it" card answered each way, set aside twice, the checked
-   * done line, and the card waiting newest; with `--tasks`, a line in Checking.
+   * A goal with the user's time (`deadline_ask`), one story per sitting: the
+   * user's ask and the 2 and 5 of 27 checks, then the "can't make it" card
+   * `waiting`, answered (the option's index), set aside for a `new-time`
+   * (with the typed time) or `closed` (with the checked done line). With
+   * `--tasks`, a line in Checking.
    */
-  deadline?: boolean;
+  deadline?: 'waiting' | 'new-time' | 'closed' | 0 | 1 | 2 | 3;
   /** How long a sign-in "on the Mac" takes before the card says it's connected. */
   loginAfterMs?: number;
   /**
@@ -2157,7 +2159,7 @@ export function createMockServer(opts: MockOptions = {}) {
       }
     }
   }
-  if (opts.deadline) {
+  if (opts.deadline !== undefined) {
     // The desk's scenario (`agentsDeadlineCard.ts`), the same numbers: due
     // 5:00 PM (the latest one), 5 of 27 at the 25% check, lands 9:40 PM.
     const MIN = 60_000;
@@ -2192,35 +2194,57 @@ export function createMockServer(opts: MockOptions = {}) {
           deadline: { owner: { id: 'design', name: 'Maverick Layout Dev' }, taskId: 't1', title: TITLE, text, options },
         },
       });
+    const asked = line('dl_u', D - 240 * MIN, 'user', `Get Maverick matching the prototype by ${clock(D)}.`);
+    const check = line(
+      'dl_c',
+      D - 179 * MIN,
+      'agent',
+      `Screens matching the prototype: 5 of 27 at the 25% check, 6 an hour with 3 agents. Still short of ${clock(D)}.`
+    );
+    // One story per sitting, each ending where that story ends, so nothing reads
+    // as asking after the goal moved or closed.
+    const story = opts.deadline;
+    const tail: AgentMessage[] =
+      story === 'waiting'
+        ? [ask('dl_open', ASKED, 'pending')]
+        : story === 'new-time'
+          ? [
+              ask('dl_typed', ASKED, 'expired', { setAside: 'Set aside: you gave a new time.' }),
+              line('dl_tu', ASKED + 6 * MIN, 'user', `Make it ${clock(D + 150 * MIN)}.`),
+              line(
+                'dl_tn',
+                ASKED + 7 * MIN,
+                'note',
+                `Time moved on “${TITLE}”: was ${clock(D)}, now ${clock(D + 150 * MIN)}. Why: you gave a new time.`
+              ),
+            ]
+          : story === 'closed'
+            ? [
+                ask('dl_closed', ASKED, 'expired', { setAside: 'Set aside: that goal is closed.' }),
+                line(
+                  'dl_done',
+                  D - 21 * MIN,
+                  'agent',
+                  'Screens matching the prototype: 27 of 27. Checked each against the prototype on Maverick Layout Dev’s result card: it holds. Closed.'
+                ),
+                line('dl_dl', D, 'note', `“${TITLE}” was done before ${clock(D)}.`),
+              ]
+            : [ask('dl_a', ASKED, 'allowed', { choice: options[story].label })];
     messages.set('chief', [
-      line('dl_u', D - 240 * MIN, 'user', `Get Maverick matching the prototype by ${clock(D)}.`),
+      asked,
       line(
-        'dl_c',
-        D - 179 * MIN,
+        'dl_c10',
+        D - 215 * MIN,
         'agent',
-        `Screens matching the prototype: 5 of 27 at the 25% check, 6 an hour with 3 agents. Still short of ${clock(D)}.`
+        `Screens matching the prototype: 2 of 27 at the 10% check. On pace for ${clock(D)} if it speeds up.`
       ),
-      ...options.map((o, i) => ask(`dl_a${i}`, ASKED + i * MIN, 'allowed', { choice: o.label })),
-      ask('dl_typed', ASKED + 5 * MIN, 'expired', { setAside: 'Set aside: you gave a new time.' }),
-      line('dl_tu', ASKED + 6 * MIN, 'user', `Make it ${clock(D + 150 * MIN)}.`),
-      line(
-        'dl_tn',
-        ASKED + 7 * MIN,
-        'note',
-        `Time moved on “${TITLE}”: was ${clock(D)}, now ${clock(D + 150 * MIN)}. Why: you gave a new time.`
-      ),
-      ask('dl_closed', ASKED + 8 * MIN, 'expired', { setAside: 'Set aside: that goal is closed.' }),
-      line(
-        'dl_done',
-        D - 21 * MIN,
-        'agent',
-        'Screens matching the prototype: 27 of 27. Checked each against the prototype on Maverick Layout Dev’s result card: it holds. Closed.'
-      ),
-      line('dl_dl', D, 'note', `“${TITLE}” was done before ${clock(D)}.`),
-      ask('dl_open', D + MIN, 'pending'),
+      check,
+      ...tail,
     ]);
-    const chief = agents.find((a) => a.id === 'chief');
-    if (chief) chief.pendingApprovals = 1;
+    if (story === 'waiting') {
+      const chief = agents.find((a) => a.id === 'chief');
+      if (chief) chief.pendingApprovals = 1;
+    }
   }
   if (opts.agentTraffic) {
     // Designer's four cases (spec-agent-traffic.md), each its own sitting, as a 1.1.3
@@ -2489,7 +2513,7 @@ export function createMockServer(opts: MockOptions = {}) {
   const richTasks = (now: number) => {
     if (richList.length === 0) {
       richList.push(
-        opts.deadline
+        opts.deadline !== undefined
           ? taskOf('r1', 'Maverick: match the prototype', 'doing', 4 * 3_600_000, now, {
               job: { checking_at: now - 3 * 60_000 },
             })

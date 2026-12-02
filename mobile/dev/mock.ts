@@ -17,6 +17,7 @@
  *   pnpm mock --impostor           # signs with a stranger's key: "This isn't your Mac"
  *   pnpm mock --http --cors        # for the web build (`pnpm qa:web` passes both)
  *   pnpm mock --relay              # also behind a mock relay (docs/relay.md); the link carries it
+ *   pnpm mock --deadline=closed    # the Chief's "can't make it" card: waiting (bare), 0-3 answered, new-time, closed
  *
  * The identity key and paired phones live in dev/.certs (gitignored), so a
  * restart is the same Mac and a paired phone stays paired (`--state <dir>` to
@@ -29,7 +30,17 @@ import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { createMockServer } from './mock-server';
+import { createMockServer, type MockOptions } from './mock-server';
+
+/** `--deadline[=story]`: which deadline story the Chief's chat tells (bare is the card waiting). */
+function deadlineStory(flag: string | undefined): MockOptions['deadline'] {
+  if (!flag) return undefined;
+  const story = flag.split('=')[1] ?? 'waiting';
+  if (story === 'waiting' || story === 'new-time' || story === 'closed') return story;
+  const n = Number(story);
+  if (n === 0 || n === 1 || n === 2 || n === 3) return n;
+  throw new Error(`--deadline=${story}: waiting, new-time, closed or 0-3`);
+}
 
 function selfSigned(dir: string) {
   const key = path.join(dir, 'key.pem');
@@ -111,7 +122,8 @@ function selfSigned(dir: string) {
     lostPictures: args.includes('--lost-pictures'),
     sheetMessages: args.includes('--sheet-messages'),
     agentTraffic: args.includes('--agent-traffic'),
-    deadline: args.includes('--deadline'),
+    // --deadline=waiting|new-time|closed|0..3 (an answered option); bare is waiting.
+    deadline: deadlineStory(args.find((a) => a === '--deadline' || a.startsWith('--deadline='))),
     ...(args.includes('--big-file-cut')
       ? { bigFile: 'cut' as const }
       : args.includes('--big-file')
