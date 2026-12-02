@@ -106,6 +106,8 @@ pub const METHODS: &[&str] = &[
     "agents.spare.spendNow",
     "agents.quietHours",
     "agents.setQuietHours",
+    "agents.deskStatus",
+    "agents.setDeskStatus",
     "agents.morningBrief",
     "agents.setMorningBrief",
     "agents.tasks",
@@ -190,6 +192,7 @@ pub const READ_ONLY_METHODS: &[&str] = &[
     "agents.accounts",
     "agents.usagePlan",
     "agents.quietHours",
+    "agents.deskStatus",
     "agents.morningBrief",
     "agents.tasks",
     "agents.endOfDay",
@@ -835,6 +838,14 @@ pub trait Backend: Send + Sync + 'static {
     async fn set_quiet_hours(
         &self,
         window: Option<crate::agents::quiet::Window>,
+    ) -> Result<Value, CommandError>;
+    /// `agents_desk_status`: At my desk / Away, what's picked and what holds now.
+    async fn desk_status(&self) -> Result<Value, CommandError>;
+    /// `agents_set_desk_status`: the user's change, applied at once. Answers
+    /// as `desk_status`.
+    async fn set_desk_status(
+        &self,
+        change: crate::agents::presence::Change,
     ) -> Result<Value, CommandError>;
     /// `agents_morning_brief`: on or off, its time (minutes after midnight),
     /// `always`, the user's checks, and when one was last posted.
@@ -2204,6 +2215,13 @@ pub fn audit_detail(method: &str, params: &Value) -> String {
             format!("new agents: {}", said.join(", "))
         }
         "agents.setIndependence" => format!("independence: {}", preview(field("level"))),
+        "agents.setDeskStatus" => format!(
+            "desk status: {}",
+            match field("mode") {
+                "" => "settings".to_string(),
+                m => preview(m),
+            }
+        ),
         "agents.setQuietHours" => match params.get("window").filter(|w| !w.is_null()) {
             Some(w) => format!(
                 "quiet hours: {}",
@@ -2941,6 +2959,16 @@ async fn run(
                 ),
             };
             Ok(b.set_quiet_hours(window).await?)
+        }
+        "agents.deskStatus" => Ok(b.desk_status().await?),
+        "agents.setDeskStatus" => {
+            let change = serde_json::from_value::<crate::agents::presence::Change>(params.clone())
+                .map_err(|_| {
+                    bad_params(
+                        "Desk status takes {mode: auto|desk|away, until?, idleMinutes?, desk?, away?}.",
+                    )
+                })?;
+            Ok(b.set_desk_status(change).await?)
         }
         "agents.morningBrief" => Ok(b.morning_brief().await?),
         "agents.setMorningBrief" => {

@@ -200,7 +200,7 @@ static NOW: Mutex<Option<Now>> = Mutex::new(None);
 
 /// What changed when the signals were read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Change {
+pub enum Shift {
     None,
     /// The first reading this run: no welcome back, no queue.
     First(Status),
@@ -211,23 +211,23 @@ pub enum Change {
 }
 
 /// Take a new status reading. Pure apart from the cell it keeps.
-pub fn observe(status: Status, now: i64) -> Change {
+pub fn observe(status: Status, now: i64) -> Shift {
     let mut cell = NOW.lock().unwrap_or_else(|e| e.into_inner());
     transition(&mut cell, status, now)
 }
 
-fn transition(cell: &mut Option<Now>, status: Status, now: i64) -> Change {
+fn transition(cell: &mut Option<Now>, status: Status, now: i64) -> Shift {
     match *cell {
         None => {
             *cell = Some(Now { status, since: now });
-            Change::First(status)
+            Shift::First(status)
         }
-        Some(was) if was.status == status => Change::None,
+        Some(was) if was.status == status => Shift::None,
         Some(was) => {
             *cell = Some(Now { status, since: now });
             match status {
-                Status::Away => Change::WentAway,
-                Status::Desk => Change::CameBack {
+                Status::Away => Shift::WentAway,
+                Status::Desk => Shift::CameBack {
                     away_since: was.since,
                 },
             }
@@ -264,13 +264,13 @@ pub fn tick(app: &tauri::AppHandle) {
     let at = super::store::now_ms();
     let status = effective(&get(), probe(), at);
     match observe(status, at) {
-        Change::None => return,
-        Change::First(_) => {}
-        Change::WentAway => {
+        Shift::None => return,
+        Shift::First(_) => {}
+        Shift::WentAway => {
             tracing::info!("[Agents] desk status: away");
             super::away_queue::release(app, at);
         }
-        Change::CameBack { away_since } => {
+        Shift::CameBack { away_since } => {
             tracing::info!("[Agents] desk status: at the desk");
             super::welcome_back::post(app, away_since, at);
         }
@@ -427,23 +427,100 @@ fn clock(ms: i64) -> String {
         .unwrap_or_default()
 }
 
-/// The briefing's line on the status. Pure apart from the clock's zone.
+/// The briefing's line on the status. No clock in it: the system prompt
+/// changes only when the status does, so the engine's cache holds. Pure.
 pub fn describe(now: Now, rules: Rules) -> String {
-    let since = clock(now.since);
+    let _ = now.since;
     match (now.status, rules.screen) {
-        (Status::Desk, false) => format!(
-            "The user is at their desk (since {since}). Never open a visible window, bring an app forward or take focus: no `open` of a URL or app, no headed browser, no Simulator, no `tauri dev`. In their Chrome work only in your background tabs. Screen work waits: put it on queue_for_away and say so in one line."
-        ),
-        (Status::Desk, true) => format!(
-            "The user is at their desk (since {since}); they allow agents to use the screen."
-        ),
-        (Status::Away, true) => format!(
-            "The user is away from their desk (since {since}). You may use the screen and their Chrome; desk notifications are held until they're back."
-        ),
-        (Status::Away, false) => format!(
-            "The user is away from their desk (since {since}), and the screen is still off limits: screen work waits on queue_for_away."
-        ),
+        (Status::Desk, false) => "The user is at their desk: open no window, bring no app forward, take no focus (no `open`, headed browser, Simulator); in their Chrome use background tabs. Screen work goes on queue_for_away.".into(),
+        (Status::Desk, true) => "The user is at their desk and lets agents use the screen.".into(),
+        (Status::Away, true) => "The user is away: you may use the screen and their Chrome.".into(),
+        (Status::Away, false) => "The user is away, but the screen stays off limits: queue_for_away.".into(),
     }
+}
+
+/// For Settings and the phone: what's picked, what holds now and since when.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    #[serde(flatten)]
+    pub saved: Saved,
+    pub status: Status,
+    pub since: i64,
+}
+
+pub fn view() -> View {
+    let n = now();
+    View {
+        saved: get(),
+        status: n.status,
+        since: n.since,
+    }
+}
+
+/// What Settings or the phone may change, all optional.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Change {
+    #[serde(default)]
+    pub mode: Option<Mode>,
+    /// `Some(None)` clears an end; absent leaves it.
+    #[serde(default, deserialize_with = "some_or_null")]
+    pub until: Option<Option<i64>>,
+    #[serde(default)]
+    pub idle_minutes: Option<u32>,
+    #[serde(default)]
+    pub desk: Option<Rules>,
+    #[serde(default)]
+    pub away: Option<Rules>,
+}
+
+fn some_or_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<i64>>, D::Error> {
+    Option::<i64>::deserialize(d).map(Some)
+}
+
+/// A change checked: the idle wait 1 to 240 minutes, an end in the future
+/// and only with desk or away. Pure.
+pub fn checked(c: Change, now: i64) -> Result<Change, String> {
+    if let Some(i) = c.idle_minutes {
+        if !(1..=240).contains(&i) {
+            return Err("The idle wait is 1 to 240 minutes.".into());
+        }
+    }
+    if let Some(Some(t)) = c.until {
+        if t <= now {
+            return Err("That end time has passed.".into());
+        }
+        if c.mode == Some(Mode::Auto) {
+            return Err("An end time goes with desk or away, not auto.".into());
+        }
+    }
+    Ok(c)
+}
+
+/// Apply a checked change from Settings or the phone (the user's own).
+pub fn apply(c: Change, now: i64) -> Result<Saved, CommandError> {
+    let c = checked(c, now).map_err(CommandError::expected)?;
+    update(now, |s| {
+        if let Some(m) = c.mode {
+            s.mode = m;
+            if c.until.is_none() {
+                s.until = None;
+            }
+        }
+        if let Some(u) = c.until {
+            s.until = u;
+        }
+        if let Some(i) = c.idle_minutes {
+            s.idle_minutes = i;
+        }
+        if let Some(r) = c.desk {
+            s.desk = r;
+        }
+        if let Some(r) = c.away {
+            s.away = r;
+        }
+    })
 }
 
 /* ------------------------------------------------------------ the tool */

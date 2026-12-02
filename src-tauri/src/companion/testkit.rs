@@ -2126,6 +2126,34 @@ impl Backend for Stub {
         Ok(json!({ "window": window }))
     }
 
+    async fn desk_status(&self) -> Result<Value, CommandError> {
+        Ok(serde_json::to_value(crate::agents::presence::View {
+            saved: crate::agents::presence::Saved {
+                mode: crate::agents::presence::Mode::Away,
+                until: Some(1_700_000_000_000),
+                ..Default::default()
+            },
+            status: crate::agents::presence::Status::Away,
+            since: 1_699_990_000_000,
+        })
+        .unwrap_or_default())
+    }
+
+    async fn set_desk_status(
+        &self,
+        change: crate::agents::presence::Change,
+    ) -> Result<Value, CommandError> {
+        Ok(serde_json::to_value(crate::agents::presence::View {
+            saved: crate::agents::presence::Saved {
+                mode: change.mode.unwrap_or_default(),
+                ..Default::default()
+            },
+            status: crate::agents::presence::Status::Desk,
+            since: 1_699_990_000_000,
+        })
+        .unwrap_or_default())
+    }
+
     async fn missions(&self) -> Result<Value, CommandError> {
         use crate::agents::engine::Engine;
         use crate::agents::missions::*;

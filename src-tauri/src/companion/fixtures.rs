@@ -500,6 +500,16 @@ async fn generate() -> String {
         call("agents.setQuietHours", json!({ "window": null })).await,
     );
     out += &entry(
+        "agentsDeskStatus",
+        "Result<'agents.deskStatus'>",
+        call("agents.deskStatus", json!({})).await,
+    );
+    out += &entry(
+        "agentsSetDeskStatus",
+        "Result<'agents.setDeskStatus'>",
+        call("agents.setDeskStatus", json!({ "mode": "desk" })).await,
+    );
+    out += &entry(
         "agentsMorningBrief",
         "Result<'agents.morningBrief'>",
         call("agents.morningBrief", json!({})).await,

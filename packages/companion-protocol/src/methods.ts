@@ -14,6 +14,7 @@ import type { AgentPolicyView } from './policy';
 import type { Skill, SkillsView } from './skills';
 import type { OnItsOwn, OnItsOwnNarrow, OnItsOwnTeam } from './onItsOwn';
 import type { QuietHours, QuietWindow } from './quiet';
+import type { DeskStatus, DeskStatusChange } from './deskStatus';
 import type { MorningBrief } from './brief';
 import type { AgentTask, AgentTasks, EndOfDay } from './tasks';
 import type { EngineId, Mission } from './missions';
@@ -601,6 +602,16 @@ export interface Methods {
    * user's choice applies at once. Audited. Newer Macs only.
    */
   'agents.setQuietHours': { params: { window: QuietWindow | null }; result: QuietHours };
+  /**
+   * `agents_desk_status`: At my desk / Away, what's picked and what holds
+   * now. Read-only. Newer Macs only.
+   */
+  'agents.deskStatus': { params: Record<string, never>; result: DeskStatus };
+  /**
+   * `agents_set_desk_status`: the user's change, applied at once (only what
+   * it names). Audited. Newer Macs only.
+   */
+  'agents.setDeskStatus': { params: DeskStatusChange; result: DeskStatus };
   /**
    * `agents_morning_brief`: the morning brief's settings (Settings → Agents
    * → Notifications) and when one was last posted. Read-only. Newer Macs only.

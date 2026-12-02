@@ -89,14 +89,14 @@ fn transitions_name_going_away_and_coming_back_once_each() {
     let mut cell = None;
     assert_eq!(
         transition(&mut cell, Status::Desk, 1),
-        Change::First(Status::Desk)
+        Shift::First(Status::Desk)
     );
-    assert_eq!(transition(&mut cell, Status::Desk, 2), Change::None);
-    assert_eq!(transition(&mut cell, Status::Away, 3), Change::WentAway);
-    assert_eq!(transition(&mut cell, Status::Away, 4), Change::None);
+    assert_eq!(transition(&mut cell, Status::Desk, 2), Shift::None);
+    assert_eq!(transition(&mut cell, Status::Away, 3), Shift::WentAway);
+    assert_eq!(transition(&mut cell, Status::Away, 4), Shift::None);
     assert_eq!(
         transition(&mut cell, Status::Desk, 5),
-        Change::CameBack { away_since: 3 }
+        Shift::CameBack { away_since: 3 }
     );
 }
 
@@ -105,7 +105,7 @@ fn starting_up_away_is_no_departure() {
     let mut cell = None;
     assert_eq!(
         transition(&mut cell, Status::Away, 1),
-        Change::First(Status::Away)
+        Shift::First(Status::Away)
     );
 }
 
@@ -152,7 +152,7 @@ fn the_briefing_line_says_what_the_status_allows() {
         Rules::DESK,
     );
     assert!(desk.contains("at their desk"));
-    assert!(desk.contains("Never open a visible window"));
+    assert!(desk.contains("open no window"));
     assert!(desk.contains("queue_for_away"));
     let away = describe(
         Now {
@@ -161,9 +161,11 @@ fn the_briefing_line_says_what_the_status_allows() {
         },
         Rules::AWAY,
     );
-    assert!(away.contains("away from their desk"));
+    assert!(away.contains("is away"));
     assert!(away.contains("may use the screen"));
-    assert!(!away.contains("Never open"));
+    assert!(!away.contains("open no window"));
+    // No clock: the prompt must not change between turns.
+    assert!(!desk.chars().any(|c| c.is_ascii_digit()));
 }
 
 #[test]
@@ -181,4 +183,26 @@ fn at_the_desk_the_engine_gets_no_browser() {
     assert!(env.contains(&("BROWSER", "none")));
     assert!(env.contains(&("MOGBOT_DESK", "1")));
     assert!(engine_env(true).is_empty());
+}
+
+#[test]
+fn settings_and_the_phone_change_only_what_they_name() {
+    let c: Change = serde_json::from_value(json!({ "idleMinutes": 20 })).unwrap();
+    assert_eq!(c.mode, None);
+    assert_eq!(c.until, None);
+    let c: Change = serde_json::from_value(json!({ "mode": "away", "until": null })).unwrap();
+    assert_eq!(c.mode, Some(Mode::Away));
+    assert_eq!(c.until, Some(None));
+}
+
+#[test]
+fn a_change_from_settings_is_checked() {
+    let past: Change = serde_json::from_value(json!({ "mode": "away", "until": 5 })).unwrap();
+    assert!(checked(past, 10).is_err());
+    let auto_end: Change = serde_json::from_value(json!({ "mode": "auto", "until": 50 })).unwrap();
+    assert!(checked(auto_end, 10).is_err());
+    let idle: Change = serde_json::from_value(json!({ "idleMinutes": 0 })).unwrap();
+    assert!(checked(idle, 10).is_err());
+    let ok: Change = serde_json::from_value(json!({ "mode": "desk", "until": 50 })).unwrap();
+    assert!(checked(ok, 10).is_ok());
 }

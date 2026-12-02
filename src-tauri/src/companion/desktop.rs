@@ -815,6 +815,17 @@ impl Backend for DesktopBackend {
         Ok(serde_json::json!({ "window": window }))
     }
 
+    async fn desk_status(&self) -> Result<Value, CommandError> {
+        json(cmd::agents_desk_status().await?)
+    }
+
+    async fn set_desk_status(
+        &self,
+        change: crate::agents::presence::Change,
+    ) -> Result<Value, CommandError> {
+        json(cmd::agents_set_desk_status(self.app.clone(), change).await?)
+    }
+
     async fn morning_brief(&self) -> Result<Value, CommandError> {
         json(cmd::agents_morning_brief().await?)
     }

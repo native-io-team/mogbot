@@ -3595,6 +3595,33 @@ pub async fn agents_set_quiet_hours(
     Ok(saved)
 }
 
+/// At my desk / Away (`agents::presence`): what's picked and what holds now.
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_desk_status() -> Result<agents::presence::View, CommandError> {
+    blocking(|| Ok(agents::presence::view())).await
+}
+
+/// Change the desk status from Settings or the phone: the user's own
+/// choice, applied at once, then read again so the rules follow at once.
+#[tauri::command]
+#[tracing::instrument(skip(app))]
+pub async fn agents_set_desk_status(
+    app: AppHandle,
+    change: agents::presence::Change,
+) -> Result<agents::presence::View, CommandError> {
+    let handle = app.clone();
+    blocking(move || {
+        agents::presence::apply(change, store::now_ms())?;
+        agents::presence::tick(&handle);
+        Ok(agents::presence::view())
+    })
+    .await
+    .inspect(|_| {
+        let _ = app.emit(agents::presence::EVENT, ());
+    })
+}
+
 /// The one write behind Settings and the phone.
 pub(crate) fn set_quiet_hours(
     window: Option<agents::quiet::Window>,

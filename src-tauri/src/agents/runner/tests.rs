@@ -320,10 +320,14 @@ fn an_unbound_agents_command_line_is_unchanged() {
     let usage = prompts::usage_section(super::super::usage_plan::Mode::Normal, false);
     let independence =
         super::super::independence::prompt_section(super::super::independence::Level::Judgement);
+    let desk = super::super::presence::describe(
+        super::super::presence::now(),
+        super::super::presence::rules_now(),
+    );
     assert_eq!(
         prompt,
         format!(
-            "{}\n\n{usage}\n\n{independence}\n\n{policy}",
+            "{}\n\n{usage}\n\n## Desk\n\n{desk}\n\n{independence}\n\n{policy}",
             prompts::system_prompt(&agent, None)
         )
     );

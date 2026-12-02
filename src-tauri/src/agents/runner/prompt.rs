@@ -140,7 +140,7 @@ pub(in crate::agents) fn system_prompt_for(
         agent.is_main,
     ));
     // At my desk / Away (`presence`): changes only when the status does.
-    prompt.push_str("\n\n## The user's desk\n\n");
+    prompt.push_str("\n\n## Desk\n\n");
     prompt.push_str(&super::super::presence::describe(
         super::super::presence::now(),
         super::super::presence::rules_now(),

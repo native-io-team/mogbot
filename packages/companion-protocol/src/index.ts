@@ -57,6 +57,7 @@ export * from './softBreaks';
 export * from './cardWords';
 export * from './catchUpWords';
 export * from './quiet';
+export * from './deskStatus';
 export * from './usageGlance';
 export * from './sameAccount';
 export * from './brief';
