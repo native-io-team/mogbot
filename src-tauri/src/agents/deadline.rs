@@ -648,7 +648,18 @@ pub fn for_time(s: Says, team_time: bool) -> Says {
 }
 
 /// Before the Chief's miss prompt when the time is the team's own target.
-pub const TEAM_TIME_NOTE: &str = "[This time is a target you or a teammate set, not one the user gave: the user isn't asked about it and gets no card. Re-plan to hit it, or move it yourself if the plan was wrong, and tell the user only when their own goal is at risk; deadline_ask is only for the user's own times.] ";
+/// Who hears first when an owner's goal is past its time: the user for
+/// their own time, the Chief for the team's own target (the user never gave
+/// it). Pure.
+pub fn past_due_tell(job: &Job) -> &'static str {
+    if job.team_time {
+        "tell the Chief right away (message_agent), with your count: it's the team's own target, so don't tell the user"
+    } else {
+        "tell the user right away"
+    }
+}
+
+pub const TEAM_TIME_NOTE: &str = "[This time is a target you or a teammate set, not one the user gave: the user isn't asked about it and gets no card. Re-plan to hit it, or move it yourself if the plan was wrong (task_assign or away_plan with a new due_in_minutes), and tell the user only when their own goal is at risk; deadline_ask is only for the user's own times.] ";
 
 /// The Chief's prompt when the counted pace misses the time at a pace check
 /// (10, 25 or 50%) or the 75% warning: whatever it takes to hit the user's
@@ -1124,7 +1135,10 @@ pub fn tick(app: &AppHandle) {
                 .filter(|_| chief_hears_miss(&job, checked, miss.is_some()) && may_wake_chief());
             let rated = rate(&job, now).is_some();
             for m in &due {
-                match for_time(says(*m, miss.is_some(), rated, chief.is_some()), job.team_time) {
+                match for_time(
+                    says(*m, miss.is_some(), rated, chief.is_some()),
+                    job.team_time,
+                ) {
                     Says::Nothing => {}
                     Says::Line => {
                         let line = card_text(*m, &t.title, &job, now);
@@ -1136,8 +1150,8 @@ pub fn tick(app: &AppHandle) {
             }
             if let (Some(miss_at), Some(chief)) = (miss, chief) {
                 // Use more usage on the card lifts Save my limits for this goal.
-                let save = super::usage_plan::mode().0 == super::usage_plan::Mode::Save
-                    && !job.spend_ok;
+                let save =
+                    super::usage_plan::mode().0 == super::usage_plan::Mode::Save && !job.spend_ok;
                 let mut text = manager_prompt(&agent.name, &t.title, &job, miss_at, now, save);
                 if job.team_time {
                     text.insert_str(0, TEAM_TIME_NOTE);
@@ -1149,11 +1163,12 @@ pub fn tick(app: &AppHandle) {
                 .any(|m| matches!(m, Mark::Pace(_) | Mark::Warn | Mark::Due));
             if asks && needs_forecast(&job) && may_wake(&agent.id) {
                 let text = format!(
-                    "[Deadline: the app] “{}” is due {}. Count what is still open now: task_update on {} with open_count, total_count and unit. The app works the time out from your counts; don't state one yourself. If it is past {}, tell the user right away. Lead the status with the number for what they asked for (N of M), before any process check. Don't start other work first.",
+                    "[Deadline: the app] “{}” is due {}. Count what is still open now: task_update on {} with open_count, total_count and unit. The app works the time out from your counts; don't state one yourself. If it is past {}, {}. Lead the status with the number for what they asked for (N of M), before any process check. Don't start other work first.",
                     t.title,
                     when_label(job.due_at, now),
                     t.id,
-                    when_label(job.due_at, now)
+                    when_label(job.due_at, now),
+                    past_due_tell(&job)
                 );
                 super::runner::enqueue(app, &agent.id, text, super::runner::From::App);
             }

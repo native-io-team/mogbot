@@ -178,13 +178,23 @@ fn a_target_never_moves_the_users_own_time() {
     set_goal(&mut none, &away, 2_000);
     assert!(none.deadline && none.team_time);
     assert_eq!(none.due_at, 2_000 + 600 * 60_000);
-    // A later target doesn't move the team's time either.
+    // The Chief re-planning moves its own target, with fresh pace checks,
+    // and it stays the team's.
+    none.paced = 2;
+    none.warned_at = 2_500;
     let sooner = Goal {
         due_in_minutes: Some(5),
         ..away.clone()
     };
     set_goal(&mut none, &sooner, 3_000);
-    assert_eq!(none.due_at, 2_000 + 600 * 60_000);
+    assert_eq!(none.due_at, 3_000 + 5 * 60_000);
+    assert_eq!((none.set_at, none.paced, none.warned_at), (3_000, 0, 0));
+    assert!(none.deadline && none.team_time);
+    // A Hold off the user chose survives a re-plan.
+    none.held = true;
+    set_goal(&mut none, &away, 3_500);
+    assert!(none.held && none.team_time);
+    none.held = false;
     // The user giving a time makes it theirs.
     crate::agents::deadline::apply_due(&mut none, 9_000_000, 4_000);
     assert!(!none.team_time);
@@ -210,4 +220,9 @@ fn the_teams_own_time_never_asks_the_user() {
     };
     assert!(crate::agents::deadline_ask::may_ask(&users));
     assert!(TEAM_TIME_NOTE.contains("not one the user gave"));
+    // A missed team time goes to the Chief, never the user.
+    use crate::agents::deadline::past_due_tell;
+    assert!(past_due_tell(&team).contains("tell the Chief"));
+    assert!(!past_due_tell(&team).contains("tell the user right"));
+    assert_eq!(past_due_tell(&users), "tell the user right away");
 }

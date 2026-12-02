@@ -1155,20 +1155,22 @@ pub struct Goal {
     pub due_in_minutes: Option<i64>,
 }
 
-/// A goal's bar and time on its job. A time only fills one in where the
-/// line has none, as the team's target (`team_time`) with pace checks from
-/// now: a time already there (above all the user's own) is never moved.
-/// Pure.
+/// A goal's bar and time on its job. A time fills one in where the line has
+/// none, or re-times the team's own target (the Chief re-planning), as the
+/// team's target (`team_time`) with pace checks from now. The user's own
+/// time is never moved. A Hold off the user chose stays. Pure.
 pub fn set_goal(j: &mut Job, g: &Goal, now: i64) {
     let bar = g.done_when.trim();
     if !bar.is_empty() {
         j.done_when = bar.chars().take(200).collect();
     }
-    if let (Some(m), false) = (g.due_in_minutes.filter(|m| *m > 0), j.deadline) {
-        j.due_at = now + m.min(7 * 24 * 60) * 60_000;
-        j.deadline = true;
-        j.team_time = true;
-        j.set_at = now;
+    if let Some(m) = g.due_in_minutes.filter(|m| *m > 0) {
+        if !j.deadline || j.team_time {
+            let held = j.held;
+            super::deadline::apply_due(j, now + m.min(7 * 24 * 60) * 60_000, now);
+            j.team_time = true;
+            j.held = held;
+        }
     }
 }
 
