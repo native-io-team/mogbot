@@ -13,7 +13,8 @@ use serde_json::Value;
 
 /// Why `command` would show a window or take focus, or `None`. Pure.
 pub fn shows_window(command: &str) -> Option<&'static str> {
-    let lower = command.to_lowercase();
+    // `$(…)` and backticks run commands of their own: each is a part too.
+    let lower = command.to_lowercase().replace("$(", ";").replace('`', ";");
     for part in lower.split(['\n', ';', '|', '&']) {
         if let Some(why) = part_shows(part.trim()) {
             return Some(why);
@@ -30,12 +31,12 @@ fn words(part: &str) -> Vec<&str> {
 
 fn part_shows(part: &str) -> Option<&'static str> {
     let w = words(part);
-    // Skip leading env assignments, `sudo`, `exec`, `nohup`, `env`.
+    // Skip what only runs the next word: env assignments, wrappers and their
+    // flags (`sudo`, `env -i`, `xargs -n1`, `eval`, `bash -c '…'`, whose
+    // string the words already carry without its quotes).
     let start = w
         .iter()
-        .position(|t| {
-            !t.contains('=') && !matches!(*t, "sudo" | "exec" | "nohup" | "env" | "command")
-        })
+        .position(|t| !t.contains('=') && !is_wrapper(t) && !t.starts_with('-'))
         .unwrap_or(w.len());
     let w = &w[start..];
     let &cmd = w.first()?;
@@ -44,7 +45,10 @@ fn part_shows(part: &str) -> Option<&'static str> {
     match bin {
         // `open` with anything at all brings an app or a page forward;
         // `open -g` keeps it in the background but still shows a window.
-        "open" if w.len() > 1 => Some("`open` brings an app or a page onto the screen"),
+        // `xargs open` takes what to open from its input.
+        "open" if w.len() > 1 || part.contains("xargs") => {
+            Some("`open` brings an app or a page onto the screen")
+        }
         "xdg-open" | "gio" if w.len() > 1 && (bin == "xdg-open" || w.get(1) == Some(&"open")) => {
             Some("it opens a window on the screen")
         }
@@ -81,11 +85,35 @@ fn part_shows(part: &str) -> Option<&'static str> {
         _ if part.contains("headless: false") || part.contains("headless=false") => {
             Some("a headed browser opens on the screen")
         }
+        _ if script_opens(bin, part) => Some("a script that opens a page or an app on the screen"),
         _ if is_chrome(bin, part) && !part.contains("--headless") => {
             Some("Chrome opens a window on the screen")
         }
         _ => None,
     }
+}
+
+fn is_wrapper(word: &str) -> bool {
+    let bin = word.rsplit('/').next().unwrap_or(word);
+    matches!(
+        bin,
+        "sudo" | "exec" | "nohup" | "env" | "command" | "eval" | "xargs" | "time" | "nice"
+            | "sh" | "bash" | "zsh" | "dash" | "fish"
+    )
+}
+
+/// A script that opens a page or an app: Python's `webbrowser`, the `open`
+/// package, or a quoted `open …` run from node, python, ruby or perl.
+fn script_opens(bin: &str, part: &str) -> bool {
+    let scripting = bin.starts_with("python")
+        || matches!(bin, "node" | "deno" | "bun" | "ruby" | "perl" | "osascript");
+    scripting
+        && (part.contains("webbrowser")
+            || part.contains("require('open')")
+            || part.contains("require(\"open\")")
+            || part.contains("from 'open'")
+            || part.contains("'open ")
+            || part.contains("\"open "))
 }
 
 fn is_chrome(bin: &str, part: &str) -> bool {
@@ -133,6 +161,18 @@ mod tests {
             "xdg-open https://x.com",
             "FOO=1 open https://x.com",
             "sleep 2; open https://x.com",
+            "bash -c 'open https://x.com'",
+            "sh -c \"open -a Safari\"",
+            "zsh -lc 'open https://x.com'",
+            "eval open https://x.com",
+            "echo https://x.com | xargs open",
+            "echo https://x.com | xargs -n1 open",
+            "env -i open https://x.com",
+            "echo $(open https://x.com)",
+            "echo `open https://x.com`",
+            "python3 -m webbrowser https://x.com",
+            "python3 -c 'import webbrowser; webbrowser.open(\"https://x.com\")'",
+            "node -e \"require('child_process').exec('open https://x.com')\"",
         ] {
             assert!(shows_window(c).is_some(), "{c}");
         }
@@ -152,6 +192,12 @@ mod tests {
             "pnpm test:run",
             "cargo test --lib",
             "xcrun simctl list",
+            "bash -c 'ls -la'",
+            "echo $(date)",
+            "xargs -n1 echo",
+            "node -e \"console.log('opening')\"",
+            "python3 -c 'print(1)'",
+            "grep -n \"open \" src/x.ts",
         ] {
             assert_eq!(shows_window(c), None, "{c}");
         }
@@ -187,6 +233,8 @@ mod tests {
         let banner = post.find(".builder()").expect("the banner");
         assert!(phones < hold && hold < banner);
         assert!(post.contains("kind != PushKind::NeedsYou && super::presence::rules_now().hold_banners"));
+        // Away, the phones hear even when this app's window has focus.
+        assert!(post.contains("if !at_desk(app) || away_now {"));
     }
 
     #[test]

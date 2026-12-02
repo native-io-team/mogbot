@@ -297,7 +297,11 @@ fn post(app: &AppHandle, alert: &Alert, kind: PushKind) {
     // The phones, unless the user is at the desk (`at_desk`): each connected
     // phone gets the alert over its socket (companion/alerts.rs), and one
     // that can't hear it a content-free push (companion/push.rs).
-    if !at_desk(app) {
+    // Away counts as not at the desk even with this app in front: a locked
+    // screen can keep its window focused, and the desk banner is held, so
+    // without this the user would hear nothing at all (CTO, 2 Dec).
+    let away_now = super::presence::now().status == super::presence::Status::Away;
+    if !at_desk(app) || away_now {
         crate::companion::push::raise(&alert.agent_id, kind);
         crate::companion::alerts::raise(crate::companion::alerts::alert(
             &alert.agent_id,

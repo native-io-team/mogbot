@@ -1069,15 +1069,20 @@ async fn call(
         }
         super::presence::TOOL => {
             let outside = runner::from_outside(&caller.id);
-            // Away lets agents use the screen: an agent saying so on its own
-            // (not the user's own message) asks first.
-            let wants_away = args.get("mode").and_then(serde_json::Value::as_str) == Some("away");
-            if !outside && wants_away && !runner::users_own_ask(&caller.id) {
+            // Away lets agents use the screen: any change that could bring it
+            // sooner (Away, Auto over a desk pick, an earlier end, a shorter
+            // idle wait), made by an agent on its own, asks first.
+            let sooner = super::presence::could_bring_away(
+                &super::presence::get(),
+                args,
+                store::now_ms(),
+            );
+            if !outside && sooner && !runner::users_own_ask(&caller.id) {
                 let answer = ask_user(
                     app,
                     caller,
-                    "Set your status to Away?".to_string(),
-                    "Away: agents may open windows and use your Chrome".to_string(),
+                    "Change your desk status?".to_string(),
+                    "It could switch you to Away sooner: agents may then open windows and use your Chrome".to_string(),
                     None,
                 )
                 .await;

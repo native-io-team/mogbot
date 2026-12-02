@@ -597,6 +597,28 @@ pub fn wanted(args: &serde_json::Value, now: i64) -> Result<Wanted, String> {
     Ok((mode, until, idle))
 }
 
+/// Whether `set_presence`'s arguments could bring Away sooner than `saved`
+/// would: Away itself, Auto over a desk pick, a desk pick given an earlier
+/// end, or a shorter idle wait. Each lets agents onto the screen, so an agent
+/// asking on its own (not the user's own message) gets a card (CTO, 2 Dec).
+/// Pure.
+pub fn could_bring_away(saved: &Saved, args: &serde_json::Value, now: i64) -> bool {
+    let Ok((mode, until, idle)) = wanted(args, now) else {
+        return false;
+    };
+    let current = saved.mode_at(now);
+    let sooner_end = |t: i64| saved.until.is_none_or(|u| t < u);
+    let by_mode = match mode {
+        Some(Mode::Away) => true,
+        Some(Mode::Auto) => current == Mode::Desk,
+        Some(Mode::Desk) => {
+            current == Mode::Desk && matches!(until, Some(Some(t)) if sooner_end(t))
+        }
+        None => false,
+    };
+    by_mode || idle.is_some_and(|i| i < saved.idle_minutes)
+}
+
 /// `set_presence`. Never in a turn answering outside text: the status is the
 /// user's, and Away lets agents use the screen.
 pub fn call(args: &serde_json::Value, outside: bool, now: i64) -> Result<String, String> {

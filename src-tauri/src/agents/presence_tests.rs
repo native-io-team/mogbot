@@ -242,3 +242,38 @@ fn a_new_pick_clears_an_old_end_unless_it_brings_its_own() {
     let c: Change = serde_json::from_value(json!({ "mode": "desk", "until": 500 })).unwrap();
     assert_eq!(applied(s, &c).until, Some(500));
 }
+
+#[test]
+fn an_agent_asks_before_any_change_that_brings_away_sooner() {
+    let desk = Saved {
+        mode: Mode::Desk,
+        ..Saved::default()
+    };
+    let auto = Saved::default();
+    // Away, Auto over a desk pick, an end on a desk pick, a shorter idle wait.
+    assert!(could_bring_away(&auto, &json!({ "mode": "away" }), 0));
+    assert!(could_bring_away(&desk, &json!({ "mode": "auto" }), 0));
+    assert!(could_bring_away(&desk, &json!({ "mode": "desk", "for_minutes": 5 }), 0));
+    assert!(could_bring_away(&auto, &json!({ "idle_minutes": 1 }), 0));
+    // What only keeps the user at the desk longer goes through.
+    assert!(!could_bring_away(&auto, &json!({ "mode": "desk" }), 0));
+    assert!(!could_bring_away(&desk, &json!({ "mode": "desk" }), 0));
+    assert!(!could_bring_away(&auto, &json!({ "mode": "auto" }), 0));
+    assert!(!could_bring_away(&auto, &json!({ "idle_minutes": 30 }), 0));
+    let away = Saved {
+        mode: Mode::Away,
+        ..Saved::default()
+    };
+    assert!(!could_bring_away(&away, &json!({ "mode": "auto" }), 0));
+}
+
+/// The tool's handler asks on the wider rule, not only for "away".
+#[test]
+fn the_tool_asks_on_any_change_that_brings_away_sooner() {
+    let src = include_str!("mcp.rs");
+    let arm = &src[src.find("super::presence::TOOL => {").expect("the arm")..];
+    let arm = &arm[..arm.find("super::away_queue::TOOL =>").expect("the next arm")];
+    assert!(arm.contains("super::presence::could_bring_away("));
+    assert!(arm.contains("!runner::users_own_ask(&caller.id)"));
+    assert!(!arm.contains("== Some(\"away\")"));
+}
