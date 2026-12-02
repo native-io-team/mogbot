@@ -1962,6 +1962,8 @@ fn tick(app: &AppHandle) -> Result<(), CommandError> {
     super::deadline::tick(app);
     // Asks that sit open on an agent's list are nudged (`tasks`).
     super::tasks::tick(app);
+    // The Chief's own cadence: the app checks every open goal (`orchestra`).
+    super::orchestra::tick(app);
     // The end-of-day check-in at the user's time (`eod`).
     super::eod::tick(app);
     // Live missions: read their engines and pause at a share (`missions_run`).
