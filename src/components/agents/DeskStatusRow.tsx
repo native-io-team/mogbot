@@ -15,7 +15,14 @@ import { requestSettingsTabOnOpen } from '../../lib/settings';
 import { toastFailure } from '../../lib/toastFailure';
 import { autoMenuDetail, statusDetail, statusLabel, type DeskMode } from '../../lib/deskStatus';
 
-export function DeskStatusRow({ collapsed }: { collapsed: boolean }) {
+export function DeskStatusRow({
+  collapsed,
+  grouped = false,
+}: {
+  collapsed: boolean;
+  /** Inside the sidebar's top group: "Status" on the left, what holds on the right. */
+  grouped?: boolean;
+}) {
   const { status, change } = useDeskStatus();
   const openModal = useOpenModal();
   const { showToast } = useOptionalToast();
@@ -31,23 +38,35 @@ export function DeskStatusRow({ collapsed }: { collapsed: boolean }) {
       className="desk-status"
       menuClassName="desk-status-menu"
       ariaLabel="Your status"
-      trigger={(p) => (
-        <button
-          type="button"
-          className={`desk-status__row${collapsed ? ' is-collapsed' : ''}`}
-          aria-label={`Status: ${label}`}
-          {...p}
-        >
-          <span className={`desk-status__dot desk-status__dot--${status.status}`} aria-hidden />
-          {!collapsed && (
-            <>
+      trigger={(p) =>
+        grouped ? (
+          <button type="button" className="top-group__row" aria-label={`Status: ${label}`} {...p}>
+            <span className="top-group__name">Status</span>
+            <span className="top-group__value">
+              <span className={`desk-status__dot desk-status__dot--${status.status}`} aria-hidden />
               <span className="desk-status__label">{label}</span>
               {detail && <span className="desk-status__detail">{detail}</span>}
-              <ChevronIcon size={10} className="desk-status__chevron" />
-            </>
-          )}
-        </button>
-      )}
+              <ChevronIcon size={10} className="top-group__chevron" />
+            </span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={`desk-status__row${collapsed ? ' is-collapsed' : ''}`}
+            aria-label={`Status: ${label}`}
+            {...p}
+          >
+            <span className={`desk-status__dot desk-status__dot--${status.status}`} aria-hidden />
+            {!collapsed && (
+              <>
+                <span className="desk-status__label">{label}</span>
+                {detail && <span className="desk-status__detail">{detail}</span>}
+                <ChevronIcon size={10} className="desk-status__chevron" />
+              </>
+            )}
+          </button>
+        )
+      }
     >
       <DropdownItem active={status.mode === 'desk'} onSelect={() => void pick('desk')}>
         <span className="desk-status-menu__label">At my desk</span>

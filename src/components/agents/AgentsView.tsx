@@ -23,8 +23,8 @@ import { toastFailure } from '../../lib/toastFailure';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { HomeSidebar } from '../workspace/HomeSidebar';
-import { AgentsSidebar, AgentsSidebarActions, CatchUpRow, InFlightBell } from './AgentsSidebar';
-import { DeskStatusRow } from './DeskStatusRow';
+import { AgentsSidebar, AgentsSidebarActions, InFlightBell } from './AgentsSidebar';
+import { SidebarTopGroup } from './SidebarTopGroup';
 import { SideBySideToggle } from '../workspace/SideBySideToggle';
 import { DropdownDivider, DropdownItem } from '../primitives/Dropdown';
 import { PhoneMenuItem } from '../phone/PhoneIndicator';
@@ -1193,18 +1193,15 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                 </>
               }
               pinnedContent={
-                <>
-                  <SidebarBoundary part="status" message="Your status couldn’t be shown.">
-                    <DeskStatusRow collapsed={sidebarProps.isSidebarHidden ?? false} />
-                  </SidebarBoundary>
-                  <CatchUpRow
+                <SidebarBoundary part="status" message="Your status couldn’t be shown.">
+                  <SidebarTopGroup
                     count={needsYouCount}
                     waiting={waitingNames}
                     open={catchUpOpen}
                     collapsed={sidebarProps.isSidebarHidden ?? false}
                     onOpen={openCatchUp}
                   />
-                </>
+                </SidebarBoundary>
               }
               listContent={
                 <SidebarBoundary>

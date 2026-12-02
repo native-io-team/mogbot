@@ -49,11 +49,43 @@ const base = {
 
 export const agentsDeskStatusScenarios: Scenario[] = [
   {
+    id: 'agents-top-group',
+    title: 'Agents — top group at rest: Catch up and Status in one box',
+    looksRightWhen:
+      'Under the search, one box with a hairline border and rounded corners holding two rows: “Catch up” with a small outlined “1 needs you” chip at the right, then “Status” with a grey dot, “Auto · At my desk” and a chevron at the right. No fill at rest.',
+    requires: '.top-group',
+    openSelector: AGENTS_TAB,
+    clipSelector: '.workspace-sidebar',
+    commands: { ...base, agents_desk_status: DESK_AUTO },
+  },
+  {
+    id: 'agents-top-group-hover',
+    title: 'Agents — top group, pointer on Catch up',
+    looksRightWhen:
+      'The Catch up row has a soft fill that sits 4px inside the box on every side; it never touches the box’s border. Status stays unfilled.',
+    requires: '.top-group',
+    openSelector: AGENTS_TAB,
+    pointAt: '.top-group > .top-group__row',
+    clipSelector: '.workspace-sidebar',
+    commands: { ...base, agents_desk_status: DESK_AUTO },
+  },
+  {
+    id: 'agents-top-group-hover-zoom',
+    title: 'Agents — top group hover, close up',
+    looksRightWhen:
+      'Close up: a clear gap between the hover fill and the box’s border on all sides.',
+    requires: '.top-group',
+    openSelector: AGENTS_TAB,
+    pointAt: '.top-group > .top-group__row',
+    clipSelector: '.top-group',
+    commands: { ...base, agents_desk_status: DESK_AUTO },
+  },
+  {
     id: 'agents-desk-status',
     title: 'Agents — status row: Auto · At my desk',
     looksRightWhen:
       'At the top of the sidebar, above Catch up, one compact row: a small filled grey dot, “Auto · At my desk”, and a quiet chevron at the right edge. It sits on the rows’ gutter, lines up with Catch up’s tile, and uses no accent colour.',
-    requires: '.desk-status__row',
+    requires: '.top-group',
     openSelector: AGENTS_TAB,
     clipSelector: '.workspace-sidebar',
     commands: { ...base, agents_desk_status: DESK_AUTO },
@@ -63,9 +95,9 @@ export const agentsDeskStatusScenarios: Scenario[] = [
     title: 'Agents — status menu open: At my desk, Away, Auto, Rules…',
     looksRightWhen:
       'The row reads “Auto · At my desk”. A menu under it: “At my desk”, “Away”, then “Auto” with “Away when locked or idle 10 min · now At my desk” in small grey under it and a tick on the right (Auto is the pick), a divider, then “Rules…”. Neutral, no accent fill.',
-    requires: '.desk-status__row',
+    requires: '.top-group',
     openSelector: AGENTS_TAB,
-    steps: [{ click: '.desk-status__row' }],
+    steps: [{ click: '.top-group [aria-label^="Status: "]' }],
     clipSelector: '.workspace-sidebar',
     commands: { ...base, agents_desk_status: DESK_AUTO },
   },
@@ -74,9 +106,9 @@ export const agentsDeskStatusScenarios: Scenario[] = [
     title: 'Agents — status menu: Auto picked, Away for now',
     looksRightWhen:
       'The row reads “Auto · Away” with a hollow ring. The menu ticks Auto, its grey line ending “· now Away”; Rules… last.',
-    requires: '.desk-status__row',
+    requires: '.top-group',
     openSelector: AGENTS_TAB,
-    steps: [{ click: '.desk-status__row' }],
+    steps: [{ click: '.top-group [aria-label^="Status: "]' }],
     clipSelector: '.workspace-sidebar',
     commands: { ...base, agents_desk_status: AUTO_AWAY },
   },
@@ -85,7 +117,7 @@ export const agentsDeskStatusScenarios: Scenario[] = [
     title: 'Agents — status row: Away until 18:30, picked by hand',
     looksRightWhen:
       'The status row reads a hollow grey ring, “Away”, then “Until 18:30” in grey, then the chevron. Nothing else in the sidebar moves.',
-    requires: '.desk-status__row',
+    requires: '.top-group',
     openSelector: AGENTS_TAB,
     clipSelector: '.workspace-sidebar',
     commands: { ...base, agents_desk_status: AWAY_PICKED },
@@ -94,9 +126,9 @@ export const agentsDeskStatusScenarios: Scenario[] = [
     id: 'agents-desk-status-away-menu',
     title: 'Agents — status menu with Away picked',
     looksRightWhen: 'The menu ticks “Away”; Auto keeps its grey line; Rules… last.',
-    requires: '.desk-status__row',
+    requires: '.top-group',
     openSelector: AGENTS_TAB,
-    steps: [{ click: '.desk-status__row' }],
+    steps: [{ click: '.top-group [aria-label^="Status: "]' }],
     clipSelector: '.workspace-sidebar',
     commands: { ...base, agents_desk_status: AWAY_PICKED },
   },
