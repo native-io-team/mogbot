@@ -46,10 +46,10 @@ export function taskMenuLine(tasks: TaskCounts | null | undefined): string {
     : `${tasks.toDo} to do`;
 }
 
-/** A row's sub line: who asked and when, or since when it waits. */
 /** An owner's done on a goal with the user's time, until the Chief's check. */
 export const TASK_CHECKING = 'Checking · the Chief checks it against what was asked';
 
+/** A row's sub line: who asked and when, or since when it waits. */
 export function taskSubLine(t: AgentTask): string {
   if (t.state !== 'done' && t.state !== 'dropped' && (t.job?.checking_at ?? 0) > 0) {
     return TASK_CHECKING;

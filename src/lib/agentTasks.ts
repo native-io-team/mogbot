@@ -25,8 +25,12 @@ export interface AgentTask {
   job?: { checking_at?: number };
 }
 
-/** The owner said done with its proof; open until the Chief's check passes it. */
-export const isChecking = (t: Pick<AgentTask, 'job'>): boolean => (t.job?.checking_at ?? 0) > 0;
+/**
+ * The owner said done with its proof; open until the Chief's check passes it.
+ * A done or dropped line never reads Checking, as on the phone (`taskSubLine`).
+ */
+export const isChecking = (t: Pick<AgentTask, 'state' | 'job'>): boolean =>
+  t.state !== 'done' && t.state !== 'dropped' && (t.job?.checking_at ?? 0) > 0;
 
 export interface AgentLoad {
   agentId: string;
