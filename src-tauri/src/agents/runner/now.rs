@@ -66,6 +66,43 @@ pub(super) fn answering_agent(agent_id: &str) -> Option<AgentRef> {
         .and_then(|r| r.owed.first().cloned())
 }
 
+/// Whose ask the turn in progress is working on, for a line it adds to its
+/// task list (`task_add`): only the user's own words make a user ask.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TurnAsker {
+    /// The user's own message is in it (also a room or outside text, which
+    /// keep the old behaviour: a user ask).
+    User,
+    /// Only other agents' requests: the first one it owes.
+    Agent(AgentRef),
+    /// Nobody's: a routine, a check-in, its own follow-up.
+    Own,
+}
+
+/// [`TurnAsker`] of `agent_id`'s running turn; `None` with no turn running.
+pub fn turn_asker(agent_id: &str) -> Option<TurnAsker> {
+    let runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
+    let r = runtimes.get(agent_id).filter(|r| r.running)?;
+    Some(if r.user_asked || r.room.is_some() || r.outside {
+        TurnAsker::User
+    } else if let Some(peer) = r.owed.first() {
+        TurnAsker::Agent(peer.clone())
+    } else {
+        TurnAsker::Own
+    })
+}
+
+/// Tests: the running turn of `agent_id` owes `peer` an answer.
+#[cfg(test)]
+pub fn owe_for_tests(agent_id: &str, peer: AgentRef) {
+    let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
+    runtimes
+        .entry(agent_id.to_string())
+        .or_default()
+        .owed
+        .push(peer);
+}
+
 /// A reply as the turn in progress keeps it: to the agent it answers when it
 /// answers only agents ([`answering_agent`]), else to the user.
 pub(super) fn as_answer(mut message: AgentMessage) -> AgentMessage {

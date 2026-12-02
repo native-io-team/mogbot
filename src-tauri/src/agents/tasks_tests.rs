@@ -510,3 +510,167 @@ fn lines_made_in_the_same_millisecond_still_move() {
         "{o:?}"
     );
 }
+
+/// Only the user's own words make a user ask: a routine's line is the
+/// agent's own step, an agent-only turn's line is that agent's ask (closed
+/// when it answers), and no turn running keeps the old behaviour.
+#[test]
+fn task_add_takes_who_asked_from_the_turn() {
+    use crate::agents::runner;
+    let _serial = crate::agents::store::tests_lock();
+    let root = tempfile::tempdir().unwrap();
+    crate::agents::store::set_root_for_tests(Some(root.path().to_path_buf()));
+    let me = crate::agents::store::create(crate::agents::store::NewAgent {
+        name: "Layout".into(),
+        role: "Builds".into(),
+        instructions: "Builds.".into(),
+        shape: None,
+        color: None,
+        is_main: false,
+    })
+    .unwrap();
+    struct Tidy(String);
+    impl Drop for Tidy {
+        fn drop(&mut self) {
+            crate::agents::runner::end_turn_for_tests(&self.0);
+            crate::agents::store::set_root_for_tests(None);
+        }
+    }
+    let _tidy = Tidy(me.id.clone());
+    let add = |title: &str| {
+        run_add(&me, &serde_json::json!({ "title": title })).unwrap();
+        read(&me.id).into_iter().find(|t| t.title == title).unwrap()
+    };
+
+    let none = add("Fix the sidebar contrast");
+    assert_eq!(none.source, Source::User);
+
+    runner::turn_for_tests(&me.id, true, false, false);
+    let user = add("Ship the release notes");
+    assert_eq!(user.source, Source::User);
+    assert!(user.job.is_some(), "a user ask is still a job");
+
+    runner::turn_for_tests(&me.id, false, false, false);
+    let own = add("Post the SHA to Chief");
+    assert_eq!(own.source, Source::Own);
+    assert!(own.from.is_none() && own.job.is_none());
+
+    let mail = AgentRef {
+        id: "mail-id".into(),
+        name: "Mail".into(),
+    };
+    runner::owe_for_tests(&me.id, mail.clone());
+    let theirs = add("Send Mail the draft count");
+    assert_eq!(theirs.source, Source::Agent);
+    assert_eq!(theirs.from.as_ref().map(|f| f.id.as_str()), Some("mail-id"));
+    answered(&me.id, "mail-id");
+    let after = find(&me.id, &theirs.id).unwrap();
+    assert_eq!(after.state, State::Done, "answering Mail closes its line");
+
+    // Outside text (Slack, a "When…" source) keeps the old behaviour.
+    runner::end_turn_for_tests(&me.id);
+    runner::turn_for_tests(&me.id, false, false, true);
+    assert_eq!(add("Reply in Slack").source, Source::User);
+}
+
+#[test]
+fn past_five_own_steps_the_oldest_leave_with_a_reason() {
+    let mut list: Vec<Task> = Vec::new();
+    let mut ids = Vec::new();
+    let steps = [
+        "Rebuild the harness",
+        "Post the SHA to Chief",
+        "Serve port 3702",
+        "Cherry-pick the fixes",
+        "Index rows in Convex",
+        "Check the sidebar copy",
+        "Shoot the dark sheet",
+    ];
+    for (i, step) in steps.iter().enumerate() {
+        let (id, dup) = add_in(&mut list, step.to_string(), Source::Own, None, i as i64 * H);
+        assert!(!dup);
+        ids.push(id);
+    }
+    // A user ask and a step waiting on the user are never dropped by it.
+    add_in(&mut list, "Draft the intros".into(), Source::User, None, 0);
+    let open_own = list
+        .iter()
+        .filter(|t| t.source == Source::Own && t.state.is_open())
+        .count();
+    assert_eq!(open_own, OWN_OPEN);
+    for id in &ids[..2] {
+        let t = list.iter().find(|t| &t.id == id).unwrap();
+        assert_eq!(t.state, State::Dropped);
+        assert_eq!(t.note.as_deref(), Some(OWN_REPLACED));
+    }
+    assert!(list
+        .iter()
+        .any(|t| t.source == Source::User && t.state.is_open()));
+
+    let mut waiting = list.clone();
+    for t in waiting
+        .iter_mut()
+        .filter(|t| t.source == Source::Own && t.state.is_open())
+    {
+        t.state = State::Waiting;
+    }
+    add_in(
+        &mut waiting,
+        "Write the release notes".into(),
+        Source::Own,
+        None,
+        9 * H,
+    );
+    assert_eq!(
+        waiting.iter().filter(|t| t.state == State::Waiting).count(),
+        OWN_OPEN,
+        "a step waiting on the user stays"
+    );
+}
+
+/// The agent's own steps aren't asks: not chased, not counted as to-do,
+/// not overload, not on the Chief's board.
+#[test]
+fn own_steps_are_not_chased_counted_or_on_the_board() {
+    let now = 100 * H;
+    let mut own = task("Rebuild the harness", None, 0);
+    own.source = Source::Own;
+    assert!(!due_chase(&own, now));
+    assert!(!out_of_nudges(
+        &Task {
+            chased: MAX_CHASES,
+            ..own.clone()
+        },
+        now
+    ));
+    let user = task("Draft the intros", None, 0);
+    assert!(due_chase(&user, now));
+
+    let many: Vec<Task> = (0..12)
+        .map(|i| {
+            let mut t = task(&format!("own step {i}"), None, now);
+            t.source = Source::Own;
+            t
+        })
+        .collect();
+    assert_eq!(overload(&many, now), None);
+    assert_eq!(
+        counts(&many, None),
+        None,
+        "own steps alone hide the header line"
+    );
+
+    let mut mixed = many.clone();
+    mixed.push(task("Draft the intros", None, now));
+    assert_eq!(counts(&mixed, None).unwrap().to_do, 1);
+    let b = board(
+        &[
+            load("Lead Gen", "Finds leads", mixed, now),
+            load("Mail", "Sends", many, now),
+        ],
+        now,
+    )
+    .unwrap();
+    assert!(b.contains("Lead Gen (") && b.contains(": 1 open"), "{b}");
+    assert!(b.contains("Nothing open: Mail."), "{b}");
+}

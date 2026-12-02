@@ -47,6 +47,11 @@ pub const CHASE_USER_AFTER_MS: i64 = 8 * 3_600_000;
 pub const MAX_CHASES: u32 = 2;
 /// A line is chased at most once a day.
 pub const CHASE_AGAIN_MS: i64 = 24 * 3_600_000;
+/// The agent's own steps (a line added in a turn nobody asked for) kept
+/// open at once; a newer one drops the oldest, said so.
+pub const OWN_OPEN: usize = 5;
+/// Why an own step left when a newer one came.
+pub const OWN_REPLACED: &str = "Replaced by newer steps";
 /// Most tasks kept per agent (done and dropped ones age out first).
 const KEEP: usize = 60;
 /// A finished task stays listed this long.
@@ -70,7 +75,7 @@ pub const ASSIGN_TOOL: &str = "task_assign";
 /// Open lines one agent may have on another's list at once.
 pub const MAX_ASSIGNED: usize = 5;
 
-pub const ADD_DESCRIPTION: &str = "Put an ask on your task list before you reply: one line in the user's words (a user ask you can't finish in this reply, or a step you owe). Asks other agents send you are added for you.";
+pub const ADD_DESCRIPTION: &str = "Put an ask on your task list before you reply: one line in the user's words (a user ask you can't finish in this reply). Asks other agents send you are added for you; don't add your own small steps. A line added in a turn the user didn't start is kept as yours (at most 5 open) or as the asking agent's, never as the user's.";
 pub const UPDATE_DESCRIPTION: &str = "Move one of your task lines: `state` doing (one at a time), next, waiting (it waits on the user: say what in `note`), done, or dropped (`note` says why: a line is never removed without a reason). Mark an ask `done` once you've delivered it. A goal with the user's time goes to Checking on done: it stays open until the Chief's check passes it.";
 
 pub const ASSIGN_DESCRIPTION: &str = "Put a task on a teammate's list (it lands in their Next with \"from you\", and their chat says so; they aren't woken). Use it to hand over a job they own without messaging them; use `message_agent` when you need an answer. `agent` is their name, `title` the job in one line, `note` optional context. Not for yourself (use `task_add`); at most 5 open on one teammate. They can hand it back with a reason, which comes to you as a message.";
@@ -574,8 +579,41 @@ pub(super) fn add_in(
         });
     }
     let id = t.id.clone();
+    let own = t.source == Source::Own;
     tasks.push(t);
+    if own {
+        cap_own(tasks, now);
+    }
     (id, false)
+}
+
+/// Past [`OWN_OPEN`] open own steps, the oldest are dropped with a reason.
+/// Pure.
+pub fn cap_own(tasks: &mut [Task], now: i64) {
+    let mut own: Vec<(i64, usize)> = tasks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.source == Source::Own && t.state.is_open() && t.state != State::Waiting)
+        .map(|(i, t)| (t.created_at, i))
+        .collect();
+    if own.len() <= OWN_OPEN {
+        return;
+    }
+    own.sort();
+    let over = own.len() - OWN_OPEN;
+    for (_, i) in own.into_iter().take(over) {
+        let t = &mut tasks[i];
+        t.state = State::Dropped;
+        t.note = Some(OWN_REPLACED.to_string());
+        t.updated_at = now;
+        t.bump();
+    }
+}
+
+/// A real ask (the user's, a teammate's, or assigned), not the agent's own
+/// step: what counts toward load, chasing and the header's to-do. Pure.
+pub fn is_ask(t: &Task) -> bool {
+    t.source != Source::Own
 }
 
 /// The app's own counters on a job (never the agent's). The line's version
@@ -906,14 +944,15 @@ pub fn open_of(agent_id: &str) -> Vec<Task> {
 
 /// Overloaded or not, and why. Pure.
 pub fn overload(open: &[Task], now: i64) -> Option<String> {
-    if open.len() >= OVERLOAD_OPEN {
-        return Some(format!("{} to do", open.len()));
+    let asks = open.iter().filter(|t| is_ask(t)).count();
+    if asks >= OVERLOAD_OPEN {
+        return Some(format!("{asks} to do"));
     }
     // One open over a day with no movement (a line waiting on the user
     // is theirs to move, not the agent's).
     let stale = open
         .iter()
-        .filter(|t| t.state != State::Waiting)
+        .filter(|t| t.state != State::Waiting && is_ask(t))
         .map(|t| t.updated_at)
         .min()?;
     (now - stale >= OVERLOAD_AGE_MS)
@@ -989,7 +1028,7 @@ pub fn counts(open: &[Task], working: Option<&str>) -> Option<Counts> {
     });
     let to_do = open
         .iter()
-        .filter(|t| matches!(t.state, State::Next | State::Stuck))
+        .filter(|t| matches!(t.state, State::Next | State::Stuck) && is_ask(t))
         .count() as u32;
     let waits = open.iter().filter(|t| t.state == State::Waiting).count() as u32;
     (doing.is_some() || to_do > 0 || waits > 0).then_some(Counts {
@@ -1177,7 +1216,8 @@ fn role_short(role: &str) -> String {
 /// nothing open are named once, at the end, so it also says who has room.
 /// Pure over the loads.
 pub fn board(loads: &[Load], now: i64) -> Option<String> {
-    let busy: Vec<&Load> = loads.iter().filter(|l| !l.open.is_empty()).collect();
+    // The agents' own steps aren't asks: the board counts only real ones.
+    let busy: Vec<&Load> = loads.iter().filter(|l| l.open.iter().any(is_ask)).collect();
     if busy.is_empty() {
         return None;
     }
@@ -1185,8 +1225,8 @@ pub fn board(loads: &[Load], now: i64) -> Option<String> {
         "## Your board\n\nEvery agent's open asks, from the app's own lists. You manage from this: hand work to who owns that job (never two agents the same thing), give less to anyone overloaded, and when an ask is stuck or old, find out why and unblock it or tell the user. The app already nudges an agent twice about an ask that sits.\n",
     );
     for l in &busy {
-        let oldest = l
-            .open
+        let asks: Vec<&Task> = l.open.iter().filter(|t| is_ask(t)).collect();
+        let oldest = asks
             .first()
             .map(|t| age(now - t.created_at))
             .unwrap_or_default();
@@ -1194,7 +1234,7 @@ pub fn board(loads: &[Load], now: i64) -> Option<String> {
             "\n- {} ({}): {} open, oldest {oldest}",
             l.name,
             role_short(&l.role),
-            l.open.len()
+            asks.len()
         );
         if let Some(why) = &l.overloaded_why {
             line.push_str(&format!(" — OVERLOADED ({why})"));
@@ -1205,7 +1245,7 @@ pub fn board(loads: &[Load], now: i64) -> Option<String> {
         if let Some(d) = &l.doing {
             line.push_str(&format!("; now: {}", clip(d, 60)));
         }
-        if let Some(t) = l.open.first() {
+        if let Some(t) = asks.first() {
             line.push_str(&format!("; first: \"{}\"", clip(&t.title, 70)));
         }
         if out.chars().count() + line.chars().count() > BOARD_CAP {
@@ -1216,7 +1256,7 @@ pub fn board(loads: &[Load], now: i64) -> Option<String> {
     }
     let free: Vec<&str> = loads
         .iter()
-        .filter(|l| l.open.is_empty())
+        .filter(|l| !l.open.iter().any(is_ask))
         .map(|l| l.name.as_str())
         .take(12)
         .collect();
@@ -1333,7 +1373,16 @@ pub fn run_add(caller: &store::Agent, args: &serde_json::Value) -> Result<String
         .map(str::trim)
         .filter(|v| !v.is_empty())
         .ok_or("`title` is required.")?;
-    let (id, dup) = add(&caller.id, title, Source::User, None);
+    // Only the user's own words make a user ask: a turn answering only
+    // another agent adds that agent's ask (settled when it answers), and a
+    // turn nobody asked for (a routine, a check-in) adds the agent's own
+    // step. With no turn running it is the user's, as before.
+    let (source, from) = match super::runner::turn_asker(&caller.id) {
+        None | Some(super::runner::TurnAsker::User) => (Source::User, None),
+        Some(super::runner::TurnAsker::Agent(peer)) => (Source::Agent, Some(peer)),
+        Some(super::runner::TurnAsker::Own) => (Source::Own, None),
+    };
+    let (id, dup) = add(&caller.id, title, source, from);
     let done_when = args.get("done_when").and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty());
     let due_in = args.get("due_in_minutes").and_then(|v| v.as_i64()).filter(|m| *m > 0);
     if !id.is_empty() && (done_when.is_some() || due_in.is_some()) {
@@ -1528,7 +1577,10 @@ fn board_text(loads: &[Load], now: i64) -> String {
 
 /// What to nudge, now. Pure: `ready` says whether the agent may be woken.
 pub fn due_chase(t: &Task, now: i64) -> bool {
-    if !matches!(t.state, State::Next | State::Doing | State::Stuck) || t.chased >= MAX_CHASES {
+    if !matches!(t.state, State::Next | State::Doing | State::Stuck)
+        || t.chased >= MAX_CHASES
+        || !is_ask(t)
+    {
         return false;
     }
     // The first nudge after the wait; a line is chased at most once a day.
@@ -1545,7 +1597,8 @@ pub fn due_chase(t: &Task, now: i64) -> bool {
 
 /// A task used up its nudges and is still open. Pure.
 pub fn out_of_nudges(t: &Task, now: i64) -> bool {
-    matches!(t.state, State::Next | State::Doing)
+    is_ask(t)
+        && matches!(t.state, State::Next | State::Doing)
         && t.chased >= MAX_CHASES
         && now - t.last_chased_at >= CHASE_AGAIN_MS
 }

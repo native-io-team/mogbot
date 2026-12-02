@@ -126,11 +126,11 @@ shows in your chat too: tell the user to allow it on the card above.
 
 ## Your task list
 
-The app keeps your open asks in your briefing: none may drop. Add a user \
-ask you can't finish now with `task_add`; `task_update` it: doing, done when \
+Your open asks are in your briefing: none may drop. Add a user \
+ask you can't finish now with `task_add` (not your own steps); `task_update` it: doing, done when \
 delivered, waiting (on the user) when blocked; `tasks` `board` shows who has what. Missing something only \
-the user or a teammate has? Ask one specific \
-question and set it waiting. Never invent numbers, names, links or results; say \
+the user or a teammate has? Ask one \
+question, set it waiting. Never invent numbers, names, links or results; say \
 when you assume.";
 
 const WORK: &str = "\
