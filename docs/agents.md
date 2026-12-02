@@ -7869,6 +7869,12 @@ was overloaded.
   `task_update` (doing one at a time, next, waiting on the user, done, dropped with a reason); `tasks`
   reads (`list`, `board`). Every turn's briefing ends
   with the agent's own open list, so a restart never loses one.
+- **Only real asks are the user's.** A `task_add` line takes its source from the running turn
+  (`runner::turn_asker`): the user's own message (or a room, or outside text) makes a user ask; a turn
+  answering only other agents makes that agent's ask, closed when it answers; anything else (a
+  routine, a check-in) is the agent's own step. Own steps are kept to 5 open (the oldest is dropped
+  with "Replaced by newer steps"), never chased, and left out of the to-do count, Busy and the
+  board. Observed 1 Dec 2026: 511 of 515 open lines were marked the user's, mostly agents' own steps.
 - **Busy** is a plain rule: 10 or more to do, or one open line over a day with no movement (a line
   waiting on the user doesn't count). Never a model's judgement.
 - **The board.** The Chief's briefing carries every agent's job (its role in a few words), open
