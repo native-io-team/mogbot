@@ -199,7 +199,9 @@ const SECRET_OVERLAP: u64 = 4096;
 /// Write every one of `secrets` (8 characters or more) in `buf` over with
 /// `*`, byte for byte.
 pub fn mask(buf: &mut [u8], secrets: &[String]) -> bool {
-    let mut changed = false;
+    // Keys the agent read from a file (`.env`) aren't in the Keychain:
+    // anything shaped like one (`egress::token_shaped`) goes too.
+    let mut changed = mask_shaped(buf);
     for secret in secrets
         .iter()
         .map(String::as_bytes)
@@ -219,12 +221,72 @@ pub fn mask(buf: &mut [u8], secrets: &[String]) -> bool {
     changed
 }
 
+/// Write over, byte for byte, every run in `buf` shaped like a credential
+/// (a known prefix and 16 or more letters and digits after it, a JWT) and
+/// every PEM block. A run right after a JSON escape (`\nghp_…`) counts from
+/// the escape's letter on.
+fn mask_shaped(buf: &mut [u8]) -> bool {
+    let mut changed = false;
+    // PEM blocks: from `-----BEGIN` to the end of `-----END …-----`, or to
+    // the end of the line when the block is cut off.
+    let mut i = 0;
+    while let Some(p) = find(&buf[i..], b"-----BEGIN") {
+        let start = i + p;
+        let end = find(&buf[start..], b"-----END")
+            .map(|e| {
+                let after = start + e + 8;
+                find(&buf[after..], b"-----").map_or(buf.len(), |d| after + d + 5)
+            })
+            .or_else(|| {
+                buf[start..]
+                    .iter()
+                    .position(|&b| b == b'\n')
+                    .map(|n| start + n)
+            })
+            .unwrap_or(buf.len());
+        // Never past the end of the JSON string it sits in.
+        let end = (start + 1..end)
+            .find(|&k| buf[k] == b'"' && buf[k - 1] != b'\\')
+            .unwrap_or(end);
+        buf[start..end].fill(b'*');
+        changed = true;
+        i = end;
+    }
+    let run_byte = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.');
+    let mut i = 0;
+    while i < buf.len() {
+        if !run_byte(buf[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < buf.len() && run_byte(buf[i]) {
+            i += 1;
+        }
+        // `\n`, `\t`, `\r` in JSON: the letter belongs to the escape.
+        let from = if start > 0 && buf[start - 1] == b'\\' && i - start > 1 {
+            start + 1
+        } else {
+            start
+        };
+        let Ok(run) = std::str::from_utf8(&buf[from..i]) else {
+            continue;
+        };
+        if super::egress::token_shaped(run) {
+            buf[from..i].fill(b'*');
+            changed = true;
+        }
+    }
+    changed
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
 /// [`mask`] the file from `from` (less an overlap), in place.
 fn mask_file(path: &Path, from: u64, secrets: &[String]) -> std::io::Result<()> {
     use std::io::{Read, Seek, SeekFrom, Write};
-    if secrets.is_empty() {
-        return Ok(());
-    }
     let at = modified(path);
     let start = from.saturating_sub(SECRET_OVERLAP);
     let mut f = std::fs::OpenOptions::new()
@@ -477,6 +539,42 @@ pub fn leaf_of(transcript: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Keys the agent printed from a file it read (not in the Keychain) are
+    /// masked by their shape, byte for byte (CTO, 3 Dec).
+    #[test]
+    fn token_shaped_text_is_masked_at_the_same_length() {
+        let pem = "-----BEGIN OPENSSH PRIVATE KEY-----\\nb3BlbnNzaC1rZXktdjEAAAAA\\n-----END OPENSSH PRIVATE KEY-----";
+        let line = format!(
+            "{{\"text\":\"GH=ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123\\nsk_live_abcdefghijklmnop1234 AKIAABCDEFGHIJKLMNOP {pem} done\"}}"
+        );
+        let mut buf = line.clone().into_bytes();
+        assert!(mask(&mut buf, &[]));
+        let out = String::from_utf8(buf).unwrap();
+        assert_eq!(out.len(), line.len());
+        for gone in ["ghp_", "sk_live_", "AKIA", "BEGIN", "b3BlbnNz"] {
+            assert!(!out.contains(gone), "{gone}: {out}");
+        }
+        assert!(
+            out.starts_with("{\"text\":\"GH=") && out.ends_with(" done\"}"),
+            "{out}"
+        );
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&out).is_ok(),
+            "{out}"
+        );
+        // A block cut off before its END stops at its string's end.
+        let cut = "{\"a\":\"-----BEGIN RSA PRIVATE KEY-----\\nMIIabc\",\"b\":\"keep\"}";
+        let mut buf = cut.as_bytes().to_vec();
+        assert!(mask(&mut buf, &[]));
+        let out = String::from_utf8(buf).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["b"], "keep");
+        assert!(!out.contains("MIIabc"));
+        // Ordinary text is left alone.
+        let mut plain = b"{\"text\":\"sk-learn and npm_modules, task-123\"}".to_vec();
+        assert!(!mask(&mut plain, &[]));
+    }
 
     #[test]
     fn the_leaf_is_the_last_main_chain_entry() {
