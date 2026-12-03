@@ -50,9 +50,10 @@ export function WelcomeBackCard({
       data-testid="welcome-back-card"
       title={WELCOME_BACK_HEAD}
       source={card.sub}
-      note={card.meta}
       actions={
         <>
+          {/* The mock's button row: where you are in the queue, left of Later. */}
+          <span className="agent-welcome-back__queue">{card.meta}</span>
           <Button variant="secondary" size="compact" onClick={onLater}>
             Later
           </Button>

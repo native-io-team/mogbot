@@ -5978,7 +5978,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 1040
+      "consumerCount": 1041
     },
     {
       "name": "--text-faint",
@@ -6490,7 +6490,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 576
+      "consumerCount": 577
     },
     {
       "name": "--font-size-control",
@@ -7642,7 +7642,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 1040
+      "consumerCount": 1041
     },
     {
       "name": "--text-faint",
