@@ -6,7 +6,8 @@
  * An agent asks with `request_login`; one card says which app, which
  * account, what it may do, and the ways in, best first: Connect (a connector,
  * signed in on this Mac, the token in its Keychain or held by claude.ai),
- * Use my browser (Claude in Chrome, every send asks), or an API key. Never a
+ * Use my browser (Claude in Chrome; sends ask unless the agent's Independence
+ * covers them, paying always asks), or an API key. Never a
  * password. Every way in runs on this Mac, whichever device started it.
  *
  * @module lib/agentLogins

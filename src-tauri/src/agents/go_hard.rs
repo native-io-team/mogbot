@@ -78,11 +78,16 @@ use super::paths::{self, name_is, same, under, Anchor};
 /// outside text.
 pub fn asks(tool: &str, input: &Value, ctx: &Ctx, outside: bool) -> bool {
     let field = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").trim();
+    // PowerShell escapes with a backtick, never `\`: read its `\` as the
+    // path separator it is, so `Microsoft.PowerShell.Management\Remove-Item`
+    // and `C:\Users\…` keep their names (CTO, 3 Dec).
+    let ps_command = (tool == "PowerShell").then(|| powershell_text(field("command")));
+    let command = ps_command.as_deref().unwrap_or_else(|| field("command"));
     // Sending data to a host this turn hasn't sent to yet asks once
     // (`data_out`); "Unleashed" sends what the user asked for.
     if !ctx.full_send
         && matches!(tool, "Bash" | "PowerShell" | "Monitor")
-        && !super::data_out::new_hosts(field("command"), &ctx.data_hosts).is_empty()
+        && !super::data_out::new_hosts(command, &ctx.data_hosts).is_empty()
     {
         return true;
     }
@@ -118,7 +123,7 @@ pub fn asks(tool: &str, input: &Value, ctx: &Ctx, outside: bool) -> bool {
         t if super::autoallow::artifact_read(t, input) == Some(true) => false,
         // Claude Code's PowerShell tool (Windows): the shell's rules, which
         // read PowerShell's cmdlets too (`powershell_asks`).
-        "PowerShell" => command_asks(field("command"), ctx, outside),
+        "PowerShell" => command_asks(command, ctx, outside),
         // Claude Code's Monitor runs a shell command in the background.
         "Monitor" => command_asks(field("command"), ctx, outside),
         // The engines' own tools that only work inside the turn (todo lists,
@@ -1381,10 +1386,150 @@ fn plan_covers(words: &[String]) -> bool {
 }
 
 fn command_asks(command: &str, ctx: &Ctx, outside: bool) -> bool {
-    if sets_word_split(command) || brace_program(command) {
-        return true;
-    }
     command_asks_at(command, ctx, outside, 0)
+}
+
+/// Programs that act on the paths they're given: through `xargs` those
+/// paths come from stdin, so the call asks.
+const XARGS_ASKS: &[&str] = &[
+    "rm", "rmdir", "unlink", "shred", "srm", "trash", "mv", "cp", "ln", "chmod", "chown",
+    "chflags", "dd", "tee", "truncate", "xattr", "curl", "wget", "scp", "rsync", "sftp",
+];
+
+/// Shells and interpreters: reading code from a pipe or a here-string
+/// (`… | base64 -d | bash`, `python3 - <<< "$x"`) runs code no rule saw.
+const CODE_READERS: &[&str] = &[
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "ksh",
+    "fish",
+    "csh",
+    "tcsh",
+    "python",
+    "python2",
+    "python3",
+    "node",
+    "deno",
+    "bun",
+    "perl",
+    "ruby",
+    "php",
+    "lua",
+    "pwsh",
+    "powershell",
+];
+
+/// Whether a shell or interpreter in `words` takes its code from stdin:
+/// no script and no code flag (`-c`, `-e`, `-m`), or `-`/`-s`.
+fn reads_code_from_stdin(words: &[String]) -> bool {
+    let w: Vec<&str> = words.iter().map(String::as_str).collect();
+    let rest = unwrapped(&w);
+    let Some((&prog, args)) = rest.split_first() else {
+        return false;
+    };
+    let name = without_exe(base(prog)).to_ascii_lowercase();
+    let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    if !CODE_READERS.contains(&name) {
+        return false;
+    }
+    // The short flag that hands it code on the line instead.
+    let code_letters: &[char] = match name {
+        "python" => &['c', 'm'],
+        "node" | "deno" | "bun" => &['e', 'p'],
+        "perl" => &['e', 'E'],
+        "ruby" | "lua" => &['e'],
+        "php" => &['r'],
+        "pwsh" | "powershell" => &['c'],
+        _ => &['c'],
+    };
+    for &a in args {
+        if matches!(a, "-" | "-s") {
+            return true;
+        }
+        // Redirects aren't the script (`bash < x.sh` is judged by its file).
+        if a.starts_with('<') || a.starts_with('>') {
+            return a == "<<<";
+        }
+        let lower = a.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "--eval" | "--print" | "-command" | "-file" | "-encodedcommand"
+        ) {
+            return false;
+        }
+        if let Some(cluster) = a.strip_prefix('-').filter(|c| !c.starts_with('-')) {
+            if cluster.chars().all(|c| c.is_ascii_alphabetic())
+                && cluster.chars().any(|c| code_letters.contains(&c))
+            {
+                return false;
+            }
+            continue;
+        }
+        if a.starts_with("--") || a.starts_with('+') {
+            continue;
+        }
+        // A script by name (`bash x.sh`, `deno run x.ts`).
+        return false;
+    }
+    true
+}
+
+/// A shell or interpreter on the right of a pipe, or fed a here-string,
+/// that reads its code from there.
+fn pipes_code_in(command: &str) -> bool {
+    let chars: Vec<char> = command.chars().collect();
+    let mut parts: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut i = 0;
+    let mut quote: Option<char> = None;
+    while i < chars.len() {
+        let c = chars[i];
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if c == '\\' => {
+                cur.push(c);
+                i += 1;
+            }
+            None if c == '|' && chars.get(i + 1) == Some(&'|') => {
+                cur.push_str("||");
+                i += 2;
+                continue;
+            }
+            None if c == '|' => {
+                parts.push(std::mem::take(&mut cur));
+                i += 1;
+                if chars.get(i) == Some(&'&') {
+                    i += 1;
+                }
+                continue;
+            }
+            None => {}
+        }
+        if let Some(&ch) = chars.get(i) {
+            cur.push(ch);
+        }
+        i += 1;
+    }
+    parts.push(cur);
+    let piped = parts.iter().skip(1).any(|seg| {
+        // The first command of what the pipe feeds.
+        let first = seg
+            .split(['\n', ';', '&'])
+            .next()
+            .unwrap_or("")
+            .trim_start_matches(['(', '{', ' ', '\t']);
+        commands(first)
+            .first()
+            .is_some_and(|w| reads_code_from_stdin(w))
+    });
+    piped
+        || commands(command)
+            .iter()
+            .any(|w| w.iter().any(|x| x == "<<<") && reads_code_from_stdin(w))
 }
 
 /// How deep a script, an alias or a project script is followed into the
@@ -1405,6 +1550,14 @@ fn ui_scripting(lower: &str) -> bool {
 fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
     let lower = command.to_ascii_lowercase();
     if ui_scripting(&lower) {
+        return true;
+    }
+    // Here too for text a shell runs (`bash -c '{rm,-rf,~/x}'`).
+    if sets_word_split(command) || brace_program(command) {
+        return true;
+    }
+    // Code read from a pipe or a here-string (`… | base64 -d | bash`).
+    if pipes_code_in(command) {
         return true;
     }
     // `kill $(pgrep -f x)` and `pgrep -f x | xargs kill` are `pkill -f`.
@@ -2660,16 +2813,16 @@ fn simple_asks(words: &[String], ctx: &Ctx, outside: bool, known: bool) -> bool 
     if powershell_asks(prog, args) {
         return true;
     }
-    // A send to hosts the user already allowed this task (`data_out`):
-    // the yes covers it, as long as nothing else on the line asks.
-    let name = without_exe(base(prog));
-    if !ctx.data_hosts.is_empty() && !curl_config(args) {
-        let to = super::data_out::sends_to_words(name, args);
-        if !to.is_empty() && to.iter().all(|h| ctx.data_hosts.contains(h)) {
-            return false;
-        }
+    // `xargs rm -rf <<< ~/Documents`: the paths come from stdin, where no
+    // rule can read them.
+    let lead = &words[..words.len() - rest.len()];
+    if lead.iter().any(|w| base(w) == "xargs") && XARGS_ASKS.contains(&without_exe(base(prog))) {
+        return true;
     }
-    program(name, args, ctx, outside, known)
+    // A host the user allowed this task (`data_out`) only skips that card:
+    // every rule here still holds (CTO, 3 Dec: a shortcut here let one
+    // Allow carry a Slack post or a DELETE to the same host).
+    program(without_exe(base(prog)), args, ctx, outside, known)
 }
 
 /// A line that changes how the shell splits words for the commands after it
@@ -2702,6 +2855,66 @@ fn brace_program(command: &str) -> bool {
             let word = rest.split_whitespace().next().unwrap_or("");
             !rest.starts_with(char::is_whitespace) && word.contains(',')
         })
+}
+
+/// A PowerShell line as the shell lexer should read it: `\` is a path
+/// separator there, never an escape, so it becomes `/` (Windows takes both).
+pub fn powershell_text(command: &str) -> String {
+    command.replace('\\', "/")
+}
+
+/// Windows' own programs that download, upload, run code or change the
+/// system, and when they ask (`certutil -urlcache -f https://…`,
+/// `bitsadmin /transfer …`).
+fn windows_tool_asks(name: &str, args: &[&str]) -> bool {
+    let has = |flags: &[&str]| {
+        args.iter().any(|a| {
+            let a = a.to_ascii_lowercase();
+            let a = a.trim_start_matches(['-', '/']);
+            flags
+                .iter()
+                .any(|f| a == *f || a.starts_with(&format!("{f}:")))
+        })
+    };
+    match name {
+        "certutil" => has(&[
+            "urlcache",
+            "split",
+            "encode",
+            "decode",
+            "decodehex",
+            "verifyctl",
+            "importpfx",
+            "addstore",
+            "delstore",
+        ]),
+        "bitsadmin" | "mshta" | "rundll32" | "regsvr32" | "msiexec" | "cscript" | "wscript"
+        | "installutil" | "regasm" | "regsvcs" | "msbuild" | "odbcconf" | "cmstp" => true,
+        "schtasks" => !has(&["query"]) || has(&["create", "change", "delete", "run", "end"]),
+        "reg" => args.first().is_some_and(|s| {
+            matches!(
+                s.to_ascii_lowercase().as_str(),
+                "add" | "delete" | "import" | "copy" | "restore" | "load" | "unload"
+            )
+        }),
+        "wmic" => has(&["call", "create", "delete", "set"]),
+        "sc" => args.iter().any(|a| {
+            matches!(
+                a.to_ascii_lowercase().as_str(),
+                "create" | "config" | "delete" | "start" | "stop" | "failure"
+            )
+        }),
+        "net" => {
+            args.first().is_some_and(|s| {
+                matches!(
+                    s.to_ascii_lowercase().as_str(),
+                    "user" | "localgroup" | "share" | "use"
+                )
+            }) && args.len() > 1
+        }
+        "vssadmin" | "wbadmin" | "bcdedit" | "takeown" | "icacls" | "cipher" | "format" => true,
+        _ => false,
+    }
 }
 
 /// `curl.exe` is `curl`.
@@ -2868,6 +3081,9 @@ pub fn powershell_asks(prog: &str, args: &[&str]) -> bool {
     }
     // `rmdir /s`, `rd /s /q`: cmd's recursive delete.
     if name == "rmdir" && args.iter().any(|a| a.eq_ignore_ascii_case("/s")) {
+        return true;
+    }
+    if windows_tool_asks(name, args) {
         return true;
     }
     if PS_ACTING_ALIASES.contains(&name) {

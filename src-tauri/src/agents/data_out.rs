@@ -123,19 +123,135 @@ pub fn hosts(command: &str) -> Vec<String> {
         };
         let name = base(prog).to_ascii_lowercase();
         let name = name.strip_suffix(".exe").unwrap_or(&name).to_string();
-        for h in sends_to(&name, args) {
+        let mut found = sends_to(&name, args);
+        // `ssh host 'cat > k' < ~/.ssh/id_rsa`: a network client fed a
+        // file or a here-string sends it there.
+        let fed = args.iter().enumerate().any(|(i, a)| {
+            a.starts_with('<')
+                && a.chars().all(|c| c == '<')
+                && args.get(i + 1).is_some_and(|t| *t != "/dev/null")
+        });
+        if fed {
+            found.extend(client_host(&name, args));
+        }
+        for h in found {
             if !out.contains(&h) {
                 out.push(h);
+            }
+        }
+    }
+    // `tar c . | ssh host 'cat > x'`: a network client on the right of a
+    // pipe sends what the left makes.
+    for seg in piped_parts(command) {
+        for words in commands(&seg).into_iter().take(1) {
+            let all: Vec<&str> = words.iter().map(String::as_str).collect();
+            let rest = unwrapped(&all);
+            let Some((&prog, args)) = rest.split_first() else {
+                continue;
+            };
+            let name = base(prog).to_ascii_lowercase();
+            let name = name.strip_suffix(".exe").unwrap_or(&name).to_string();
+            for h in client_host(&name, args) {
+                if !out.contains(&h) {
+                    out.push(h);
+                }
             }
         }
     }
     out
 }
 
-/// [`sends_to`] for one command's program word and arguments.
-pub fn sends_to_words(prog: &str, args: &[&str]) -> Vec<String> {
-    let name = prog.to_ascii_lowercase();
-    sends_to(name.strip_suffix(".exe").unwrap_or(&name), args)
+/// What comes after each top-level `|` in a command line (not `||`).
+fn piped_parts(command: &str) -> Vec<String> {
+    let chars: Vec<char> = command.chars().collect();
+    let mut parts: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if c == '|' && chars.get(i + 1) == Some(&'|') => {
+                cur.push_str("||");
+                i += 2;
+                continue;
+            }
+            None if c == '|' => {
+                parts.push(std::mem::take(&mut cur));
+                i += if chars.get(i + 1) == Some(&'&') { 2 } else { 1 };
+                continue;
+            }
+            None => {}
+        }
+        cur.push(c);
+        i += 1;
+    }
+    parts.push(cur);
+    parts
+        .into_iter()
+        .skip(1)
+        .map(|seg| {
+            seg.split(['\n', ';', '&'])
+                .next()
+                .unwrap_or("")
+                .trim_start_matches(['(', '{', ' ', '\t'])
+                .to_string()
+        })
+        .collect()
+}
+
+/// The host a network client (`ssh`, `openssl s_client`, `nc`, `telnet`,
+/// `socat`) talks to, when its input is what goes there.
+fn client_host(prog: &str, args: &[&str]) -> Vec<String> {
+    match prog {
+        "ssh" => {
+            // Flags that take a value.
+            const VALUED: &[&str] = &[
+                "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o",
+                "-p", "-Q", "-R", "-S", "-W", "-w",
+            ];
+            let mut i = 0;
+            while i < args.len() {
+                let a = args[i];
+                if VALUED.contains(&a) {
+                    i += 2;
+                    continue;
+                }
+                if a.starts_with('-') {
+                    i += 1;
+                    continue;
+                }
+                return host_of(a).into_iter().collect();
+            }
+            Vec::new()
+        }
+        "openssl" => args
+            .windows(2)
+            .find(|w| w[0] == "-connect")
+            .and_then(|w| host_of(w[1]))
+            .into_iter()
+            .collect(),
+        "nc" | "ncat" | "netcat" | "telnet" => args
+            .iter()
+            .find(|a| !a.starts_with('-') && !a.starts_with('<'))
+            .and_then(|a| host_of(a))
+            .into_iter()
+            .collect(),
+        "socat" => args
+            .iter()
+            .filter_map(|a| {
+                let lower = a.to_ascii_lowercase();
+                ["tcp:", "tcp4:", "tcp6:", "openssl:", "ssl:", "udp:"]
+                    .iter()
+                    .find_map(|p| lower.strip_prefix(p))
+                    .and_then(host_of)
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 fn sends_to(prog: &str, args: &[&str]) -> Vec<String> {
@@ -371,6 +487,55 @@ fn python_posts(code: &str) -> bool {
                 || c.contains("method='post'")
                 || c.contains("method=\"post\"")))
         || c.contains("socket")
+        // `urlopen(url, data)`, `Request(url, data)`: the data is the 2nd
+        // argument, written without `data=`.
+        || ["urlopen(", "urllib.request.request("]
+            .iter()
+            .any(|call| second_argument(&c, call))
+        // `http.client`: `conn.request('POST', …)` and the like.
+        || ["post", "put", "patch", "delete"].iter().any(|m| {
+            c.contains(&format!(".request('{m}'"))
+                || c.contains(&format!(".request(\"{m}\""))
+                || c.contains(&format!(".putrequest('{m}'"))
+                || c.contains(&format!(".putrequest(\"{m}\""))
+        })
+        || (c.contains("http.client") && (c.contains("post") || c.contains("put")))
+}
+
+/// Whether some call to `call` (`urlopen(`) in `code` has a second
+/// argument at its own level.
+fn second_argument(code: &str, call: &str) -> bool {
+    // After a top-level comma: positional, or `data=` (`timeout=5` isn't).
+    let is_data = |after: &str| {
+        let after = after.trim_start();
+        let ident: String = after
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        let next = after[ident.len()..].trim_start();
+        let keyword = !ident.is_empty() && next.starts_with('=') && !next.starts_with("==");
+        !keyword || ident == "data"
+    };
+    code.match_indices(call).any(|(i, _)| {
+        let mut depth = 0i32;
+        let mut quote: Option<char> = None;
+        let body = &code[i + call.len()..];
+        for (at, ch) in body.char_indices() {
+            match quote {
+                Some(q) if ch == q => quote = None,
+                Some(_) => {}
+                None => match ch {
+                    '\'' | '"' => quote = Some(ch),
+                    '(' | '[' | '{' => depth += 1,
+                    ')' | ']' | '}' if depth == 0 => return false,
+                    ')' | ']' | '}' => depth -= 1,
+                    ',' if depth == 0 && is_data(&body[at + 1..]) => return true,
+                    _ => {}
+                },
+            }
+        }
+        false
+    })
 }
 
 fn node_posts(code: &str) -> bool {
