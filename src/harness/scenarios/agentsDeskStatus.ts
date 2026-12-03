@@ -33,6 +33,9 @@ const AWAY_PICKED = {
   status: 'away',
 };
 
+/** At my desk, picked by hand: Auto off, held until changed. */
+const DESK_PICKED = { ...DESK_AUTO, mode: 'desk', status: 'desk' };
+
 /** Auto picked, and the screen locked or idle: Away for now. */
 const AUTO_AWAY = { ...DESK_AUTO, status: 'away' };
 
@@ -131,6 +134,26 @@ export const agentsDeskStatusScenarios: Scenario[] = [
     steps: [{ click: '.top-group [aria-label^="Status: "]' }],
     clipSelector: '.workspace-sidebar',
     commands: { ...base, agents_desk_status: AWAY_PICKED },
+  },
+  {
+    id: 'agents-desk-status-desk',
+    title: 'Agents — status row: At my desk, picked by hand (Auto off)',
+    looksRightWhen:
+      'The status row reads the same at-desk dot as Auto · At my desk and “At my desk”, with no “Auto ·” before it and no grey line after, then the chevron.',
+    requires: '.top-group',
+    openSelector: AGENTS_TAB,
+    clipSelector: '.workspace-sidebar',
+    commands: { ...base, agents_desk_status: DESK_PICKED },
+  },
+  {
+    id: 'agents-desk-status-desk-menu',
+    title: 'Agents — status menu with At my desk picked',
+    looksRightWhen: 'The menu ticks “At my desk”; Away and Auto unticked; Rules… last.',
+    requires: '.top-group',
+    openSelector: AGENTS_TAB,
+    steps: [{ click: '.top-group [aria-label^="Status: "]' }],
+    clipSelector: '.workspace-sidebar',
+    commands: { ...base, agents_desk_status: DESK_PICKED },
   },
   {
     id: 'settings-desk-status',

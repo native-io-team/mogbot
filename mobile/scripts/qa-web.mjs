@@ -3030,6 +3030,26 @@ const LIVE = [
     },
   },
   {
+    // Spec state 1: At my desk held by hand (Auto off), the pair of desk-status-away.
+    name: 'desk-status-desk',
+    route: '/agents',
+    ready: 'At my desk',
+    act: async (page) => {
+      await page.eval(HIDE_TAB_PILL);
+      await tapStatusRow(page);
+      await sleep(600);
+      await page.clickText('At my desk');
+      await sleep(900);
+    },
+    check: 'The status card reads “At my desk” with no “Auto ·” before it, nothing else moved',
+    after: async (page) => {
+      await tapStatusRow(page);
+      await sleep(600);
+      await page.clickText('Auto');
+      await sleep(600);
+    },
+  },
+  {
     name: 'desk-rules',
     route: '/desk-rules',
     ready: 'Status rules',
