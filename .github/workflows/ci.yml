@@ -291,6 +291,28 @@ jobs:
       - name: Check Tauri build (no bundle)
         run: pnpm tauri build --no-bundle
 
+      # The DLL search-order fix (build.rs /DEPENDENTLOADFLAG, main.rs
+      # SetDefaultDllDirectories) assumes every DLL the app imports is a
+      # system one: WebView2's loader is linked statically. Any import that
+      # isn't in System32 (or an api-ms-win-*/ext-ms-* set) fails the job.
+      - name: Only system DLLs imported
+        shell: pwsh
+        run: |
+          $exe = 'src-tauri/target/release/mogbot.exe'
+          if (-not (Test-Path $exe)) { throw "$exe not built" }
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          if (-not $dumpbin) { throw 'dumpbin not found' }
+          $out = & $dumpbin.FullName /dependents $exe
+          $out | Write-Output
+          $dlls = $out | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+          if (-not $dlls) { throw 'no imports read from dumpbin' }
+          $bad = $dlls | Where-Object {
+            $_ -notmatch '^(api|ext)-ms-' -and -not (Test-Path (Join-Path "$env:SystemRoot/System32" $_))
+          }
+          if ($bad) { throw "Non-system DLLs imported: $($bad -join ', ')" }
+          "All $($dlls.Count) imports are system DLLs."
+
   # Build verification (PRs and main)
   build-check:
     name: Build Verification
