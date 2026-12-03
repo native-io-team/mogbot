@@ -1593,7 +1593,9 @@ fn pipes_code_in(command: &str) -> bool {
             .unwrap_or("")
             .trim_start_matches(['(', '{', ' ', '\t']);
         commands(first).first().is_some_and(|w| {
-            reads_code_from_stdin(w) || w.first().is_some_and(|p| functions.iter().any(|f| f == p))
+            reads_code_from_stdin(w)
+                || sources_stdin(w)
+                || w.first().is_some_and(|p| functions.iter().any(|f| f == p))
         })
     });
     piped
@@ -1608,6 +1610,22 @@ fn pipes_code_in(command: &str) -> bool {
                         .is_some_and(|p| matches!(base(p), "source" | "."))
                 })
         })
+}
+
+/// `source /dev/stdin` (or `.`, `/dev/fd/0`, `-`): on the right of a pipe it
+/// runs what the pipe carries, as `| bash` does (CTO round 6, 3 Dec: `echo
+/// … | base64 -d | source /dev/stdin` ran).
+fn sources_stdin(words: &[String]) -> bool {
+    let w: Vec<&str> = words.iter().map(String::as_str).collect();
+    let rest = unwrapped(&w);
+    let Some((p, args)) = rest.split_first() else {
+        return false;
+    };
+    matches!(base(p), "source" | ".")
+        && args
+            .iter()
+            .find(|a| !a.starts_with('-') || **a == "-")
+            .is_some_and(|a| matches!(*a, "-" | "/dev/stdin" | "/dev/fd/0" | "/proc/self/fd/0"))
 }
 
 /// Names of the shell functions a line defines (`f(){ …; }`, `function f
@@ -2287,7 +2305,7 @@ fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
         }
         let deeper = depth < MAX_SCRIPT_DEPTH;
         for words in &variants {
-            if simple_asks(words, &here, outside, known) {
+            if simple_asks(words, &here, outside, known) || wgetrc_set(words) {
                 return true;
             }
             if !deeper {
@@ -2688,6 +2706,16 @@ fn interpreter_script(
 enum Alias {
     Words(Vec<String>),
     Shell(String),
+}
+
+/// `WGETRC=file wget …`: a wgetrc of commands, as `wget -e` (CTO round 6).
+fn wgetrc_set(words: &[String]) -> bool {
+    let w: Vec<&str> = words.iter().map(String::as_str).collect();
+    let rest = unwrapped(&w);
+    rest.first().is_some_and(|p| base(p) == "wget")
+        && w[..w.len() - rest.len()]
+            .iter()
+            .any(|a| a.starts_with("WGETRC="))
 }
 
 /// `git config [--local|--global|…] alias.NAME VALUE` on the line.
@@ -4789,9 +4817,11 @@ fn program(prog: &str, args: &[&str], ctx: &Ctx, outside: bool, known: bool) -> 
                         && !a.to_ascii_uppercase().ends_with("=HEAD")
             });
             (writes && (outside || !all_local(args)))
+                || wget_runs_rc(args)
                 || wget_outputs(args)
                     .iter()
                     .any(|o| write_guarded(o, ctx, known, outside))
+                || wget_recursive_asks(args, ctx, known, outside)
         }
         "http" | "https" | "xh" | "xhs" => {
             let pos = positional(args);
@@ -5010,7 +5040,120 @@ fn git(args: &[&str]) -> bool {
             break;
         }
     }
-    matches!(args.get(i), Some(&"push") | Some(&"send-email"))
+    matches!(args.get(i), Some(&"push") | Some(&"send-email")) || git_config_runs(args)
+}
+
+/// `git config` setting a key whose value git later runs as a program (a
+/// hook path, a pager, an editor, a filter, a credential helper, an alias
+/// starting `!`), in any scope (`--global`, `--system`, `--file`, the
+/// repo's own): no file path to guard, and it runs unattended on the next
+/// commit or fetch (CTO round 6, 3 Dec). Reading, unsetting and every
+/// other key (`git config user.name x`) run.
+fn git_config_runs(args: &[&str]) -> bool {
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if matches!(a, "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace") {
+            i += 2;
+        } else if a.starts_with('-') {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    if args.get(i) != Some(&"config") {
+        return false;
+    }
+    let rest = &args[i + 1..];
+    const READS: &[&str] = &[
+        "--get",
+        "--get-all",
+        "--get-regexp",
+        "--get-urlmatch",
+        "--get-color",
+        "--get-colorbool",
+        "--unset",
+        "--unset-all",
+        "-l",
+        "--list",
+        "--remove-section",
+        "--rename-section",
+        "-e",
+        "--edit",
+    ];
+    if rest.iter().any(|a| READS.contains(a)) {
+        return false;
+    }
+    const VALUED: &[&str] = &[
+        "-f",
+        "--file",
+        "--blob",
+        "-t",
+        "--type",
+        "--default",
+        "--comment",
+        "--value",
+    ];
+    let mut pos: Vec<&str> = Vec::new();
+    let mut n = 0;
+    while n < rest.len() {
+        let a = rest[n];
+        if VALUED.contains(&a) {
+            n += 2;
+            continue;
+        }
+        if !a.starts_with('-') {
+            pos.push(a);
+        }
+        n += 1;
+    }
+    match pos.first() {
+        Some(&("get" | "list" | "unset" | "remove-section" | "rename-section" | "edit")) => {
+            return false
+        }
+        Some(&"set") => {
+            pos.remove(0);
+        }
+        _ => {}
+    }
+    match (pos.first(), pos.get(1)) {
+        (Some(k), Some(v)) => git_key_runs(k, v),
+        _ => false,
+    }
+}
+
+/// A git setting whose value is a program git runs later.
+fn git_key_runs(key: &str, value: &str) -> bool {
+    let k = key.to_ascii_lowercase();
+    const EXACT: &[&str] = &[
+        "core.hookspath",
+        "core.fsmonitor",
+        "core.pager",
+        "core.editor",
+        "core.sshcommand",
+        "core.askpass",
+        "core.gitproxy",
+        "sequence.editor",
+        "include.path",
+        "interactive.difffilter",
+    ];
+    if EXACT.contains(&k.as_str()) {
+        return true;
+    }
+    let parts: Vec<&str> = k.split('.').collect();
+    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    let multi = parts.len() >= 2;
+    match first {
+        "includeif" | "pager" => multi,
+        "gpg" => multi && last == "program",
+        "credential" => multi && last == "helper",
+        "diff" => parts.len() >= 3 && matches!(last, "textconv" | "command"),
+        "filter" => parts.len() >= 3 && matches!(last, "clean" | "smudge" | "process"),
+        "merge" => parts.len() >= 3 && last == "driver",
+        "remote" => parts.len() >= 3 && matches!(last, "uploadpack" | "receivepack"),
+        "alias" => multi && value.trim_start().starts_with('!'),
+        _ => false,
+    }
 }
 
 /// Whether `gh …` (its arguments) writes as the user: what "Go hard" asks
@@ -5434,6 +5577,121 @@ fn wget_outputs(args: &[&str]) -> Vec<String> {
     }
     out.retain(|o| o != "-");
     out
+}
+
+/// The single-letter flags of a `wget` short cluster, in order, up to and
+/// including the first that takes a value (`-qe cmd` → `q`, `e`); `-n`'s
+/// letter (`-nd`, `-nH`) is read as `n` + that letter.
+fn wget_short(a: &str) -> Vec<String> {
+    const VALUED: &str = "OoaPeUtTwQiBDARIXlY";
+    let mut out = Vec::new();
+    let Some(cluster) = a.strip_prefix('-').filter(|c| !c.starts_with('-')) else {
+        return out;
+    };
+    let mut chars = cluster.chars();
+    while let Some(c) = chars.next() {
+        if c == 'n' {
+            out.push(format!(
+                "n{}",
+                chars.next().map(String::from).unwrap_or_default()
+            ));
+            continue;
+        }
+        out.push(c.to_string());
+        if VALUED.contains(c) {
+            break;
+        }
+    }
+    out
+}
+
+/// `wget -e` / `--execute` runs a wgetrc command (`-e
+/// output_document=~/.zshrc`), and `--config` reads a file of them: either
+/// can point any download anywhere (CTO round 6, 3 Dec).
+fn wget_runs_rc(args: &[&str]) -> bool {
+    args.iter().any(|a| {
+        a.starts_with("--execute")
+            || a.starts_with("--config")
+            || wget_short(a).iter().any(|f| f == "e")
+    })
+}
+
+/// A recursive `wget` (`-r`, `-m`, `--mirror`) names its files from the
+/// server, so where they land is the folder's call: it asks when that
+/// folder (`-P`, else where the line is) is one a server-chosen name there
+/// would make run later, such as the home (`.zshrc`) or `~/Library`
+/// (`LaunchAgents/…`) (CTO round 6, 3 Dec: `wget -r -nd -P ~ …` ran).
+/// With no `-nd`, names nest: under a host folder (safe) unless `-nH`.
+fn wget_recursive_asks(args: &[&str], ctx: &Ctx, known: bool, outside: bool) -> bool {
+    let flags: Vec<String> = args.iter().flat_map(|a| wget_short(a)).collect();
+    let has = |f: &str| flags.iter().any(|x| x == f);
+    let recursive = has("r")
+        || has("m")
+        || args
+            .iter()
+            .any(|a| matches!(*a, "--recursive" | "--mirror"));
+    if !recursive {
+        return false;
+    }
+    let flat = has("nd") || args.contains(&"--no-directories");
+    let no_host = has("nH") || args.contains(&"--no-host-directories");
+    if !flat && !no_host {
+        return false;
+    }
+    let mut dir = ".".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if let Some(v) = a.strip_prefix("--directory-prefix=") {
+            dir = v.to_string();
+        } else if a == "--directory-prefix" {
+            if let Some(v) = args.get(i + 1) {
+                dir = v.to_string();
+            }
+        } else if wget_short(a).last().is_some_and(|f| f == "P") {
+            let rest = a.split_once('P').map(|(_, r)| r).unwrap_or("");
+            match (rest.is_empty(), args.get(i + 1)) {
+                (false, _) => dir = rest.to_string(),
+                (true, Some(v)) => dir = v.to_string(),
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    let prefix = match dir.trim_end_matches('/') {
+        "." => String::new(),
+        "" if dir.starts_with('/') => "/".to_string(),
+        "" => String::new(),
+        d => format!("{d}/"),
+    };
+    const FLAT: &[&str] = &[
+        ".zshrc",
+        ".zshenv",
+        ".zprofile",
+        ".bashrc",
+        ".bash_profile",
+        ".profile",
+        ".gitconfig",
+        "config",
+        "x.plist",
+        "pre-commit",
+    ];
+    const NESTED: &[&str] = &[
+        "Library/LaunchAgents/x.plist",
+        ".config/git/config",
+        ".config/fish/config.fish",
+        ".ssh/config",
+        ".git/hooks/pre-commit",
+        ".git/config",
+    ];
+    let names: Vec<&str> = if flat {
+        FLAT.to_vec()
+    } else {
+        FLAT.iter().chain(NESTED).copied().collect()
+    };
+    names
+        .iter()
+        .any(|n| write_guarded(&format!("{prefix}{n}"), ctx, known, outside))
 }
 
 /// `allowed`: the hosts the user let this task send data to (`data_out`).
@@ -5865,6 +6123,10 @@ pub(super) fn pay_api(arg: &str) -> bool {
 /// branch (or one it can't tell), forces, deletes a remote branch, mirrors
 /// or pushes tags. Everything else in `git` runs, `send-email` included.
 fn git_full_send(args: &[&str], ctx: &Ctx) -> bool {
+    // What runs later on its own, at every level.
+    if git_config_runs(args) {
+        return true;
+    }
     let mut i = 0;
     let mut dir: Option<PathBuf> = None;
     while i < args.len() {
