@@ -1791,6 +1791,15 @@ fn xargs_hands_paths(command: &str) -> bool {
         }
         // Wrappers between (`xargs sudo rm`, `xargs env rm`).
         let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+        // GNU `parallel` reads a quoted command as shell text (`parallel
+        // -j4 'rm -rf {}'`): read it the same way (CTO round 3, 3 Dec).
+        if words
+            .first()
+            .is_some_and(|w| w.contains(char::is_whitespace))
+            && xargs_hands_paths(&format!("xargs {}", words.join(" ")))
+        {
+            return true;
+        }
         let mut run = unwrapped(&words);
         if run.first().is_some_and(|p| base(p) == "sudo") {
             run = &run[1..];
@@ -1828,6 +1837,14 @@ fn xargs_hands_paths(command: &str) -> bool {
 /// The text a line hands to a shell to run (`bash -c '…'`, `sh -c "…"`,
 /// `eval '…'`), as that shell will read it.
 fn shell_bodies(command: &str) -> Vec<String> {
+    shell_bodies_by_runner(command)
+        .into_iter()
+        .map(|(_, b)| b)
+        .collect()
+}
+
+/// [`shell_bodies`], each with the program that runs it (`bash`, `eval`).
+fn shell_bodies_by_runner(command: &str) -> Vec<(String, String)> {
     const RUNNERS: &[&str] = &[
         "sh", "bash", "zsh", "dash", "ksh", "fish", "busybox", "eval",
     ];
@@ -1847,17 +1864,24 @@ fn shell_bodies(command: &str) -> Vec<String> {
         if c == '\'' || c == '"' {
             let end = quote_end(&chars, i).min(chars.len());
             let before: String = chars[seg_start..i].iter().collect();
-            let runs = before.split_whitespace().any(|w| {
+            let runner = before.split_whitespace().find_map(|w| {
                 let w = w.trim_matches(['\'', '"']);
-                RUNNERS.contains(&without_exe(base(w))) || matches!(w, "$SHELL" | "${SHELL}")
+                if matches!(w, "$SHELL" | "${SHELL}") {
+                    return Some("sh".to_string());
+                }
+                let name = without_exe(base(w));
+                RUNNERS.contains(&name).then(|| name.to_string())
             });
-            if runs {
+            if let Some(runner) = runner {
                 let inner: String = chars[i + 1..end].iter().collect();
-                out.push(if c == '"' {
-                    unescape_double(&inner)
-                } else {
-                    inner
-                });
+                out.push((
+                    runner,
+                    if c == '"' {
+                        unescape_double(&inner)
+                    } else {
+                        inner
+                    },
+                ));
             }
             i = end + 1;
             continue;
@@ -1905,6 +1929,7 @@ fn text_asks(command: &str, depth: u8) -> bool {
         || substituted_code(command)
         || heredoc_made_code(command)
         || xargs_hands_paths(command)
+        || shell_runs_output(command)
     {
         return true;
     }
@@ -1919,6 +1944,89 @@ fn text_asks(command: &str, depth: u8) -> bool {
                     .is_some_and(|p| joined_dollar(p) || hidden_program(p))
             }) || text_asks(b, depth + 1)
         })
+}
+
+/// The program a command substitution that starts a statement runs
+/// (`$(echo x | base64 -d)` → `echo`), for each such statement in `body`.
+fn substituted_programs(body: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for stmt in body.split([';', '\n', '&', '|']) {
+        let s = stmt.trim_start();
+        let inner = if let Some(r) = s.strip_prefix("$(") {
+            if r.starts_with('(') {
+                continue; // `$((…))` is arithmetic
+            }
+            r
+        } else if let Some(r) = s.strip_prefix('`') {
+            r
+        } else {
+            continue;
+        };
+        let words: Vec<&str> = inner.split_whitespace().collect();
+        let prog = unwrapped(&words)
+            .first()
+            .map(|p| without_exe(base(p.trim_end_matches([')', '`']))).to_string())
+            .unwrap_or_default();
+        out.push(prog);
+    }
+    out
+}
+
+/// Tools whose output is the shell setup they're asked for (`eval
+/// "$(brew shellenv)"`): everyday lines, read as before.
+const SHELL_SETUP: &[&str] = &[
+    "brew",
+    "ssh-agent",
+    "pyenv",
+    "rbenv",
+    "nodenv",
+    "goenv",
+    "fnm",
+    "direnv",
+    "zoxide",
+    "starship",
+    "mise",
+    "rtx",
+    "conda",
+    "opam",
+    "luarocks",
+    "gpg-agent",
+    "keychain",
+    "thefuck",
+    "jenv",
+    "asdf",
+    "atuin",
+    "op",
+    "gh",
+    "dircolors",
+    "nvm",
+    "volta",
+];
+
+/// A shell handed the output of a command to run as code (`bash -c "$(echo
+/// cm0g | base64 -d)"`): what runs is text the line never shows (CTO round
+/// 3, 3 Dec). A download (`bash -c "$(curl -fsSL …)"`, Homebrew's
+/// installer) keeps `curl | sh`'s rule (CTO ruling, 3 Dec): it runs, and
+/// asks after outside text (`command_asks_at`). `eval` of a shell setup
+/// tool's output runs as before.
+fn shell_runs_output(command: &str) -> bool {
+    shell_bodies_by_runner(command)
+        .iter()
+        .any(|(runner, body)| {
+            substituted_programs(body).iter().any(|prog| {
+                !matches!(prog.as_str(), "curl" | "wget")
+                    && !(runner == "eval" && SHELL_SETUP.contains(&prog.as_str()))
+            })
+        })
+}
+
+/// Whether a shell is handed a download to run (`bash -c "$(curl …)"`).
+fn shell_runs_download(command: &str) -> bool {
+    shell_bodies_by_runner(command).iter().any(|(_, body)| {
+        substituted_programs(body)
+            .iter()
+            .any(|p| matches!(p.as_str(), "curl" | "wget"))
+    })
 }
 
 /// How deep a script, an alias or a project script is followed into the
@@ -1975,6 +2083,15 @@ fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
         .any(|p| lower.contains(p))
         && (lower.contains("curl") || lower.contains("wget"))
     {
+        return true;
+    }
+    if outside && shell_runs_download(command) {
+        return true;
+    }
+    // `curl -d `cat k` https://<allowed>/…`: the lexer runs the backtick
+    // as its own command and curl never sees it, so the allowed-host
+    // shortcut would read the body as written (CTO round 3, 3 Dec).
+    if !ctx.data_hosts.is_empty() && curl_backtick(command) {
         return true;
     }
     // Follow `cd` through the line, so `cd ~/p && cp ../q/.env .` resolves
@@ -3286,7 +3403,10 @@ fn powershell_computed_call(command: &str) -> bool {
                     .find(|c| !c.is_whitespace())
                     .is_none_or(|p| matches!(p, ';' | '|' | '{' | '(' | '=' | '&'));
                 let next = chars[i + 1..].iter().find(|c| !c.is_whitespace());
-                if at_start && next == Some(&'(') {
+                // `& $c` / `. $c`: a command held in a variable (`$c =
+                // Get-Command Remove-Item`), named nowhere on the line (CTO
+                // round 3, 3 Dec).
+                if at_start && matches!(next, Some(&'(') | Some(&'$')) {
                     return true;
                 }
             }
@@ -4495,7 +4615,12 @@ fn program(prog: &str, args: &[&str], ctx: &Ctx, outside: bool, known: bool) -> 
             let text = args.join(" ").to_ascii_lowercase();
             !ctx.full_send && OSASCRIPT_SENDS.iter().any(|w| text.contains(w))
         }
-        "curl" => curl(args, outside, &ctx.data_hosts),
+        "curl" => {
+            curl(args, outside, &ctx.data_hosts)
+                || curl_outputs(args)
+                    .iter()
+                    .any(|o| *o != "-" && write_guarded(o, ctx, known, outside))
+        }
         "wget" => {
             let writes = args.iter().any(|a| {
                 a.starts_with("--post-data")
@@ -4896,6 +5021,61 @@ fn curl_config(args: &[&str]) -> bool {
     })
 }
 
+/// A `curl` on the line with a backtick in its words, as written.
+fn curl_backtick(command: &str) -> bool {
+    plain_segments(command).iter().any(|seg| {
+        let words: Vec<&str> = seg.iter().map(String::as_str).collect();
+        unwrapped(&words)
+            .first()
+            .is_some_and(|p| without_exe(base(p)) == "curl")
+            && seg.iter().any(|w| w.contains('`'))
+    })
+}
+
+/// Where `curl` writes what it gets (`-o`, `--output`, `--output-dir`, a
+/// cluster ending in `o` like `-sSLo`): a shell profile or a launch agent
+/// written from the network changes what runs next (CTO round 3, 3 Dec;
+/// a plain GET did it too).
+fn curl_outputs<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if let Some(v) = a
+            .strip_prefix("--output=")
+            .or_else(|| a.strip_prefix("--output-dir="))
+        {
+            out.push(v);
+        } else if a == "--output" || a == "--output-dir" {
+            if let Some(v) = args.get(i + 1) {
+                out.push(v);
+            }
+            i += 1;
+        } else if a.starts_with('-') && !a.starts_with("--") {
+            for (n, ch) in a[1..].char_indices() {
+                if ch == 'o' {
+                    let rest = &a[1 + n + 1..];
+                    if rest.is_empty() {
+                        if let Some(v) = args.get(i + 1) {
+                            out.push(v);
+                        }
+                        i += 1;
+                    } else {
+                        out.push(rest);
+                    }
+                    break;
+                }
+                // Short flags that take a value end the cluster.
+                if "wHuAebcKxmXrCEUYyzdFT".contains(ch) {
+                    break;
+                }
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
 /// `allowed`: the hosts the user let this task send data to (`data_out`).
 /// A plain POST of data written on the line to only those hosts is what
 /// that Allow said yes to, so it runs; anything more still asks (CTO, 3
@@ -5039,10 +5219,12 @@ fn curl(args: &[&str], outside: bool, allowed: &[String]) -> bool {
             .iter()
             .filter_map(|u| super::data_out::host_of(u))
             .collect();
+        // Written on the line, not read from a file (`@…`) or worked out as
+        // it runs (`` `cat k` ``, `$(…)`, `$VAR`: CTO round 3, 3 Dec).
         let inline = !bodies.is_empty()
             && bodies
                 .iter()
-                .all(|b| b.is_some_and(|b| !b.starts_with('@')));
+                .all(|b| b.is_some_and(|b| !b.starts_with('@') && !b.contains(['`', '$'])));
         if inline
             && methods.iter().all(|m| m == "POST")
             && !hosts.is_empty()
