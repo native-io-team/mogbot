@@ -57,25 +57,38 @@ pub fn remember_allowed(agent_id: &str, tool: &str, input: &serde_json::Value) {
         .extend(hosts);
 }
 
-/// The card's line for a call that sends data to hosts this turn hasn't
-/// allowed yet: where it goes, and that Allow covers them for the task.
-pub fn card_line(agent_id: &str, tool: &str, input: &serde_json::Value) -> Option<String> {
+/// The card for a call that sends data to hosts this turn hasn't allowed
+/// yet (Mogbot Designer's words, 3 Dec): its title and the line under it.
+pub fn card(agent_id: &str, tool: &str, input: &serde_json::Value) -> Option<(String, String)> {
     let allowed = allowed(agent_id);
     let new: Vec<String> = of_call(tool, input)
         .into_iter()
         .filter(|h| !allowed.contains(h))
         .collect();
-    if new.is_empty() {
-        return None;
+    card_for(&new)
+}
+
+/// [`card`] for the hosts not yet allowed.
+pub fn card_for(new: &[String]) -> Option<(String, String)> {
+    match new {
+        [] => None,
+        [one] => Some((
+            format!("Send data to {one}?"),
+            format!(
+                "This task sends data to {one}. Allow lets it send there again without asking, until the task finishes."
+            ),
+        )),
+        [rest @ .., last] => {
+            let both = if new.len() == 2 { "both" } else { "all of them" };
+            Some((
+                format!("Send data to {} sites?", new.len()),
+                format!(
+                    "This task sends data to {} and {last}. Allow covers {both} until the task finishes.",
+                    rest.join(", ")
+                ),
+            ))
+        }
     }
-    let (list, that) = match new.as_slice() {
-        [one] => (one.clone(), "that site"),
-        [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "those sites"),
-        [] => return None,
-    };
-    Some(format!(
-        "Sends data to {list}. Allow lets this task send to {that} again without asking."
-    ))
 }
 
 /// The hosts a shell call sends data to, or none.

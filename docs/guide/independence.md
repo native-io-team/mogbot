@@ -56,8 +56,8 @@ runs. On Windows, at Bold, a PowerShell command asks unless it only reads (`Get-
 their short names ask.
 
 At Bold, the first time in a task that an agent sends data to a site (a request with a body, an
-upload, `scp` or `rsync` to another computer), it asks you once: "Sends data to example.com". Allow
-lets that task send there again without asking; the next task asks again. Reading a page never asks,
+upload, `scp` or `rsync` to another computer), it asks you once: "Send data to example.com?". Allow
+lets it send there again without asking until the task finishes; the next task asks again. Reading a page never asks,
 and neither does sending to this computer (`localhost`). Data put in a web address itself (a GET
 request's query) isn't caught by this.
 
