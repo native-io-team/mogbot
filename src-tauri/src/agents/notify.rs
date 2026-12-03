@@ -318,7 +318,9 @@ fn post(app: &AppHandle, alert: &Alert, kind: PushKind) {
         return;
     }
     if away_holds {
-        super::welcome_back::hold(&alert.title);
+        super::welcome_back::hold(&alert.agent_id, &alert.title);
+        // The Tasks panel's "Held for you" re-reads on this while it's open.
+        let _ = tauri::Emitter::emit(app, super::presence::EVENT, ());
         return;
     }
     // An approval always goes, as it does to a phone (`companion/alerts.rs`):

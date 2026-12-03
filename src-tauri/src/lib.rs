@@ -778,6 +778,7 @@ pub fn run() {
             commands::agents::agents_quiet_hours,
             commands::agents::agents_set_quiet_hours,
             commands::agents::agents_desk_status,
+            commands::agents::agents_away_waiting,
             commands::agents::agents_set_desk_status,
             commands::agents::agents_morning_brief,
             commands::agents::agents_set_morning_brief,

@@ -3602,6 +3602,28 @@ pub async fn agents_desk_status() -> Result<agents::presence::View, CommandError
     blocking(|| Ok(agents::presence::view())).await
 }
 
+/// One agent's work waiting on the desk status: what it queued for the
+/// screen and how many of its messages are held for the welcome back.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AwayWaiting {
+    pub queued: Vec<agents::away_queue::Item>,
+    pub held: usize,
+}
+
+/// The Tasks panel's "Waiting for you to step away" and "Held for you" rows.
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_away_waiting(agent_id: String) -> Result<AwayWaiting, CommandError> {
+    blocking(move || {
+        Ok(AwayWaiting {
+            queued: agents::away_queue::waiting(&agent_id, store::now_ms()),
+            held: agents::welcome_back::held_for(&agent_id),
+        })
+    })
+    .await
+}
+
 /// Change the desk status from Settings or the phone: the user's own
 /// choice, applied at once, then read again so the rules follow at once.
 #[tauri::command]

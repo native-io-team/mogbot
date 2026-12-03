@@ -296,12 +296,12 @@ pub fn tick(app: &tauri::AppHandle) {
         }
         Shift::CameBack { away_since } => {
             tracing::info!("[Agents] desk status: at the desk");
+            // The held count clears here, before the event below, whatever the
+            // settings: the Tasks panel re-reads on it (CTO, 3 Dec).
             let saved = get();
-            if !saved.away.keep_batch {
-                super::welcome_back::release_held(app);
-            }
+            let held = super::welcome_back::back_at_desk(app, &saved);
             if saved.desk.welcome_back {
-                super::welcome_back::post(app, away_since, at);
+                super::welcome_back::post(app, away_since, at, held);
             }
         }
     }

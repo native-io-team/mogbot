@@ -19,18 +19,34 @@ pub const HEAD: &str = "Welcome back";
 /// An absence shorter than this posts only when something waits.
 pub const SHORT_MS: i64 = 15 * 60_000;
 
-static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Desk banners held while away, per agent: (agent id, name, how many).
+static HELD: Mutex<Vec<(String, String, usize)>> = Mutex::new(Vec::new());
 
-/// A desk banner held while away: who posted it.
-pub fn hold(agent_name: &str) {
+/// A desk banner held while away: who posted it, counted per agent.
+pub fn hold(agent_id: &str, agent_name: &str) {
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-    if !held.iter().any(|n| n == agent_name) {
-        held.push(agent_name.to_string());
+    match held.iter_mut().find(|(id, _, _)| id == agent_id) {
+        Some((_, _, n)) => *n += 1,
+        None => held.push((agent_id.to_string(), agent_name.to_string(), 1)),
     }
 }
 
+/// How many of this agent's messages wait for the welcome back (the Tasks
+/// panel's "Held for you" row). Zero once the user is back.
+pub fn held_for(agent_id: &str) -> usize {
+    HELD.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(id, _, _)| id == agent_id)
+        .map_or(0, |(_, _, n)| *n)
+}
+
+/// Who posted, once each, in the order first held; the count starts again.
 fn take_held() -> Vec<String> {
     std::mem::take(&mut *HELD.lock().unwrap_or_else(|e| e.into_inner()))
+        .into_iter()
+        .map(|(_, name, _)| name)
+        .collect()
 }
 
 fn hm(ms: i64) -> String {
@@ -120,8 +136,42 @@ pub fn held_line(held: &[String]) -> Option<String> {
     Some(format!("Held for you: {names} posted."))
 }
 
-/// The user is back at the desk: post the line in the Chief's chat.
-pub fn post(app: &tauri::AppHandle, away_since: i64, now: i64) {
+/// The user is back: the held banners leave the count now, as one
+/// notification or as the names for the welcome back, so "Held for you" never
+/// outlives the absence and no name is dropped: with the welcome back off,
+/// nothing would carry the names, so they go out as the one notification too.
+pub fn back_at_desk(app: &tauri::AppHandle, saved: &super::presence::Saved) -> Vec<String> {
+    match route(saved.away.keep_batch, saved.desk.welcome_back) {
+        Back::Notify => {
+            release_held(app);
+            Vec::new()
+        }
+        Back::Welcome => take_held(),
+    }
+}
+
+/// Where the held names go on the way back.
+#[derive(Debug, PartialEq, Eq)]
+enum Back {
+    /// One notification now ([`release_held`]).
+    Notify,
+    /// The welcome back's "Notifications held for you" line.
+    Welcome,
+}
+
+/// Pure: the welcome back carries the names only when the batch is kept for
+/// the return and a welcome back will be posted; every other case notifies.
+fn route(keep_batch: bool, welcome_back: bool) -> Back {
+    if keep_batch && welcome_back {
+        Back::Welcome
+    } else {
+        Back::Notify
+    }
+}
+
+/// The user is back at the desk: post the line in the Chief's chat. `held` is
+/// what [`back_at_desk`] took off the count.
+pub fn post(app: &tauri::AppHandle, away_since: i64, now: i64, held: Vec<String>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let facts =
@@ -141,7 +191,6 @@ pub fn post(app: &tauri::AppHandle, away_since: i64, now: i64) {
             }
             _ => None,
         };
-        let held = take_held();
         let ran = super::away_queue::take_released();
         let Some(text) = compose(brief, away_since, &held, &ran) else {
             return;
@@ -195,11 +244,79 @@ mod tests {
         );
     }
 
+    /// The held list is one per process: its tests take turns.
+    static HELD_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn a_banner_held_twice_by_one_agent_counts_once() {
+        let _one = HELD_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let _ = take_held();
-        hold("Finance");
-        hold("Finance");
+        hold("fin", "Finance");
+        hold("fin", "Finance");
         assert_eq!(take_held(), vec!["Finance".to_string()]);
+    }
+
+    #[test]
+    fn held_messages_are_counted_per_agent_until_the_welcome_back() {
+        let _one = HELD_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = take_held();
+        hold("lead", "Lead Gen");
+        hold("fin", "Finance");
+        hold("lead", "Lead Gen");
+        hold("lead", "Lead Gen");
+        assert_eq!(held_for("lead"), 3);
+        assert_eq!(held_for("fin"), 1);
+        assert_eq!(held_for("scout"), 0);
+        assert_eq!(
+            take_held(),
+            vec!["Lead Gen".to_string(), "Finance".to_string()]
+        );
+        assert_eq!(held_for("lead"), 0);
+    }
+
+    #[test]
+    fn a_return_never_drops_the_held_names() {
+        assert_eq!(route(true, true), Back::Welcome);
+        assert_eq!(route(true, false), Back::Notify, "welcome back off: notify");
+        assert_eq!(route(false, true), Back::Notify);
+        assert_eq!(route(false, false), Back::Notify);
+    }
+
+    #[test]
+    fn a_return_clears_the_count_also_with_the_welcome_back_off() {
+        let _one = HELD_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = take_held();
+        hold("lead", "Lead Gen");
+        hold("lead", "Lead Gen");
+        // The Notify route's release_held takes them for its one line.
+        assert_eq!(
+            held_line(&take_held()).as_deref(),
+            Some("Held for you: Lead Gen posted.")
+        );
+        assert_eq!(held_for("lead"), 0, "the count clears");
+        hold("fin", "Finance");
+        assert_eq!(take_held(), vec!["Finance".to_string()]);
+        assert_eq!(held_for("fin"), 0);
+    }
+
+    #[test]
+    fn the_count_clears_before_the_panel_is_told() {
+        let src = include_str!("presence.rs");
+        let back = &src[src
+            .find("Shift::CameBack { away_since } =>")
+            .expect("the arm")..];
+        let clear = back
+            .find("welcome_back::back_at_desk(")
+            .expect("cleared on return");
+        let post = back.find("welcome_back::post(").expect("the welcome back");
+        let emit = back.find("Emitter::emit(app, EVENT").expect("the event");
+        assert!(
+            clear < post && post < emit,
+            "cleared, then posted, then the event"
+        );
+        assert!(
+            !back[..emit].contains("release_held("),
+            "only through back_at_desk"
+        );
     }
 }

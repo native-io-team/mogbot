@@ -19,6 +19,22 @@ export type { DeskMode, DeskRules, DeskStatus, DeskStatusChange };
 export const DESK_EVENT = 'agents-presence-changed';
 
 export const getDeskStatus = () => invoke<DeskStatus>('agents_desk_status');
+
+/** One agent's work waiting on the status (`agents_away_waiting`). */
+export interface AwayWaiting {
+  /** Screen work it queued for when the user steps away, oldest first. */
+  queued: { agentId: string; what: string; at: number }[];
+  /** Its messages held for the welcome back. */
+  held: number;
+}
+
+export const getAwayWaiting = (agentId: string) =>
+  invoke<AwayWaiting>('agents_away_waiting', { agentId });
+
+/** "Held for you · 4 messages". */
+export function heldTitle(n: number): string {
+  return `Held for you · ${n} ${n === 1 ? 'message' : 'messages'}`;
+}
 export const setDeskStatus = (change: DeskStatusChange) =>
   invoke<DeskStatus>('agents_set_desk_status', { change });
 

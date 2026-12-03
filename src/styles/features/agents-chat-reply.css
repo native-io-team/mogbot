@@ -394,6 +394,33 @@
   color: var(--accent-warning);
 }
 
+/* Presence (direction B, frame 2): screen work queued for when the user steps
+   away, and messages held for the welcome back. Neutral: they wait by rule,
+   not on a fault. */
+.agent-tasks__row[data-state='away'] .agent-tasks__text,
+.agent-tasks__row[data-state='held'] .agent-tasks__text {
+  flex: 1 1 auto;
+}
+
+.agent-tasks__chip {
+  flex: none;
+  align-self: flex-start;
+  padding: var(--spacing-2xs) var(--spacing-sm);
+  border: var(--border-width-default) solid var(--border-default);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-label);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.agent-tasks__held-count {
+  flex: none;
+  align-self: center;
+  font-size: var(--font-size-body-md);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
 /* A full page (Team tasks, Usage) is its own 960px column: its header's content
    aligns to it, as a conversation's header aligns to the 720px column. */
 .agents-team .agent-chat__header,
