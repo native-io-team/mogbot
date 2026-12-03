@@ -4774,17 +4774,14 @@ async fn decide_inner(
         (title, super::admin::summary_for(tool, input, why))
     };
     // Data to a new host: the card says where, and that Allow covers it
-    // until the task finishes (`data_out`).
-    let (title, summary) = match super::data_out::card(&caller.id, tool, input) {
-        Some((t, line)) => (
-            t,
-            Some(match summary {
-                Some(s) => format!("{line}\n\n{s}"),
-                None => line,
-            }),
-        ),
-        None => (title, summary),
-    };
+    // until the task finishes (`data_out`). Its title leads only when that
+    // is the only reason the call asks.
+    let data = super::data_out::card(&caller.id, tool, input);
+    let alone = data.is_some()
+        && !guarded
+        && super::autoallow::Ctx::for_agent(caller)
+            .is_some_and(|ctx| super::data_out::only_reason(level, outside, tool, input, &ctx));
+    let (title, summary) = super::data_out::card_text(title, summary, data, alone);
     let summary = with_exact_text(summary, exact_text_block(caller, tool, input));
     // Why a card at all, when the disk is why.
     let summary = match (summary, disk_floor.then(super::disk::card_line)) {

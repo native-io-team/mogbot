@@ -68,6 +68,53 @@ pub fn card(agent_id: &str, tool: &str, input: &serde_json::Value) -> Option<(St
     card_for(&new)
 }
 
+/// Whether sending data to a new host is the only reason the call asks at
+/// `level`: with its hosts allowed, Bold would run it. Any other reason
+/// (a Slack post as the user, an `rm` outside folders, a payment) keeps its
+/// own title (CTO, 3 Dec).
+pub fn only_reason(
+    level: super::independence::Level,
+    outside: bool,
+    tool: &str,
+    input: &serde_json::Value,
+    ctx: &super::autoallow::Ctx,
+) -> bool {
+    if level != super::independence::Level::GoHard {
+        return false;
+    }
+    let mut ctx = ctx.clone();
+    ctx.data_hosts.extend(of_call(tool, input));
+    super::autoallow::auto(level, outside, tool, input, &ctx).is_some()
+}
+
+/// The card's title and summary: the data-out words lead when they are the
+/// only reason (`alone`); otherwise the call's own title stays and the
+/// data line goes under its summary.
+pub fn card_text(
+    title: String,
+    summary: Option<String>,
+    data: Option<(String, String)>,
+    alone: bool,
+) -> (String, Option<String>) {
+    match data {
+        None => (title, summary),
+        Some((t, line)) if alone => (
+            t,
+            Some(match summary {
+                Some(s) => format!("{line}\n\n{s}"),
+                None => line,
+            }),
+        ),
+        Some((_, line)) => (
+            title,
+            Some(match summary {
+                Some(s) => format!("{s}\n\n{line}"),
+                None => line,
+            }),
+        ),
+    }
+}
+
 /// [`card`] for the hosts not yet allowed.
 pub fn card_for(new: &[String]) -> Option<(String, String)> {
     match new {

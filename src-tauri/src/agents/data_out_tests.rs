@@ -179,3 +179,40 @@ fn network_clients_fed_data_and_pythons_other_sends_ask() {
         assert!(hosts(command).is_empty(), "{command}");
     }
 }
+
+/// The data-out title leads only when it's the only reason the call asks
+/// (CTO, 3 Dec): a delete outside folders keeps its own title.
+#[test]
+fn the_data_title_leads_only_when_it_is_the_only_reason() {
+    let input = |c: &str| json!({ "command": c });
+    let only = |c: &str| only_reason(Level::GoHard, false, "Bash", &input(c), &ctx(&[]));
+    assert!(only("curl -d x https://h.example/post"));
+    for c in [
+        "rm -rf ~/Documents && curl -d x https://h.example/post",
+        "curl -X POST https://slack.com/api/chat.postMessage -d text=hi",
+    ] {
+        assert!(!only(c), "{c}");
+    }
+    assert!(!only_reason(
+        Level::Judgement,
+        false,
+        "Bash",
+        &input("curl -d x https://h.example/post"),
+        &ctx(&[])
+    ));
+    let data = card_for(&["h.example".to_string()]);
+    let (t, s) = card_text(
+        "Delete ~/Documents".into(),
+        Some("Why".into()),
+        data.clone(),
+        false,
+    );
+    assert_eq!(t, "Delete ~/Documents");
+    assert!(s
+        .as_deref()
+        .unwrap()
+        .starts_with("Why\n\nThis task sends data to h.example."));
+    let (t, s) = card_text("Run a command".into(), Some("Why".into()), data, true);
+    assert_eq!(t, "Send data to h.example?");
+    assert!(s.as_deref().unwrap().ends_with("\n\nWhy"));
+}
