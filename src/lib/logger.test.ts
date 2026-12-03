@@ -287,6 +287,23 @@ describe('Logger', () => {
       expect(json).toContain('[more causes cut]');
     });
 
+    it('does not throw when a value in a cyclic context throws from toString', () => {
+      const cyclic: Record<string, unknown> = {};
+      cyclic.self = cyclic;
+      const hostile = {
+        toString(): string {
+          throw new Error('x');
+        },
+      };
+      const ctx = { error: new Error('boot failed'), cyclic, hostile };
+      expect(() => logger.error('Hostile context', ctx)).not.toThrow();
+      expect(JSON.parse(stringifyContext(ctx))).toEqual({
+        error: 'Error: boot failed',
+        cyclic: '[object Object]',
+        hostile: '[unreadable]',
+      });
+    });
+
     it('falls back to name: message when the context will not stringify', () => {
       const cyclic: Record<string, unknown> = {};
       cyclic.self = cyclic;
