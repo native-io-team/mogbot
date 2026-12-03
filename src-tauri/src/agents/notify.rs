@@ -318,7 +318,7 @@ fn post(app: &AppHandle, alert: &Alert, kind: PushKind) {
         return;
     }
     if away_holds {
-        super::welcome_back::hold(&alert.title);
+        super::welcome_back::hold(&alert.agent_id, &alert.title);
         return;
     }
     // An approval always goes, as it does to a phone (`companion/alerts.rs`):

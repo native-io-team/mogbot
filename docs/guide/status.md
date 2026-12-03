@@ -12,7 +12,8 @@ While you work, your agents stay out of your way:
 
 - They never open a window, bring an app forward or take over your cursor.
 - In your Chrome they work in tabs behind yours, folded into their own group.
-- Anything that needs the screen waits until you step away.
+- Anything that needs the screen waits until you step away. An agent's **Tasks** panel lists it
+  under **When you step away**, marked *Waiting for you to step away*.
 
 When you come back after being away, the Chief of Staff says what happened and what waits for you.
 Under that, a **Welcome back** card lines up what waits as a review queue ("3 things to review, in
@@ -22,7 +23,8 @@ away, and Catch up still has everything.
 ## Away
 
 Your agents may use the screen and your Chrome, and the work that waited for you to step away
-runs. Notifications on your computer wait for your return; your phone still gets them. Anything that
+runs. Notifications on your computer wait for your return; your phone still gets them. Each agent's Tasks panel counts
+its own ("Held for you · 4 messages") until you're back. Anything that
 spends money or sends something as you still asks first, whatever your status.
 
 ## How it switches

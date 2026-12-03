@@ -269,6 +269,24 @@ export const agentsTasksScenarios: Scenario[] = [
     { steps: [...OPEN_TASKS], requires: '.agent-tasks__group' }
   ),
   scenario(
+    'panel-away',
+    'the task panel, work waiting for the user to step away',
+    'Under the header, before Doing, a WHEN YOU STEP AWAY group: “Send 12 intros to Acme” with the sub line “needs the screen” and a quiet outlined chip at the right, “Waiting for you to step away”; then “Held for you · 4 messages” with “Chief will show them on your return” and a muted 4 at the right. Both neutral (no amber, no accent); the usual groups follow.',
+    { doing: 'Drafting intros', toDo: 2, waits: 1 },
+    LOAD(OPEN, RECENT),
+    {
+      steps: [...OPEN_TASKS],
+      requires: '.agent-tasks__chip',
+      pointAt: '.agent-tasks__count',
+      commands: {
+        agents_away_waiting: {
+          queued: [{ agentId: ID, what: 'Send 12 intros to Acme', at: Date.now() - 20 * 60_000 }],
+          held: 4,
+        },
+      },
+    }
+  ),
+  scenario(
     'panel-w1440',
     'the task panel at 1440 wide',
     'At 1440px the panel is a docked column beside the chat.',

@@ -14,6 +14,8 @@ import { TextField } from '../primitives/TextField';
 import { getTaskBoard, isChecking, type AgentTask } from '../../lib/agentTasks';
 import { addAgentTask, type TaskCounts } from '../../lib/agents';
 import { TASK_CHECKING } from '../../../packages/companion-protocol/src/taskWords';
+import { listen } from '@tauri-apps/api/event';
+import { DESK_EVENT, getAwayWaiting, heldTitle, type AwayWaiting } from '../../lib/deskStatus';
 
 export const TASK_COPY = {
   title: 'Tasks',
@@ -26,6 +28,10 @@ export const TASK_COPY = {
   add: 'Add a task',
   addPlaceholder: 'What needs doing?',
   addFailed: 'Couldn’t add it. Try again.',
+  away: 'When you step away',
+  awayChip: 'Waiting for you to step away',
+  awaySub: 'needs the screen',
+  heldSub: 'Chief will show them on your return',
 } as const;
 
 /** "5 to do". */
@@ -114,6 +120,26 @@ export function AgentTasksPanel({
       live.current = false;
     };
   }, []);
+  // Work waiting on the desk status (presence): read with the board, and
+  // again whenever the status changes (going away runs the queue; coming
+  // back empties what was held). Older Macs lack the command: no rows.
+  const [away, setAway] = useState<AwayWaiting | null>(null);
+  const loadAway = useCallback(() => {
+    getAwayWaiting(agentId)
+      .then((w) => live.current && setAway(w))
+      .catch(() => live.current && setAway(null));
+  }, [agentId]);
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    listen(DESK_EVENT, () => loadAway())
+      .then((un) => (gone ? un() : (stop = un)))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [loadAway]);
   const load = useCallback(() => {
     getTaskBoard()
       .then((board) => {
@@ -124,7 +150,8 @@ export function AgentTasksPanel({
         setFailedAt(null);
       })
       .catch(() => live.current && setFailedAt(Date.now()));
-  }, [agentId]);
+    loadAway();
+  }, [agentId, loadAway]);
   useEffect(() => {
     // The board is read when the panel opens; a registry change re-opens it.
     load();
@@ -145,7 +172,10 @@ export function AgentTasksPanel({
 
   const groups = lists ? groupTasks(lists.open, lists.recent) : [];
   const openCount = counts?.toDo ?? lists?.open.filter((t) => t.state !== 'doing').length ?? 0;
-  const empty = lists !== null && groups.every((g) => g.tasks.length === 0);
+  const queued = away?.queued ?? [];
+  const held = away?.held ?? 0;
+  const empty =
+    lists !== null && groups.every((g) => g.tasks.length === 0) && !queued.length && !held;
   return (
     <aside className="agent-tasks" aria-label={TASK_COPY.title}>
       <header className="agent-tasks__head">
@@ -166,6 +196,29 @@ export function AgentTasksPanel({
           {TASK_COPY.failed}{' '}
           {new Date(failedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
         </p>
+      )}
+      {(queued.length > 0 || held > 0) && (
+        <section className="agent-tasks__group">
+          <h4>{TASK_COPY.away}</h4>
+          {queued.map((q) => (
+            <div key={`${q.at}:${q.what}`} className="agent-tasks__row" data-state="away">
+              <span className="agent-tasks__text">
+                <span className="agent-tasks__title">{q.what}</span>
+                <span className="agent-tasks__sub">{TASK_COPY.awaySub}</span>
+              </span>
+              <span className="agent-tasks__chip">{TASK_COPY.awayChip}</span>
+            </div>
+          ))}
+          {held > 0 && (
+            <div className="agent-tasks__row" data-state="held">
+              <span className="agent-tasks__text">
+                <span className="agent-tasks__title">{heldTitle(held)}</span>
+                <span className="agent-tasks__sub">{TASK_COPY.heldSub}</span>
+              </span>
+              <span className="agent-tasks__held-count">{held}</span>
+            </div>
+          )}
+        </section>
       )}
       {empty ? (
         <p className="agent-tasks__empty">{TASK_COPY.empty}</p>

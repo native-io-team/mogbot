@@ -97,6 +97,21 @@ pub fn add(agent_id: &str, what: &str, now: i64) -> Result<usize, CommandError> 
     Ok(mine)
 }
 
+/// What this agent has waiting for the user to step away, oldest first
+/// (the Tasks panel's "Waiting for you to step away" rows).
+pub fn waiting(agent_id: &str, now: i64) -> Vec<Item> {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    mine(load().items, agent_id, now)
+}
+
+/// `items` for one agent, too-old ones left out. Pure.
+pub fn mine(items: Vec<Item>, agent_id: &str, now: i64) -> Vec<Item> {
+    items
+        .into_iter()
+        .filter(|i| i.agent_id == agent_id && now - i.at < MAX_AGE_MS)
+        .collect()
+}
+
 /// One agent's items, as the message it gets when the user goes away. Pure.
 pub fn wake_text(items: &[&Item]) -> String {
     let list: Vec<String> = items.iter().map(|i| format!("- {}", i.what)).collect();
@@ -193,6 +208,18 @@ mod tests {
             what: what.into(),
             at,
         }
+    }
+
+    #[test]
+    fn an_agent_sees_only_its_own_items_and_none_too_old() {
+        let now = MAX_AGE_MS + 1_000;
+        let items = vec![
+            item("lead", "old", 500),
+            item("fin", "theirs", 2_000),
+            item("lead", "send intros", 3_000),
+        ];
+        let got = mine(items, "lead", now);
+        assert_eq!(got, vec![item("lead", "send intros", 3_000)]);
     }
 
     #[test]

@@ -228,7 +228,7 @@ mod tests {
         let post = &src[src.find("fn post(app: &AppHandle").expect("post")..];
         let phones = post.find("crate::companion::push::raise").expect("phones");
         let hold = post
-            .find("super::welcome_back::hold(&alert.title)")
+            .find("super::welcome_back::hold(&alert.agent_id, &alert.title)")
             .expect("the away hold");
         let banner = post.find(".builder()").expect("the banner");
         assert!(phones < hold && hold < banner);

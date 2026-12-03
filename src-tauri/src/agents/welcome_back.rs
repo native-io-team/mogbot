@@ -19,18 +19,34 @@ pub const HEAD: &str = "Welcome back";
 /// An absence shorter than this posts only when something waits.
 pub const SHORT_MS: i64 = 15 * 60_000;
 
-static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Desk banners held while away, per agent: (agent id, name, how many).
+static HELD: Mutex<Vec<(String, String, usize)>> = Mutex::new(Vec::new());
 
-/// A desk banner held while away: who posted it.
-pub fn hold(agent_name: &str) {
+/// A desk banner held while away: who posted it, counted per agent.
+pub fn hold(agent_id: &str, agent_name: &str) {
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-    if !held.iter().any(|n| n == agent_name) {
-        held.push(agent_name.to_string());
+    match held.iter_mut().find(|(id, _, _)| id == agent_id) {
+        Some((_, _, n)) => *n += 1,
+        None => held.push((agent_id.to_string(), agent_name.to_string(), 1)),
     }
 }
 
+/// How many of this agent's messages wait for the welcome back (the Tasks
+/// panel's "Held for you" row). Zero once the user is back.
+pub fn held_for(agent_id: &str) -> usize {
+    HELD.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(id, _, _)| id == agent_id)
+        .map_or(0, |(_, _, n)| *n)
+}
+
+/// Who posted, once each, in the order first held; the count starts again.
 fn take_held() -> Vec<String> {
     std::mem::take(&mut *HELD.lock().unwrap_or_else(|e| e.into_inner()))
+        .into_iter()
+        .map(|(_, name, _)| name)
+        .collect()
 }
 
 fn hm(ms: i64) -> String {
@@ -195,11 +211,33 @@ mod tests {
         );
     }
 
+    /// The held list is one per process: its tests take turns.
+    static HELD_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn a_banner_held_twice_by_one_agent_counts_once() {
+        let _one = HELD_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let _ = take_held();
-        hold("Finance");
-        hold("Finance");
+        hold("fin", "Finance");
+        hold("fin", "Finance");
         assert_eq!(take_held(), vec!["Finance".to_string()]);
+    }
+
+    #[test]
+    fn held_messages_are_counted_per_agent_until_the_welcome_back() {
+        let _one = HELD_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = take_held();
+        hold("lead", "Lead Gen");
+        hold("fin", "Finance");
+        hold("lead", "Lead Gen");
+        hold("lead", "Lead Gen");
+        assert_eq!(held_for("lead"), 3);
+        assert_eq!(held_for("fin"), 1);
+        assert_eq!(held_for("scout"), 0);
+        assert_eq!(
+            take_held(),
+            vec!["Lead Gen".to_string(), "Finance".to_string()]
+        );
+        assert_eq!(held_for("lead"), 0);
     }
 }
