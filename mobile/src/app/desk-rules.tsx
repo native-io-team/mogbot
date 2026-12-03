@@ -8,7 +8,7 @@ import { Alert, ScrollView, Switch } from 'react-native';
 import { SheetTitle } from '../components/SheetTitle';
 import { choose } from '../components/menu';
 import { Row, Section, SheetPage } from '../components/ui';
-import { useSwitchColors } from '../lib/accent';
+import { useNeutralSwitchColors } from '../lib/accent';
 import { autoLine, IDLE_CHOICES, useDeskStatus } from '../lib/deskStatus';
 import { haptic } from '../lib/haptics';
 import { describeError } from '../lib/session';
@@ -25,7 +25,7 @@ function RuleSwitch({
   onChange: (on: boolean) => void;
   disabled?: boolean;
 }) {
-  const colors = useSwitchColors(on);
+  const colors = useNeutralSwitchColors(on);
   return (
     <Switch
       value={on}

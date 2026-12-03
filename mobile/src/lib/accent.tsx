@@ -137,6 +137,17 @@ export function useSwitchColors(on: boolean) {
   return switchColors(accent, on, colors);
 }
 
+/**
+ * A switch that is the user's own setting, not an agent's: the neutral
+ * accent (ink in light, near-white in dark), whatever the Chief's colour.
+ * Settings → Status's rules (spec: the toggle is neutral).
+ */
+export function useNeutralSwitchColors(on: boolean) {
+  const accent = useAnswerAccent();
+  const { colors } = useTheme();
+  return switchColors(accent, on, colors);
+}
+
 export function AccentProvider({
   color,
   children,
