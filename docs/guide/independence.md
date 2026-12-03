@@ -51,18 +51,22 @@ them), and installs when the disk is nearly full (a line says so instead).
 At Bold and Unleashed, a tool the app doesn't know how to read asks rather than running unchecked;
 the engines' own planning tools (to-do lists, tasks, skills) don't. A command whose program name is
 built from a variable joined to other text (`curl${IFS}…`) asks, since the app can't tell what it
-runs. So does code fed to a shell or an interpreter through a pipe (`… | bash`), and `xargs`
-handing a delete, copy or upload paths it reads from its input. On Windows, at Bold, a PowerShell
-command asks unless it only reads (`Get-ChildItem`, `Get-Content`, `Test-Path` and the like):
-`Remove-Item`, `Invoke-WebRequest`, `Set-Content` and their short names ask, and so do Windows' own
-download and install tools (`certutil -urlcache`, `bitsadmin`, `mshta`, `msiexec`, `schtasks
+runs, also inside `bash -c '…'`. So does code a shell or an interpreter reads from somewhere the
+line doesn't show: a pipe (`… | bash`), `<(…)`, a here-document that builds it with `$(…)`, or a
+script the same line wrote from another program's output and then ran. `xargs` and `parallel`
+handing a delete, move, copy or upload the paths they read ask too. On Windows, at Bold, a
+PowerShell command asks unless it only reads (`Get-ChildItem`, `Get-Content`, `Test-Path` and the
+like): `Remove-Item`, `Invoke-WebRequest`, `Set-Content` and their short names ask, however they're
+spelled (backticks inside a name, or a name worked out as it runs with `& (…)`), and so do Windows'
+own download and install tools (`certutil -urlcache`, `bitsadmin`, `mshta`, `msiexec`, `schtasks
 /create`, `reg add`).
 
 At Bold, the first time in a task that an agent sends data to a site (a request with a body, an
 upload, `scp` or `rsync` to another computer), it asks you once: "Send data to example.com?". Allow
 lets it send there again without asking until the task finishes; the next task asks again. That
-Allow only covers the first card: a post to Slack or a delete on the same site still asks as it
-always did. Feeding a file to `ssh`, `nc` or `openssl` counts as sending it. Reading a page never
+Allow covers sending data written in the command to that site, nothing more: a file going up, a
+signed-in request (a token or cookie), a delete, or a post to an app's API (Slack, GitHub, Vercel, a
+payment service) still asks as it always did. Feeding a file to `ssh`, `nc` or `openssl` counts as sending it. Reading a page never
 asks, and neither does sending to this computer (`localhost`). Data put in a web address itself (a
 GET request's query) isn't caught by this. Neither is what a script does once it runs: at Bold,
 running code (`python -c …`, a script file) is work the agent does, and only the commands the app
