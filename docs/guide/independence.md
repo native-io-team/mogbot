@@ -55,7 +55,7 @@ the engines' own planning tools (to-do lists, tasks, skills) don't. A command wh
 built from a variable joined to other text (`curl${IFS}…`) asks, since the app can't tell what it
 runs, also inside `bash -c '…'`. So does code a shell or an interpreter reads from somewhere the
 line doesn't show: a pipe (`… | bash`), `<(…)`, a here-document that builds it with `$(…)`, or a
-script the same line wrote from another program's output and then ran. `xargs` and `parallel`
+script the same line wrote from another program's output and then ran. Text handed to `bash -c` or `eval` that runs another command's output (`$(…)` or backticks) asks too, unless it only prints where, who or when (`$(pwd)`, `$(date)`), is a one-line installer download (`bash -c "$(curl …)"`, which asks only after outside text), or is a shell setup line like `eval "$(brew shellenv)"`. A download saved into a shell profile or a launch agent (`curl -o`, `-O`, or curl's header, cookie and trace files) asks. `xargs` and `parallel`
 handing a delete, move, copy or upload the paths they read ask too. On Windows, at Bold, a
 PowerShell command asks unless it only reads (`Get-ChildItem`, `Get-Content`, `Test-Path` and the
 like): `Remove-Item`, `Invoke-WebRequest`, `Set-Content` and their short names ask, however they're
@@ -66,7 +66,7 @@ own download and install tools (`certutil -urlcache`, `bitsadmin`, `mshta`, `msi
 At Bold, the first time in a task that an agent sends data to a site (a request with a body, an
 upload, `scp` or `rsync` to another computer), it asks you once: "Send data to example.com?". Allow
 lets it send there again without asking until the task finishes; the next task asks again. That
-Allow covers sending data written in the command to that site, nothing more: a file going up, a
+Allow covers sending data written in the command to that site, nothing more: anything worked out as it runs (`$(…)`, a `$NAME`) or read from a file, a
 signed-in request (a token or cookie), a delete, or a post to an app's API (Slack, GitHub, Vercel, a
 payment service) still asks as it always did. Feeding a file to `ssh`, `nc` or `openssl` counts as sending it. Reading a page never
 asks, and neither does sending to this computer (`localhost`). Data put in a web address itself (a
