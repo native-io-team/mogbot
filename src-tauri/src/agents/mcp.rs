@@ -4773,10 +4773,17 @@ async fn decide_inner(
     } else {
         (title, super::admin::summary_for(tool, input, why))
     };
-    // Data to a new host: say where, and that Allow covers it for the task.
-    let summary = match (summary, super::data_out::card_line(&caller.id, tool, input)) {
-        (Some(s), Some(d)) => Some(format!("{d}\n\n{s}")),
-        (s, d) => s.or(d),
+    // Data to a new host: the card says where, and that Allow covers it
+    // until the task finishes (`data_out`).
+    let (title, summary) = match super::data_out::card(&caller.id, tool, input) {
+        Some((t, line)) => (
+            t,
+            Some(match summary {
+                Some(s) => format!("{line}\n\n{s}"),
+                None => line,
+            }),
+        ),
+        None => (title, summary),
     };
     let summary = with_exact_text(summary, exact_text_block(caller, tool, input));
     // Why a card at all, when the disk is why.

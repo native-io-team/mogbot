@@ -114,10 +114,15 @@ fn an_allow_covers_the_host_until_the_turn_ends() {
     begin_turn(agent);
     let call = json!({ "command": "curl -d x https://httpbin.example/post" });
     assert!(allowed(agent).is_empty());
-    assert!(card_line(agent, "Bash", &call).is_some_and(|l| l.contains("httpbin.example")));
+    let (title, line) = card(agent, "Bash", &call).unwrap();
+    assert_eq!(title, "Send data to httpbin.example?");
+    assert_eq!(
+        line,
+        "This task sends data to httpbin.example. Allow lets it send there again without asking, until the task finishes."
+    );
     remember_allowed(agent, "Bash", &call);
     assert_eq!(allowed(agent), vec!["httpbin.example".to_string()]);
-    assert!(card_line(agent, "Bash", &call).is_none());
+    assert!(card(agent, "Bash", &call).is_none());
     begin_turn(agent);
     assert!(allowed(agent).is_empty());
 }
@@ -132,5 +137,15 @@ fn hosts_are_read_from_each_form() {
     assert_eq!(
         hosts("curl -d x https://a.example/1 && curl -d y https://b.example/2"),
         vec!["a.example".to_string(), "b.example".to_string()]
+    );
+}
+
+#[test]
+fn one_step_to_several_sites_names_them_all() {
+    let (title, line) = card_for(&["a.example".into(), "b.example".into()]).unwrap();
+    assert_eq!(title, "Send data to 2 sites?");
+    assert_eq!(
+        line,
+        "This task sends data to a.example and b.example. Allow covers both until the task finishes."
     );
 }
