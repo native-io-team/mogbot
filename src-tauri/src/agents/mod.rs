@@ -116,6 +116,7 @@ pub mod orchestra;
 pub mod away;
 pub mod away_queue;
 pub mod expiry;
+pub mod data_out;
 pub mod exposure;
 pub mod failure;
 pub mod files;

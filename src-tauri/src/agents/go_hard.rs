@@ -78,6 +78,14 @@ use super::paths::{self, name_is, same, under, Anchor};
 /// outside text.
 pub fn asks(tool: &str, input: &Value, ctx: &Ctx, outside: bool) -> bool {
     let field = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").trim();
+    // Sending data to a host this turn hasn't sent to yet asks once
+    // (`data_out`); "Unleashed" sends what the user asked for.
+    if !ctx.full_send
+        && matches!(tool, "Bash" | "PowerShell" | "Monitor")
+        && !super::data_out::new_hosts(field("command"), &ctx.data_hosts).is_empty()
+    {
+        return true;
+    }
     match tool {
         "Bash" => command_asks(field("command"), ctx, outside),
         "Write" | "Edit" | "MultiEdit" => write_asks(field("file_path"), ctx, outside),
@@ -108,11 +116,9 @@ pub fn asks(tool: &str, input: &Value, ctx: &Ctx, outside: bool) -> bool {
             !ctx.full_send || field("action") == "delete"
         }
         t if super::autoallow::artifact_read(t, input) == Some(true) => false,
-        // Claude Code's PowerShell tool (Windows): the shell's rules, plus
-        // every cmdlet or alias that isn't only a read.
-        "PowerShell" => {
-            command_asks(field("command"), ctx, outside) || powershell_line_asks(field("command"))
-        }
+        // Claude Code's PowerShell tool (Windows): the shell's rules, which
+        // read PowerShell's cmdlets too (`powershell_asks`).
+        "PowerShell" => command_asks(field("command"), ctx, outside),
         // Claude Code's Monitor runs a shell command in the background.
         "Monitor" => command_asks(field("command"), ctx, outside),
         // The engines' own tools that only work inside the turn (todo lists,
@@ -1375,6 +1381,9 @@ fn plan_covers(words: &[String]) -> bool {
 }
 
 fn command_asks(command: &str, ctx: &Ctx, outside: bool) -> bool {
+    if sets_word_split(command) || brace_program(command) {
+        return true;
+    }
     command_asks_at(command, ctx, outside, 0)
 }
 
@@ -2589,6 +2598,17 @@ fn simple_asks(words: &[String], ctx: &Ctx, outside: bool, known: bool) -> bool 
     }
     // Leading assignments and wrappers.
     let rest = unwrapped(&words);
+    // Changing how the shell splits words (`IFS=,; c=rm,-rf,~/x; $c`) hides
+    // what a later word runs; only `read`'s own split is everyday.
+    if words
+        .iter()
+        .any(|w| w.trim_start_matches("export ").starts_with("IFS="))
+        && !rest
+            .first()
+            .is_some_and(|p| matches!(base(p), "read" | "mapfile" | "readarray"))
+    {
+        return true;
+    }
     let Some((&prog, args)) = rest.split_first() else {
         return false;
     };
@@ -2629,18 +2649,101 @@ fn simple_asks(words: &[String], ctx: &Ctx, outside: bool, known: bool) -> bool 
     // hides the real program and its arguments, so it asks. A variable that
     // is the whole word (`$PY render.py`) or a path (`$(npm bin)/eslint`)
     // is judged below.
-    if joined_dollar(prog) {
+    if joined_dollar(prog) || hidden_program(prog) {
         return true;
     }
     if unknown_program(prog) {
         return unknown_asks(args, ctx, outside, known);
     }
-    // On Windows the shell may be PowerShell: a cmdlet or alias that isn't
-    // only a read asks.
-    if windows_shell() && powershell_asks(prog, args) {
+    // PowerShell (on Windows, and `pwsh` anywhere): a cmdlet or alias that
+    // isn't only a read asks, on every system.
+    if powershell_asks(prog, args) {
         return true;
     }
-    program(base(prog), args, ctx, outside, known)
+    // A send to hosts the user already allowed this task (`data_out`):
+    // the yes covers it, as long as nothing else on the line asks.
+    let name = without_exe(base(prog));
+    if !ctx.data_hosts.is_empty() && !curl_config(args) {
+        let to = super::data_out::sends_to_words(name, args);
+        if !to.is_empty() && to.iter().all(|h| ctx.data_hosts.contains(h)) {
+            return false;
+        }
+    }
+    program(name, args, ctx, outside, known)
+}
+
+/// A line that changes how the shell splits words for the commands after it
+/// (`IFS=,; c=rm,-rf,~/x; $c`) hides what they run. `IFS= read -r line`
+/// and `IFS=, read -ra parts`, only `read`'s own split, are everyday.
+fn sets_word_split(command: &str) -> bool {
+    command
+        .split(['\n', ';', '&', '|', '(', ')'])
+        .map(str::trim)
+        .map(|seg| seg.strip_prefix("export ").unwrap_or(seg))
+        .filter(|seg| seg.starts_with("IFS="))
+        .any(|seg| {
+            !seg.split_whitespace()
+                .skip(1)
+                .any(|w| matches!(w, "read" | "mapfile" | "readarray"))
+        })
+}
+
+/// A command that starts with a brace list (`{rm,-rf,~/x}`): the shell
+/// expands it into a program and its arguments. A group (`{ cmd; }`) has a
+/// space after its brace.
+fn brace_program(command: &str) -> bool {
+    command
+        .split(['\n', ';', '&', '|', '(', ')'])
+        .map(str::trim_start)
+        .any(|seg| {
+            let Some(rest) = seg.strip_prefix('{') else {
+                return false;
+            };
+            let word = rest.split_whitespace().next().unwrap_or("");
+            !rest.starts_with(char::is_whitespace) && word.contains(',')
+        })
+}
+
+/// `curl.exe` is `curl`.
+fn without_exe(name: &str) -> &str {
+    if name.len() > 4 && name[name.len() - 4..].eq_ignore_ascii_case(".exe") {
+        &name[..name.len() - 4]
+    } else {
+        name
+    }
+}
+
+/// A program word the shell turns into something else before it runs: a
+/// glob (`/???/rm`, `/bin/r?`), a brace list (`{rm,-rf,~/x}`), or words a
+/// variable filled in that hold spaces (`X=' '; rm${X}-rf`).
+fn hidden_program(prog: &str) -> bool {
+    // A .NET call (`[IO.File]::Delete(…)`) is PowerShell's (`powershell_asks`).
+    if prog.starts_with('[') && prog.contains("]::") {
+        return false;
+    }
+    // `[ -f x ]` and `[[ … ]]` are the shell's tests.
+    if matches!(prog, "[" | "[[") {
+        return false;
+    }
+    // A path with a space in it (`/Applications/Google Chrome.app/…`) is a
+    // program; a name followed by words (`rm -rf ~/x`) was filled in.
+    // A substitution (`$(git rev-parse --show-toplevel)/x.sh`) is judged as
+    // one (`unknown_program`), its spaces its own.
+    let substituted = prog.contains("$(") || prog.contains('`');
+    let filled = !substituted
+        && prog
+            .trim()
+            .split_once(char::is_whitespace)
+            .is_some_and(|(first, _)| !first.contains(['/', '\\']));
+    // A glob only in a word that could be a path (`/???/rm`, `r?`), never
+    // code a quoted script holds (`[print(x) for x in y]`).
+    let pathlike = prog.chars().all(|c| {
+        c.is_ascii_alphanumeric()
+            || matches!(c, '/' | '.' | '_' | '-' | '~' | '?' | '*' | '[' | ']')
+    });
+    let glob = prog.contains(['?', '*'])
+        || (prog.contains('/') && prog.contains('[') && prog.contains(']'));
+    (pathlike && glob) || (prog.starts_with('{') && prog.contains(',')) || filled
 }
 
 /// Whether a `$…` in the program word is joined to other text: letters
@@ -2686,26 +2789,6 @@ pub fn joined_dollar(word: &str) -> bool {
         i = end.max(i + 1);
     }
     false
-}
-
-thread_local! {
-    /// Tests on a Mac judge commands as Windows' shell would.
-    static WINDOWS_SHELL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Whether commands may run in PowerShell: on Windows (Codex's shell, or
-/// Claude Code's when it is PowerShell).
-fn windows_shell() -> bool {
-    cfg!(windows) || WINDOWS_SHELL.with(std::cell::Cell::get)
-}
-
-/// Runs `f` judging commands as on Windows (tests only).
-#[cfg(test)]
-pub fn as_windows<T>(f: impl FnOnce() -> T) -> T {
-    WINDOWS_SHELL.with(|w| w.set(true));
-    let out = f();
-    WINDOWS_SHELL.with(|w| w.set(false));
-    out
 }
 
 /// PowerShell cmdlets that only read or print.
@@ -2776,7 +2859,15 @@ pub fn powershell_asks(prog: &str, args: &[&str]) -> bool {
     if matches!(name, "powershell" | "pwsh") {
         return true;
     }
-    if name == "&" || name == "." {
+    if name == "&" || name == "." || matches!(name, "cmd" | "invoke-expression") {
+        return true;
+    }
+    // `[System.Net.WebClient]::new().UploadString(…)`, `[IO.File]::Delete(…)`.
+    if prog.starts_with('[') && prog.contains("]::") {
+        return true;
+    }
+    // `rmdir /s`, `rd /s /q`: cmd's recursive delete.
+    if name == "rmdir" && args.iter().any(|a| a.eq_ignore_ascii_case("/s")) {
         return true;
     }
     if PS_ACTING_ALIASES.contains(&name) {
@@ -2927,17 +3018,6 @@ fn is_cmdlet(name: &str) -> bool {
     PS_VERBS.contains(&verb)
         && !noun.is_empty()
         && noun.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-}
-
-/// A command line for Claude Code's PowerShell tool: any command in it that
-/// [`powershell_asks`].
-fn powershell_line_asks(command: &str) -> bool {
-    commands(command).iter().any(|words| {
-        let all: Vec<&str> = words.iter().map(String::as_str).collect();
-        let all = unwrapped(&all);
-        all.split_first()
-            .is_some_and(|(prog, args)| joined_dollar(prog) || powershell_asks(prog, args))
-    })
 }
 
 /// A PowerShell web request that sends data to a payment API

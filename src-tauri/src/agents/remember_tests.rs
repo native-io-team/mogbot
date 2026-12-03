@@ -23,6 +23,7 @@ fn ctx() -> Ctx {
         packages: Vec::new(),
         team_reader: false,
         full_send: false,
+        data_hosts: Vec::new(),
     }
 }
 

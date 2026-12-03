@@ -57,6 +57,12 @@ runs. On Windows, at Bold, a PowerShell command asks unless it only reads (`Get-
 `Get-Content`, `Test-Path` and the like): `Remove-Item`, `Invoke-WebRequest`, `Set-Content` and
 their short names ask.
 
+At Bold, the first time in a task that an agent sends data to a site (a request with a body, an
+upload, `scp` or `rsync` to another computer), it asks you once: "Sends data to example.com". Allow
+lets that task send there again without asking; the next task asks again. Reading a page never asks,
+and neither does sending to this computer (`localhost`). Data put in a web address itself (a GET
+request's query) isn't caught by this.
+
 With "exact words" on (Settings → Independence), every send still shows you its words first, at
 Unleashed too. That one card is the OK for the whole send: allowing it covers every step that gets
 those words out in that tab on that site (paste, the date, Schedule, Post), with no second card, for
@@ -142,6 +148,11 @@ sign-in card: connect the app, use your own browser, or paste an API key. A webs
 (Instagram, Facebook, TikTok, any site the agent has open in your Chrome, or any site it says it was
 signed out of there) only ever offers your own Chrome, never a key. When an agent needs you to sign in there, the card says to sign in in its
 tab in Chrome and then press Done; clicking its notification on your Mac brings that tab to the front.
+
+If an agent prints a key the app knows, the app's own copy of the conversation (kept in the agent's
+folder so it can always pick up again) has it written over with `*`. The engine's own record of the
+conversation (Claude Code's in `~/.claude`, Codex's in `~/.codex`) belongs to the engine, and the
+app doesn't change it.
 
 ## Pictures in your Chrome
 
