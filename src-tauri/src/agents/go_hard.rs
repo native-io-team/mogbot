@@ -457,8 +457,16 @@ fn protected(p: &Path, ctx: &Ctx, outside: bool) -> bool {
         "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup",
         "Documents/PowerShell",
         "Documents/WindowsPowerShell",
+        // Git's and ssh's own settings run programs later (an alias, a
+        // hook path, ProxyCommand) (CTO round 5, 3 Dec).
+        ".gitconfig",
+        ".config/git",
+        ".ssh/config",
     ];
     if credential_store(p, ctx) || PROFILES.iter().any(|s| under(p, &ctx.home.join(s))) {
+        return true;
+    }
+    if git_runs(p) {
         return true;
     }
     if own_files(p, ctx, outside) {
@@ -466,6 +474,19 @@ fn protected(p: &Path, ctx: &Ctx, outside: bool) -> bool {
     }
     // Outside the home and temporary folders: the computer's own files.
     !under(p, &ctx.home) && !in_temp(p) && !p.starts_with("/dev")
+}
+
+/// Any repository's hooks and config, a project's own included: git runs
+/// them on the next commit or fetch (CTO round 5, 3 Dec). Read from the
+/// path as written too, so a relative `.git/hooks/x` counts wherever it is.
+fn git_runs(p: &Path) -> bool {
+    let parts: Vec<String> = p
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .collect();
+    parts
+        .windows(2)
+        .any(|w| w[0] == ".git" && (w[1] == "hooks" || w[1] == "config"))
 }
 
 /// [`protected`], less "outside the home": what a path only guessed at
@@ -1600,9 +1621,17 @@ fn pipes_code_in(command: &str) -> bool {
         })
     });
     piped
-        || commands(command)
-            .iter()
-            .any(|w| w.iter().any(|x| x == "<<<") && reads_code_from_stdin(w))
+        || commands(command).iter().any(|w| {
+            // `source /dev/stdin <<< "$(…)"` runs the here-string as `bash
+            // <<<` does: any `source` or `.` fed one is judged the same.
+            w.iter().any(|x| x == "<<<")
+                && (reads_code_from_stdin(w) || {
+                    let v: Vec<&str> = w.iter().map(String::as_str).collect();
+                    unwrapped(&v)
+                        .first()
+                        .is_some_and(|p| matches!(base(p), "source" | "."))
+                })
+        })
 }
 
 /// Names of the shell functions a line defines (`f(){ …; }`, `function f
@@ -3325,6 +3354,9 @@ fn resolve_known(raw: &str, ctx: &Ctx, known: bool) -> Option<PathBuf> {
 /// a2/CLAUDE.md` from an agent's home wrote another agent's instructions,
 /// while the absolute path asked.
 fn write_guarded(raw: &str, ctx: &Ctx, known: bool, outside: bool) -> bool {
+    if git_runs(Path::new(raw)) {
+        return true;
+    }
     match resolve_known(raw, ctx, known) {
         Some(p) => protected(&p, ctx, outside),
         None => guessed(raw, ctx, true).is_some_and(|p| guarded(&p, ctx, outside)),
@@ -4780,7 +4812,10 @@ fn program(prog: &str, args: &[&str], ctx: &Ctx, outside: bool, known: bool) -> 
                         && !a.to_ascii_uppercase().ends_with("=GET")
                         && !a.to_ascii_uppercase().ends_with("=HEAD")
             });
-            writes && (outside || !all_local(args))
+            (writes && (outside || !all_local(args)))
+                || wget_outputs(args)
+                    .iter()
+                    .any(|o| write_guarded(o, ctx, known, outside))
         }
         "http" | "https" | "xh" | "xhs" => {
             let pos = positional(args);
@@ -5337,20 +5372,92 @@ fn curl_remote_names(args: &[&str]) -> Vec<String> {
     }
     args.iter()
         .filter(|a| a.contains("://"))
-        .map(|u| {
-            let path = u.split(['?', '#']).next().unwrap_or("");
-            let after = path.split_once("://").map(|(_, r)| r).unwrap_or(path);
-            let name = after
-                .split_once('/')
-                .map(|(_, p)| p.rsplit('/').next().unwrap_or(""))
-                .unwrap_or("");
-            if name.is_empty() {
-                "curl-download".to_string()
-            } else {
-                name.to_string()
-            }
-        })
+        .map(|u| url_file_name(u, "curl-download"))
         .collect()
+}
+
+/// The file name a download takes from its address (`https://x/y.plist`
+/// → `y.plist`), else `fallback`.
+fn url_file_name(u: &str, fallback: &str) -> String {
+    let path = u.split(['?', '#']).next().unwrap_or("");
+    let after = path.split_once("://").map(|(_, r)| r).unwrap_or(path);
+    let name = after
+        .split_once('/')
+        .map(|(_, p)| p.rsplit('/').next().unwrap_or(""))
+        .unwrap_or("");
+    if name.is_empty() {
+        fallback.to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+/// Where `wget` writes: `-O` / `--output-document`, its log (`-o`, `-a`,
+/// `--output-file`, `--append-output`), and otherwise each address's file
+/// name in `-P` / `--directory-prefix` or the folder it runs in (CTO round
+/// 5, 3 Dec: `wget -O ~/.zshrc`, `wget -P ~/Library/LaunchAgents`).
+fn wget_outputs(args: &[&str]) -> Vec<String> {
+    const LONG: &[&str] = &[
+        "--output-document",
+        "--output-file",
+        "--append-output",
+        "--directory-prefix",
+    ];
+    // Short flags whose value is the next word (or the rest of the cluster).
+    const VALUED: &str = "OoaPeUtTwQiBDARIXlY";
+    let mut document: Vec<String> = Vec::new();
+    let mut logs: Vec<String> = Vec::new();
+    let mut prefix: Option<String> = None;
+    let mut take = |flag: &str, v: &str| match flag {
+        "--output-document" | "O" => document.push(v.to_string()),
+        "--directory-prefix" | "P" => prefix = Some(v.to_string()),
+        _ => logs.push(v.to_string()),
+    };
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if let Some((k, v)) = a.split_once('=').filter(|(k, _)| LONG.contains(k)) {
+            take(k, v);
+        } else if LONG.contains(&a) {
+            if let Some(v) = args.get(i + 1) {
+                take(a, v);
+            }
+            i += 1;
+        } else if a.starts_with('-') && !a.starts_with("--") {
+            for (n, ch) in a[1..].char_indices() {
+                if VALUED.contains(ch) {
+                    let rest = &a[1 + n + 1..];
+                    let v = if rest.is_empty() {
+                        i += 1;
+                        args.get(i).copied()
+                    } else {
+                        Some(rest)
+                    };
+                    if let (Some(v), true) = (v, "OoaP".contains(ch)) {
+                        take(&ch.to_string(), v);
+                    }
+                    break;
+                }
+            }
+        }
+        i += 1;
+    }
+    let mut out = logs;
+    if document.is_empty() {
+        let dir = prefix.unwrap_or_default();
+        for u in args.iter().filter(|a| a.contains("://")) {
+            let name = url_file_name(u, "index.html");
+            out.push(if dir.is_empty() {
+                name
+            } else {
+                format!("{}/{name}", dir.trim_end_matches('/'))
+            });
+        }
+    } else {
+        out.extend(document);
+    }
+    out.retain(|o| o != "-");
+    out
 }
 
 /// `allowed`: the hosts the user let this task send data to (`data_out`).
@@ -5380,6 +5487,36 @@ fn curl(args: &[&str], outside: bool, allowed: &[String]) -> bool {
         }
         if let Some(h) = a.strip_prefix("--header=") {
             credentials |= credential_header(h);
+        }
+        // Words that read a file or the environment into the request without
+        // a `$` or a body starting `@` (CTO round 5, 3 Dec): `--variable
+        // k@file` / `--variable %HOME` with any `--expand-*`, `--url-query
+        // k@file`, `-H @file`. Any of them ends the allowed-host shortcut.
+        let value = |flag: &str| {
+            a.strip_prefix(flag)
+                .and_then(|r| r.strip_prefix('='))
+                .or_else(|| (a == flag).then(|| args.get(i + 1).copied().unwrap_or("")))
+        };
+        if a.starts_with("--variable") || a.starts_with("--expand-") {
+            upload = true;
+        }
+        // `--expand-data` is `--data` with `{{…}}` filled in: a body.
+        if a.starts_with("--expand-data") {
+            write = true;
+        }
+        if value("--url-query").is_some_and(|v| v.contains('@'))
+            || value("--header").is_some_and(|v| v.contains('@'))
+            || (a == "-H" && args.get(i + 1).is_some_and(|v| v.contains('@')))
+            || (a.starts_with('-')
+                && !a.starts_with("--")
+                && a[1..].split_once('H').is_some_and(|(before, rest)| {
+                    !before
+                        .chars()
+                        .any(|c| "oHuAebcKxmXrCEUYyzdFTwD".contains(c))
+                        && rest.contains('@')
+                }))
+        {
+            upload = true;
         }
         if matches!(
             a,
