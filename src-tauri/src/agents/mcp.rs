@@ -1109,7 +1109,11 @@ async fn call(
         }
         super::away_queue::TOOL => {
             match super::away_queue::call(&caller.id, args, store::now_ms()) {
-                Ok(t) => text(t),
+                Ok(t) => {
+                    // The Tasks panel's waiting list re-reads on this while it's open.
+                    let _ = tauri::Emitter::emit(app, super::presence::EVENT, ());
+                    text(t)
+                }
                 Err(e) => error(e),
             }
         }

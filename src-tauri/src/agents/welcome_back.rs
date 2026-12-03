@@ -136,8 +136,32 @@ pub fn held_line(held: &[String]) -> Option<String> {
     Some(format!("Held for you: {names} posted."))
 }
 
-/// The user is back at the desk: post the line in the Chief's chat.
-pub fn post(app: &tauri::AppHandle, away_since: i64, now: i64) {
+/// The user is back: the held banners leave the count now, as one
+/// notification ("Keep the batch" off) or as the names for the welcome back,
+/// so "Held for you" never outlives the absence (also with the welcome back
+/// off, where nothing else would clear it).
+pub fn back_at_desk(app: &tauri::AppHandle, saved: &super::presence::Saved) -> Vec<String> {
+    if !saved.away.keep_batch {
+        release_held(app);
+        return Vec::new();
+    }
+    returned(saved.desk.welcome_back)
+}
+
+/// Pure half of [`back_at_desk`] with "Keep the batch" on: the names when a
+/// welcome back will carry them, else nothing; the count is cleared either way.
+fn returned(welcome_back: bool) -> Vec<String> {
+    let held = take_held();
+    if welcome_back {
+        held
+    } else {
+        Vec::new()
+    }
+}
+
+/// The user is back at the desk: post the line in the Chief's chat. `held` is
+/// what [`back_at_desk`] took off the count.
+pub fn post(app: &tauri::AppHandle, away_since: i64, now: i64, held: Vec<String>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let facts =
@@ -157,7 +181,6 @@ pub fn post(app: &tauri::AppHandle, away_since: i64, now: i64) {
             }
             _ => None,
         };
-        let held = take_held();
         let ran = super::away_queue::take_released();
         let Some(text) = compose(brief, away_since, &held, &ran) else {
             return;
@@ -239,5 +262,39 @@ mod tests {
             vec!["Lead Gen".to_string(), "Finance".to_string()]
         );
         assert_eq!(held_for("lead"), 0);
+    }
+
+    #[test]
+    fn a_return_clears_the_count_also_with_the_welcome_back_off() {
+        let _one = HELD_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = take_held();
+        hold("lead", "Lead Gen");
+        hold("lead", "Lead Gen");
+        assert!(returned(false).is_empty(), "no welcome back, no names");
+        assert_eq!(held_for("lead"), 0, "the count still clears");
+        hold("fin", "Finance");
+        assert_eq!(returned(true), vec!["Finance".to_string()]);
+        assert_eq!(held_for("fin"), 0);
+    }
+
+    #[test]
+    fn the_count_clears_before_the_panel_is_told() {
+        let src = include_str!("presence.rs");
+        let back = &src[src
+            .find("Shift::CameBack { away_since } =>")
+            .expect("the arm")..];
+        let clear = back
+            .find("welcome_back::back_at_desk(")
+            .expect("cleared on return");
+        let post = back.find("welcome_back::post(").expect("the welcome back");
+        let emit = back.find("Emitter::emit(app, EVENT").expect("the event");
+        assert!(
+            clear < post && post < emit,
+            "cleared, then posted, then the event"
+        );
+        assert!(
+            !back[..emit].contains("release_held("),
+            "only through back_at_desk"
+        );
     }
 }
