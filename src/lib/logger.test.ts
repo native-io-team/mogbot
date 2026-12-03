@@ -220,21 +220,81 @@ describe('Logger', () => {
       });
     });
 
-    it('writes an Error with its own fields and cause, and leaves other values alone', () => {
+    it('writes an Error as name, message, string code/type and cause, and leaves other values alone', () => {
       const cause = new Error('spawn failed');
       const err = Object.assign(new Error('Quick setup check failed'), {
         cause,
         type: 'Other',
+        code: 'ETIMEDOUT',
       });
       expect(JSON.parse(stringifyContext({ error: err, path: '/x', n: 2 }))).toEqual({
         error: {
-          type: 'Other',
           name: 'Error',
           message: 'Quick setup check failed',
+          type: 'Other',
+          code: 'ETIMEDOUT',
           cause: { name: 'Error', message: 'spawn failed' },
         },
         path: '/x',
         n: 2,
+      });
+    });
+
+    it('leaves out any other field of an Error (a consent holds a command and a path)', () => {
+      const err = Object.assign(new Error('Dev server needs your OK'), {
+        name: 'DevServerConsentRequired',
+        consent: { command: 'pnpm dev', projectPath: '/Users/someone/ShipStudio/acme' },
+        code: 42,
+      });
+      const json = stringifyContext({ error: err });
+      expect(JSON.parse(json)).toEqual({
+        error: { name: 'DevServerConsentRequired', message: 'Dev server needs your OK' },
+      });
+      expect(json).not.toContain('pnpm dev');
+      expect(json).not.toContain('acme');
+    });
+
+    it('does not throw on an Error that is its own cause', () => {
+      const err = new Error('loops on itself');
+      Object.assign(err, { cause: err });
+      expect(() => logger.error('Self cause', { error: err })).not.toThrow();
+      expect(JSON.parse(stringifyContext({ error: err }))).toEqual({
+        error: { name: 'Error', message: 'loops on itself', cause: '[loop]' },
+      });
+    });
+
+    it('does not throw on a cause chain that comes back round (a → b → a)', () => {
+      const a = new Error('a');
+      const b = new Error('b');
+      Object.assign(a, { cause: b });
+      Object.assign(b, { cause: a });
+      expect(() => logger.error('Chain', { error: a })).not.toThrow();
+      expect(JSON.parse(stringifyContext({ error: a }))).toEqual({
+        error: {
+          name: 'Error',
+          message: 'a',
+          cause: { name: 'Error', message: 'b', cause: '[loop]' },
+        },
+      });
+    });
+
+    it('writes at most five errors of a chain (four causes)', () => {
+      let err = new Error('e6');
+      for (let i = 5; i >= 1; i -= 1) err = Object.assign(new Error(`e${i}`), { cause: err });
+      const json = stringifyContext({ error: err });
+      expect(json).toContain('"message":"e5"');
+      expect(json).not.toContain('"message":"e6"');
+      expect(json).toContain('[more causes cut]');
+    });
+
+    it('falls back to name: message when the context will not stringify', () => {
+      const cyclic: Record<string, unknown> = {};
+      cyclic.self = cyclic;
+      const ctx = { error: new TimeoutError('Quick setup check', 20000), cyclic };
+      expect(() => logger.error('Cyclic context', ctx)).not.toThrow();
+      expect(JSON.parse(stringifyContext(ctx))).toEqual({
+        error: 'TimeoutError: Quick setup check timed out after 20000ms',
+        cyclic: '[object Object]',
       });
     });
 
