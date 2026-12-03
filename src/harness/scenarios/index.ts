@@ -5,6 +5,7 @@ import { agentsScenarios } from './agents';
 import { agentsDesktopScenarios } from './agentsDesktop';
 import { agentsBriefScenarios } from './agentsBrief';
 import { agentsDeskStatusScenarios } from './agentsDeskStatus';
+import { agentsWelcomeBackScenarios } from './agentsWelcomeBack';
 import { agentsProjectScenarios } from './agentsProject';
 import { agentsWorkScenarios } from './agentsWork';
 import { agentsWalmartScenarios } from './agentsWalmart';
@@ -104,6 +105,7 @@ export const scenarios: Scenario[] = [
   ...agentsDesktopScenarios,
   ...agentsBriefScenarios,
   ...agentsDeskStatusScenarios,
+  ...agentsWelcomeBackScenarios,
   ...agentsProjectScenarios,
   ...agentsWorkScenarios,
   ...agentsWalmartScenarios,

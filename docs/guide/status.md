@@ -15,6 +15,9 @@ While you work, your agents stay out of your way:
 - Anything that needs the screen waits until you step away.
 
 When you come back after being away, the Chief of Staff says what happened and what waits for you.
+Under that, a **Welcome back** card lines up what waits as a review queue ("3 things to review, in
+order", then the first one). **Review** opens Catch up on it, one at a time; **Later** puts the card
+away, and Catch up still has everything.
 
 ## Away
 

@@ -218,6 +218,8 @@ import { asCommandError, formatCommandError, isExpectedCommandError } from '../.
 import { ImportTalkBar } from './ImportTalkBar';
 import { ImportGuideAsk, ImportGuideProvider, useImportGuide } from './ImportGuide';
 import { ChiefPhoneOffer, reachedFirstResult } from './ChiefPhoneOffer';
+import { WelcomeBackCard } from './WelcomeBackCard';
+import { rememberWelcomeLater, welcomeBackLine, welcomeLaterId } from '../../lib/welcomeBack';
 import { ChromeNotice } from './ChromeNotice';
 import { chromeReachTurn } from '../../lib/userChrome';
 import { WaitingForYouBar } from './WaitingForYouBar';
@@ -461,6 +463,8 @@ interface AgentChatProps extends AgentActions {
   onImport: () => void;
   /** The Chief's phone offer, once the first result is in: open the Phone panel. */
   onSetUpPhone?: () => void;
+  /** The Chief's welcome-back card: Review opens Catch up on what waits. */
+  onOpenCatchUp?: () => void;
   /** Esc in the composer: true if something above it (search) took it. */
   onEscape?: () => boolean;
   /** Below the compact breakpoint the sidebar is gone; the header carries navigation. */
@@ -510,6 +514,7 @@ export const AgentChat = memo(function AgentChat({
   onSignIn,
   onInstallEngine,
   onSetUpPhone,
+  onOpenCatchUp,
   onEscape,
   compact,
   jumpTo,
@@ -1283,6 +1288,15 @@ export const AgentChat = memo(function AgentChat({
         : [],
     [lastOwn, agent.name, goBack, onGoBack]
   );
+  const welcomeLine = useMemo(
+    () => (agent.isMain ? welcomeBackLine(shown) : null),
+    [agent.isMain, shown]
+  );
+  // Later on the welcome-back card puts it away for that return; while it
+  // shows, it is the way in to what waits, so the requests bar stands down.
+  const [welcomeLater, setWelcomeLater] = useState(welcomeLaterId);
+  const welcomeOpen =
+    Boolean(onOpenCatchUp) && welcomeLine !== null && welcomeLine.id !== welcomeLater;
   const queuedId = useMemo(() => {
     const waiting = shown.filter((m) => !failed.has(m.id) && isQueued(m, turn));
     return waiting[waiting.length - 1]?.id ?? null;
@@ -2433,6 +2447,19 @@ export const AgentChat = memo(function AgentChat({
                             importChoice !== 'undecided' &&
                             importChoice !== 'bringing' &&
                             reachedFirstResult(shown) && <ChiefPhoneOffer onSetUp={onSetUpPhone} />}
+                          {/* Back at the desk: what waits, as a review queue, under the
+              Chief's welcome-back line while it is the newest. */}
+                          {welcomeOpen && welcomeLine && onOpenCatchUp && (
+                            <WelcomeBackCard
+                              key={welcomeLine.id}
+                              lineId={welcomeLine.id}
+                              onReview={onOpenCatchUp}
+                              onLater={() => {
+                                rememberWelcomeLater(welcomeLine.id);
+                                setWelcomeLater(welcomeLine.id);
+                              }}
+                            />
+                          )}
                           {/* A ready-made agent the Chief just made: only "Created by" so
               far, so its own starters sit under it until the user speaks. */}
                           {templateFirstOpen && engineReady && !firstOpen && templateStarters}
@@ -2530,7 +2557,7 @@ export const AgentChat = memo(function AgentChat({
                             },
                             {
                               id: 'requests',
-                              node: engineReady && (
+                              node: engineReady && !welcomeOpen && (
                                 <AgentRequestsBar
                                   agent={agent}
                                   peerIds={peerIds}
