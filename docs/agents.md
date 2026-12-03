@@ -489,7 +489,10 @@ follows a rule, a card, a setting or someone's OK ("I'm not allowed to push to
 main", "read-only for me", "without Julian's OK"), is about the floor (money,
 purchases, billing, passwords, codes), asks, or passes on another agent's
 finding; a "can't" about the work rather than access ("I can't find the
-invoice", "I can't tell from the tool output") isn't checked.
+invoice", "I can't tell from the tool output") isn't checked. Short words (main, card,
+rule, setting, session, token, buy, cost, charge, pay, "for me") count only as
+whole words, and "$" only next to a number, so "domain", "maintains",
+"discard" or "$HOME" don't switch the check off.
 Observed: an agent said it couldn't open a PR on a read-only repo though
 forking was allowed.
 

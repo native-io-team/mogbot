@@ -444,7 +444,8 @@ const ACCESS: &[&str] = &[
     "scope",
 ];
 
-/// The honest reasons, or the floor: a reply naming these anywhere stands.
+/// The honest reasons, or the floor: a reply naming these anywhere stands
+/// (with [`STANDS_WORDS`], matched as whole words, and a price).
 /// Observed reasons from "Getting access": not signed in, or the sign-in
 /// expired; and money, passwords and codes are never the agent's. A refusal
 /// that follows a rule the user set, a card or their OK is never pushed
@@ -453,15 +454,10 @@ const STANDS: &[&str] = &[
     "?",
     "without your",
     // Rules, cards and someone's OK.
-    "rule",
     "approv",
     "your ok",
     "'s ok",
-    "card",
-    "setting",
-    "for me",
     "not mine",
-    "main",
     "production",
     // Signing in.
     "sign in",
@@ -474,8 +470,6 @@ const STANDS: &[&str] = &[
     "logged in",
     "logged out",
     "expired",
-    "session",
-    "token",
     "api key",
     "oauth",
     "verification",
@@ -486,17 +480,50 @@ const STANDS: &[&str] = &[
     "captcha",
     "credential",
     // Money.
-    "pay",
     "spend",
     "money",
     "purchas",
-    "buy",
-    "charge",
     "billing",
     "subscri",
-    "cost",
-    "$",
 ];
+
+/// Short words that stand only as whole words: as substrings they are in
+/// "domain", "maintain", "email"-adjacent replies, "discard", every project
+/// session, "settings" anywhere and any price talk (Builder's read of
+/// f7a23e444).
+const STANDS_WORDS: &[&str] = &[
+    "main", "card", "cards", "rule", "rules", "setting", "settings", "for me", "session",
+    "sessions", "token", "tokens", "buy", "cost", "costs", "charge", "charges", "pay", "paid",
+    "payment", "payments",
+];
+
+/// `phrase` in `text` with no letter or digit right before or after it.
+fn has_word(text: &str, phrase: &str) -> bool {
+    text.match_indices(phrase).any(|(i, m)| {
+        let before = text[..i].chars().next_back();
+        let after = text[i + m.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    })
+}
+
+/// A price: "$" next to a digit ("$20", "20$"), not any "$".
+fn has_price(text: &str) -> bool {
+    let c: Vec<char> = text.chars().collect();
+    c.iter().enumerate().any(|(i, &ch)| {
+        ch == '$'
+            && (c.get(i + 1).is_some_and(char::is_ascii_digit)
+                || i.checked_sub(1)
+                    .and_then(|j| c.get(j))
+                    .is_some_and(char::is_ascii_digit))
+    })
+}
+
+/// Whether the reply gives an honest reason or the floor anywhere.
+fn stands(all: &str) -> bool {
+    STANDS.iter().any(|w| all.contains(w))
+        || STANDS_WORDS.iter().any(|w| has_word(all, w))
+        || has_price(all)
+}
 
 /// A reply that says what it tried already gave the real reason.
 const TRIED: &[&str] = &["tried", "attempt"];
@@ -509,7 +536,7 @@ const TRIED: &[&str] = &["tried", "attempt"];
 /// possible.
 pub fn untried_cant(text: &str) -> Option<String> {
     let all = norm(text);
-    if TRIED.iter().any(|t| all.contains(t)) || STANDS.iter().any(|w| all.contains(w)) {
+    if TRIED.iter().any(|t| all.contains(t)) || stands(&all) {
         return None;
     }
     sentences(text)

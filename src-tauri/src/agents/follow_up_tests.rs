@@ -250,6 +250,27 @@ fn a_tried_or_honest_cant_stands() {
 /// The CTO's read of #117: a refusal that follows a rule, a card, someone's
 /// OK, the floor or a sign-in is never pushed around it; "tool" alone isn't
 /// access. One case each.
+/// Short stand words are whole words: "domain", "maintains", "discard" and a
+/// "$" with no number don't switch the check off (Builder's read of f7a23e444).
+#[test]
+fn short_stand_words_count_only_as_whole_words() {
+    for text in [
+        "I can't reach the domain registrar, I don't have access.",
+        "I can't send that email, I don't have access to the account.",
+        "I can't open that, I don't have access. I'll discard the draft.",
+        "I can't push to the repo that maintains the site, I don't have access.",
+        "I can't open the $HOME folder, I don't have access.",
+    ] {
+        assert!(untried_cant(text).is_some(), "{text}");
+    }
+    for text in [
+        "I don't have access, and the plan costs $20 a month.",
+        "I don't have access: the token is read-only for me.",
+    ] {
+        assert_eq!(untried_cant(text), None, "{text}");
+    }
+}
+
 #[test]
 fn a_rule_following_or_sign_in_cant_stands() {
     for text in [
