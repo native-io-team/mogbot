@@ -313,6 +313,23 @@ jobs:
           if ($bad) { throw "Non-system DLLs imported: $($bad -join ', ')" }
           "All $($dlls.Count) imports are system DLLs."
 
+      # The DLL fix changes where Windows looks for every library the app
+      # loads, so the proof is the app itself starting with it: alive after
+      # 30 s with WebView2 up (the window's engine, loaded after
+      # SetDefaultDllDirectories). This run is what the fix was held for
+      # (3 Dec); a build alone never shows it.
+      - name: The app starts with the DLL search order in force
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'src-tauri/target/release/mogbot.exe').Path
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 30
+          if ($p.HasExited) { throw "the app exited at start (code $($p.ExitCode))" }
+          $web = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'")
+          if ($web.Count -eq 0) { Stop-Process -Id $p.Id -Force; throw 'the app runs but WebView2 never started' }
+          "The app is running after 30 s (pid $($p.Id)) with $($web.Count) WebView2 processes."
+          Stop-Process -Id $p.Id -Force
+
   # Build verification (PRs and main)
   build-check:
     name: Build Verification
