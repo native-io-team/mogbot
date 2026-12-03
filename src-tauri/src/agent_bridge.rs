@@ -555,8 +555,7 @@ async fn handle_http(
     // Path shape: /mcp/<token>/<base64url(project path)>, or the literal
     // segment "active" for agents whose MCP config is global (Codex,
     // Opencode, Cursor) — resolved to the focused project per tool call.
-    let expected_prefix = format!("/mcp/{token}/");
-    let Some(segment) = req.uri().path().strip_prefix(&expected_prefix) else {
+    let Some(segment) = after_token(req.uri().path(), &token) else {
         return Ok(plain_response(StatusCode::NOT_FOUND, "Not found"));
     };
     let project_path = if segment.trim_end_matches('/') == ACTIVE_PROJECT_SEGMENT {
@@ -1388,5 +1387,29 @@ mod capped_body_tests {
         let big = Full::new(hyper::body::Bytes::from(vec![b'a'; MAX_BODY_BYTES + 1]))
             .map_err(|never: std::convert::Infallible| match never {});
         assert!(read_capped(big).await.unwrap().is_none());
+    }
+}
+
+/// The rest of a `/mcp/<token>/…` path when its token is this bridge's,
+/// compared in constant time (no timing tells how much of a guess matched).
+fn after_token<'a>(path: &'a str, token: &str) -> Option<&'a str> {
+    let (given, rest) = path.strip_prefix("/mcp/")?.split_once('/')?;
+    crate::remote_access::server::constant_time_eq(given.as_bytes(), token.as_bytes())
+        .then_some(rest)
+}
+
+#[cfg(test)]
+mod token_path_tests {
+    use super::after_token;
+
+    #[test]
+    fn only_the_bridges_own_token_opens_a_path() {
+        let token = "f1ct10nal-t0ken";
+        assert_eq!(after_token("/mcp/f1ct10nal-t0ken/abc", token), Some("abc"));
+        assert_eq!(after_token("/mcp/f1ct10nal-t0ken/", token), Some(""));
+        assert_eq!(after_token("/mcp/f1ct10nal-t0kem/abc", token), None);
+        assert_eq!(after_token("/mcp/f1ct10nal/abc", token), None);
+        assert_eq!(after_token("/mcp/f1ct10nal-t0ken", token), None);
+        assert_eq!(after_token("/other/f1ct10nal-t0ken/abc", token), None);
     }
 }

@@ -86,7 +86,7 @@ pub fn auto(chosen: Level, outside: bool, tool: &str, input: &Value, ctx: &Ctx) 
         // "Unleashed" asks for nothing but money (the user's own words, 18
         // Nov 2026): deletes, credentials, pushes and system changes run.
         let asks = if full {
-            super::go_hard::spends(tool, input)
+            super::go_hard::full_send_asks(tool, input)
         } else if full != ctx.full_send {
             let mut c = ctx.clone();
             c.full_send = full;
@@ -142,6 +142,8 @@ pub struct Ctx {
     /// The turn runs at "Full send" (never for outside text): `go_hard`
     /// asks only its floor. Set by [`auto`], never by `for_agent`.
     pub full_send: bool,
+    /// Hosts the user let this turn send data to (`data_out`).
+    pub data_hosts: Vec<String>,
 }
 
 impl Ctx {
@@ -169,6 +171,7 @@ impl Ctx {
             packages: super::installs::remembered(&key),
             team_reader: super::admin::is_admin(agent),
             full_send: false,
+            data_hosts: super::data_out::allowed(&agent.id),
         })
     }
 

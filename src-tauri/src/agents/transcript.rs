@@ -192,6 +192,120 @@ pub fn ensure_in(
     }
 }
 
+/// The longest secret masked; a secret split across an append's start is
+/// caught by reading this far back.
+const SECRET_OVERLAP: u64 = 4096;
+
+/// Write every one of `secrets` (8 characters or more) in `buf` over with
+/// `*`, byte for byte.
+pub fn mask(buf: &mut [u8], secrets: &[String]) -> bool {
+    // Keys the agent read from a file (`.env`) aren't in the Keychain:
+    // anything shaped like one (`egress::token_shaped`) goes too.
+    let mut changed = mask_shaped(buf);
+    for secret in secrets
+        .iter()
+        .map(String::as_bytes)
+        .filter(|s| s.len() >= 8)
+    {
+        let mut i = 0;
+        while i + secret.len() <= buf.len() {
+            if buf[i..i + secret.len()] == *secret {
+                buf[i..i + secret.len()].fill(b'*');
+                changed = true;
+                i += secret.len();
+            } else {
+                i += 1;
+            }
+        }
+    }
+    changed
+}
+
+/// Write over, byte for byte, every run in `buf` shaped like a credential
+/// (a known prefix and 16 or more letters and digits after it, a JWT) and
+/// every PEM block. A run right after a JSON escape (`\nghp_…`) counts from
+/// the escape's letter on.
+fn mask_shaped(buf: &mut [u8]) -> bool {
+    let mut changed = false;
+    // PEM blocks: from `-----BEGIN` to the end of `-----END …-----`, or to
+    // the end of the line when the block is cut off.
+    let mut i = 0;
+    while let Some(p) = find(&buf[i..], b"-----BEGIN") {
+        let start = i + p;
+        let end = find(&buf[start..], b"-----END")
+            .map(|e| {
+                let after = start + e + 8;
+                find(&buf[after..], b"-----").map_or(buf.len(), |d| after + d + 5)
+            })
+            .or_else(|| {
+                buf[start..]
+                    .iter()
+                    .position(|&b| b == b'\n')
+                    .map(|n| start + n)
+            })
+            .unwrap_or(buf.len());
+        // Never past the end of the JSON string it sits in.
+        let end = (start + 1..end)
+            .find(|&k| buf[k] == b'"' && buf[k - 1] != b'\\')
+            .unwrap_or(end);
+        buf[start..end].fill(b'*');
+        changed = true;
+        i = end;
+    }
+    let run_byte = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.');
+    let mut i = 0;
+    while i < buf.len() {
+        if !run_byte(buf[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < buf.len() && run_byte(buf[i]) {
+            i += 1;
+        }
+        // `\n`, `\t`, `\r` in JSON: the letter belongs to the escape.
+        let from = if start > 0 && buf[start - 1] == b'\\' && i - start > 1 {
+            start + 1
+        } else {
+            start
+        };
+        let Ok(run) = std::str::from_utf8(&buf[from..i]) else {
+            continue;
+        };
+        if super::egress::token_shaped(run) {
+            buf[from..i].fill(b'*');
+            changed = true;
+        }
+    }
+    changed
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// [`mask`] the file from `from` (less an overlap), in place.
+fn mask_file(path: &Path, from: u64, secrets: &[String]) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let at = modified(path);
+    let start = from.saturating_sub(SECRET_OVERLAP);
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?;
+    f.seek(SeekFrom::Start(start))?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf)?;
+    if mask(&mut buf, secrets) {
+        f.seek(SeekFrom::Start(start))?;
+        f.write_all(&buf)?;
+        if let Some(at) = at {
+            let _ = f.set_modified(at);
+        }
+    }
+    Ok(())
+}
+
 /// After a turn: keep the agent's own copy of `session` from `roots` in
 /// `home`, and only that one (an earlier conversation's copy goes).
 pub fn back_up_in(
@@ -199,6 +313,21 @@ pub fn back_up_in(
     roots: &[PathBuf],
     home: &Path,
     session: &str,
+) -> std::io::Result<bool> {
+    back_up_masked(engine, roots, home, session, &[])
+}
+
+/// [`back_up_in`], with every one of `secrets` in the copy written over by
+/// as many `*` ([`mask`]): the copy keeps the engine's length, so it is
+/// still continued in place and still resumes, but a key the agent printed
+/// isn't kept in the app's own folder. The engine's own transcript (Claude
+/// Code's `~/.claude/projects`, Codex's sessions) is the engine's, not ours.
+pub fn back_up_masked(
+    engine: Engine,
+    roots: &[PathBuf],
+    home: &Path,
+    session: &str,
+    secrets: &[String],
 ) -> std::io::Result<bool> {
     if !valid_session(session) {
         return Ok(false);
@@ -232,10 +361,16 @@ pub fn back_up_in(
             // still a prefix of it needs just the bytes after the copy's end.
             // Copying the whole file on every turn wrote the whole conversation
             // again (a 68 MB transcript, about every turn, on Julian's Mac).
-            if dest.is_file() && is_prefix(&dest, source) {
-                return append_rest(source, &dest);
+            if dest.is_file() && is_prefix(&dest, source, secrets) {
+                let from = len(&dest);
+                let wrote = append_rest(source, &dest)?;
+                if wrote {
+                    mask_file(&dest, from, secrets)?;
+                }
+                return Ok(wrote);
             }
             copy_replacing(source, &dest)?;
+            mask_file(&dest, 0, secrets)?;
             Ok(true)
         }
         Engine::Codex => {
@@ -265,6 +400,7 @@ pub fn back_up_in(
                 super::store::ensure_private_dir(dir)?;
             }
             copy_replacing(&source, &dest)?;
+            mask_file(&dest, 0, secrets)?;
             Ok(true)
         }
     }
@@ -277,7 +413,7 @@ const PREFIX_CHECK: u64 = 64 * 1024;
 
 /// Whether `copy` is a prefix of `source`, judged by the last bytes of
 /// `copy` (a torn append is still a prefix, so it is continued, not redone).
-fn is_prefix(copy: &Path, source: &Path) -> bool {
+fn is_prefix(copy: &Path, source: &Path, secrets: &[String]) -> bool {
     use std::io::{Read, Seek, SeekFrom};
     let (d, s) = (len(copy), len(source));
     if d == 0 || d > s {
@@ -291,7 +427,14 @@ fn is_prefix(copy: &Path, source: &Path) -> bool {
         f.read_exact(&mut buf).ok()?;
         Some(buf)
     };
-    matches!((tail(copy), tail(source)), (Some(a), Some(b)) if a == b)
+    // The copy's secrets are masked: compare the source as it would be.
+    match (tail(copy), tail(source)) {
+        (Some(a), Some(mut b)) => {
+            mask(&mut b, secrets);
+            a == b
+        }
+        _ => false,
+    }
 }
 
 /// Append what `source` has beyond `copy` to `copy`, in place, and keep its
@@ -355,7 +498,8 @@ pub fn ensure(account: &wallet::Account, cwd: &Path, home: &Path, session: &str)
 /// [`back_up_in`] for a turn that ran on `account`.
 pub fn back_up(account: &wallet::Account, home: &Path, session: &str) {
     let roots = vec![wallet::folder(account)];
-    if let Err(e) = back_up_in(account.engine, &roots, home, session) {
+    let secrets = super::egress::known();
+    if let Err(e) = back_up_masked(account.engine, &roots, home, session, &secrets) {
         tracing::warn!("[Agents] couldn't keep a copy of a conversation: {e}");
     }
 }
@@ -459,6 +603,42 @@ pub fn leaf_of(transcript: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Keys the agent printed from a file it read (not in the Keychain) are
+    /// masked by their shape, byte for byte (CTO, 3 Dec).
+    #[test]
+    fn token_shaped_text_is_masked_at_the_same_length() {
+        let pem = "-----BEGIN OPENSSH PRIVATE KEY-----\\nb3BlbnNzaC1rZXktdjEAAAAA\\n-----END OPENSSH PRIVATE KEY-----";
+        let line = format!(
+            "{{\"text\":\"GH=ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123\\nsk_live_abcdefghijklmnop1234 AKIAABCDEFGHIJKLMNOP {pem} done\"}}"
+        );
+        let mut buf = line.clone().into_bytes();
+        assert!(mask(&mut buf, &[]));
+        let out = String::from_utf8(buf).unwrap();
+        assert_eq!(out.len(), line.len());
+        for gone in ["ghp_", "sk_live_", "AKIA", "BEGIN", "b3BlbnNz"] {
+            assert!(!out.contains(gone), "{gone}: {out}");
+        }
+        assert!(
+            out.starts_with("{\"text\":\"GH=") && out.ends_with(" done\"}"),
+            "{out}"
+        );
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&out).is_ok(),
+            "{out}"
+        );
+        // A block cut off before its END stops at its string's end.
+        let cut = "{\"a\":\"-----BEGIN RSA PRIVATE KEY-----\\nMIIabc\",\"b\":\"keep\"}";
+        let mut buf = cut.as_bytes().to_vec();
+        assert!(mask(&mut buf, &[]));
+        let out = String::from_utf8(buf).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["b"], "keep");
+        assert!(!out.contains("MIIabc"));
+        // Ordinary text is left alone.
+        let mut plain = b"{\"text\":\"sk-learn and npm_modules, task-123\"}".to_vec();
+        assert!(!mask(&mut plain, &[]));
+    }
 
     #[test]
     fn the_leaf_is_the_last_main_chain_entry() {
@@ -582,6 +762,55 @@ mod tests {
         );
         // Nothing new again.
         assert!(!back_up_in(Engine::Claude, &roots, &home, SID).unwrap());
+    }
+
+    /// A key the agent printed isn't kept in the app's copy (security
+    /// assessment #9, 3 Dec): masked byte for byte, so the copy still
+    /// follows the engine's in place and still resumes.
+    #[test]
+    fn a_secret_in_the_transcript_is_masked_in_the_apps_copy() {
+        use std::io::Write;
+        let key = "sk_test_fictional0123456789".to_string();
+        let dir = tempfile::tempdir().unwrap();
+        let (mac, home, cwd) = (
+            dir.path().join("mac"),
+            dir.path().join("home"),
+            dir.path().join("cwd"),
+        );
+        std::fs::create_dir_all(&cwd).unwrap();
+        let folder = claude_folder(&cwd).unwrap();
+        let live = mac
+            .join("projects")
+            .join(&folder)
+            .join(format!("{SID}.jsonl"));
+        write(&live, &format!("{{\"t\":\"key {key}\"}}\n"));
+        let roots = [mac.clone()];
+        let secrets = vec![key.clone()];
+        assert!(back_up_masked(Engine::Claude, &roots, &home, SID, &secrets).unwrap());
+        let copy = home.join(DIR).join(format!("{SID}.jsonl"));
+        let text = std::fs::read_to_string(&copy).unwrap();
+        assert!(!text.contains(&key), "{text}");
+        assert_eq!(text.len() as u64, len(&live));
+        assert!(text.contains(&"*".repeat(key.len())));
+        let inode = |p: &Path| std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(p).unwrap());
+        let before = inode(&copy);
+
+        // The next turn prints it again: appended in place and masked.
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&live)
+            .unwrap()
+            .write_all(format!("{{\"t\":\"again {key}\"}}\n").as_bytes())
+            .unwrap();
+        assert!(back_up_masked(Engine::Claude, &roots, &home, SID, &secrets).unwrap());
+        let text = std::fs::read_to_string(&copy).unwrap();
+        assert!(!text.contains(&key), "{text}");
+        assert_eq!(text.len() as u64, len(&live));
+        assert_eq!(inode(&copy), before, "copied again instead of appended");
+        assert!(!back_up_masked(Engine::Claude, &roots, &home, SID, &secrets).unwrap());
+        // With nothing to mask the copy is the engine's, byte for byte.
+        let mut plain = b"no secret here".to_vec();
+        assert!(!mask(&mut plain, &secrets));
     }
 
     #[test]

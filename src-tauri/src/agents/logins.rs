@@ -1308,7 +1308,7 @@ pub const AGENTS_BROWSER_OPTION: &str = "agents_browser";
 
 /// What the agent is told to use once a site is signed in there.
 pub fn agents_browser_told(site: &str) -> String {
-    format!("use {site} in the agents' browser (the mcp__browser__* tools), where the user just signed in. Every send, post or payment asks them on a card; never type a password, and if a page asks you to sign in again, call request_login for it with signed_out: true")
+    format!("use {site} in the agents' browser (the mcp__browser__* tools), where the user just signed in. Sends and posts ask them on a card unless their Independence setting covers them, and a payment always does; never type a password, and if a page asks you to sign in again, call request_login for it with signed_out: true")
 }
 
 /// Signed in to `r`'s site in the agents' browser (from the phone or at the

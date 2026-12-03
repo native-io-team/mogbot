@@ -52,7 +52,7 @@ export const BROWSER_TITLE = 'Let agents use your browser';
 /** The card's line under the title. */
 export function browserLine(status: BrowserStatus | null): string {
   if (status?.enabled && status.ready) {
-    return 'On. Agents use the sites you’re signed in to in Chrome, as you. Anything that sends, posts, pays or deletes still asks you first.';
+    return 'On. Agents use the sites you’re signed in to in Chrome, as you. Your Independence setting decides what asks you first; paying always does.';
   }
   if (status?.enabled) {
     return 'On, but Chrome isn’t answering right now. Open Chrome, then check again.';

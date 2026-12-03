@@ -50,6 +50,30 @@ At Unleashed none of those ask, and neither do these, which ask below it: having
 an email earlier in the conversation, a plan of sends and pushes (it goes ahead with a line listing
 them), and installs when the disk is nearly full (a line says so instead).
 
+At Bold and Unleashed, a tool the app doesn't know how to read asks rather than running unchecked;
+the engines' own planning tools (to-do lists, tasks, skills) don't. A command whose program name is
+built from a variable joined to other text (`curl${IFS}…`) asks, since the app can't tell what it
+runs, also inside `bash -c '…'`. So does code a shell or an interpreter reads from somewhere the
+line doesn't show: a pipe (`… | bash`), `<(…)`, a here-document that builds it with `$(…)`, or a
+script the same line wrote from another program's output and then ran. `xargs` and `parallel`
+handing a delete, move, copy or upload the paths they read ask too. On Windows, at Bold, a
+PowerShell command asks unless it only reads (`Get-ChildItem`, `Get-Content`, `Test-Path` and the
+like): `Remove-Item`, `Invoke-WebRequest`, `Set-Content` and their short names ask, however they're
+spelled (backticks inside a name, or a name worked out as it runs with `& (…)`), and so do Windows'
+own download and install tools (`certutil -urlcache`, `bitsadmin`, `mshta`, `msiexec`, `schtasks
+/create`, `reg add`).
+
+At Bold, the first time in a task that an agent sends data to a site (a request with a body, an
+upload, `scp` or `rsync` to another computer), it asks you once: "Send data to example.com?". Allow
+lets it send there again without asking until the task finishes; the next task asks again. That
+Allow covers sending data written in the command to that site, nothing more: a file going up, a
+signed-in request (a token or cookie), a delete, or a post to an app's API (Slack, GitHub, Vercel, a
+payment service) still asks as it always did. Feeding a file to `ssh`, `nc` or `openssl` counts as sending it. Reading a page never
+asks, and neither does sending to this computer (`localhost`). Data put in a web address itself (a
+GET request's query) isn't caught by this. Neither is what a script does once it runs: at Bold,
+running code (`python -c …`, a script file) is work the agent does, and only the commands the app
+can read in it are checked.
+
 With "exact words" on (Settings → Independence), every send still shows you its words first, at
 Unleashed too. That one card is the OK for the whole send: allowing it covers every step that gets
 those words out in that tab on that site (paste, the date, Schedule, Post), with no second card, for
@@ -135,6 +159,11 @@ sign-in card: connect the app, use your own browser, or paste an API key. A webs
 (Instagram, Facebook, TikTok, any site the agent has open in your Chrome, or any site it says it was
 signed out of there) only ever offers your own Chrome, never a key. When an agent needs you to sign in there, the card says to sign in in its
 tab in Chrome and then press Done; clicking its notification on your Mac brings that tab to the front.
+
+If an agent prints a key the app knows, the app's own copy of the conversation (kept in the agent's
+folder so it can always pick up again) has it written over with `*`. The engine's own record of the
+conversation (Claude Code's in `~/.claude`, Codex's in `~/.codex`) belongs to the engine, and the
+app doesn't change it.
 
 ## Pictures in your Chrome
 

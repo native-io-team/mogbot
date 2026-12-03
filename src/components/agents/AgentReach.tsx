@@ -329,9 +329,9 @@ export function AgentReach({
 
 /**
  * The browser row's line: where it works, what it reads without asking, and
- * that everything else asks. Plain sentences, not a chain of fragments.
+ * that its Independence setting decides the rest. Plain sentences, not a chain of fragments.
  */
 export function browserLine(sites: string[]): string {
   const reads = sites.length ? ` It reads ${sites.join(', ')} without asking.` : '';
-  return `Your own Chrome, where you’re already signed in.${reads} Any other site, and every click, post or send, asks you first. Never used while it answers someone else’s message.`;
+  return `Your own Chrome, where you’re already signed in.${reads} Any other site, and clicks, posts and sends, ask you first unless its Independence setting lets them run; paying always asks. Never used while it answers someone else’s message.`;
 }
