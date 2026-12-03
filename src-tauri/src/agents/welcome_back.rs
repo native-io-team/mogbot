@@ -137,25 +137,35 @@ pub fn held_line(held: &[String]) -> Option<String> {
 }
 
 /// The user is back: the held banners leave the count now, as one
-/// notification ("Keep the batch" off) or as the names for the welcome back,
-/// so "Held for you" never outlives the absence (also with the welcome back
-/// off, where nothing else would clear it).
+/// notification or as the names for the welcome back, so "Held for you" never
+/// outlives the absence and no name is dropped: with the welcome back off,
+/// nothing would carry the names, so they go out as the one notification too.
 pub fn back_at_desk(app: &tauri::AppHandle, saved: &super::presence::Saved) -> Vec<String> {
-    if !saved.away.keep_batch {
-        release_held(app);
-        return Vec::new();
+    match route(saved.away.keep_batch, saved.desk.welcome_back) {
+        Back::Notify => {
+            release_held(app);
+            Vec::new()
+        }
+        Back::Welcome => take_held(),
     }
-    returned(saved.desk.welcome_back)
 }
 
-/// Pure half of [`back_at_desk`] with "Keep the batch" on: the names when a
-/// welcome back will carry them, else nothing; the count is cleared either way.
-fn returned(welcome_back: bool) -> Vec<String> {
-    let held = take_held();
-    if welcome_back {
-        held
+/// Where the held names go on the way back.
+#[derive(Debug, PartialEq, Eq)]
+enum Back {
+    /// One notification now ([`release_held`]).
+    Notify,
+    /// The welcome back's "Notifications held for you" line.
+    Welcome,
+}
+
+/// Pure: the welcome back carries the names only when the batch is kept for
+/// the return and a welcome back will be posted; every other case notifies.
+fn route(keep_batch: bool, welcome_back: bool) -> Back {
+    if keep_batch && welcome_back {
+        Back::Welcome
     } else {
-        Vec::new()
+        Back::Notify
     }
 }
 
@@ -265,15 +275,27 @@ mod tests {
     }
 
     #[test]
+    fn a_return_never_drops_the_held_names() {
+        assert_eq!(route(true, true), Back::Welcome);
+        assert_eq!(route(true, false), Back::Notify, "welcome back off: notify");
+        assert_eq!(route(false, true), Back::Notify);
+        assert_eq!(route(false, false), Back::Notify);
+    }
+
+    #[test]
     fn a_return_clears_the_count_also_with_the_welcome_back_off() {
         let _one = HELD_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let _ = take_held();
         hold("lead", "Lead Gen");
         hold("lead", "Lead Gen");
-        assert!(returned(false).is_empty(), "no welcome back, no names");
-        assert_eq!(held_for("lead"), 0, "the count still clears");
+        // The Notify route's release_held takes them for its one line.
+        assert_eq!(
+            held_line(&take_held()).as_deref(),
+            Some("Held for you: Lead Gen posted.")
+        );
+        assert_eq!(held_for("lead"), 0, "the count clears");
         hold("fin", "Finance");
-        assert_eq!(returned(true), vec!["Finance".to_string()]);
+        assert_eq!(take_held(), vec!["Finance".to_string()]);
         assert_eq!(held_for("fin"), 0);
     }
 

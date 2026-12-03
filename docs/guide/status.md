@@ -24,7 +24,8 @@ away, and Catch up still has everything.
 
 Your agents may use the screen and your Chrome, and the work that waited for you to step away
 runs. Notifications on your computer wait for your return; your phone still gets them. Each agent's Tasks panel counts
-its own ("Held for you · 4 messages") until you're back. Anything that
+its own ("Held for you · 4 messages") until you're back. Back at your desk, who posted is in the
+welcome back, or, with the welcome back off, in one notification. Anything that
 spends money or sends something as you still asks first, whatever your status.
 
 ## How it switches
