@@ -12,6 +12,58 @@ import { reportError } from './errorReporting';
 
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
+/** How many causes deep an Error in a log context is written. */
+const MAX_CAUSES = 5;
+
+/**
+ * An Error as plain, public data: name, message, `code`/`type` when they are strings,
+ * and its cause chain (Errors only, at most MAX_CAUSES deep, a loop cut where it
+ * repeats). Nothing else of its own: a field like DevServerConsentRequired's
+ * `consent` holds a project's command and path, and reports become public issues.
+ */
+function plainError(err: Error, seen: Set<Error>, depth: number): Record<string, unknown> {
+  const out: Record<string, unknown> = { name: err.name, message: err.message };
+  const { code, type, cause } = err as { code?: unknown; type?: unknown; cause?: unknown };
+  if (typeof code === 'string') out.code = code;
+  if (typeof type === 'string') out.type = type;
+  if (cause instanceof Error) {
+    if (seen.has(cause)) out.cause = '[loop]';
+    else if (depth >= MAX_CAUSES) out.cause = '[more causes cut]';
+    else {
+      seen.add(cause);
+      out.cause = plainError(cause, seen, depth + 1);
+    }
+  } else if (typeof cause === 'string') {
+    out.cause = cause;
+  }
+  return out;
+}
+
+/** Last resort when the context won't stringify (a cycle in a plain object). */
+function fallbackContext(context: Record<string, unknown>): string {
+  const flat: Record<string, string> = {};
+  for (const [key, value] of Object.entries(context)) {
+    flat[key] = value instanceof Error ? `${value.name}: ${value.message}` : String(value);
+  }
+  return JSON.stringify(flat);
+}
+
+/**
+ * JSON for a log's context. An Error's `message` and `stack` are not enumerable, so
+ * plain `JSON.stringify` turned `{ error }` into `{"error":{"name":"TimeoutError"}}`
+ * and every boot-gate timeout read the same (#118). Never throws: logging an error
+ * must not become one.
+ */
+export function stringifyContext(context: Record<string, unknown>): string {
+  try {
+    return JSON.stringify(context, (_key, value: unknown) =>
+      value instanceof Error ? plainError(value, new Set([value]), 1) : value
+    );
+  } catch {
+    return fallbackContext(context);
+  }
+}
+
 interface LogEntry {
   level: LogLevel;
   message: string;
@@ -132,7 +184,7 @@ class Logger {
     const { stack, ...rest } = entry.context ?? {};
     const parts: string[] = [];
     if (typeof stack === 'string') parts.push(stack);
-    if (Object.keys(rest).length > 0) parts.push(`context: ${JSON.stringify(rest)}`);
+    if (Object.keys(rest).length > 0) parts.push(`context: ${stringifyContext(rest)}`);
     reportError({
       message: entry.message,
       stack: parts.length > 0 ? parts.join('\n\n') : undefined,
@@ -145,7 +197,7 @@ class Logger {
       await invoke('log_frontend_event', {
         level: entry.level,
         message: entry.message,
-        context: entry.context ? JSON.stringify(entry.context) : null,
+        context: entry.context ? stringifyContext(entry.context) : null,
       });
     } catch {
       // Silently fail - don't create infinite loops
