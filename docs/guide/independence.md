@@ -50,6 +50,13 @@ At Unleashed none of those ask, and neither do these, which ask below it: having
 an email earlier in the conversation, a plan of sends and pushes (it goes ahead with a line listing
 them), and installs when the disk is nearly full (a line says so instead).
 
+At Bold and Unleashed, a tool the app doesn't know how to read asks rather than running unchecked;
+the engines' own planning tools (to-do lists, tasks, skills) don't. A command whose program name is
+built from a variable joined to other text (`curl${IFS}…`) asks, since the app can't tell what it
+runs. On Windows, at Bold, a PowerShell command asks unless it only reads (`Get-ChildItem`,
+`Get-Content`, `Test-Path` and the like): `Remove-Item`, `Invoke-WebRequest`, `Set-Content` and
+their short names ask.
+
 With "exact words" on (Settings → Independence), every send still shows you its words first, at
 Unleashed too. That one card is the OK for the whole send: allowing it covers every step that gets
 those words out in that tab on that site (paste, the date, Schedule, Post), with no second card, for

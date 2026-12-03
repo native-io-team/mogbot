@@ -16,7 +16,7 @@ Mogbot for Chrome
 
 ## Summary (132 characters max)
 
-Let your Mogbot agents use this Chrome, in tabs of their own, through the Mogbot app on your Mac. Sends and payments ask you first.
+Let your Mogbot agents use this Chrome, in tabs of their own, through the Mogbot app on your Mac. Payments always ask you first.
 
 ## Category
 
@@ -30,8 +30,8 @@ log in somewhere else.
 
 - Agents open their own tabs, in a tab group with their name, and only ever
   see and act in those. Your other tabs are never read.
-- Anything that would send, post, publish, pay, delete or share stops and
-  asks you in the Mogbot app first, with what it would do and as whom.
+- Your Independence setting in the Mogbot app decides what stops and asks
+  you first, with what it would do and as whom. Paying always asks.
 - Agents never type passwords or one-time codes.
 - It talks only to the Mogbot app on this Mac, through Chrome's native
   messaging. Nothing goes to any server of ours; there isn't one.

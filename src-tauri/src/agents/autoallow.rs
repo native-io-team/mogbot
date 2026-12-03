@@ -86,7 +86,7 @@ pub fn auto(chosen: Level, outside: bool, tool: &str, input: &Value, ctx: &Ctx) 
         // "Unleashed" asks for nothing but money (the user's own words, 18
         // Nov 2026): deletes, credentials, pushes and system changes run.
         let asks = if full {
-            super::go_hard::spends(tool, input)
+            super::go_hard::full_send_asks(tool, input)
         } else if full != ctx.full_send {
             let mut c = ctx.clone();
             c.full_send = full;

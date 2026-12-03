@@ -107,9 +107,54 @@ pub fn asks(tool: &str, input: &Value, ctx: &Ctx, outside: bool) -> bool {
         t if super::autoallow::artifact_read(t, input) == Some(false) => {
             !ctx.full_send || field("action") == "delete"
         }
-        // Claude Code's and Codex's own tools (web search, todo lists, tasks).
-        _ => false,
+        t if super::autoallow::artifact_read(t, input) == Some(true) => false,
+        // Claude Code's PowerShell tool (Windows): the shell's rules, plus
+        // every cmdlet or alias that isn't only a read.
+        "PowerShell" => {
+            command_asks(field("command"), ctx, outside) || powershell_line_asks(field("command"))
+        }
+        // Claude Code's Monitor runs a shell command in the background.
+        "Monitor" => command_asks(field("command"), ctx, outside),
+        // The engines' own tools that only work inside the turn (todo lists,
+        // tasks, plans, loading a skill) run. Any other tool name asks: a tool
+        // this list has never heard of (Claude Code's PowerShell was one) is
+        // never let through unread.
+        t => !known_local_tool(t),
     }
+}
+
+/// The engines' own tools that act only inside the turn or on this Mac's
+/// own scheduling: no shell, no files outside the turn, nothing sent.
+const LOCAL_TOOLS: &[&str] = &[
+    "TodoWrite",
+    "TodoRead",
+    "Task",
+    "Agent",
+    "TaskCreate",
+    "TaskGet",
+    "TaskList",
+    "TaskUpdate",
+    "TaskStop",
+    "TaskOutput",
+    "Skill",
+    "SlashCommand",
+    "ExitPlanMode",
+    "EnterPlanMode",
+    "AskUserQuestion",
+    "ToolSearch",
+    "BashOutput",
+    "KillShell",
+    "KillBash",
+    "NotebookRead",
+    "ListMcpResourcesTool",
+    "ReadMcpResourceTool",
+    "view_image",
+    "update_plan",
+];
+
+/// Whether `tool` is one of the engines' own in-turn tools ([`LOCAL_TOOLS`]).
+pub fn known_local_tool(tool: &str) -> bool {
+    LOCAL_TOOLS.contains(&tool)
 }
 
 /// The one thing "Unleashed" still asks for: spending or moving money.
@@ -120,11 +165,42 @@ pub fn asks(tool: &str, input: &Value, ctx: &Ctx, outside: bool) -> bool {
 pub fn spends(tool: &str, input: &Value) -> bool {
     let field = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("");
     match tool {
-        "Bash" => command_spends(field("command")),
+        "Bash" | "Monitor" => command_spends(field("command")),
+        "PowerShell" => command_spends(field("command")) || powershell_spends(field("command")),
         t if t.starts_with(super::browser_gate::SERVER) => false,
         t if t.starts_with("mcp__") => paid_tool(t) || connector_spends(t),
         _ => false,
     }
+}
+
+/// What "Unleashed" asks: spending money ([`spends`]), and a tool name
+/// nothing here knows, failing closed as "Go hard" does ([`asks`]).
+pub fn full_send_asks(tool: &str, input: &Value) -> bool {
+    spends(tool, input) || unknown_tool(tool, input)
+}
+
+/// A tool none of the rules here reads: not the shells, files, web,
+/// connectors, the browser, artifacts or the engines' in-turn tools.
+pub fn unknown_tool(tool: &str, input: &Value) -> bool {
+    !(matches!(
+        tool,
+        "Bash"
+            | "PowerShell"
+            | "Monitor"
+            | "Read"
+            | "Write"
+            | "Edit"
+            | "MultiEdit"
+            | "NotebookEdit"
+            | "Glob"
+            | "Grep"
+            | "LS"
+            | "WebFetch"
+            | "WebSearch"
+            | "web_search"
+    ) || tool.starts_with("mcp__")
+        || super::autoallow::artifact_read(tool, input).is_some()
+        || known_local_tool(tool))
 }
 
 /// Connector tools that bill the user's prepaid balance per call, whatever
@@ -2549,10 +2625,341 @@ fn simple_asks(words: &[String], ctx: &Ctx, outside: bool, known: bool) -> bool 
     if planned {
         return false;
     }
+    // `curl${IFS}-X${IFS}POST${IFS}…`: a `$` joined into the program word
+    // hides the real program and its arguments, so it asks. A variable that
+    // is the whole word (`$PY render.py`) or a path (`$(npm bin)/eslint`)
+    // is judged below.
+    if joined_dollar(prog) {
+        return true;
+    }
     if unknown_program(prog) {
         return unknown_asks(args, ctx, outside, known);
     }
+    // On Windows the shell may be PowerShell: a cmdlet or alias that isn't
+    // only a read asks.
+    if windows_shell() && powershell_asks(prog, args) {
+        return true;
+    }
     program(base(prog), args, ctx, outside, known)
+}
+
+/// Whether a `$…` in the program word is joined to other text: letters
+/// before it, or anything but a `/` after it (`curl${IFS}`, `${X}url`,
+/// `c$@url`). `$HOME/bin/x`, `$PY` and `$(npm bin)/eslint` aren't.
+pub fn joined_dollar(word: &str) -> bool {
+    let word = word.replace("${HOME}", "~").replace("$HOME", "~");
+    let chars: Vec<char> = word.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] != '$' {
+            i += 1;
+            continue;
+        }
+        if i > 0 && !matches!(chars[i - 1], '/' | '$') {
+            return true;
+        }
+        // The end of this expansion.
+        let end = match chars.get(i + 1) {
+            Some('{') => chars[i + 1..]
+                .iter()
+                .position(|&c| c == '}')
+                .map_or(chars.len(), |p| i + 1 + p + 1),
+            Some('(') => paren_end(&chars, i + 1) + 1,
+            Some(c)
+                if c.is_ascii_digit() || matches!(c, '@' | '*' | '#' | '?' | '-' | '!' | '$') =>
+            {
+                i + 2
+            }
+            _ => {
+                let mut j = i + 1;
+                while j < chars.len() && (chars[j].is_ascii_alphanumeric() || chars[j] == '_') {
+                    j += 1;
+                }
+                j
+            }
+        };
+        match chars.get(end) {
+            None | Some('/') => {}
+            Some('$') => {}
+            Some(_) => return true,
+        }
+        i = end.max(i + 1);
+    }
+    false
+}
+
+thread_local! {
+    /// Tests on a Mac judge commands as Windows' shell would.
+    static WINDOWS_SHELL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether commands may run in PowerShell: on Windows (Codex's shell, or
+/// Claude Code's when it is PowerShell).
+fn windows_shell() -> bool {
+    cfg!(windows) || WINDOWS_SHELL.with(std::cell::Cell::get)
+}
+
+/// Runs `f` judging commands as on Windows (tests only).
+#[cfg(test)]
+pub fn as_windows<T>(f: impl FnOnce() -> T) -> T {
+    WINDOWS_SHELL.with(|w| w.set(true));
+    let out = f();
+    WINDOWS_SHELL.with(|w| w.set(false));
+    out
+}
+
+/// PowerShell cmdlets that only read or print.
+const PS_READ_CMDLETS: &[&str] = &[
+    "get-childitem",
+    "get-content",
+    "get-item",
+    "get-itemproperty",
+    "get-location",
+    "get-command",
+    "get-help",
+    "get-date",
+    "get-process",
+    "get-filehash",
+    "get-member",
+    "get-variable",
+    "get-host",
+    "get-psdrive",
+    "get-alias",
+    "test-path",
+    "resolve-path",
+    "split-path",
+    "join-path",
+    "select-object",
+    "select-string",
+    "where-object",
+    "foreach-object",
+    "sort-object",
+    "group-object",
+    "measure-object",
+    "format-table",
+    "format-list",
+    "format-wide",
+    "out-string",
+    "out-host",
+    "out-null",
+    "write-output",
+    "write-host",
+    "convertto-json",
+    "convertfrom-json",
+    "compare-object",
+    "set-location",
+    "push-location",
+    "pop-location",
+];
+
+/// PowerShell's own aliases that change files, start programs, run text as
+/// code or reach the network. The aliases shared with the Mac's programs
+/// (`rm`, `cp`, `mv`, `curl`, `wget`, `cat`) are checked by those
+/// programs' rules, and by their PowerShell flags here.
+const PS_ACTING_ALIASES: &[&str] = &[
+    "ri", "del", "erase", "rd", "iwr", "irm", "iex", "icm", "saps", "start", "sc", "si", "ni",
+    "ii", "sp", "ren", "rni", "mi", "move", "cpi", "copy", "clc", "ac", "spps", "sv", "nal", "sal",
+    "ipmo",
+];
+
+/// Whether one command, read as PowerShell, does more than read: any
+/// `Verb-Noun` cmdlet off the read list, an acting alias, a script block run
+/// with `&`, or a shared alias given PowerShell's own flags (`rm -Recurse`,
+/// `curl -Method Post`).
+pub fn powershell_asks(prog: &str, args: &[&str]) -> bool {
+    let name = prog
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(prog)
+        .to_ascii_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    if matches!(name, "powershell" | "pwsh") {
+        return true;
+    }
+    if name == "&" || name == "." {
+        return true;
+    }
+    if PS_ACTING_ALIASES.contains(&name) {
+        return true;
+    }
+    if is_cmdlet(name) {
+        return !PS_READ_CMDLETS.contains(&name);
+    }
+    // `rm -Recurse`, `curl -Method Post -Body …`: a Mac program's name with
+    // PowerShell's long flags is that cmdlet.
+    let ps_flag = |a: &&str| {
+        let a = a.to_ascii_lowercase();
+        a.len() > 2
+            && !a.starts_with("--")
+            && [
+                "-recurse",
+                "-force",
+                "-method",
+                "-body",
+                "-infile",
+                "-outfile",
+                "-path",
+                "-literalpath",
+                "-destination",
+                "-uri",
+                "-value",
+            ]
+            .iter()
+            .any(|f| a.starts_with(f))
+    };
+    matches!(name, "rm" | "cp" | "mv" | "curl" | "wget") && args.iter().any(ps_flag)
+}
+
+/// PowerShell's approved verbs: a `Verb-Noun` word with one is a cmdlet,
+/// while `create-react-app`, `ts-node` or `lint-staged` are programs.
+const PS_VERBS: &[&str] = &[
+    "add",
+    "clear",
+    "close",
+    "copy",
+    "enter",
+    "exit",
+    "find",
+    "format",
+    "get",
+    "hide",
+    "join",
+    "lock",
+    "move",
+    "new",
+    "open",
+    "optimize",
+    "pop",
+    "push",
+    "redo",
+    "remove",
+    "rename",
+    "reset",
+    "resize",
+    "search",
+    "select",
+    "set",
+    "show",
+    "skip",
+    "split",
+    "step",
+    "switch",
+    "undo",
+    "unlock",
+    "watch",
+    "connect",
+    "disconnect",
+    "read",
+    "receive",
+    "send",
+    "write",
+    "backup",
+    "checkpoint",
+    "compare",
+    "compress",
+    "convert",
+    "convertfrom",
+    "convertto",
+    "dismount",
+    "edit",
+    "expand",
+    "export",
+    "group",
+    "import",
+    "initialize",
+    "limit",
+    "merge",
+    "mount",
+    "out",
+    "publish",
+    "restore",
+    "save",
+    "sync",
+    "unpublish",
+    "update",
+    "approve",
+    "assert",
+    "build",
+    "complete",
+    "confirm",
+    "deny",
+    "deploy",
+    "disable",
+    "enable",
+    "install",
+    "invoke",
+    "register",
+    "request",
+    "restart",
+    "resume",
+    "start",
+    "stop",
+    "submit",
+    "suspend",
+    "uninstall",
+    "unregister",
+    "wait",
+    "debug",
+    "measure",
+    "ping",
+    "repair",
+    "resolve",
+    "test",
+    "trace",
+    "block",
+    "grant",
+    "protect",
+    "revoke",
+    "unblock",
+    "unprotect",
+    "use",
+    "where",
+    "foreach",
+    "sort",
+    "tee",
+];
+
+/// `Verb-Noun` with one of PowerShell's verbs: a cmdlet's name.
+fn is_cmdlet(name: &str) -> bool {
+    let Some((verb, noun)) = name.split_once('-') else {
+        return false;
+    };
+    PS_VERBS.contains(&verb)
+        && !noun.is_empty()
+        && noun.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// A command line for Claude Code's PowerShell tool: any command in it that
+/// [`powershell_asks`].
+fn powershell_line_asks(command: &str) -> bool {
+    commands(command).iter().any(|words| {
+        let all: Vec<&str> = words.iter().map(String::as_str).collect();
+        let all = unwrapped(&all);
+        all.split_first()
+            .is_some_and(|(prog, args)| joined_dollar(prog) || powershell_asks(prog, args))
+    })
+}
+
+/// A PowerShell web request that sends data to a payment API
+/// (`Invoke-RestMethod -Method Post -Uri https://api.stripe.com/…`).
+fn powershell_spends(command: &str) -> bool {
+    commands(command).iter().any(|words| {
+        let Some((prog, args)) = words.split_first() else {
+            return false;
+        };
+        let prog = prog.to_ascii_lowercase();
+        let web = matches!(
+            prog.as_str(),
+            "invoke-restmethod" | "invoke-webrequest" | "irm" | "iwr" | "curl" | "wget"
+        );
+        let writes = args.iter().any(|a| {
+            let a = a.to_ascii_lowercase();
+            a.starts_with("-body") || a.starts_with("-infile")
+        }) || args
+            .windows(2)
+            .any(|w| w[0].eq_ignore_ascii_case("-method") && !w[1].eq_ignore_ascii_case("get"));
+        web && writes && args.iter().any(|a| pay_api(a.trim_matches(['\'', '"'])))
+    })
 }
 
 /// A program word that can't be read: a variable the line didn't set (or
@@ -4922,3 +5329,7 @@ mod words_tests;
 #[cfg(test)]
 #[path = "go_hard_gaps_tests.rs"]
 mod gaps_tests;
+
+#[cfg(test)]
+#[path = "go_hard_security_tests.rs"]
+mod security_tests;
