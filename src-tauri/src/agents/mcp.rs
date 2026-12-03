@@ -4446,6 +4446,11 @@ async fn decide_inner(
     } else {
         (title, super::admin::summary_for(tool, input, why))
     };
+    // Data to a new host: say where, and that Allow covers it for the task.
+    let summary = match (summary, super::data_out::card_line(&caller.id, tool, input)) {
+        (Some(s), Some(d)) => Some(format!("{d}\n\n{s}")),
+        (s, d) => s.or(d),
+    };
     let summary = with_exact_text(summary, exact_text_block(caller, tool, input));
     // Why a card at all, when the disk is why.
     let summary = match (summary, disk_floor.then(super::disk::card_line)) {
@@ -4456,6 +4461,8 @@ async fn decide_inner(
         Answer::Allowed => {
             // A new package it installs asks once per project (`installs`).
             super::installs::remember_allowed(caller, tool, input);
+            // A host it sends data to asks once per turn (`data_out`).
+            super::data_out::remember_allowed(&caller.id, tool, input);
             // The next steps of a send just allowed don't ask again.
             super::browser_gate::note_allowed_send(caller, tool, input);
             Decision::Allow

@@ -15,7 +15,6 @@
     "core:webview:allow-create-webview-window",
     "core:event:default",
     "opener:default",
-    "shell:default",
     "pty:default",
     "screenshots:default",
     "fs:default",

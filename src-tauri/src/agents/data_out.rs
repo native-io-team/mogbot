@@ -1,0 +1,407 @@
+//! Sending data out at "Bold", once per site per task (Julian, 3 Dec 2026:
+//! "Yes, once per site per task"). A command that carries a body or a file
+//! to a host that isn't this Mac asks the first time in a turn; once the
+//! user allows it, that host runs for the rest of the turn. A turn is the
+//! task: [`begin_turn`] forgets every host.
+//!
+//! What counts: `curl` with a body or upload, `wget --post-*`, httpie
+//! writes, PowerShell's `irm`/`iwr` with `-Body`, `-InFile` or a method
+//! other than GET, `python -c` / `node -e` code that posts, and
+//! `scp`/`rsync`/`sftp`/`nc` to another host. A read with no body doesn't
+//! count; data put in a GET's query string isn't seen here (said in the
+//! guide). A host spelled with `$(` or a backtick can't be read, so it asks
+//! every time it's not the very same text.
+//!
+//! "Unleashed" doesn't ask (it sends what the user asked for); a turn
+//! answering outside text keeps its own stricter rule (`exposure`).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex};
+
+use super::go_hard::{base, commands, unwrapped};
+
+/// Hosts the user allowed in each agent's current turn.
+static ALLOWED: LazyLock<Mutex<HashMap<String, HashSet<String>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// A turn starts: no host is allowed yet.
+pub fn begin_turn(agent_id: &str) {
+    ALLOWED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(agent_id);
+}
+
+/// The hosts allowed so far in the agent's turn.
+pub fn allowed(agent_id: &str) -> Vec<String> {
+    ALLOWED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .map(|s| s.iter().cloned().collect())
+        .unwrap_or_default()
+}
+
+/// After the user allowed a call on a card: its hosts run for the rest of
+/// the turn.
+pub fn remember_allowed(agent_id: &str, tool: &str, input: &serde_json::Value) {
+    let hosts = of_call(tool, input);
+    if hosts.is_empty() {
+        return;
+    }
+    ALLOWED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(agent_id.to_string())
+        .or_default()
+        .extend(hosts);
+}
+
+/// The card's line for a call that sends data to hosts this turn hasn't
+/// allowed yet: where it goes, and that Allow covers them for the task.
+pub fn card_line(agent_id: &str, tool: &str, input: &serde_json::Value) -> Option<String> {
+    let allowed = allowed(agent_id);
+    let new: Vec<String> = of_call(tool, input)
+        .into_iter()
+        .filter(|h| !allowed.contains(h))
+        .collect();
+    if new.is_empty() {
+        return None;
+    }
+    let (list, that) = match new.as_slice() {
+        [one] => (one.clone(), "that site"),
+        [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "those sites"),
+        [] => return None,
+    };
+    Some(format!(
+        "Sends data to {list}. Allow lets this task send to {that} again without asking."
+    ))
+}
+
+/// The hosts a shell call sends data to, or none.
+pub fn of_call(tool: &str, input: &serde_json::Value) -> Vec<String> {
+    if !matches!(tool, "Bash" | "PowerShell" | "Monitor") {
+        return Vec::new();
+    }
+    hosts(
+        input
+            .get("command")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(""),
+    )
+}
+
+/// The hosts not yet allowed this turn that the command sends data to.
+pub fn new_hosts(command: &str, allowed: &[String]) -> Vec<String> {
+    hosts(command)
+        .into_iter()
+        .filter(|h| !allowed.contains(h))
+        .collect()
+}
+
+/// Every outside host the command line sends a body or a file to.
+pub fn hosts(command: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for words in commands(command) {
+        let all: Vec<&str> = words.iter().map(String::as_str).collect();
+        let rest = unwrapped(&all);
+        let Some((&prog, args)) = rest.split_first() else {
+            continue;
+        };
+        let name = base(prog).to_ascii_lowercase();
+        let name = name.strip_suffix(".exe").unwrap_or(&name).to_string();
+        for h in sends_to(&name, args) {
+            if !out.contains(&h) {
+                out.push(h);
+            }
+        }
+    }
+    out
+}
+
+/// [`sends_to`] for one command's program word and arguments.
+pub fn sends_to_words(prog: &str, args: &[&str]) -> Vec<String> {
+    let name = prog.to_ascii_lowercase();
+    sends_to(name.strip_suffix(".exe").unwrap_or(&name), args)
+}
+
+fn sends_to(prog: &str, args: &[&str]) -> Vec<String> {
+    let lower: Vec<String> = args.iter().map(|a| a.to_ascii_lowercase()).collect();
+    let flag = |f: &[&str]| lower.iter().any(|a| f.iter().any(|f| a.starts_with(f)));
+    let urls = || url_hosts(args);
+    match prog {
+        // PowerShell's names for a web request (`curl` is one of them).
+        "irm" | "iwr" | "invoke-restmethod" | "invoke-webrequest" if ps_writes(&lower) => urls(),
+        "curl" if ps_writes(&lower) => urls(),
+        "curl" => {
+            // Case matters: `-f` is --fail and `-D` dumps headers.
+            let body = args.iter().any(|a| {
+                (a.starts_with("-d") && !a.starts_with("--"))
+                    || a.starts_with("--data")
+                    || *a == "--json"
+                    || a.starts_with("-F")
+                    || a.starts_with("--form")
+                    || a.starts_with("-T")
+                    || a.starts_with("--upload-file")
+            });
+            if body {
+                curl_hosts(args)
+            } else {
+                Vec::new()
+            }
+        }
+        "wget" if flag(&["--post-data", "--post-file", "--body-data", "--body-file"]) => {
+            curl_hosts(args)
+        }
+        "http" | "https" | "xh" | "xhs" => {
+            let method = args
+                .first()
+                .map(|m| m.to_ascii_uppercase())
+                .filter(|m| matches!(m.as_str(), "POST" | "PUT" | "PATCH" | "DELETE"));
+            let items = args.iter().skip(1).any(|a| {
+                !a.starts_with('-') && (a.contains('=') || a.contains("@") || a.contains(":="))
+            });
+            if method.is_some() || items {
+                let pos: Vec<&str> = args
+                    .iter()
+                    .copied()
+                    .filter(|a| !a.starts_with('-'))
+                    .skip(usize::from(method.is_some()))
+                    .take(1)
+                    .collect();
+                pos.iter().filter_map(|a| host_of(a)).collect()
+            } else {
+                Vec::new()
+            }
+        }
+        p if p.starts_with("python") => match code_after(args, "-c") {
+            Some(code) if python_posts(code) => code_hosts(code),
+            _ => Vec::new(),
+        },
+        "node" | "deno" | "bun" => {
+            match code_after(args, "-e").or_else(|| code_after(args, "--eval")) {
+                Some(code) if node_posts(code) => code_hosts(code),
+                _ => Vec::new(),
+            }
+        }
+        "sftp" => args
+            .iter()
+            .find(|a| !a.starts_with('-'))
+            .and_then(|a| remote_spec(a).or_else(|| host_of(a)))
+            .into_iter()
+            .collect(),
+        "scp" | "rsync" => args
+            .iter()
+            .filter(|a| !a.starts_with('-'))
+            .filter_map(|a| remote_spec(a))
+            .collect(),
+        "nc" | "ncat" | "netcat" | "socat" | "telnet" => args
+            .iter()
+            .find(|a| !a.starts_with('-'))
+            .and_then(|a| host_of(a))
+            .into_iter()
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// PowerShell's request flags that send: a body, a file in, or a method
+/// other than GET.
+fn ps_writes(lower: &[String]) -> bool {
+    lower
+        .iter()
+        .any(|a| a.starts_with("-body") || a.starts_with("-infile") || a.starts_with("-form"))
+        || lower.windows(2).any(|w| {
+            w[0].starts_with("-method") && !matches!(w[1].as_str(), "get" | "head" | "options")
+        })
+        || lower
+            .iter()
+            .any(|a| a.starts_with("-method:") && !a.ends_with(":get") && !a.ends_with(":head"))
+}
+
+/// The hosts of a request's URL arguments: anything with a scheme, else the
+/// first word that isn't a flag or a flag's value and looks like a host.
+fn curl_hosts(args: &[&str]) -> Vec<String> {
+    let with_scheme = url_hosts(args);
+    if !with_scheme.is_empty() {
+        return with_scheme;
+    }
+    // Flags whose next word is a value, not the URL.
+    const VALUED: &[&str] = &[
+        "-d",
+        "-F",
+        "-T",
+        "-H",
+        "-X",
+        "-o",
+        "-u",
+        "-A",
+        "-e",
+        "-b",
+        "-c",
+        "-x",
+        "-K",
+        "-w",
+        "--data",
+        "--data-raw",
+        "--data-binary",
+        "--data-urlencode",
+        "--json",
+        "--form",
+        "--upload-file",
+        "--header",
+        "--request",
+        "--output",
+        "--user",
+        "--post-data",
+        "--post-file",
+        "--body-data",
+        "--body-file",
+        "-O",
+        "--method",
+    ];
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if VALUED.contains(&a) {
+            i += 2;
+            continue;
+        }
+        if !a.starts_with('-') {
+            if let Some(h) = host_of(a).filter(|h| h.contains('.') || h.contains('$')) {
+                return vec![h];
+            }
+        }
+        i += 1;
+    }
+    Vec::new()
+}
+
+fn url_hosts(args: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    for a in args {
+        // `-Uri:https://…`
+        let a = a
+            .split_once(':')
+            .filter(|(f, _)| f.starts_with('-'))
+            .map_or(*a, |(_, v)| v);
+        if a.contains("://") {
+            if let Some(h) = host_of(a) {
+                if !out.contains(&h) {
+                    out.push(h);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The host a URL or `host:port` names, lowercased; `None` for this Mac.
+/// A host spelled with `$(` or a backtick is kept as written.
+pub fn host_of(raw: &str) -> Option<String> {
+    let raw = raw.trim_matches(['\'', '"']);
+    let rest = raw.split_once("://").map_or(raw, |(_, r)| r);
+    if rest.contains("$(") || rest.contains('`') {
+        return Some(rest.to_string());
+    }
+    let rest = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let rest = rest.rsplit_once('@').map_or(rest, |(_, r)| r);
+    let host = if let Some(v6) = rest.strip_prefix('[') {
+        v6.split(']').next().unwrap_or("")
+    } else {
+        rest.split(':').next().unwrap_or("")
+    };
+    let host = host.to_ascii_lowercase();
+    if host.is_empty() || local(&host) {
+        return None;
+    }
+    Some(host)
+}
+
+fn local(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "::1" | "0.0.0.0")
+        || host.ends_with(".localhost")
+        || host.starts_with("127.")
+}
+
+/// `host:path` or `user@host:path` (scp, rsync), `rsync://host/…`.
+fn remote_spec(a: &str) -> Option<String> {
+    if a.starts_with("rsync://") || a.starts_with("sftp://") || a.starts_with("scp://") {
+        return host_of(a);
+    }
+    let (host, _) = a.split_once(':')?;
+    if host.is_empty() || host.contains('/') {
+        return None;
+    }
+    host_of(host)
+}
+
+fn code_after<'a>(args: &[&'a str], flag: &str) -> Option<&'a str> {
+    let i = args.iter().position(|a| *a == flag)?;
+    args.get(i + 1).copied()
+}
+
+fn python_posts(code: &str) -> bool {
+    let c = code.to_ascii_lowercase();
+    [
+        "requests.post",
+        "requests.put",
+        "requests.patch",
+        "httpx.post",
+        "httpx.put",
+        ".post(",
+    ]
+    .iter()
+    .any(|p| c.contains(p))
+        || (c.contains("urllib")
+            && (c.contains("data=")
+                || c.contains("method='post'")
+                || c.contains("method=\"post\"")))
+        || c.contains("socket")
+}
+
+fn node_posts(code: &str) -> bool {
+    let c = code.to_ascii_lowercase().replace(' ', "");
+    (c.contains("fetch(")
+        && [
+            "method:'post'",
+            "method:\"post\"",
+            "method:'put'",
+            "method:\"put\"",
+            "method:'patch'",
+            "body:",
+        ]
+        .iter()
+        .any(|m| c.contains(m)))
+        || c.contains("axios.post")
+        || c.contains("axios.put")
+        || c.contains("http.request(")
+        || c.contains("https.request(")
+}
+
+/// The hosts of the URLs written in a piece of code.
+fn code_hosts(code: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, _) in code.match_indices("://") {
+        let start = code[..i]
+            .rfind(|c: char| !c.is_ascii_alphanumeric())
+            .map_or(0, |p| p + 1);
+        let end = code[i..]
+            .find(['\'', '"', ' ', ')', '`', ','])
+            .map_or(code.len(), |p| i + p);
+        if let Some(h) = host_of(&code[start..end]) {
+            if !out.contains(&h) {
+                out.push(h);
+            }
+        }
+    }
+    if out.is_empty() {
+        // Posting somewhere the code builds: it can't be read.
+        out.push("an address the code builds".to_string());
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "data_out_tests.rs"]
+mod tests;

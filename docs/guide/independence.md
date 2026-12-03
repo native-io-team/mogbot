@@ -55,6 +55,12 @@ runs. On Windows, at Bold, a PowerShell command asks unless it only reads (`Get-
 `Get-Content`, `Test-Path` and the like): `Remove-Item`, `Invoke-WebRequest`, `Set-Content` and
 their short names ask.
 
+At Bold, the first time in a task that an agent sends data to a site (a request with a body, an
+upload, `scp` or `rsync` to another computer), it asks you once: "Sends data to example.com". Allow
+lets that task send there again without asking; the next task asks again. Reading a page never asks,
+and neither does sending to this computer (`localhost`). Data put in a web address itself (a GET
+request's query) isn't caught by this.
+
 With "exact words" on (Settings → Independence), every send still shows you its words first, at
 Unleashed too. That one card is the OK for the whole send: allowing it covers every step that gets
 those words out in that tab on that site (paste, the date, Schedule, Post), with no second card, for
@@ -128,6 +134,11 @@ Unleashed, the turn also ends with one line listing what was sent or pushed with
 Agents never ask for a password in the chat. When one needs a key or token, it shows a masked card,
 and what you type goes into your Mac's Keychain, not the chat. To connect a service, you get a
 sign-in card: connect the app, use your own browser, or paste an API key.
+
+If an agent prints a key the app knows, the app's own copy of the conversation (kept in the agent's
+folder so it can always pick up again) has it written over with `*`. The engine's own record of the
+conversation (Claude Code's in `~/.claude`, Codex's in `~/.codex`) belongs to the engine, and the
+app doesn't change it.
 
 ## Pictures in your Chrome
 

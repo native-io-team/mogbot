@@ -107,6 +107,7 @@ pub mod egress;
 pub mod engine;
 pub mod eod;
 pub mod expiry;
+pub mod data_out;
 pub mod exposure;
 pub mod failure;
 pub mod files;

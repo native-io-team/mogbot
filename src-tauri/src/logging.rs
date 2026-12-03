@@ -67,7 +67,67 @@ pub fn init_sentry() {
 /// `https://x-access-token:ghp_…@github.com`, and reports are filed as
 /// issues on a public repo.
 pub(crate) fn scrub_string(s: &str) -> String {
-    // Strip local paths so Sentry doesn't see usernames or project folder names.
+    let home = dirs::home_dir().map(|h| h.to_string_lossy().to_string());
+    let user = std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .ok();
+    scrub_with(s, home.as_deref(), user.as_deref())
+}
+
+/// [`scrub_string`] for a given home folder and user name: a home outside
+/// the usual places (`D:\Users\x`, `/var/home/x`) and the user name on its
+/// own (`whoami`'s answer in a message) go too.
+fn scrub_with(s: &str, home: Option<&str>, user: Option<&str>) -> String {
+    let mut out = scrub_paths(s);
+    // A home outside the usual places: its parent is the prefix, so the
+    // user name and the folders under it go as they do for `/Users/`.
+    if let Some(home) = home.filter(|h| h.len() > 3) {
+        let home = home.trim_end_matches(['/', '\\']);
+        for sep in ['/', '\\'] {
+            if let Some((parent, _)) = home.rsplit_once(sep) {
+                let prefix = format!("{parent}{sep}");
+                if out.contains(home) {
+                    out = regex_lite_replace(&out, &prefix, &format!("{prefix}{REDACTED}"));
+                }
+            }
+        }
+    }
+    if let Some(user) = user.filter(|u| u.chars().count() >= 3) {
+        out = replace_word_ci(&out, user, REDACTED);
+    }
+    out
+}
+
+/// Every whole-word, any-case `word` in `s` replaced.
+fn replace_word_ci(s: &str, word: &str, with: &str) -> String {
+    let lower = s.to_lowercase();
+    let w = word.to_lowercase();
+    // Lowercasing may change lengths outside ASCII: leave such text as it is.
+    if lower.len() != s.len() || w.len() != word.len() {
+        return s.to_string();
+    }
+    let wordy = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while let Some(p) = lower[i..].find(&w) {
+        let at = i + p;
+        let end = at + w.len();
+        let before = s[..at].chars().next_back();
+        let after = s[end..].chars().next();
+        out.push_str(&s[i..at]);
+        if before.is_some_and(wordy) || after.is_some_and(wordy) {
+            out.push_str(&s[at..end]);
+        } else {
+            out.push_str(with);
+        }
+        i = end;
+    }
+    out.push_str(&s[i..]);
+    out
+}
+
+/// Strip local paths so Sentry doesn't see usernames or project folder names.
+fn scrub_paths(s: &str) -> String {
     let mut out = s.to_string();
     for prefix in ["/Users/", "/home/", "/Volumes/", "/private/", "C:/Users/"] {
         out = regex_lite_replace(&out, prefix, &format!("{prefix}<redacted>"));
@@ -284,6 +344,39 @@ fn regex_lite_replace(input: &str, prefix: &str, replacement: &str) -> String {
 
 #[cfg(test)]
 mod scrub_tests {
+
+    /// The security assessment's #11 (3 Dec): a report never carries the
+    /// user's name or a home folder outside the usual places.
+    #[test]
+    fn reports_lose_the_user_name_and_any_home_folder() {
+        let out = super::scrub_with(
+            "spawn failed for fictionaluser in /var/home/fictionaluser/Clients/acme/x.log; y.txt",
+            Some("/var/home/fictionaluser"),
+            Some("fictionaluser"),
+        );
+        assert!(!out.contains("fictionaluser"), "{out}");
+        assert!(!out.contains("acme"), "{out}");
+        assert!(out.contains("x.log") && out.contains("y.txt"), "{out}");
+        let win = super::scrub_with(
+            r"open D:\Users\fictionaluser\Clients\acme\y.txt",
+            Some(r"D:\Users\fictionaluser"),
+            Some("fictionaluser"),
+        );
+        assert!(
+            !win.contains("fictionaluser") && !win.contains("acme"),
+            "{win}"
+        );
+        // A word that only contains the name stays.
+        assert_eq!(
+            super::scrub_with("fictionalusers wrote", None, Some("fictionaluser")),
+            "fictionalusers wrote"
+        );
+        assert_eq!(
+            super::scrub_with("by FictionalUser.", None, Some("fictionaluser")),
+            "by <redacted>."
+        );
+    }
+
     use super::{redact_secrets, scrub_string};
 
     /// CTO review 2026-11-14: reports only lost home paths; a git error's

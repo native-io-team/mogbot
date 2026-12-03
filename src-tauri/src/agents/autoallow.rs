@@ -135,6 +135,8 @@ pub struct Ctx {
     /// The turn runs at "Full send" (never for outside text): `go_hard`
     /// asks only its floor. Set by [`auto`], never by `for_agent`.
     pub full_send: bool,
+    /// Hosts the user let this turn send data to (`data_out`).
+    pub data_hosts: Vec<String>,
 }
 
 impl Ctx {
@@ -162,6 +164,7 @@ impl Ctx {
             packages: super::installs::remembered(&key),
             team_reader: super::admin::is_admin(agent),
             full_send: false,
+            data_hosts: super::data_out::allowed(&agent.id),
         })
     }
 

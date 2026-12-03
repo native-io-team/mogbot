@@ -174,7 +174,7 @@ checks it against the code and files or links the GitHub issue. Or
 Agents run with edits allowed and everything else routed through an approval
 broker: what they may do on their own is set by the independence level, and a
 short floor (money, credentials, deleting for good, pushing to production)
-always asks. Tokens and secrets live only in the macOS Keychain, never in the
+asks below the top level; spending money asks at every level. Tokens and secrets live only in the macOS Keychain, never in the
 chat, argv or logs. Text from outside (web pages, mail, other people's
 messages) can't raise what an agent may do: imports and "When…" checks run
 sealed, read-only calls. The phone pairs only to a computer that proves its

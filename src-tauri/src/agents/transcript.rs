@@ -192,6 +192,58 @@ pub fn ensure_in(
     }
 }
 
+/// The longest secret masked; a secret split across an append's start is
+/// caught by reading this far back.
+const SECRET_OVERLAP: u64 = 4096;
+
+/// Write every one of `secrets` (8 characters or more) in `buf` over with
+/// `*`, byte for byte.
+pub fn mask(buf: &mut [u8], secrets: &[String]) -> bool {
+    let mut changed = false;
+    for secret in secrets
+        .iter()
+        .map(String::as_bytes)
+        .filter(|s| s.len() >= 8)
+    {
+        let mut i = 0;
+        while i + secret.len() <= buf.len() {
+            if buf[i..i + secret.len()] == *secret {
+                buf[i..i + secret.len()].fill(b'*');
+                changed = true;
+                i += secret.len();
+            } else {
+                i += 1;
+            }
+        }
+    }
+    changed
+}
+
+/// [`mask`] the file from `from` (less an overlap), in place.
+fn mask_file(path: &Path, from: u64, secrets: &[String]) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    if secrets.is_empty() {
+        return Ok(());
+    }
+    let at = modified(path);
+    let start = from.saturating_sub(SECRET_OVERLAP);
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?;
+    f.seek(SeekFrom::Start(start))?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf)?;
+    if mask(&mut buf, secrets) {
+        f.seek(SeekFrom::Start(start))?;
+        f.write_all(&buf)?;
+        if let Some(at) = at {
+            let _ = f.set_modified(at);
+        }
+    }
+    Ok(())
+}
+
 /// After a turn: keep the agent's own copy of `session` from `roots` in
 /// `home`, and only that one (an earlier conversation's copy goes).
 pub fn back_up_in(
@@ -199,6 +251,21 @@ pub fn back_up_in(
     roots: &[PathBuf],
     home: &Path,
     session: &str,
+) -> std::io::Result<bool> {
+    back_up_masked(engine, roots, home, session, &[])
+}
+
+/// [`back_up_in`], with every one of `secrets` in the copy written over by
+/// as many `*` ([`mask`]): the copy keeps the engine's length, so it is
+/// still continued in place and still resumes, but a key the agent printed
+/// isn't kept in the app's own folder. The engine's own transcript (Claude
+/// Code's `~/.claude/projects`, Codex's sessions) is the engine's, not ours.
+pub fn back_up_masked(
+    engine: Engine,
+    roots: &[PathBuf],
+    home: &Path,
+    session: &str,
+    secrets: &[String],
 ) -> std::io::Result<bool> {
     if !valid_session(session) {
         return Ok(false);
@@ -229,6 +296,7 @@ pub fn back_up_in(
                 return Ok(false);
             }
             copy_replacing(source, &dest)?;
+            mask_file(&dest, 0, secrets)?;
             Ok(true)
         }
         Engine::Codex => {
@@ -258,6 +326,7 @@ pub fn back_up_in(
                 super::store::ensure_private_dir(dir)?;
             }
             copy_replacing(&source, &dest)?;
+            mask_file(&dest, 0, secrets)?;
             Ok(true)
         }
     }
@@ -303,7 +372,8 @@ pub fn ensure(account: &wallet::Account, cwd: &Path, home: &Path, session: &str)
 /// [`back_up_in`] for a turn that ran on `account`.
 pub fn back_up(account: &wallet::Account, home: &Path, session: &str) {
     let roots = vec![wallet::folder(account)];
-    if let Err(e) = back_up_in(account.engine, &roots, home, session) {
+    let secrets = super::egress::known();
+    if let Err(e) = back_up_masked(account.engine, &roots, home, session, &secrets) {
         tracing::warn!("[Agents] couldn't keep a copy of a conversation: {e}");
     }
 }
