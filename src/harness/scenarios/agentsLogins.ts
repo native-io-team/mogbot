@@ -438,7 +438,7 @@ export const agentsLoginsScenarios: Scenario[] = [
     id: 'agents-reach-editor',
     title: 'Agents — What it can reach, in Edit agent',
     looksRightWhen:
-      'Editing Recruiter, continuing “What it can reach” (no second heading of its own): “Apps”: “Gmail · work@acme.com — Can read; asks before it sends or changes anything · Connected on claude.ai; the sign-in is held there · used 2 hours ago” and “Linear” with an amber “Needs signing in again” line; “Your browser”: “Chrome, through Claude in Chrome” in plain sentences (reads www.linkedin.com without asking; any other site, and every click, post or send, asks first); “Keys in your Keychain”: one key; each row with a quiet Remove, and Linear also a “Sign in again” (opens Apps).',
+      'Editing Recruiter, continuing “What it can reach” (no second heading of its own): “Apps”: “Gmail · work@acme.com — Can read; asks before it sends or changes anything · Connected on claude.ai; the sign-in is held there · used 2 hours ago” and “Linear” with an amber “Needs signing in again” line; “Your browser”: “Chrome, through Claude in Chrome” in plain sentences (reads www.linkedin.com without asking; any other site, and clicks, posts and sends, ask first unless its Independence setting lets them run; paying always asks); “Keys in your Keychain”: one key; each row with a quiet Remove, and Linear also a “Sign in again” (opens Apps).',
     openSelector: AGENTS_TAB,
     requires: '.agent-reach__section',
     clipSelector: '.agent-editor .agent-reach',
