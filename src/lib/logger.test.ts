@@ -14,7 +14,8 @@ vi.mock('./errorReporting', () => ({
 }));
 
 // Import after mocking
-import { logger } from './logger';
+import { logger, stringifyContext } from './logger';
+import { TimeoutError } from './withTimeout';
 import { invoke } from '@tauri-apps/api/core';
 import { reportError } from './errorReporting';
 
@@ -198,6 +199,43 @@ describe('Logger', () => {
       expect(arg.message).toBe('forward me');
       expect(arg.source).toBe('frontend-log');
       expect(arg.stack).toContain('context:');
+    });
+
+    it('keeps an Error in context readable: a boot-gate timeout says which step (#118)', async () => {
+      logger.error('Failed to check prerequisites', {
+        error: new TimeoutError('Full setup status', 20000),
+      });
+
+      const report = mockReportError.mock.calls[0][0];
+      expect(report.stack).toContain('"name":"TimeoutError"');
+      expect(report.stack).toContain('"message":"Full setup status timed out after 20000ms"');
+      await vi.waitFor(() => {
+        expect(mockInvoke).toHaveBeenCalledWith('log_frontend_event', {
+          level: 'error',
+          message: 'Failed to check prerequisites',
+          context: expect.stringContaining(
+            'Full setup status timed out after 20000ms'
+          ) as unknown as string,
+        });
+      });
+    });
+
+    it('writes an Error with its own fields and cause, and leaves other values alone', () => {
+      const cause = new Error('spawn failed');
+      const err = Object.assign(new Error('Quick setup check failed'), {
+        cause,
+        type: 'Other',
+      });
+      expect(JSON.parse(stringifyContext({ error: err, path: '/x', n: 2 }))).toEqual({
+        error: {
+          type: 'Other',
+          name: 'Error',
+          message: 'Quick setup check failed',
+          cause: { name: 'Error', message: 'spawn failed' },
+        },
+        path: '/x',
+        n: 2,
+      });
     });
 
     it('preserves an explicit crash source from ErrorBoundary', () => {

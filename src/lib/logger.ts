@@ -12,6 +12,21 @@ import { reportError } from './errorReporting';
 
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
+/**
+ * JSON for a log's context. An Error's `message` and `stack` are not enumerable, so
+ * plain `JSON.stringify` turned `{ error }` into `{"error":{"name":"TimeoutError"}}`
+ * and every boot-gate timeout read the same (#118). Errors are written as their
+ * name, message and cause (and any own fields, e.g. a CommandError's `type`).
+ */
+export function stringifyContext(context: Record<string, unknown>): string {
+  return JSON.stringify(context, (_key, value: unknown) => {
+    if (!(value instanceof Error)) return value;
+    const { name, message } = value;
+    const { cause } = value as { cause?: unknown };
+    return { ...value, name, message, ...(cause === undefined ? {} : { cause }) };
+  });
+}
+
 interface LogEntry {
   level: LogLevel;
   message: string;
@@ -132,7 +147,7 @@ class Logger {
     const { stack, ...rest } = entry.context ?? {};
     const parts: string[] = [];
     if (typeof stack === 'string') parts.push(stack);
-    if (Object.keys(rest).length > 0) parts.push(`context: ${JSON.stringify(rest)}`);
+    if (Object.keys(rest).length > 0) parts.push(`context: ${stringifyContext(rest)}`);
     reportError({
       message: entry.message,
       stack: parts.length > 0 ? parts.join('\n\n') : undefined,
@@ -145,7 +160,7 @@ class Logger {
       await invoke('log_frontend_event', {
         level: entry.level,
         message: entry.message,
-        context: entry.context ? JSON.stringify(entry.context) : null,
+        context: entry.context ? stringifyContext(entry.context) : null,
       });
     } catch {
       // Silently fail - don't create infinite loops

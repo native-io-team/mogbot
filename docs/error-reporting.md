@@ -42,6 +42,10 @@ per-site wiring. Coverage comes from choke points, not scattered calls:
 | Uncaught JS errors / unhandled rejections | `window` handlers in `main.tsx` | message-based |
 | Error toasts (user-visible failures) | `showToast(…, 'error')` in `useToasts` | message-based |
 
+A `logger.error` context is written with `stringifyContext` (`src/lib/logger.ts`): an
+Error in it keeps its name, message, cause and own fields (a bare `JSON.stringify`
+kept only `name`, so every boot-gate `TimeoutError` read alike, #118).
+
 Excluded on purpose: plugin crashes (`blob:` stacks — third-party code), the
 known Tauri `listeners[eventId]` noise, error logs from dependencies (the
 tracing layer only forwards `ship_studio*` targets), and
