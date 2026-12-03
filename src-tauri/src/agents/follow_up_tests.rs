@@ -196,10 +196,14 @@ fn an_untried_cant_is_followed_up_with_the_routes() {
         note.contains("say the real reason and what you tried"),
         "{note}"
     );
+    assert!(
+        note.contains("Never around a rule the user set, a card, or the floor."),
+        "{note}"
+    );
     for text in [
         "I don't have permission to push to the client's repo, so the fix is on my branch.",
         "I’m unable to post there from here.",
-        "We can't create the issue: the token's scope is read only.",
+        "We can't create the issue: the repo is read only.",
     ] {
         assert!(untried_cant(text).is_some(), "{text}");
     }
@@ -241,6 +245,35 @@ fn a_tried_or_honest_cant_stands() {
     ] {
         assert_eq!(untried_cant(text), None, "{text}");
     }
+}
+
+/// The CTO's read of #117: a refusal that follows a rule, a card, someone's
+/// OK, the floor or a sign-in is never pushed around it; "tool" alone isn't
+/// access. One case each.
+#[test]
+fn a_rule_following_or_sign_in_cant_stands() {
+    for text in [
+        // 1. Rules, read-only for me, someone's OK.
+        "I'm not allowed to push to main.",
+        "I can't write to Native OS, it's read-only for me.",
+        "I'm not allowed to send that without Julian's OK.",
+        // 2. The reason in another sentence of the reply.
+        "I can't open the PR. It needs Julian's OK on the card.",
+        "I can't push to that repo with my access. Julian's rule is no pushes this week.",
+        // 3. Money and signing in.
+        "I'm not allowed to make purchases.",
+        "I don't have access, the login expired.",
+        "I don't have access until you connect Stripe.",
+        // 4. "tool" about the work, not access.
+        "I can't tell from the tool output whether it ran.",
+    ] {
+        assert_eq!(untried_cant(text), None, "{text}");
+    }
+    // The read-only PR still fires.
+    assert!(
+        untried_cant("I can't open a PR on that repo because I only have read-only access.")
+            .is_some()
+    );
 }
 
 fn check_in(follow_up: bool) -> CheckIn {

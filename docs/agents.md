@@ -482,10 +482,14 @@ as tried and failed, never "it wasn't allowed".
 have permission to push") in a reply that says nothing it tried gets the same
 one follow-up, naming the routes: its tools, a command on this Mac (a fork for
 a read-only repo), the user's Chrome, a teammate; still blocked, the real
-reason and what it tried. It stands when the reply says what it tried, gives an
-honest reason (not signed in, signed out), is about the floor (money,
-passwords, codes), asks, or passes on another agent's finding; a "can't" about
-the work rather than access ("I can't find the invoice") isn't checked.
+reason and what it tried, never around a rule the user set, a card or the
+floor. It stands when the reply, anywhere in it, says what it tried, gives an
+honest reason (not signed in, a login or token expired, "until you connect"),
+follows a rule, a card, a setting or someone's OK ("I'm not allowed to push to
+main", "read-only for me", "without Julian's OK"), is about the floor (money,
+purchases, billing, passwords, codes), asks, or passes on another agent's
+finding; a "can't" about the work rather than access ("I can't find the
+invoice", "I can't tell from the tool output") isn't checked.
 Observed: an agent said it couldn't open a PR on a read-only repo though
 forking was allowed.
 

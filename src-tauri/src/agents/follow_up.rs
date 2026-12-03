@@ -432,7 +432,10 @@ const ACCESS: &[&str] = &[
     "read only",
     "allowed",
     "rights",
-    "tool",
+    // Not "tool" alone: "I can't tell from the tool output…" is about the work.
+    "no tool",
+    "a tool",
+    "the tool for",
     "from here",
     "connected",
     "no way",
@@ -441,25 +444,58 @@ const ACCESS: &[&str] = &[
     "scope",
 ];
 
-/// The honest reasons, or the floor: a "can't" naming these stands.
+/// The honest reasons, or the floor: a reply naming these anywhere stands.
 /// Observed reasons from "Getting access": not signed in, or the sign-in
-/// expired; and money, passwords and codes are never the agent's.
+/// expired; and money, passwords and codes are never the agent's. A refusal
+/// that follows a rule the user set, a card or their OK is never pushed
+/// around it (the CTO's read of #117: those were the worst false hits).
 const STANDS: &[&str] = &[
     "?",
     "without your",
+    // Rules, cards and someone's OK.
+    "rule",
+    "approv",
+    "your ok",
+    "'s ok",
+    "card",
+    "setting",
+    "for me",
+    "not mine",
+    "main",
+    "production",
+    // Signing in.
     "sign in",
+    "sign-in",
+    "sign-up",
     "signed in",
     "signed out",
     "log in",
+    "login",
     "logged in",
+    "logged out",
+    "expired",
+    "session",
+    "token",
+    "api key",
+    "oauth",
+    "verification",
+    "connect ",
     "password",
     "passkey",
     "2fa",
     "captcha",
     "credential",
+    // Money.
     "pay",
     "spend",
     "money",
+    "purchas",
+    "buy",
+    "charge",
+    "billing",
+    "subscri",
+    "cost",
+    "$",
 ];
 
 /// A reply that says what it tried already gave the real reason.
@@ -473,7 +509,7 @@ const TRIED: &[&str] = &["tried", "attempt"];
 /// possible.
 pub fn untried_cant(text: &str) -> Option<String> {
     let all = norm(text);
-    if TRIED.iter().any(|t| all.contains(t)) {
+    if TRIED.iter().any(|t| all.contains(t)) || STANDS.iter().any(|w| all.contains(w)) {
         return None;
     }
     sentences(text)
@@ -483,8 +519,7 @@ pub fn untried_cant(text: &str) -> Option<String> {
             let cant = NO_ACCESS.iter().any(|c| lower.contains(c))
                 || (CANT_FIRST.iter().any(|c| lower.contains(c))
                     && ACCESS.iter().any(|a| lower.contains(a)));
-            cant && !STANDS.iter().any(|w| lower.contains(w))
-                && !REPORTED.iter().any(|r| lower.contains(r))
+            cant && !REPORTED.iter().any(|r| lower.contains(r))
         })
         .map(|s| s.chars().take(200).collect())
 }
@@ -492,7 +527,7 @@ pub fn untried_cant(text: &str) -> Option<String> {
 /// The note for a "can't" with nothing tried: the routes it has.
 pub fn untried_note(said: &str) -> String {
     format!(
-        "Said “{said}” without trying another way. Try the routes you have: your tools, a command on this Mac (a read-only repo can be forked), the user's Chrome, a teammate who can reach it. Still blocked: say the real reason and what you tried"
+        "Said “{said}” without trying another way. Try the routes you have: your tools, a command on this Mac (a read-only repo can be forked), the user's Chrome, a teammate who can reach it. Still blocked: say the real reason and what you tried. Never around a rule the user set, a card, or the floor."
     )
 }
 
