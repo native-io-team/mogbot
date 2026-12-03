@@ -8,7 +8,7 @@
  * @module components/agents/WelcomeBackCard
  */
 
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Button } from '../primitives/Button';
 import { AgentCard } from './AgentCard';
 import { useRecentLines, useRoomCards } from './AgentsTeamView';
@@ -22,10 +22,13 @@ const firstCount = new Map<string, number>();
 
 export function WelcomeBackCard({
   lineId,
+  onShowing,
   onReview,
   onLater,
 }: {
   lineId: string;
+  /** Whether the card draws anything (an empty queue draws nothing). */
+  onShowing: (showing: boolean) => void;
   onReview: () => void;
   /** Put away for this return (the chat keeps which line it was). */
   onLater: () => void;
@@ -42,6 +45,11 @@ export function WelcomeBackCard({
   );
   if (!firstCount.has(lineId) && items.length > 0) firstCount.set(lineId, items.length);
   const card = welcomeCard(items, firstCount.get(lineId) ?? items.length);
+  const showing = card !== null;
+  useEffect(() => {
+    onShowing(showing);
+    return () => onShowing(false);
+  }, [showing, onShowing]);
   if (!card) return null;
 
   return (

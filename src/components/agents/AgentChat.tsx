@@ -1297,6 +1297,9 @@ export const AgentChat = memo(function AgentChat({
   const [welcomeLater, setWelcomeLater] = useState(welcomeLaterId);
   const welcomeOpen =
     Boolean(onOpenCatchUp) && welcomeLine !== null && welcomeLine.id !== welcomeLater;
+  // The bar stands down only once the card has drawn something: an empty
+  // queue draws no card, and what the bar counts must never go unshown.
+  const [welcomeShowing, setWelcomeShowing] = useState(false);
   const queuedId = useMemo(() => {
     const waiting = shown.filter((m) => !failed.has(m.id) && isQueued(m, turn));
     return waiting[waiting.length - 1]?.id ?? null;
@@ -2453,6 +2456,7 @@ export const AgentChat = memo(function AgentChat({
                             <WelcomeBackCard
                               key={welcomeLine.id}
                               lineId={welcomeLine.id}
+                              onShowing={setWelcomeShowing}
                               onReview={onOpenCatchUp}
                               onLater={() => {
                                 rememberWelcomeLater(welcomeLine.id);
@@ -2557,7 +2561,7 @@ export const AgentChat = memo(function AgentChat({
                             },
                             {
                               id: 'requests',
-                              node: engineReady && !welcomeOpen && (
+                              node: engineReady && !(welcomeOpen && welcomeShowing) && (
                                 <AgentRequestsBar
                                   agent={agent}
                                   peerIds={peerIds}
