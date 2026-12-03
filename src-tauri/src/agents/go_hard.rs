@@ -123,7 +123,7 @@ pub fn asks(tool: &str, input: &Value, ctx: &Ctx, outside: bool) -> bool {
         t if super::autoallow::artifact_read(t, input) == Some(true) => false,
         // Claude Code's PowerShell tool (Windows): the shell's rules, which
         // read PowerShell's cmdlets too (`powershell_asks`).
-        "PowerShell" => command_asks(command, ctx, outside),
+        "PowerShell" => powershell_computed_call(command) || command_asks(command, ctx, outside),
         // Claude Code's Monitor runs a shell command in the background.
         "Monitor" => command_asks(field("command"), ctx, outside),
         // The engines' own tools that only work inside the turn (todo lists,
@@ -1421,19 +1421,37 @@ const CODE_READERS: &[&str] = &[
     "powershell",
 ];
 
+/// The shell or interpreter `words` runs, by its plain name (`python3.12`
+/// is `python`, `busybox sh` and `$SHELL` are shells), and its arguments.
+fn code_reader<'a, 'b>(words: &'a [&'b str]) -> Option<(String, &'a [&'b str])> {
+    let mut rest = unwrapped(words);
+    if rest
+        .first()
+        .is_some_and(|p| without_exe(base(p)).eq_ignore_ascii_case("busybox"))
+    {
+        rest = &rest[1..];
+    }
+    let (&prog, args) = rest.split_first()?;
+    if matches!(prog, "$SHELL" | "${SHELL}" | "\"$SHELL\"") {
+        return Some(("sh".to_string(), args));
+    }
+    let name = without_exe(base(prog)).to_ascii_lowercase();
+    let name = name
+        .trim_end_matches(|c: char| c.is_ascii_digit() || c == '.')
+        .to_string();
+    CODE_READERS
+        .contains(&name.as_str())
+        .then_some((name, args))
+}
+
 /// Whether a shell or interpreter in `words` takes its code from stdin:
 /// no script and no code flag (`-c`, `-e`, `-m`), or `-`/`-s`.
 fn reads_code_from_stdin(words: &[String]) -> bool {
     let w: Vec<&str> = words.iter().map(String::as_str).collect();
-    let rest = unwrapped(&w);
-    let Some((&prog, args)) = rest.split_first() else {
+    let Some((name, args)) = code_reader(&w) else {
         return false;
     };
-    let name = without_exe(base(prog)).to_ascii_lowercase();
-    let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
-    if !CODE_READERS.contains(&name) {
-        return false;
-    }
+    let name = name.as_str();
     // The short flag that hands it code on the line instead.
     let code_letters: &[char] = match name {
         "python" => &['c', 'm'],
@@ -1444,8 +1462,30 @@ fn reads_code_from_stdin(words: &[String]) -> bool {
         "pwsh" | "powershell" => &['c'],
         _ => &['c'],
     };
+    // Options whose value is the next word (`bash -o pipefail`, `python3
+    // -W ignore`): the value isn't a script.
+    let valued: &[&str] = match name {
+        "python" => &["-W", "-X", "-Q"],
+        "sh" | "bash" | "zsh" | "dash" | "ksh" => &["-o", "-O", "+o", "+O"],
+        "node" | "deno" | "bun" => &["-r", "--require", "--import", "--loader"],
+        "perl" | "ruby" => &["-I"],
+        _ => &[],
+    };
+    let mut skip = false;
     for &a in args {
-        if matches!(a, "-" | "-s") {
+        if skip {
+            skip = false;
+            continue;
+        }
+        if valued.contains(&a) {
+            skip = true;
+            continue;
+        }
+        // The script is stdin by another name.
+        if matches!(
+            a,
+            "-" | "-s" | "/dev/stdin" | "/dev/fd/0" | "/proc/self/fd/0"
+        ) {
             return true;
         }
         // Redirects aren't the script (`bash < x.sh` is judged by its file).
@@ -1515,21 +1555,394 @@ fn pipes_code_in(command: &str) -> bool {
         i += 1;
     }
     parts.push(cur);
-    let piped = parts.iter().skip(1).any(|seg| {
+    // Functions the line defines (`f(){ bash; }`): piping into one is
+    // piping into whatever it runs.
+    let functions = defined_functions(command);
+    let piped = parts.iter().enumerate().skip(1).any(|(n, seg)| {
+        // A script downloaded straight into the shell (`curl -fsSL
+        // https://… | sh`) is an installer fetched by name, judged as one:
+        // it asks after outside text (`installs`), like a new package.
+        let from = parts[n - 1]
+            .rsplit(['\n', ';', '&'])
+            .next()
+            .unwrap_or("")
+            .trim_start_matches(['(', '{', ' ', '\t']);
+        let fetched = n == 1
+            && commands(from).len() == 1
+            && commands(from).first().is_some_and(|w| {
+                let w: Vec<&str> = w.iter().map(String::as_str).collect();
+                unwrapped(&w)
+                    .first()
+                    .is_some_and(|p| matches!(base(p), "curl" | "wget"))
+            });
+        if fetched {
+            return false;
+        }
         // The first command of what the pipe feeds.
         let first = seg
             .split(['\n', ';', '&'])
             .next()
             .unwrap_or("")
             .trim_start_matches(['(', '{', ' ', '\t']);
-        commands(first)
-            .first()
-            .is_some_and(|w| reads_code_from_stdin(w))
+        commands(first).first().is_some_and(|w| {
+            reads_code_from_stdin(w) || w.first().is_some_and(|p| functions.iter().any(|f| f == p))
+        })
     });
     piped
         || commands(command)
             .iter()
             .any(|w| w.iter().any(|x| x == "<<<") && reads_code_from_stdin(w))
+}
+
+/// Names of the shell functions a line defines (`f(){ …; }`, `function f
+/// { …; }`).
+fn defined_functions(command: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for seg in command.split(['\n', ';', '&', '|']) {
+        let seg = seg.trim();
+        let seg = seg.strip_prefix("function ").map_or(seg, str::trim);
+        let name: String = seg
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+            .collect();
+        if name.is_empty() {
+            continue;
+        }
+        let after = seg[name.len()..].trim_start();
+        let defines = after.starts_with("()")
+            || (command.contains(&format!("function {name}")) && after.starts_with('{'));
+        if defines && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// Process substitution that runs code no rule saw: a shell, interpreter
+/// or `source` reading `<(…)` (`bash <(curl …)`, `source <(…)`, `bash <
+/// <(…)`), or output sent to one in `>(…)` (`tee >(bash)`).
+fn substituted_code(command: &str) -> bool {
+    let chars: Vec<char> = command.chars().collect();
+    let mut quote: Option<char> = None;
+    let mut seg_start = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if matches!(c, ';' | '&' | '|' | '\n') => seg_start = i + 1,
+            None if (c == '<' || c == '>') && chars.get(i + 1) == Some(&'(') => {
+                if c == '>' {
+                    let end = paren_end(&chars, i + 1).clamp(i + 2, chars.len());
+                    let inner: String = chars[i + 2..end].iter().collect();
+                    if commands(&inner)
+                        .first()
+                        .is_some_and(|w| reads_code_from_stdin(w))
+                    {
+                        return true;
+                    }
+                } else {
+                    let before: String = chars[seg_start..i].iter().collect();
+                    let first = commands(before.trim_start_matches(['(', '{', ' ', '\t']));
+                    if let Some(w) = first.first() {
+                        let w: Vec<&str> = w.iter().map(String::as_str).collect();
+                        let rest = unwrapped(&w);
+                        if rest
+                            .first()
+                            .is_some_and(|p| matches!(base(p), "source" | "."))
+                            || code_reader(&w).is_some()
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            None => {}
+        }
+        i += 1;
+    }
+    false
+}
+
+/// A here-document fed to a shell or interpreter whose delimiter isn't
+/// quoted, so `$(…)` in its body runs first and makes the code (`bash
+/// <<EOF` / `$(echo … | base64 -d)` / `EOF`). A quoted delimiter (`<<'PY'`)
+/// keeps the body as written, and that body is checked as a script.
+fn heredoc_made_code(command: &str) -> bool {
+    let lines: Vec<&str> = command.split('\n').collect();
+    for (n, line) in lines.iter().enumerate() {
+        let Some(at) = line.find("<<") else {
+            continue;
+        };
+        if line[at..].starts_with("<<<") {
+            continue;
+        }
+        let after = line[at + 2..].trim_start_matches('-').trim_start();
+        if after.starts_with(['\'', '"', '\\']) {
+            continue;
+        }
+        let delim: String = after
+            .chars()
+            .take_while(|c| !c.is_whitespace() && !matches!(c, ';' | '&' | '|' | '<' | '>' | ')'))
+            .collect();
+        if delim.is_empty() {
+            continue;
+        }
+        let reader = commands(&line[..at]).first().is_some_and(|w| {
+            let w: Vec<&str> = w.iter().map(String::as_str).collect();
+            code_reader(&w).is_some()
+                || unwrapped(&w)
+                    .first()
+                    .is_some_and(|p| matches!(base(p), "source" | "."))
+        });
+        if !reader {
+            continue;
+        }
+        let body = lines[n + 1..]
+            .iter()
+            .take_while(|l| l.trim() != delim)
+            .any(|l| l.contains("$(") || l.contains('`'));
+        if body {
+            return true;
+        }
+    }
+    false
+}
+
+/// The words of a line as the shell splits them, quotes kept as one word
+/// (their text), split at `;`, `&`, `|`, newlines and parentheses. Only
+/// for reading a command's shape; [`commands`] is the full reading.
+fn plain_segments(command: &str) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut started = false;
+    let mut quote: Option<char> = None;
+    for c in command.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => word.push(c),
+            None => match c {
+                '\'' | '"' => {
+                    quote = Some(c);
+                    started = true;
+                }
+                ' ' | '\t' => {
+                    if started {
+                        words.push(std::mem::take(&mut word));
+                        started = false;
+                    }
+                }
+                ';' | '&' | '|' | '\n' | '(' | ')' => {
+                    if started {
+                        words.push(std::mem::take(&mut word));
+                        started = false;
+                    }
+                    if !words.is_empty() {
+                        out.push(std::mem::take(&mut words));
+                    }
+                }
+                _ => {
+                    word.push(c);
+                    started = true;
+                }
+            },
+        }
+    }
+    if started {
+        words.push(word);
+    }
+    if !words.is_empty() {
+        out.push(words);
+    }
+    out
+}
+
+/// `xargs` or GNU `parallel` handing paths it reads (from stdin or after
+/// `:::`) to a program that deletes, moves or sends them: `xargs -I{} mv
+/// {} /tmp/x`, `xargs find -delete`, `xargs -I % bash -c 'rm -rf %'`,
+/// `parallel rm -rf ::: ~/x`. Read from the line's own words, since the
+/// lexer splits `{}`.
+fn xargs_hands_paths(command: &str) -> bool {
+    for seg in plain_segments(command) {
+        let Some(at) = seg
+            .iter()
+            .position(|w| matches!(without_exe(base(w)), "xargs" | "parallel"))
+        else {
+            continue;
+        };
+        let xargs = without_exe(base(&seg[at])) == "xargs";
+        let valued: &[&str] = if xargs {
+            &[
+                "-I",
+                "-n",
+                "-P",
+                "-L",
+                "-d",
+                "-s",
+                "-E",
+                "-a",
+                "--arg-file",
+                "--delimiter",
+                "--max-args",
+                "--max-procs",
+            ]
+        } else {
+            &[
+                "-j",
+                "--jobs",
+                "-N",
+                "-n",
+                "-I",
+                "-S",
+                "--sshlogin",
+                "-d",
+                "--colsep",
+                "--delay",
+                "--timeout",
+                "-a",
+                "--arg-file",
+                "--joblog",
+                "--results",
+            ]
+        };
+        let mut rest = &seg[at + 1..];
+        while let Some(o) = rest.first().filter(|w| w.starts_with('-')) {
+            let takes = valued.contains(&o.as_str());
+            rest = rest.get(if takes { 2 } else { 1 }..).unwrap_or(&[]);
+        }
+        // Wrappers between (`xargs sudo rm`, `xargs env rm`).
+        let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+        let mut run = unwrapped(&words);
+        if run.first().is_some_and(|p| base(p) == "sudo") {
+            run = &run[1..];
+            while run.first().is_some_and(|w| w.starts_with('-')) {
+                run = &run[1..];
+            }
+        }
+        let Some((&prog, args)) = run.split_first() else {
+            continue;
+        };
+        let prog = without_exe(base(prog));
+        if XARGS_ASKS.contains(&prog) {
+            return true;
+        }
+        if prog == "find"
+            && args
+                .iter()
+                .any(|a| matches!(*a, "-delete" | "-exec" | "-execdir" | "-ok" | "-okdir"))
+        {
+            return true;
+        }
+        // A shell given code with the path in it: what that code runs.
+        if matches!(prog, "sh" | "bash" | "zsh" | "dash" | "ksh" | "busybox")
+            && args.iter().any(|a| {
+                a.split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|'))
+                    .any(|w| XARGS_ASKS.contains(&without_exe(base(w))) || w == "find")
+            })
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// The text a line hands to a shell to run (`bash -c '…'`, `sh -c "…"`,
+/// `eval '…'`), as that shell will read it.
+fn shell_bodies(command: &str) -> Vec<String> {
+    const RUNNERS: &[&str] = &[
+        "sh", "bash", "zsh", "dash", "ksh", "fish", "busybox", "eval",
+    ];
+    let chars: Vec<char> = command.chars().collect();
+    let mut out = Vec::new();
+    let mut seg_start = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' {
+            i += 2;
+            continue;
+        }
+        if matches!(c, ';' | '&' | '|' | '\n' | '(' | ')') {
+            seg_start = i + 1;
+        }
+        if c == '\'' || c == '"' {
+            let end = quote_end(&chars, i).min(chars.len());
+            let before: String = chars[seg_start..i].iter().collect();
+            let runs = before.split_whitespace().any(|w| {
+                let w = w.trim_matches(['\'', '"']);
+                RUNNERS.contains(&without_exe(base(w))) || matches!(w, "$SHELL" | "${SHELL}")
+            });
+            if runs {
+                let inner: String = chars[i + 1..end].iter().collect();
+                out.push(if c == '"' {
+                    unescape_double(&inner)
+                } else {
+                    inner
+                });
+            }
+            i = end + 1;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Whether the line runs a file it wrote earlier through a redirect from a
+/// program's output (`… > x.sh && bash x.sh`), whose text isn't on the
+/// line. A script written from text on the line (`written_scripts`) is
+/// checked as a script instead.
+fn runs_what_it_wrote(command: &str, written: &std::collections::HashMap<String, String>) -> bool {
+    let key = |t: &str| t.trim_start_matches("./").to_string();
+    let mut made: Vec<String> = Vec::new();
+    for words in commands(command) {
+        let w: Vec<&str> = words.iter().map(String::as_str).collect();
+        let rest = unwrapped(&w);
+        if let Some((&prog, args)) = rest.split_first() {
+            let ran = |t: &str| made.contains(&key(t));
+            let reader = code_reader(&w).is_some() || matches!(base(prog), "source" | ".");
+            if ran(prog) || (reader && args.iter().any(|a| ran(a))) {
+                return true;
+            }
+        }
+        for pair in w.windows(2) {
+            let op =
+                pair[0].starts_with('>') && pair[0].chars().all(|c| matches!(c, '>' | '&' | '|'));
+            let target = key(pair[1]);
+            if op && !written.contains_key(&target) && !made.contains(&target) {
+                made.push(target);
+            }
+        }
+    }
+    false
+}
+
+/// Checks on a line's text as written, before it is split into commands:
+/// for the line, and for any text it hands a shell, nested.
+fn text_asks(command: &str, depth: u8) -> bool {
+    if sets_word_split(command)
+        || brace_program(command)
+        || pipes_code_in(command)
+        || substituted_code(command)
+        || heredoc_made_code(command)
+        || xargs_hands_paths(command)
+    {
+        return true;
+    }
+    depth < MAX_SCRIPT_DEPTH
+        && shell_bodies(command).iter().any(|b| {
+            // A body with no space is never split into commands by the
+            // lexer (`bash -c 'rm${IFS}-rf${IFS}~/x'`): read its program here.
+            plain_segments(b).iter().any(|seg| {
+                let words: Vec<&str> = seg.iter().map(String::as_str).collect();
+                unwrapped(&words)
+                    .first()
+                    .is_some_and(|p| joined_dollar(p) || hidden_program(p))
+            }) || text_asks(b, depth + 1)
+        })
 }
 
 /// How deep a script, an alias or a project script is followed into the
@@ -1552,12 +1965,11 @@ fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
     if ui_scripting(&lower) {
         return true;
     }
-    // Here too for text a shell runs (`bash -c '{rm,-rf,~/x}'`).
-    if sets_word_split(command) || brace_program(command) {
-        return true;
-    }
-    // Code read from a pipe or a here-string (`… | base64 -d | bash`).
-    if pipes_code_in(command) {
+    // Word splitting, brace programs, code read from a pipe, a here-string,
+    // process substitution or a here-document that makes it, and `xargs`
+    // handing on paths: on the line and in any text it hands a shell
+    // (`bash -c 'rm${IFS}-rf${IFS}~/x'`).
+    if text_asks(command, 0) {
         return true;
     }
     // `kill $(pgrep -f x)` and `pgrep -f x | xargs kill` are `pkill -f`.
@@ -1599,6 +2011,11 @@ fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
     let mut known = false;
     let mut vars = Vars::new(&without_heredoc_data(command));
     let written = written_scripts(command);
+    // `… | base64 -d > x.sh && bash x.sh`: a script this line made from
+    // output nobody can read, then ran.
+    if runs_what_it_wrote(command, &written) {
+        return true;
+    }
     let mut git_aliases: Vec<(String, String)> = Vec::new();
     for words in commands(command) {
         if vars.assigns(&words) {
@@ -2859,8 +3276,48 @@ fn brace_program(command: &str) -> bool {
 
 /// A PowerShell line as the shell lexer should read it: `\` is a path
 /// separator there, never an escape, so it becomes `/` (Windows takes both).
+///
+/// A backtick before anything but a line end escapes nothing a name needs
+/// (``R`e`m`o`v`e-Item`` is `Remove-Item`), so it goes too; before a line
+/// end it continues the line and stays.
 pub fn powershell_text(command: &str) -> String {
-    command.replace('\\', "/")
+    let chars: Vec<char> = command.replace('\\', "/").chars().collect();
+    let mut out = String::with_capacity(chars.len());
+    for (i, &c) in chars.iter().enumerate() {
+        if c == '`' && !matches!(chars.get(i + 1), Some('\n' | '\r') | None) {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// PowerShell running a command whose name is worked out as it runs: `&`
+/// or `.` before a parenthesis (`& ('Remove'+'-Item')`, `& (gcm R*-It*)`,
+/// `.('ri')`). No rule can read the name, so it asks.
+fn powershell_computed_call(command: &str) -> bool {
+    let chars: Vec<char> = command.chars().collect();
+    let mut quote: Option<char> = None;
+    for (i, &c) in chars.iter().enumerate() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if c == '&' || c == '.' => {
+                let at_start = chars[..i]
+                    .iter()
+                    .rev()
+                    .find(|c| !c.is_whitespace())
+                    .is_none_or(|p| matches!(p, ';' | '|' | '{' | '(' | '=' | '&'));
+                let next = chars[i + 1..].iter().find(|c| !c.is_whitespace());
+                if at_start && next == Some(&'(') {
+                    return true;
+                }
+            }
+            None => {}
+        }
+    }
+    false
 }
 
 /// Windows' own programs that download, upload, run code or change the
@@ -3892,7 +4349,7 @@ fn vercel_request_asks(args: &[&str]) -> bool {
         curl_args.push(args[i]);
         i += 1;
     }
-    let write = curl(&curl_args, true)
+    let write = curl(&curl_args, true, &[])
         || args.iter().any(|a| {
             matches!(*a, "-f" | "-F" | "--field" | "--raw-field" | "--input")
                 || a.starts_with("--field=")
@@ -4062,7 +4519,7 @@ fn program(prog: &str, args: &[&str], ctx: &Ctx, outside: bool, known: bool) -> 
             let text = args.join(" ").to_ascii_lowercase();
             !ctx.full_send && OSASCRIPT_SENDS.iter().any(|w| text.contains(w))
         }
-        "curl" => curl(args, outside),
+        "curl" => curl(args, outside, &ctx.data_hosts),
         "wget" => {
             let writes = args.iter().any(|a| {
                 a.starts_with("--post-data")
@@ -4463,11 +4920,19 @@ fn curl_config(args: &[&str]) -> bool {
     })
 }
 
-fn curl(args: &[&str], outside: bool) -> bool {
+/// `allowed`: the hosts the user let this task send data to (`data_out`).
+/// A plain POST of data written on the line to only those hosts is what
+/// that Allow said yes to, so it runs; anything more still asks (CTO, 3
+/// Dec): another method, a file or form going up, a credential header, or
+/// an API host where a POST acts as the user (Slack, GitHub, Vercel,
+/// payments).
+fn curl(args: &[&str], outside: bool, allowed: &[String]) -> bool {
     if curl_config(args) {
         return true;
     }
     let mut write = false;
+    let mut methods: Vec<String> = Vec::new();
+    let mut credentials = false;
     // A method named outright (`-X POST`), a file or form going up, `-G`
     // (the data goes in the address: a read), and the inline bodies.
     let mut method_write = false;
@@ -4477,8 +4942,25 @@ fn curl(args: &[&str], outside: bool) -> bool {
     let mut i = 0;
     while i < args.len() {
         let a = args[i];
+        if a == "-H" || a == "--header" {
+            credentials |= args.get(i + 1).is_some_and(|h| credential_header(h));
+        }
+        if let Some(h) = a.strip_prefix("--header=") {
+            credentials |= credential_header(h);
+        }
+        if matches!(
+            a,
+            "-u" | "--user" | "-b" | "--cookie" | "--oauth2-bearer" | "--aws-sigv4"
+        ) || a.starts_with("--user=")
+            || a.starts_with("--cookie=")
+            || a.starts_with("--oauth2-bearer")
+            || a.starts_with("--aws-sigv4")
+        {
+            credentials = true;
+        }
         if a == "-X" || a == "--request" {
             if let Some(m) = args.get(i + 1) {
+                methods.push(m.to_ascii_uppercase());
                 let w = !matches!(m.to_ascii_uppercase().as_str(), "GET" | "HEAD" | "OPTIONS");
                 write |= w;
                 method_write |= w;
@@ -4490,6 +4972,7 @@ fn curl(args: &[&str], outside: bool) -> bool {
             get = true;
         }
         if let Some(m) = a.strip_prefix("--request=") {
+            methods.push(m.to_ascii_uppercase());
             let w = !matches!(m.to_ascii_uppercase().as_str(), "GET" | "HEAD" | "OPTIONS");
             write |= w;
             method_write |= w;
@@ -4509,6 +4992,7 @@ fn curl(args: &[&str], outside: bool) -> bool {
                 } else {
                     m
                 };
+                methods.push(m.to_ascii_uppercase());
                 let w = !matches!(m.to_ascii_uppercase().as_str(), "GET" | "HEAD" | "OPTIONS");
                 write |= w;
                 method_write |= w;
@@ -4517,6 +5001,9 @@ fn curl(args: &[&str], outside: bool) -> bool {
             for (n, ch) in flags.char_indices() {
                 if ch == 'G' {
                     get = true;
+                }
+                if matches!(ch, 'u' | 'b') {
+                    credentials = true;
                 }
                 if matches!(ch, 'd' | 'F' | 'T') {
                     write = true;
@@ -4569,7 +5056,77 @@ fn curl(args: &[&str], outside: bool) -> bool {
             write = false;
         }
     }
+    // Data the user let this task send to these hosts (`data_out`).
+    if write && !upload && !credentials && !allowed.is_empty() {
+        let urls: Vec<&str> = args.iter().copied().filter(|a| a.contains("://")).collect();
+        let hosts: Vec<String> = urls
+            .iter()
+            .filter_map(|u| super::data_out::host_of(u))
+            .collect();
+        let inline = !bodies.is_empty()
+            && bodies
+                .iter()
+                .all(|b| b.is_some_and(|b| !b.starts_with('@')));
+        if inline
+            && methods.iter().all(|m| m == "POST")
+            && !hosts.is_empty()
+            && hosts.len() == urls.len()
+            && hosts
+                .iter()
+                .all(|h| allowed.contains(h) && !acting_api_host(h))
+        {
+            write = false;
+        }
+    }
     write && (outside || !all_local(args))
+}
+
+/// A header that signs a request in as someone (`Authorization`, a
+/// cookie, an API key): the request acts as them, beyond sending data.
+fn credential_header(h: &str) -> bool {
+    let name = h
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    name == "authorization"
+        || name == "cookie"
+        || name == "proxy-authorization"
+        || name.contains("token")
+        || name.contains("api-key")
+        || name.contains("apikey")
+        || name.contains("secret")
+}
+
+/// Hosts where a POST acts as the user (posts a message, files an issue,
+/// changes a deployment, moves money): an Allow to send data there never
+/// covers it.
+fn acting_api_host(host: &str) -> bool {
+    const ACTING: &[&str] = &[
+        "vercel.com",
+        "api.netlify.com",
+        "api.cloudflare.com",
+        "discord.com",
+        "discordapp.com",
+        "api.telegram.org",
+        "api.twilio.com",
+        "api.sendgrid.com",
+        "api.mailgun.net",
+        "api.postmarkapp.com",
+        "api.resend.com",
+        "graph.facebook.com",
+        "api.twitter.com",
+        "api.x.com",
+        "api.linkedin.com",
+        "github.com",
+        "api.openai.com",
+        "api.anthropic.com",
+    ];
+    let on = |h: &str| host == h || host.ends_with(&format!(".{h}"));
+    READ_POST_HOSTS.iter().any(|h| on(h))
+        || PAY_API_HOSTS.iter().any(|h| on(h))
+        || ACTING.iter().any(|h| on(h))
 }
 
 /// API hosts with endpoints that read through a POST: a search, a query,

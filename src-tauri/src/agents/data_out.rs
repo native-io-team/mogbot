@@ -536,9 +536,11 @@ fn python_posts(code: &str) -> bool {
         || c.contains("socket")
         // `urlopen(url, data)`, `Request(url, data)`: the data is the 2nd
         // argument, written without `data=`.
-        || ["urlopen(", "urllib.request.request("]
-            .iter()
-            .any(|call| second_argument(&c, call))
+        || second_argument(&c, "urlopen(")
+        // urllib's `Request(url, data)` (any spelling: `u.Request(`,
+        // `Request(` imported), told from http.client's `.request(` by its
+        // capital.
+        || second_argument(code, "Request(")
         // `http.client`: `conn.request('POST', …)` and the like.
         || ["post", "put", "patch", "delete"].iter().any(|m| {
             c.contains(&format!(".request('{m}'"))
