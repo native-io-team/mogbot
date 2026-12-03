@@ -5739,37 +5739,48 @@ async function main() {
   }
 
   if (phase('agent-traffic')) {
-    // Agent traffic in the Chief's chat (1.1.3, Designer's spec-agent-traffic.md): a reply
-    // to Ops folds as "Replied to Ops" under Ops's message and opens in place; a
-    // "[nothing new]" turn isn't shown; a batch keeps your bubble; a card stays whole.
+    // Agent traffic in a non-Chief agent's chat (Acme Site, 1.1.3, Designer's
+    // spec-agent-traffic.md): a reply to Ops folds as "Replied to Ops" under Ops's message and
+    // opens in place; a "[nothing new]" turn isn't shown; a batch keeps your bubble; a card stays whole.
+    // No catch: a pill that can't be clicked fails the run instead of shooting a closed row.
     const pill = (n) =>
-      page
-        .clickWhere(
-          `() => [...document.querySelectorAll('[data-testid="replied-pill"]')][${n}]`,
-          `reply pill ${n}`
-        )
-        .catch(() => {}); // A build before the fold has no pill: the shot shows what it drew.
+      page.clickWhere(
+        `() => [...document.querySelectorAll('[data-testid="replied-pill"]')][${n}]`,
+        `reply pill ${n}`
+      );
+    // Case-blind: a caption style may uppercase its words, and innerText returns them uppercased.
+    const shows = (t) => `document.body.innerText.toLowerCase().includes(${JSON.stringify(t.toLowerCase())})`;
     for (const theme of THEMES) {
       await setTheme(page, theme);
       await startMock('--agent-traffic');
       await dropCaches(page);
-      await page.goto(`${WEB}/chat/chief`);
+      await page.goto(`${WEB}/chat/site`);
+      await page.waitFor(shows('Draft intros for the 12 leads'), 20_000, 'Acme Site chat');
       await sleep(7000);
       await scrollChatToEnd(page);
       await screen(page, theme, {
         name: 'agent-traffic-newest',
         check:
-          'Newest: Ops’s message, “Replied to Ops ›” as a small centred pill (no words), then “Send 10 intros?” card in full with Deny/Allow; above, the batch: Ops, “Replied to Ops ›”, then the Chief’s bubble “I’ve told Ops…”',
+          'Newest: Ops’s message, “Replied to Ops ›” as a small centred pill (no words), then “Send 10 intros?” card in full with Deny/Allow; above, the batch: Ops, “Replied to Ops ›”, then Acme Site’s bubble “I’ve told Ops…”',
       });
       // The DOM is newest first: pill 0 is the card's reply, pill 1 the batch's.
       await pill(0);
       await pill(1);
+      // Both replies must be open before the shot: the short one, the long one clamped with Show more.
+      await page.waitFor(shows('Go ahead once Julian allows it.'), 5000, 'card reply open');
+      await page.waitFor(shows('Yes, 9:00 tomorrow.'), 5000, 'batch reply open');
+      await page.waitFor(shows('Show more'), 5000, 'Show more on the long reply');
       await sleep(600);
       await screen(page, theme, {
         name: 'agent-traffic-open',
         check:
           'Both pills opened (chevron down): the reply words as a quiet line behind a 2 pt rule; the long one two lines then “Show more”; the card unchanged',
       });
+      // Reload for the earlier state: the pills are folded again, as a user first sees them.
+      await dropCaches(page);
+      await page.goto(`${WEB}/chat/site`);
+      await page.waitFor(shows('Draft intros for the 12 leads'), 20_000, 'Acme Site chat again');
+      await sleep(4000);
       await scrollBackTo(page, 'Draft intros for the 12 leads');
       await page.eval(`(() => {
         const el = [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && e.textContent.includes('Draft intros for the 12 leads')).pop();

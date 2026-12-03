@@ -2333,10 +2333,11 @@ export function createMockServer(opts: MockOptions = {}) {
     // new writes nothing (a leftover agent "[nothing new]" is hidden).
     const t = Date.now();
     const ops = { id: 'ops', name: 'Ops' };
+    // Acme Site, not the Chief: the approved non-Chief "Replied to Ops" design (Designer's spec-agent-traffic.md).
     const at = (h: number, m = 0) => t - h * 3_600_000 + m * 60_000;
     const line = (id: string, ts: number, kind: AgentMessage['kind'], text: string, extra = {}) =>
-      ({ id, agentId: 'chief', ts, kind, text, ...extra }) as AgentMessage;
-    messages.set('chief', [
+      ({ id, agentId: 'site', ts, kind, text, ...extra }) as AgentMessage;
+    messages.set('site', [
       line(
         'at_1u',
         at(16),
@@ -2371,7 +2372,7 @@ export function createMockServer(opts: MockOptions = {}) {
         at(8, 2),
         'sent_to_agent',
         'Yes, 9:00 tomorrow. Keep each under 90 words, open with the thing they posted last week, and leave the Calendly link out of the first line. Check the names against Native OS before they go, and use first names only. If anyone has replied since Monday, take them off the list and tell me who.',
-        { peer: ops }
+        { peer: ops, answer: true }
       ),
       line('at_3a', at(8, 3), 'agent', 'I’ve told Ops. 10 intros are waiting for your OK.'),
       line('at_4f', at(1), 'from_agent', 'Ready to send the 10 intros at 9:00.', { peer: ops }),
