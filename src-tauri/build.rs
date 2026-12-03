@@ -35,10 +35,6 @@ fn embed_windows_manifest() -> bool {
     println!("cargo:rerun-if-changed={}", manifest.display());
     println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
-    // The app's own imports load only from System32, never from the folder
-    // it's installed in (a per-user folder anyone running as the user can
-    // write: version.dll, dwmapi.dll). Later loads are set in `main`.
-    println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
     true
 }
 
