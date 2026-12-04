@@ -915,3 +915,43 @@ fn cto_round_six_cases() {
     }
     assert!(bad.is_empty(), "{} misses:\n{}", bad.len(), bad.join("\n"));
 }
+
+#[test]
+fn cto_round_seven_cases() {
+    // A git setting for one command (`-c`, `--config-env`) or handed in by
+    // environment runs at once when git runs it as a program (CTO round 7).
+    #[rustfmt::skip]
+    let cases: &[(&str, bool)] = &[
+        ("git -c core.hooksPath=/tmp/h commit -m x", true),
+        ("git -c core.pager='sh /tmp/x' log", true),
+        ("git -c alias.x='!sh /tmp/x' x", true),
+        ("git --config-env=core.pager=EVIL log", true),
+        ("git --config-env core.sshCommand=EVIL fetch", true),
+        ("git --config-env=alias.x=EVIL x", true),
+        ("git -C /tmp/r -c Core.HooksPath=/tmp/h commit -m x", true),
+        ("git -c filter.x.smudge='sh /tmp/y' checkout .", true),
+        ("git -c include.path=/tmp/x status", true),
+        ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0='sh /tmp/x' git log", true),
+        ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!sh /tmp/x' git x", true),
+        ("GIT_CONFIG_PARAMETERS=\"'core.pager'='sh /tmp/x'\" git log", true),
+        ("env GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/tmp/h GIT_CONFIG_COUNT=1 git commit -m x", true),
+        ("GIT_CONFIG_GLOBAL=/tmp/cfg git log", true),
+        ("cd /tmp && GIT_CONFIG_SYSTEM=./cfg git log", true),
+        // must still run
+        ("git -c color.ui=always log", false),
+        ("git -c user.name=x commit -m x", false),
+        ("git -c alias.st=status st", false),
+        ("git --config-env=user.email=EMAIL commit -m x", false),
+        ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x git commit -m x", false),
+        ("GIT_CONFIG_NOSYSTEM=1 git log", false),
+        ("GIT_CONFIG_GLOBAL=/dev/null git log", false),
+        ("GIT_PAGER=cat git log", false),
+    ];
+    let mut bad = Vec::new();
+    for &(cmd, must) in cases {
+        if (auto(Level::GoHard, false, "Bash", &bash(cmd), &ctx()).is_none()) != must {
+            bad.push(format!("want_ask={must} | {cmd}"));
+        }
+    }
+    assert!(bad.is_empty(), "{} misses:\n{}", bad.len(), bad.join("\n"));
+}
