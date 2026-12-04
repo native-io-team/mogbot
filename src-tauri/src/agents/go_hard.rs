@@ -5107,7 +5107,8 @@ fn git_one_off_runs(args: &[&str]) -> bool {
 }
 
 /// Environment before `git` that hands it settings or a config file:
-/// `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_KEY_n` with a key git runs as a
+/// `GIT_CONFIG_PARAMETERS`, `GIT_SSH_COMMAND`, `GIT_SSH`, `GIT_EXTERNAL_DIFF`,
+/// `GIT_CONFIG_KEY_n` with a key git runs as a
 /// program (its `GIT_CONFIG_VALUE_n` read for an alias), and
 /// `GIT_CONFIG_GLOBAL` / `GIT_CONFIG_SYSTEM` naming a file other than
 /// /dev/null, which may hold any key (CTO round 7, 3 Dec).
@@ -5123,7 +5124,8 @@ fn git_config_env_set(words: &[String]) -> bool {
         .filter_map(|a| a.split_once('='))
         .collect();
     env.iter().any(|(k, v)| match *k {
-        "GIT_CONFIG_PARAMETERS" => true,
+        // The env twins of core.sshCommand and diff.external.
+        "GIT_CONFIG_PARAMETERS" | "GIT_SSH_COMMAND" | "GIT_SSH" | "GIT_EXTERNAL_DIFF" => true,
         "GIT_CONFIG_GLOBAL" | "GIT_CONFIG_SYSTEM" => *v != "/dev/null",
         _ => k.strip_prefix("GIT_CONFIG_KEY_").is_some_and(|n| {
             let value_name = format!("GIT_CONFIG_VALUE_{n}");
@@ -5229,6 +5231,12 @@ fn git_key_runs(key: &str, value: &str) -> bool {
         "sequence.editor",
         "include.path",
         "interactive.difffilter",
+        "diff.external",
+        "core.alternaterefscommand",
+        "gpg.ssh.defaultkeycommand",
+        "sendemail.sendmailcmd",
+        "uploadpack.packobjectshook",
+        "web.browser",
     ];
     if EXACT.contains(&k.as_str()) {
         return true;
@@ -5244,6 +5252,9 @@ fn git_key_runs(key: &str, value: &str) -> bool {
         "filter" => parts.len() >= 3 && matches!(last, "clean" | "smudge" | "process"),
         "merge" => parts.len() >= 3 && last == "driver",
         "remote" => parts.len() >= 3 && matches!(last, "uploadpack" | "receivepack"),
+        "difftool" | "mergetool" | "browser" => parts.len() >= 3 && last == "cmd",
+        // Config-based hooks (git 2.36+): the same as core.hooksPath.
+        "hook" => parts.len() >= 3 && last == "command",
         "alias" => multi && value.trim_start().starts_with('!'),
         _ => false,
     }

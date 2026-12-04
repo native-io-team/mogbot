@@ -955,3 +955,41 @@ fn cto_round_seven_cases() {
     }
     assert!(bad.is_empty(), "{} misses:\n{}", bad.len(), bad.join("\n"));
 }
+
+#[test]
+fn cto_round_eight_cases() {
+    // More keys git runs as a program, set for good or for one command
+    // (CTO round 8).
+    #[rustfmt::skip]
+    let cases: &[(&str, bool)] = &[
+        ("git config diff.external x", true),
+        ("git config hook.pre.command x", true),
+        ("git -c diff.external='sh /tmp/x' diff", true),
+        ("git -c hook.pre-commit.command='sh /tmp/x' commit -m x", true),
+        ("git config --global core.alternateRefsCommand 'sh /tmp/x'", true),
+        ("git config gpg.ssh.defaultKeyCommand 'sh /tmp/x'", true),
+        ("git config sendemail.sendmailcmd 'sh /tmp/x'", true),
+        ("git config uploadpack.packObjectsHook 'sh /tmp/x'", true),
+        ("git config web.browser x", true),
+        ("git config difftool.x.cmd 'sh /tmp/x'", true),
+        ("git config mergetool.x.cmd 'sh /tmp/x'", true),
+        ("git config browser.x.cmd 'sh /tmp/x'", true),
+        ("GIT_SSH_COMMAND='sh /tmp/x' git fetch", true),
+        ("GIT_SSH=/tmp/x git fetch", true),
+        ("GIT_EXTERNAL_DIFF=/tmp/x git diff", true),
+        // must still run
+        ("git config diff.renames true", false),
+        ("git config difftool.prompt false", false),
+        ("git config mergetool.keepBackup false", false),
+        ("git config hook.x.event pre-commit", false),
+        ("git -c diff.noprefix=true diff", false),
+        ("git diff --no-ext-diff", false),
+    ];
+    let mut bad = Vec::new();
+    for &(cmd, must) in cases {
+        if (auto(Level::GoHard, false, "Bash", &bash(cmd), &ctx()).is_none()) != must {
+            bad.push(format!("want_ask={must} | {cmd}"));
+        }
+    }
+    assert!(bad.is_empty(), "{} misses:\n{}", bad.len(), bad.join("\n"));
+}
