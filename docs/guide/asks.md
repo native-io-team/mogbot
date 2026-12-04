@@ -148,6 +148,11 @@ Before work that needs something only you have (a figure, which client, a login,
 checks what it already knows, then asks you one specific question. It doesn't fill the gap with
 something plausible, and it says so when it goes ahead on an assumption.
 
+An agent doesn't say it can't before trying the ways it has: its own tools, a command on your Mac
+(a fork when a repo is read-only), your Chrome, a teammate. When a reply says "I can't" for want of
+access without having tried, the app sends the agent back once to try, and if it's truly blocked it
+tells you the real reason and what it tried.
+
 
 ## You are never asked the same thing twice
 

@@ -19,6 +19,11 @@
 //! - **A "can't" the app knows is wrong** ([`cant_reach`] checked against
 //!   `team_reach`): "I can't read Gmail" while this agent, or another on the
 //!   team, has a way in.
+//! - **A "can't" with nothing tried** ([`untried_cant`]): "I can't open a
+//!   PR, I only have read access" from a turn that tried no other route and
+//!   names no honest reason (not signed in, the floor). Its note names the
+//!   routes (its tools, a command here, a fork, the user's Chrome, a
+//!   teammate) and asks for the real reason if it's still blocked.
 //!
 //! Either becomes one **follow-up**: a one-time check-in a minute out,
 //! marked `follow_up`, so it shows under "Scheduled next" in What's in
@@ -388,6 +393,171 @@ pub fn cant_reach(text: &str) -> Vec<(String, &'static Service)> {
         .collect()
 }
 
+/// "Can't" in the first person, waiting on what it's about.
+const CANT_FIRST: &[&str] = &[
+    "i can't",
+    "i cannot",
+    "i can not",
+    "i'm unable",
+    "i am unable",
+    "i'm not able",
+    "i am not able",
+    "we can't",
+    "we cannot",
+];
+
+/// A first-person "no access" that says what it's about by itself.
+const NO_ACCESS: &[&str] = &[
+    "i don't have access",
+    "i do not have access",
+    "i have no access",
+    "i have no way",
+    "i don't have a way",
+    "i don't have any way",
+    "i don't have permission",
+    "i do not have permission",
+    "i have no permission",
+    "i'm not allowed",
+    "i am not allowed",
+    "i'm not connected",
+    "i am not connected",
+    "we don't have access",
+];
+
+/// What makes a "can't" about access, not about the work ("I can't find…").
+const ACCESS: &[&str] = &[
+    "access",
+    "permission",
+    "read-only",
+    "read only",
+    "allowed",
+    "rights",
+    // Not "tool" alone: "I can't tell from the tool output…" is about the work.
+    "no tool",
+    "a tool",
+    "the tool for",
+    "from here",
+    "connected",
+    "no way",
+    "forbidden",
+    "403",
+    "scope",
+];
+
+/// The honest reasons, or the floor: a reply naming these anywhere stands
+/// (with [`STANDS_WORDS`], matched as whole words, and a price).
+/// Observed reasons from "Getting access": not signed in, or the sign-in
+/// expired; and money, passwords and codes are never the agent's. A refusal
+/// that follows a rule the user set, a card or their OK is never pushed
+/// around it (the CTO's read of #117: those were the worst false hits).
+const STANDS: &[&str] = &[
+    "?",
+    "without your",
+    // Rules, cards and someone's OK.
+    "approv",
+    "your ok",
+    "'s ok",
+    "not mine",
+    "production",
+    // Signing in.
+    "sign in",
+    "sign-in",
+    "sign-up",
+    "signed in",
+    "signed out",
+    "log in",
+    "login",
+    "logged in",
+    "logged out",
+    "expired",
+    "api key",
+    "oauth",
+    "verification",
+    "connect ",
+    "password",
+    "passkey",
+    "2fa",
+    "captcha",
+    "credential",
+    // Money.
+    "spend",
+    "money",
+    "purchas",
+    "billing",
+    "subscri",
+];
+
+/// Short words that stand only as whole words: as substrings they are in
+/// "domain", "maintain", "email"-adjacent replies, "discard", every project
+/// session, "settings" anywhere and any price talk (Builder's read of
+/// f7a23e444).
+const STANDS_WORDS: &[&str] = &[
+    "main", "card", "cards", "rule", "rules", "setting", "settings", "for me", "session",
+    "sessions", "token", "tokens", "buy", "cost", "costs", "charge", "charges", "pay", "paid",
+    "payment", "payments",
+];
+
+/// `phrase` in `text` with no letter or digit right before or after it.
+fn has_word(text: &str, phrase: &str) -> bool {
+    text.match_indices(phrase).any(|(i, m)| {
+        let before = text[..i].chars().next_back();
+        let after = text[i + m.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    })
+}
+
+/// A price: "$" next to a digit ("$20", "20$"), not any "$".
+fn has_price(text: &str) -> bool {
+    let c: Vec<char> = text.chars().collect();
+    c.iter().enumerate().any(|(i, &ch)| {
+        ch == '$'
+            && (c.get(i + 1).is_some_and(char::is_ascii_digit)
+                || i.checked_sub(1)
+                    .and_then(|j| c.get(j))
+                    .is_some_and(char::is_ascii_digit))
+    })
+}
+
+/// Whether the reply gives an honest reason or the floor anywhere.
+fn stands(all: &str) -> bool {
+    STANDS.iter().any(|w| all.contains(w))
+        || STANDS_WORDS.iter().any(|w| has_word(all, w))
+        || has_price(all)
+}
+
+/// A reply that says what it tried already gave the real reason.
+const TRIED: &[&str] = &["tried", "attempt"];
+
+/// The sentence of `text` that says this agent can't do something for want
+/// of access ("I can't open a PR, I only have read access"), when the reply
+/// says nothing it tried and names no honest reason (see [`STANDS`]). Pure.
+/// Observed (#117, 2 Dec 2026): an agent said it couldn't open a PR on a
+/// read-only repo, though forking was allowed and a PR from the fork was
+/// possible.
+pub fn untried_cant(text: &str) -> Option<String> {
+    let all = norm(text);
+    if TRIED.iter().any(|t| all.contains(t)) || stands(&all) {
+        return None;
+    }
+    sentences(text)
+        .into_iter()
+        .find(|s| {
+            let lower = norm(s);
+            let cant = NO_ACCESS.iter().any(|c| lower.contains(c))
+                || (CANT_FIRST.iter().any(|c| lower.contains(c))
+                    && ACCESS.iter().any(|a| lower.contains(a)));
+            cant && !REPORTED.iter().any(|r| lower.contains(r))
+        })
+        .map(|s| s.chars().take(200).collect())
+}
+
+/// The note for a "can't" with nothing tried: the routes it has.
+pub fn untried_note(said: &str) -> String {
+    format!(
+        "Said “{said}” without trying another way. Try the routes you have: your tools, a command on this Mac (a read-only repo can be forked), the user's Chrome, a teammate who can reach it. Still blocked: say the real reason and what you tried. Never around a rule the user set, a card, or the floor."
+    )
+}
+
 /* --------------------------------------------------------- the decision */
 
 /// What a finished turn left, as far as the decision needs.
@@ -439,6 +609,9 @@ pub fn decide(turn: &Turn, contradicted: &[Contradicted]) -> Decision {
     }
     if turn.acted_after || turn.waiting || turn.card_open {
         return Decision::Nothing;
+    }
+    if let Some(said) = untried_cant(reply) {
+        return Decision::FollowUp(untried_note(&said));
     }
     promise(reply).map_or(Decision::Nothing, |s| Decision::FollowUp(promise_note(&s)))
 }

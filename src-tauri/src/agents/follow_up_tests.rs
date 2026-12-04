@@ -178,6 +178,125 @@ fn a_contradicted_cant_is_followed_up_with_who_can() {
     assert_eq!(decide(&turn, &[]), Decision::Nothing);
 }
 
+/// #117: "can't" for want of access, with nothing tried, gets one follow-up
+/// naming the routes (a fork for a read-only repo among them).
+#[test]
+fn an_untried_cant_is_followed_up_with_the_routes() {
+    let said = "I can't open a PR on that repo because I only have read-only access.";
+    let turn = Turn {
+        last_reply: Some(said),
+        ..Default::default()
+    };
+    let Decision::FollowUp(note) = decide(&turn, &[]) else {
+        panic!("not followed up");
+    };
+    assert!(note.contains(&format!("“{said}”")), "{note}");
+    assert!(note.contains("a read-only repo can be forked"), "{note}");
+    assert!(
+        note.contains("say the real reason and what you tried"),
+        "{note}"
+    );
+    assert!(
+        note.contains("Never around a rule the user set, a card, or the floor."),
+        "{note}"
+    );
+    for text in [
+        "I don't have permission to push to the client's repo, so the fix is on my branch.",
+        "I’m unable to post there from here.",
+        "We can't create the issue: the repo is read only.",
+    ] {
+        assert!(untried_cant(text).is_some(), "{text}");
+    }
+    // Still bounded like any follow-up: not after it acted, handed off or
+    // raised a card.
+    for t in [
+        Turn {
+            acted_after: true,
+            ..turn.clone()
+        },
+        Turn {
+            waiting: true,
+            ..turn.clone()
+        },
+        Turn {
+            card_open: true,
+            ..turn.clone()
+        },
+    ] {
+        assert_eq!(decide(&t, &[]), Decision::Nothing, "{t:?}");
+    }
+}
+
+/// What stands: what it tried, an honest reason, the floor, a question,
+/// someone else's finding, and "can't" about the work, not access.
+#[test]
+fn a_tried_or_honest_cant_stands() {
+    for text in [
+        "I tried a fork and gh: both refused (the org blocks forks), so I can't open the PR.",
+        "I can't open Linear: you aren't signed in to it in that Chrome profile.",
+        "I can't pay the invoice, that needs you.",
+        "I can't type a password for you.",
+        "Can I have access to the repo?",
+        "The Chief reports that I can't reach the repo with read access.",
+        "I can't find the invoice in the folder.",
+        "I can't tell which draft you meant.",
+        "I can't send that email without your OK.",
+        "Done: the PR is up from my fork.",
+    ] {
+        assert_eq!(untried_cant(text), None, "{text}");
+    }
+}
+
+/// The CTO's read of #117: a refusal that follows a rule, a card, someone's
+/// OK, the floor or a sign-in is never pushed around it; "tool" alone isn't
+/// access. One case each.
+/// Short stand words are whole words: "domain", "maintains", "discard" and a
+/// "$" with no number don't switch the check off (Builder's read of f7a23e444).
+#[test]
+fn short_stand_words_count_only_as_whole_words() {
+    for text in [
+        "I can't reach the domain registrar, I don't have access.",
+        "I can't send that email, I don't have access to the account.",
+        "I can't open that, I don't have access. I'll discard the draft.",
+        "I can't push to the repo that maintains the site, I don't have access.",
+        "I can't open the $HOME folder, I don't have access.",
+    ] {
+        assert!(untried_cant(text).is_some(), "{text}");
+    }
+    for text in [
+        "I don't have access, and the plan costs $20 a month.",
+        "I don't have access: the token is read-only for me.",
+    ] {
+        assert_eq!(untried_cant(text), None, "{text}");
+    }
+}
+
+#[test]
+fn a_rule_following_or_sign_in_cant_stands() {
+    for text in [
+        // 1. Rules, read-only for me, someone's OK.
+        "I'm not allowed to push to main.",
+        "I can't write to Native OS, it's read-only for me.",
+        "I'm not allowed to send that without Julian's OK.",
+        // 2. The reason in another sentence of the reply.
+        "I can't open the PR. It needs Julian's OK on the card.",
+        "I can't push to that repo with my access. Julian's rule is no pushes this week.",
+        // 3. Money and signing in.
+        "I'm not allowed to make purchases.",
+        "I don't have access, the login expired.",
+        "I don't have access until you connect Stripe.",
+        // 4. "tool" about the work, not access.
+        "I can't tell from the tool output whether it ran.",
+    ] {
+        assert_eq!(untried_cant(text), None, "{text}");
+    }
+    // The read-only PR still fires.
+    assert!(
+        untried_cant("I can't open a PR on that repo because I only have read-only access.")
+            .is_some()
+    );
+}
+
 fn check_in(follow_up: bool) -> CheckIn {
     let mut c: CheckIn = serde_json::from_value(serde_json::json!({
         "id": "f1", "note": "n", "nextAt": 0, "createdAt": 0
