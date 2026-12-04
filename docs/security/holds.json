@@ -1,0 +1,11 @@
+{
+  "about": "Security fixes held apart from a release. A release stops while any line has no closed_by on its branch (scripts/check-security-holds.mjs). Holding one apart: add a line here in the same commit, with closed_by null.",
+  "holds": [
+    {
+      "id": "windows-dll-search-order",
+      "summary": "Windows DLL search-order hijack (outside assessment, 3 Dec): /DEPENDENTLOADFLAG and SetDefaultDllDirectories, held until a Windows CI build starts the app. Missed 1.1.3.",
+      "held": "25c118a65",
+      "closed_by": null
+    }
+  ]
+}

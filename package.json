@@ -46,6 +46,7 @@
     "tokens:inventory": "node scripts/token-inventory.mjs",
     "check:token-layers": "node scripts/token-inventory.mjs --check",
     "check:css-ownership": "node scripts/check-css-ownership.mjs",
+    "check:security-holds": "node scripts/check-security-holds.mjs",
     "check:inline-styles": "node scripts/check-inline-styles.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p packages/companion-protocol",
     "rust:fmt": "cd src-tauri && cargo fmt",
