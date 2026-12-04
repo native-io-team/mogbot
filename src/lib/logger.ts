@@ -39,12 +39,23 @@ function plainError(err: Error, seen: Set<Error>, depth: number): Record<string,
   return out;
 }
 
-/** Last resort when the context won't stringify (a cycle in a plain object). */
+/** One context value as text for the fallback; a value that can't say itself reads `[unreadable]`. */
+function fallbackValue(value: unknown): string {
+  try {
+    return value instanceof Error ? `${value.name}: ${value.message}` : String(value);
+  } catch {
+    return '[unreadable]';
+  }
+}
+
+/**
+ * Last resort when the context won't stringify (a cycle in a plain object). Never
+ * throws: a value whose toString (or an Error's name/message getter) throws reads
+ * `[unreadable]`.
+ */
 function fallbackContext(context: Record<string, unknown>): string {
   const flat: Record<string, string> = {};
-  for (const [key, value] of Object.entries(context)) {
-    flat[key] = value instanceof Error ? `${value.name}: ${value.message}` : String(value);
-  }
+  for (const [key, value] of Object.entries(context)) flat[key] = fallbackValue(value);
   return JSON.stringify(flat);
 }
 

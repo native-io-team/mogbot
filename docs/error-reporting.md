@@ -47,7 +47,7 @@ Error in it keeps its name, message, `code`/`type` when they are strings, and it
 chain (Errors only, five deep, a loop cut). No other field of an Error is sent, since
 one can hold a project's command or path and reports become public issues. A bare
 `JSON.stringify` kept only `name`, so every boot-gate `TimeoutError` read alike (#118).
-A context that still won't stringify falls back to `name: message` per key; logging
+A context that still won't stringify falls back to `name: message` per key (`[unreadable]` for a value that throws); logging
 never throws.
 
 Excluded on purpose: plugin crashes (`blob:` stacks — third-party code), the
