@@ -167,7 +167,8 @@ cat ~/.tauri/mogbot-updater.key.pub
   whose signature doesn't verify (`scripts/verify-updater-sig.mjs`, the same
   check the app makes), a bundle that doesn't unpack to the signed (and
   stapled) app, and missing release notes.
-- `pnpm check:security-holds` (run by `release.sh` before tagging and by
+- `pnpm check:security-holds` (run by `release.sh` before tagging, by the
+  installers workflow on a `v*` tag, and by
   `release-mac.sh --publish`): a security fix held apart from a release is a
   line in `docs/security/holds.json`, and nothing is tagged or published while
   one has no `closed_by` commit on the branch. A commit that holds something

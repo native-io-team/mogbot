@@ -325,9 +325,10 @@ jobs:
           $p = Start-Process -FilePath $exe -PassThru
           Start-Sleep -Seconds 30
           if ($p.HasExited) { throw "the app exited at start (code $($p.ExitCode))" }
-          $web = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'")
-          if ($web.Count -eq 0) { Stop-Process -Id $p.Id -Force; throw 'the app runs but WebView2 never started' }
-          "The app is running after 30 s (pid $($p.Id)) with $($web.Count) WebView2 processes."
+          # Only WebView2 started by our app counts (its browser process is our child).
+          $web = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe' AND ParentProcessId = $($p.Id)")
+          if ($web.Count -eq 0) { Stop-Process -Id $p.Id -Force; throw 'the app runs but it never started WebView2' }
+          "The app is running after 30 s (pid $($p.Id)) and started WebView2 (pid $($web[0].ProcessId))."
           Stop-Process -Id $p.Id -Force
 
   # Build verification (PRs and main)
