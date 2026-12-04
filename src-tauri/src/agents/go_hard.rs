@@ -2305,7 +2305,10 @@ fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
         }
         let deeper = depth < MAX_SCRIPT_DEPTH;
         for words in &variants {
-            if simple_asks(words, &here, outside, known) || wgetrc_set(words) {
+            if simple_asks(words, &here, outside, known)
+                || wgetrc_set(words)
+                || git_config_env_set(words)
+            {
                 return true;
             }
             if !deeper {
@@ -5040,7 +5043,73 @@ fn git(args: &[&str]) -> bool {
             break;
         }
     }
-    matches!(args.get(i), Some(&"push") | Some(&"send-email")) || git_config_runs(args)
+    matches!(args.get(i), Some(&"push") | Some(&"send-email"))
+        || git_config_runs(args)
+        || git_one_off_runs(args)
+}
+
+/// `git -c KEY=VALUE …` and `git --config-env=KEY=ENVVAR …` before the
+/// subcommand: a setting for this one command, run at once (`-c
+/// core.pager='sh x' log`). Asks when the key is one git runs as a program;
+/// `--config-env`'s value is unseen, so an alias there counts as `!`
+/// (CTO round 7, 3 Dec). `-c color.ui=always`, `-c user.name=x` run.
+fn git_one_off_runs(args: &[&str]) -> bool {
+    let kv_runs = |kv: &str, unseen: bool| {
+        let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+        git_key_runs(k, if unseen { "!" } else { v })
+    };
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if a == "-c" || a == "--config-env" {
+            if args.get(i + 1).is_some_and(|kv| kv_runs(kv, a != "-c")) {
+                return true;
+            }
+            i += 2;
+        } else if let Some(kv) = a.strip_prefix("--config-env=") {
+            if kv_runs(kv, true) {
+                return true;
+            }
+            i += 1;
+        } else if matches!(a, "-C" | "--git-dir" | "--work-tree" | "--namespace") {
+            i += 2;
+        } else if a.starts_with('-') {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    false
+}
+
+/// Environment before `git` that hands it settings or a config file:
+/// `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_KEY_n` with a key git runs as a
+/// program (its `GIT_CONFIG_VALUE_n` read for an alias), and
+/// `GIT_CONFIG_GLOBAL` / `GIT_CONFIG_SYSTEM` naming a file other than
+/// /dev/null, which may hold any key (CTO round 7, 3 Dec).
+/// `GIT_CONFIG_NOSYSTEM=1 git log` runs.
+fn git_config_env_set(words: &[String]) -> bool {
+    let w: Vec<&str> = words.iter().map(String::as_str).collect();
+    let rest = unwrapped(&w);
+    if rest.first().is_none_or(|p| base(p) != "git") {
+        return false;
+    }
+    let env: Vec<(&str, &str)> = w[..w.len() - rest.len()]
+        .iter()
+        .filter_map(|a| a.split_once('='))
+        .collect();
+    env.iter().any(|(k, v)| match *k {
+        "GIT_CONFIG_PARAMETERS" => true,
+        "GIT_CONFIG_GLOBAL" | "GIT_CONFIG_SYSTEM" => *v != "/dev/null",
+        _ => k.strip_prefix("GIT_CONFIG_KEY_").is_some_and(|n| {
+            let value_name = format!("GIT_CONFIG_VALUE_{n}");
+            let value = env
+                .iter()
+                .find(|(vk, _)| *vk == value_name)
+                .map_or("!", |(_, vv)| vv);
+            git_key_runs(v, value)
+        }),
+    })
 }
 
 /// `git config` setting a key whose value git later runs as a program (a
@@ -6124,7 +6193,7 @@ pub(super) fn pay_api(arg: &str) -> bool {
 /// or pushes tags. Everything else in `git` runs, `send-email` included.
 fn git_full_send(args: &[&str], ctx: &Ctx) -> bool {
     // What runs later on its own, at every level.
-    if git_config_runs(args) {
+    if git_config_runs(args) || git_one_off_runs(args) {
         return true;
     }
     let mut i = 0;
