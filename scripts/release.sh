@@ -53,6 +53,10 @@ if ! git diff --quiet HEAD; then
   exit 1
 fi
 
+# No security fix held apart is left behind (1.1.3 shipped without the
+# Windows DLL fix that was held "until the next commit").
+node scripts/check-security-holds.mjs || exit 1
+
 # Every check CI runs, accessibility included, before anything is tagged.
 # 1.0.24 was tagged first and took seven pushes to get green.
 if [ "${SKIP_CI_LOCAL:-}" != 1 ]; then
