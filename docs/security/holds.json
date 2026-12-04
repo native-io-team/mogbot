@@ -5,7 +5,8 @@
       "id": "windows-dll-search-order",
       "summary": "Windows DLL search-order hijack (outside assessment, 3 Dec): /DEPENDENTLOADFLAG and SetDefaultDllDirectories, held until a Windows CI build starts the app. Missed 1.1.3.",
       "held": "25c118a65",
-      "closed_by": null
+      "closed_by": "dd6fed0d3",
+      "proof": "CI run 47380482057 (Windows Checks green): dumpbin shows all 36 imports are system DLLs, and mogbot.exe ran 30 s with WebView2 up."
     }
   ]
 }
