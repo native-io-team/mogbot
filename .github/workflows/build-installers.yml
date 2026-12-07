@@ -30,7 +30,7 @@ jobs:
   check-ref:
     name: Only main or a v* tag
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
       - name: Refuse other refs
         env:
@@ -40,6 +40,16 @@ jobs:
             refs/heads/main|refs/tags/v*) echo "Building from $REF" ;;
             *) echo "::error::Installers are signed only from main or a v* tag, not $REF"; exit 1 ;;
           esac
+
+      # A tag pushed without scripts/release.sh must not skip the security-hold
+      # gate (1.1.3 shipped without a fix that was kept out of it).
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          fetch-depth: 0
+      - name: No security hold left open
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/check-security-holds.mjs
 
   build:
     name: ${{ matrix.name }}

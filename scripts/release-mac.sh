@@ -140,6 +140,11 @@ echo "    identity: $IDENTITY"
 echo "    target:   $TARGET_DIR"
 
 # ---------------------------------------------------------------- preflight
+# No security fix held apart is left behind (scripts/check-security-holds.mjs).
+if [ "$PUBLISH" = 1 ]; then
+  node scripts/check-security-holds.mjs || die "an open security hold stops publishing (docs/security/holds.json)"
+fi
+
 # CI on main first, before any build work, so a red main stops a release early.
 # Checked on a full build and on every --publish (--skip-build --publish too).
 if [ "$SKIP_BUILD" = 0 ] || [ "$PUBLISH" = 1 ]; then

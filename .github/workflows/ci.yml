@@ -291,6 +291,46 @@ jobs:
       - name: Check Tauri build (no bundle)
         run: pnpm tauri build --no-bundle
 
+      # The DLL search-order fix (build.rs /DEPENDENTLOADFLAG, main.rs
+      # SetDefaultDllDirectories) assumes every DLL the app imports is a
+      # system one: WebView2's loader is linked statically. Any import that
+      # isn't in System32 (or an api-ms-win-*/ext-ms-* set) fails the job.
+      - name: Only system DLLs imported
+        shell: pwsh
+        run: |
+          $exe = 'src-tauri/target/release/mogbot.exe'
+          if (-not (Test-Path $exe)) { throw "$exe not built" }
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          if (-not $dumpbin) { throw 'dumpbin not found' }
+          $out = & $dumpbin.FullName /dependents $exe
+          $out | Write-Output
+          $dlls = $out | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+          if (-not $dlls) { throw 'no imports read from dumpbin' }
+          $bad = $dlls | Where-Object {
+            $_ -notmatch '^(api|ext)-ms-' -and -not (Test-Path (Join-Path "$env:SystemRoot/System32" $_))
+          }
+          if ($bad) { throw "Non-system DLLs imported: $($bad -join ', ')" }
+          "All $($dlls.Count) imports are system DLLs."
+
+      # The DLL fix changes where Windows looks for every library the app
+      # loads, so the proof is the app itself starting with it: alive after
+      # 30 s with WebView2 up (the window's engine, loaded after
+      # SetDefaultDllDirectories). This run is what the fix was held for
+      # (3 Dec); a build alone never shows it.
+      - name: The app starts with the DLL search order in force
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'src-tauri/target/release/mogbot.exe').Path
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 30
+          if ($p.HasExited) { throw "the app exited at start (code $($p.ExitCode))" }
+          # Only WebView2 started by our app counts (its browser process is our child).
+          $web = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe' AND ParentProcessId = $($p.Id)")
+          if ($web.Count -eq 0) { Stop-Process -Id $p.Id -Force; throw 'the app runs but it never started WebView2' }
+          "The app is running after 30 s (pid $($p.Id)) and started WebView2 (pid $($web[0].ProcessId))."
+          Stop-Process -Id $p.Id -Force
+
   # Build verification (PRs and main)
   build-check:
     name: Build Verification
