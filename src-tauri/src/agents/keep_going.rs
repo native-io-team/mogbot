@@ -144,7 +144,11 @@ pub fn says_keep_going(text: &str) -> bool {
         }
         (0..words.len())
             .filter(|&i| i + p.len() <= words.len() && words[i..i + p.len()].iter().eq(p.iter()))
-            .any(|i| !words[i.saturating_sub(3)..i].iter().any(|w| NOT.contains(&w.as_str())))
+            .any(|i| {
+                !words[i.saturating_sub(3)..i]
+                    .iter()
+                    .any(|w| NOT.contains(&w.as_str()))
+            })
     })
 }
 

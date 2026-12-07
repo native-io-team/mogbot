@@ -809,7 +809,9 @@ fn an_off_pace_check_posts_no_question_card() {
     // The tick posts a card only through says().
     let t = src("deadline.rs");
     let tick = &t[t.find("pub fn tick").unwrap()..];
-    assert!(tick.contains("match for_time( says(*m, miss.is_some(), rated, chief.is_some()), job.team_time, ) {"));
+    assert!(tick.contains(
+        "match for_time( says(*m, miss.is_some(), rated, chief.is_some()), job.team_time, ) {"
+    ));
     assert_eq!(tick.matches("post(app,").count(), 1);
     assert!(tick.contains("Says::Card => post(app, &agent.id, &t.title, &job, *m, now),"));
     // The plain line says nothing the Chief hasn't done.

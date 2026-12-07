@@ -10,11 +10,20 @@ fn who(n: &str) -> AgentRef {
 #[test]
 fn a_plain_answer_waits_and_the_window_starts_one_turn_with_all_of_them() {
     let a = "batch-win";
-    assert_eq!(offer(a, &who("Dev"), "Done, pushed to the branch.", 1, true, 0), Verdict::Hold);
-    assert_eq!(offer(a, &who("QA"), "Checked, all green.", 2, true, 1000), Verdict::Hold);
+    assert_eq!(
+        offer(a, &who("Dev"), "Done, pushed to the branch.", 1, true, 0),
+        Verdict::Hold
+    );
+    assert_eq!(
+        offer(a, &who("QA"), "Checked, all green.", 2, true, 1000),
+        Verdict::Hold
+    );
     assert_eq!(count(a), 2);
     assert!(due(WINDOW_MS - 1).iter().all(|(id, _)| id != a));
-    let got: Vec<_> = due(WINDOW_MS).into_iter().filter(|(id, _)| id == a).collect();
+    let got: Vec<_> = due(WINDOW_MS)
+        .into_iter()
+        .filter(|(id, _)| id == a)
+        .collect();
     assert_eq!(got.len(), 1);
     match &got[0].1 {
         Verdict::Start { text, hop, .. } => {
@@ -43,15 +52,24 @@ fn an_answer_that_wants_something_starts_the_turn_and_carries_what_was_held() {
 fn a_full_batch_starts_at_once() {
     let a = "batch-full";
     for i in 0..MAX_HELD - 1 {
-        assert_eq!(offer(a, &who("Dev"), &format!("ok {i}"), 1, true, 0), Verdict::Hold);
+        assert_eq!(
+            offer(a, &who("Dev"), &format!("ok {i}"), 1, true, 0),
+            Verdict::Hold
+        );
     }
-    assert!(matches!(offer(a, &who("Dev"), "ok last", 1, true, 0), Verdict::Start { .. }));
+    assert!(matches!(
+        offer(a, &who("Dev"), "ok last", 1, true, 0),
+        Verdict::Start { .. }
+    ));
 }
 
 #[test]
 fn an_asker_that_may_not_wait_is_started_at_once() {
     let a = "batch-no";
-    assert!(matches!(offer(a, &who("Dev"), "Done.", 1, false, 0), Verdict::Start { .. }));
+    assert!(matches!(
+        offer(a, &who("Dev"), "Done.", 1, false, 0),
+        Verdict::Start { .. }
+    ));
     assert_eq!(count(a), 0);
 }
 

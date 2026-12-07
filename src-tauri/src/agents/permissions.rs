@@ -333,7 +333,8 @@ impl Scope {
                 // `.env`) goes to a card, not through on a rule.
                 tool == "Bash"
                     && !super::egress::holds_secret(field("command"), &super::egress::known())
-                    && super::gh_scope::parse(field("command")).is_some_and(|c| c.repo == self.value)
+                    && super::gh_scope::parse(field("command"))
+                        .is_some_and(|c| c.repo == self.value)
             }
         }
     }

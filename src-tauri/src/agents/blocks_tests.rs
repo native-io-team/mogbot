@@ -841,7 +841,11 @@ fn a_choices_block_the_user_already_answered_is_refused_unless_it_says_what_chan
     };
     let mut again = set_of("Where should staging live?", "");
     let repeat = a::stamp(&mut again, "Native Builder", &book, 2_000).unwrap_err();
-    assert!(repeat.line.starts_with("Already answered: Vercel"), "{}", repeat.line);
+    assert!(
+        repeat.line.starts_with("Already answered: Vercel"),
+        "{}",
+        repeat.line
+    );
     let mut with_reason = parse(&json!({
         "blocks": [{ "kind": "choices", "question": "Where should staging live?", "options": ["Yes", "No"], "reask": "the price changed" }]
     }))

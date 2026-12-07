@@ -865,7 +865,10 @@ pub async fn agents_decision_later(
 ) -> Result<bool, CommandError> {
     let chief = store::get(&agent_id)?;
     if !chief.is_main {
-        return Err(agents::err_invalid("agentId", "Only the Chief's questions wait."));
+        return Err(agents::err_invalid(
+            "agentId",
+            "Only the Chief's questions wait.",
+        ));
     }
     let (of, at) = (chief.id.clone(), card.clone());
     let parked = tokio::task::spawn_blocking(move || {

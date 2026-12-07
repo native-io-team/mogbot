@@ -732,7 +732,10 @@ pub fn done_refusal(job: &Job, has_result: bool) -> Option<String> {
             job.total.max(n),
             job.total.max(n)
         )),
-        None => Some("no count yet: count it (open_count 0, total_count M) when all of it is done".to_string()),
+        None => Some(
+            "no count yet: count it (open_count 0, total_count M) when all of it is done"
+                .to_string(),
+        ),
     };
     let proof = (!has_result).then(|| "no result card with the proof: share_result with the shots or the test run that show it".to_string());
     let missing: Vec<String> = counted.into_iter().chain(proof).collect();
@@ -761,7 +764,9 @@ pub fn check_done_prompt(owner: &str, task_id: &str, title: &str, job: &Job) -> 
 /// The quiet line in the owner's chat when its done goes to the check.
 /// Pure.
 pub fn checking_line(title: &str) -> String {
-    format!("Checking “{title}”: the Chief checks it against what was asked before it counts as done.")
+    format!(
+        "Checking “{title}”: the Chief checks it against what was asked before it counts as done."
+    )
 }
 
 /// What the owner is told when the Chief's check sends a line back. Pure.

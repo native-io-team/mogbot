@@ -20,7 +20,10 @@ fn an_answer_to_something_asked_for_starts_the_turn_at_the_cap() {
 #[test]
 fn nobody_asked_means_the_plain_cap() {
     assert_eq!(answer_hop("al-x-2", "al-y-2", MAX_HOPS, NOW), None);
-    assert_eq!(answer_hop("al-x-2", "al-y-2", MAX_HOPS - 1, NOW), Some(MAX_HOPS));
+    assert_eq!(
+        answer_hop("al-x-2", "al-y-2", MAX_HOPS - 1, NOW),
+        Some(MAX_HOPS)
+    );
     // Asked of someone else, or asked the other way round: not this answer.
     note("al-x-2", "al-z-2", NOW);
     assert_eq!(answer_hop("al-x-2", "al-y-2", MAX_HOPS, NOW), None);
@@ -81,7 +84,10 @@ fn a_ping_pong_between_two_agents_still_stops() {
         assert!(back <= MAX_HOPS);
         hop = back;
     };
-    assert!(refused, "the answer always came back; the next ask was refused");
+    assert!(
+        refused,
+        "the answer always came back; the next ask was refused"
+    );
     assert_eq!(hop, MAX_HOPS);
     assert!(rounds <= 4, "three rounds and a refusal, was {rounds}");
 }

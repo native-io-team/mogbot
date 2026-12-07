@@ -34,8 +34,14 @@ const CLAUDE_SIGN_IN_NEEDLES: &[&str] = &[
 
 /// Lines allowed to name one: a test that a login file is never *copied*.
 const ALLOWED: &[(&str, &str)] = &[
-    ("wallet.rs", r#"for f in ["settings.json", ".claude.json", ".credentials.json"] {"#),
-    ("wallet.rs", r#"assert!(!work.join(".credentials.json").exists());"#),
+    (
+        "wallet.rs",
+        r#"for f in ["settings.json", ".claude.json", ".credentials.json"] {"#,
+    ),
+    (
+        "wallet.rs",
+        r#"assert!(!work.join(".credentials.json").exists());"#,
+    ),
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -104,7 +110,11 @@ fn code_lines(root: &Path, hit: impl Fn(&str, &str) -> bool) -> Vec<String> {
 fn the_app_never_reads_claude_codes_sign_in() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let found = sign_in_reads(&root);
-    assert!(found.is_empty(), "reads Claude Code's sign-in:\n{}", found.join("\n"));
+    assert!(
+        found.is_empty(),
+        "reads Claude Code's sign-in:\n{}",
+        found.join("\n")
+    );
 }
 
 #[test]
@@ -126,7 +136,11 @@ fn the_scan_finds_a_read_when_there_is_one() {
 fn no_turn_or_terminal_is_handed_a_claude_token() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let found = token_hand_overs(&root);
-    assert!(found.is_empty(), "hands over a Claude token:\n{}", found.join("\n"));
+    assert!(
+        found.is_empty(),
+        "hands over a Claude token:\n{}",
+        found.join("\n")
+    );
 }
 
 #[test]
@@ -159,7 +173,11 @@ fn an_older_builds_claude_check_says_nothing_now() {
         why: Some(why.into()),
         via: None,
     };
-    usage_plan::set_check(Engine::Claude, "w1", check("Its sign-in needs refreshing by Claude Code"));
+    usage_plan::set_check(
+        Engine::Claude,
+        "w1",
+        check("Its sign-in needs refreshing by Claude Code"),
+    );
     usage_plan::set_check(Engine::Codex, "c1", check("Not signed in"));
     let checks = usage_plan::checks();
     assert!(!checks.contains_key("claude:w1"));
@@ -275,7 +293,6 @@ async fn a_codex_that_closes_without_answering_fails() {
     ));
 }
 
-
 /* ---------------------------------------------------------- recording */
 
 /// A Codex answer with two windows, as the schema shapes it.
@@ -293,13 +310,25 @@ fn a_reading_is_the_accounts_own_and_a_refusal_keeps_what_was_read() {
     assert!(record(&mac, Answer::Read(q), 1, NOW));
     let (readings, samples) = usage_plan::readings();
     assert_eq!(readings["codex:default"].windows.len(), 2);
-    assert_eq!(samples["codex:default"].len(), 2, "a sample per window, for its pace");
+    assert_eq!(
+        samples["codex:default"].len(),
+        2,
+        "a sample per window, for its pace"
+    );
     // The lone account's reading is the engine's picture too.
     assert_eq!(super::super::quota::load()[0].windows.len(), 2);
-    assert_eq!(usage_plan::checks()["codex:default"].outcome, CheckOutcome::Read);
+    assert_eq!(
+        usage_plan::checks()["codex:default"].outcome,
+        CheckOutcome::Read
+    );
 
     // Later it can't be read: said so, and the reading stays.
-    assert!(record(&mac, Answer::CantRead("Not signed in".into()), 1, NOW + 1));
+    assert!(record(
+        &mac,
+        Answer::CantRead("Not signed in".into()),
+        1,
+        NOW + 1
+    ));
     assert!(
         !record(&mac, Answer::CantRead("Not signed in".into()), 1, NOW + 2),
         "no news"

@@ -119,7 +119,10 @@ pub fn day_label(at: i64, now: i64) -> String {
 /// "9:40 PM" (today, or tomorrow once past). A clock is required; the day is
 /// today, tomorrow or a whole weekday name (the next one). Pure.
 pub fn read_lands_at(text: &str, now: NaiveDateTime) -> Option<NaiveDateTime> {
-    let lower = text.to_lowercase().replace("a.m.", "am").replace("p.m.", "pm");
+    let lower = text
+        .to_lowercase()
+        .replace("a.m.", "am")
+        .replace("p.m.", "pm");
     let w: Vec<&str> = lower
         .split(|c: char| !(c.is_alphanumeric() || c == ':'))
         .map(|s| s.trim_matches(':'))
@@ -144,7 +147,11 @@ pub fn read_lands_at(text: &str, now: NaiveDateTime) -> Option<NaiveDateTime> {
         Some(d) => Some(d.and_time(time)),
         None => {
             let today = now.date().and_time(time);
-            Some(if today <= now { today + Duration::days(1) } else { today })
+            Some(if today <= now {
+                today + Duration::days(1)
+            } else {
+                today
+            })
         }
     }
 }
@@ -172,7 +179,9 @@ pub fn build(
         return Err("That line has no time the user gave: there's nothing to miss.".into());
     }
     if job.held {
-        return Err("The user put that goal on hold: nothing to ask until they give a time.".into());
+        return Err(
+            "The user put that goal on hold: nothing to ask until they give a time.".into(),
+        );
     }
     if !job.ask_open.is_empty() {
         return Err("A card for that goal is already waiting. Don't ask again or ask in words; you're woken with the answer.".into());
@@ -181,7 +190,8 @@ pub fn build(
     if reason.is_empty() {
         return Err("`reason` is empty: one sentence with the numbers.".into());
     }
-    let at = lands_at.ok_or("`lands_at` isn't a time I can read: a day and a time, \"tomorrow 9:40 PM\".")?;
+    let at = lands_at
+        .ok_or("`lands_at` isn't a time I can read: a day and a time, \"tomorrow 9:40 PM\".")?;
     if at <= job.due_at {
         return Err(format!(
             "`lands_at` ({}) isn't after the user's time ({}): if it lands in time there's nothing to ask.",
@@ -190,7 +200,10 @@ pub fn build(
         ));
     }
     let mut options = Vec::new();
-    if let Some(amount) = use_more.map(|a| clip(a, MAX_WORDS)).filter(|a| !a.is_empty()) {
+    if let Some(amount) = use_more
+        .map(|a| clip(a, MAX_WORDS))
+        .filter(|a| !a.is_empty())
+    {
         options.push(Choice {
             label: format!("Use more usage ({amount})"),
             act: Act::UseMore { amount },
@@ -199,7 +212,10 @@ pub fn build(
     if let Some((scope, total)) = cut {
         let scope = clip(scope, MAX_WORDS);
         if scope.is_empty() || total == 0 {
-            return Err("A cut needs `cut_to` (the scope, in the user's words) and `cut_count` (how many).".into());
+            return Err(
+                "A cut needs `cut_to` (the scope, in the user's words) and `cut_count` (how many)."
+                    .into(),
+            );
         }
         if job.total > 0 && total >= job.total {
             return Err(format!(
@@ -301,7 +317,12 @@ fn find_owner(name_or_id: &str) -> Result<store::Agent, String> {
 
 /// `deadline_ask`: build the card and post it in the Chief's chat.
 pub fn ask(app: &AppHandle, chief: &store::Agent, args: &Value) -> Result<String, String> {
-    let s = |k: &str| args.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+    let s = |k: &str| {
+        args.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    };
     let owner = find_owner(s("owner").ok_or("`owner` is required.")?)?;
     let task_id = s("task").ok_or("`task` is required.")?;
     let task = tasks::find(&owner.id, task_id)
@@ -309,7 +330,10 @@ pub fn ask(app: &AppHandle, chief: &store::Agent, args: &Value) -> Result<String
     if !task.state.is_open() {
         return Err("That line is closed.".into());
     }
-    let job = task.job.clone().ok_or("That line has no time the user gave.")?;
+    let job = task
+        .job
+        .clone()
+        .ok_or("That line has no time the user gave.")?;
     let now = store::now_ms();
     let lands = s("lands_at").and_then(|w| read_lands_at(w, local_at(now)?));
     let lands = lands.and_then(|l| {
@@ -323,7 +347,10 @@ pub fn ask(app: &AppHandle, chief: &store::Agent, args: &Value) -> Result<String
         _ => return Err("A cut needs both `cut_to` and `cut_count`.".into()),
     };
     let card = build(
-        AgentRef { id: owner.id.clone(), name: owner.name.clone() },
+        AgentRef {
+            id: owner.id.clone(),
+            name: owner.name.clone(),
+        },
         &task.id,
         &task.title,
         &job,
@@ -386,7 +413,8 @@ pub fn stale_why(line: Option<&tasks::Task>) -> &'static str {
 
 /// Cards set aside where no app was at hand (a line closed in the task
 /// store), shown at the next tick.
-static SET_ASIDE_SHOWN: std::sync::Mutex<Vec<store::AgentMessage>> = std::sync::Mutex::new(Vec::new());
+static SET_ASIDE_SHOWN: std::sync::Mutex<Vec<store::AgentMessage>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// Lines closed while their goal's card waited (`tasks::closed_cards`): each
 /// card is set aside at once, so it leaves the count and can't act.
@@ -394,12 +422,18 @@ pub fn set_aside_closed(request_ids: &[String]) {
     if request_ids.is_empty() {
         return;
     }
-    let Some(chief) = store::list().ok().and_then(|l| l.into_iter().find(|a| a.is_main)) else {
+    let Some(chief) = store::list()
+        .ok()
+        .and_then(|l| l.into_iter().find(|a| a.is_main))
+    else {
         return;
     };
     for id in request_ids {
         if let Ok(Some(m)) = store::set_aside(&chief.id, id, SET_ASIDE_CLOSED) {
-            SET_ASIDE_SHOWN.lock().unwrap_or_else(|e| e.into_inner()).push(m);
+            SET_ASIDE_SHOWN
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(m);
         }
     }
     store::refresh_pending(&chief.id);
@@ -424,7 +458,10 @@ pub fn set_aside_for_new_time(app: &AppHandle, request_id: &str) {
     if request_id.is_empty() {
         return;
     }
-    let Some(chief) = store::list().ok().and_then(|l| l.into_iter().find(|a| a.is_main)) else {
+    let Some(chief) = store::list()
+        .ok()
+        .and_then(|l| l.into_iter().find(|a| a.is_main))
+    else {
         return;
     };
     if let Ok(Some(m)) = store::set_aside(&chief.id, request_id, SET_ASIDE_NEW_TIME) {
@@ -437,7 +474,10 @@ pub fn set_aside_for_new_time(app: &AppHandle, request_id: &str) {
 /// The card `request_id` exists in the Chief's chat and is no longer
 /// waiting. Unknown (no Chief, a read error) is not closed.
 pub fn card_closed(request_id: &str) -> bool {
-    let Some(chief) = store::list().ok().and_then(|l| l.into_iter().find(|a| a.is_main)) else {
+    let Some(chief) = store::list()
+        .ok()
+        .and_then(|l| l.into_iter().find(|a| a.is_main))
+    else {
         return false;
     };
     match store::find_approval(&chief.id, request_id) {
@@ -485,7 +525,12 @@ pub fn answer(
         apply(j, &pick.act, now)
     });
     if pick.act == Act::Hold {
-        let _ = tasks::set(&ask.owner.id, &ask.task_id, State::Waiting, Some("on hold: the user's call"));
+        let _ = tasks::set(
+            &ask.owner.id,
+            &ask.task_id,
+            State::Waiting,
+            Some("on hold: the user's call"),
+        );
     }
     store::refresh_pending(chief_id);
     super::notify::refresh_badge(app);

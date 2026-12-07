@@ -97,8 +97,20 @@ fn is_wrapper(word: &str) -> bool {
     let bin = word.rsplit('/').next().unwrap_or(word);
     matches!(
         bin,
-        "sudo" | "exec" | "nohup" | "env" | "command" | "eval" | "xargs" | "time" | "nice"
-            | "sh" | "bash" | "zsh" | "dash" | "fish"
+        "sudo"
+            | "exec"
+            | "nohup"
+            | "env"
+            | "command"
+            | "eval"
+            | "xargs"
+            | "time"
+            | "nice"
+            | "sh"
+            | "bash"
+            | "zsh"
+            | "dash"
+            | "fish"
     )
 }
 
@@ -232,7 +244,8 @@ mod tests {
             .expect("the away hold");
         let banner = post.find(".builder()").expect("the banner");
         assert!(phones < hold && hold < banner);
-        assert!(post.contains("kind != PushKind::NeedsYou && super::presence::rules_now().hold_banners"));
+        assert!(post
+            .contains("kind != PushKind::NeedsYou && super::presence::rules_now().hold_banners"));
         // Away, the phones hear even when this app's window has focus.
         assert!(post.contains("if !at_desk(app) || away_now {"));
     }

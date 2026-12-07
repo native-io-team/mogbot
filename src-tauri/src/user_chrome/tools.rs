@@ -409,7 +409,10 @@ pub const DESK_SINCE: (u64, u64, u64) = (0, 1, 2);
 
 /// Whether an extension of `version` opens tabs behind at the desk. Pure.
 pub fn opens_behind(version: &str) -> bool {
-    let mut parts = version.trim().split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    let mut parts = version
+        .trim()
+        .split('.')
+        .map(|p| p.parse::<u64>().unwrap_or(0));
     let v = (
         parts.next().unwrap_or(0),
         parts.next().unwrap_or(0),

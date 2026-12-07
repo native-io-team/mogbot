@@ -184,9 +184,9 @@ fn claude(args: &[&str]) -> Result<tokio::process::Command, CommandError> {
 /// else passes through unchanged.
 fn slow_claude(err: CommandError) -> CommandError {
     match err {
-        CommandError::Timeout { .. } => CommandError::expected(
-            "Claude Code took too long to answer. Try again in a moment.",
-        ),
+        CommandError::Timeout { .. } => {
+            CommandError::expected("Claude Code took too long to answer. Try again in a moment.")
+        }
         other => other,
     }
 }
@@ -327,7 +327,9 @@ mod tests {
         assert!(matches!(err, CommandError::Expected { .. }), "got {err:?}");
         assert!(!err.to_string().contains("claude mcp"), "{err}");
         // Other failures keep their kind.
-        let other = slow_claude(CommandError::Other { message: "boom".into() });
+        let other = slow_claude(CommandError::Other {
+            message: "boom".into(),
+        });
         assert!(matches!(other, CommandError::Other { .. }));
     }
 

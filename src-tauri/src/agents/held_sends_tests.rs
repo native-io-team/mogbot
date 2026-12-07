@@ -31,7 +31,10 @@ fn the_same_message_twice_is_kept_once_and_the_pile_is_bounded() {
         assert!(hold(s, "t1", &format!("m{i}"), None, NOW));
     }
     assert_eq!(count(s), MAX_HELD);
-    assert!(!hold(s, "t1", "one too many", None, NOW), "past the bound the refusal stands");
+    assert!(
+        !hold(s, "t1", "one too many", None, NOW),
+        "past the bound the refusal stands"
+    );
     assert_eq!(count(s), MAX_HELD);
 }
 

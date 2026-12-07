@@ -569,7 +569,9 @@ fn a_card_for_a_repos_issue_offers_that_repo_and_never_every_repo() {
     assert_eq!(offered("gh issue comment 4 --body done"), None);
     // Other gh calls keep the ordinary offer; a close is not one of the four.
     assert_eq!(
-        offered("gh issue close 4 -R fictional-org/widgets").unwrap().kind,
+        offered("gh issue close 4 -R fictional-org/widgets")
+            .unwrap()
+            .kind,
         RuleKind::CommandPrefix
     );
 }
@@ -579,8 +581,13 @@ fn the_rule_covers_its_repo_and_nothing_else() {
     let s = offered(&format!("gh issue create -R {REPO} --title x")).unwrap();
     for ok in [
         comment(REPO),
-        gh(&format!("gh issue create --repo {REPO} --title 'Crash' --body 'steps'")),
-        gh(&format!("gh issue edit 9 -R {} --add-label bug", REPO.to_uppercase())),
+        gh(&format!(
+            "gh issue create --repo {REPO} --title 'Crash' --body 'steps'"
+        )),
+        gh(&format!(
+            "gh issue edit 9 -R {} --add-label bug",
+            REPO.to_uppercase()
+        )),
         gh(&format!("gh pr comment 3 -R {REPO} -b ok")),
     ] {
         assert!(s.matches("Bash", &ok), "{ok}");
@@ -594,8 +601,12 @@ fn the_rule_covers_its_repo_and_nothing_else() {
         gh(&format!("gh pr merge 4 -R {REPO}")),
         gh(&format!("gh issue delete 4 -R {REPO}")),
         gh(&format!("gh api repos/{REPO}/issues -f title=x")),
-        gh(&format!("gh issue comment 4 -R {REPO} --body-file notes.md")),
-        gh(&format!("gh issue comment 4 -R {REPO} --body x; gh issue close 4")),
+        gh(&format!(
+            "gh issue comment 4 -R {REPO} --body-file notes.md"
+        )),
+        gh(&format!(
+            "gh issue comment 4 -R {REPO} --body x; gh issue close 4"
+        )),
         gh(&format!("git push origin main -R {REPO}")),
     ] {
         assert!(!s.matches("Bash", &no), "{no}");
@@ -608,7 +619,11 @@ fn a_rule_from_the_card_works_on_the_floor_and_a_team_rule_never_does() {
     let c = ctx();
     let call = comment(REPO);
     let s = scope(RuleKind::GhRepoAction, REPO, None);
-    let said = scope(RuleKind::GhRepoAction, REPO, Some("you can always file issues on widgets"));
+    let said = scope(
+        RuleKind::GhRepoAction,
+        REPO,
+        Some("you can always file issues on widgets"),
+    );
     // The call is on the floor (`gh` writes); both the card's rule and the
     // remembered one cover it.
     assert!(super::super::go_hard::floor("Bash", &call, &c));
@@ -617,10 +632,20 @@ fn a_rule_from_the_card_works_on_the_floor_and_a_team_rule_never_does() {
     // Not another repo, not another verb, not a team-wide copy.
     let own = [rule("s", said)];
     assert!(covering(&own, &[], "Bash", &comment("fictional-org/other"), Some(&c)).is_none());
-    assert!(covering(&own, &[], "Bash", &gh(&format!("gh pr merge 4 -R {REPO}")), Some(&c)).is_none());
+    assert!(covering(
+        &own,
+        &[],
+        "Bash",
+        &gh(&format!("gh pr merge 4 -R {REPO}")),
+        Some(&c)
+    )
+    .is_none());
     assert!(covering(&[], &[rule("t", s)], "Bash", &call, Some(&c)).is_none());
     // A said rule of any other kind is still held to the floor.
-    let other = [rule("o", scope(RuleKind::CommandPrefix, "gh issue", Some("always")))];
+    let other = [rule(
+        "o",
+        scope(RuleKind::CommandPrefix, "gh issue", Some("always")),
+    )];
     assert!(covering(&other, &[], "Bash", &call, Some(&c)).is_none());
 }
 
@@ -640,13 +665,25 @@ fn it_works_after_outside_reads_but_never_in_a_turn_answering_outside_text() {
 fn a_cards_always_is_allowed_for_these_calls_and_the_rest_of_the_floor_stays() {
     for (tool, input, refused) in [
         ("Bash", comment(REPO), false),
-        ("Bash", gh(&format!("gh issue create -R {REPO} --title x")), false),
-        ("Bash", gh(&format!("gh issue comment 4 -R {REPO} --body-file f")), true),
+        (
+            "Bash",
+            gh(&format!("gh issue create -R {REPO} --title x")),
+            false,
+        ),
+        (
+            "Bash",
+            gh(&format!("gh issue comment 4 -R {REPO} --body-file f")),
+            true,
+        ),
         ("Bash", gh(&format!("gh issue close 4 -R {REPO}")), true),
         ("Bash", gh(&format!("gh pr merge 4 -R {REPO}")), true),
         ("Bash", gh("gh issue comment 4 --body x"), true),
         ("Bash", gh("git push --force origin main"), true),
-        ("Bash", gh(&format!("gh issue comment 4 -R {REPO} --body x; rm -rf ~")), true),
+        (
+            "Bash",
+            gh(&format!("gh issue comment 4 -R {REPO} --body x; rm -rf ~")),
+            true,
+        ),
     ] {
         assert_eq!(
             never_always_in(Some(&ctx()), tool, &input).is_some(),
@@ -669,13 +706,23 @@ fn a_chat_yes_records_it_for_one_agent_only_and_needs_the_card_it_saw() {
     assert!(!planned.team);
     // Never the team: it is one agent and one repo.
     let team_args = json!({ "tool_or_pattern": REPO, "quote": "you can always do that, all agents", "scope": "team" });
-    assert!(plan(Some("you can always do that, all agents"), &team_args, &log, Some(&c)).is_err());
+    assert!(plan(
+        Some("you can always do that, all agents"),
+        &team_args,
+        &log,
+        Some(&c)
+    )
+    .is_err());
     // A turn that isn't the user's own words records nothing.
     assert!(plan(None, &args(REPO, quote), &log, Some(&c)).is_err());
     // No card for it in this chat: nothing.
     assert!(plan(Some(said), &args(REPO, quote), &[], Some(&c)).is_err());
     // A card for a close offers the ordinary rule, which the floor refuses.
-    let close = in_chat(vec![card("r2", "Bash", gh(&format!("gh issue close 4 -R {REPO}")))]);
+    let close = in_chat(vec![card(
+        "r2",
+        "Bash",
+        gh(&format!("gh issue close 4 -R {REPO}")),
+    )]);
     assert!(plan(Some(said), &args("gh issue close", quote), &close, Some(&c)).is_err());
 }
 
@@ -693,7 +740,9 @@ fn a_call_carrying_a_known_secret_goes_to_a_card_even_on_the_rule() {
     let key = "fictional-key-7d41c9e0b8a3f256c1";
     super::super::secrets::remember_external(key, "fictional");
     let s = scope(RuleKind::GhRepoAction, REPO, None);
-    let leaking = gh(&format!("gh issue comment 4 -R {REPO} --body 'the key is {key}'"));
+    let leaking = gh(&format!(
+        "gh issue comment 4 -R {REPO} --body 'the key is {key}'"
+    ));
     let clean = comment(REPO);
     let (leaks, clear) = (s.matches("Bash", &leaking), s.matches("Bash", &clean));
     super::super::secrets::forget_external(key);
@@ -709,7 +758,9 @@ fn a_token_shaped_value_no_agent_saved_also_goes_to_a_card() {
         "ghp_Zq8Lm3Vt0Xc7Rb2Nw5Ys9Hd4Jf1Ke6Ua8Gp",
         "AKIAZQ8LM3VT0XC7RB2N",
     ] {
-        let leaking = gh(&format!("gh issue comment 4 -R {REPO} --body 'found {key}'"));
+        let leaking = gh(&format!(
+            "gh issue comment 4 -R {REPO} --body 'found {key}'"
+        ));
         assert!(!s.matches("Bash", &leaking), "{key}");
     }
     assert!(s.matches("Bash", &comment(REPO)));

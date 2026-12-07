@@ -1213,7 +1213,10 @@ fn allowing_one_connector_send_does_not_allow_the_next_to_someone_else() {
     // Same server, same kind, another recipient and other words: asks,
     // while the slot is still unspent.
     assert!(cover(tool, &to_b, &t).is_none());
-    assert!(matches!(why_not(tool, &to_b, &t), Some(NotCovered::Outside { .. })));
+    assert!(matches!(
+        why_not(tool, &to_b, &t),
+        Some(NotCovered::Outside { .. })
+    ));
     assert!(cover(tool, &to_a, &t).is_some());
 }
 

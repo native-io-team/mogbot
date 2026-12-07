@@ -37,7 +37,10 @@ pub fn hold(sender: &str, target_id: &str, body: &str, summary: Option<&str>, no
     let mut held = lock();
     let list = held.entry(sender.to_string()).or_default();
     list.retain(|h| now - h.at <= FORGET_MS);
-    if list.iter().any(|h| h.target_id == target_id && h.body == body) {
+    if list
+        .iter()
+        .any(|h| h.target_id == target_id && h.body == body)
+    {
         return true;
     }
     if list.len() >= MAX_HELD {

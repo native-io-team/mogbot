@@ -39,9 +39,15 @@ fn item(owner: &str, question: &str) -> Value {
 }
 
 fn queued(n: usize) -> Queue {
-    let list: Vec<Value> = (0..n).map(|i| item("Native Builder", &format!("Question {i}?"))).collect();
+    let list: Vec<Value> = (0..n)
+        .map(|i| item("Native Builder", &format!("Question {i}?")))
+        .collect();
     let mut q = Queue::default();
-    add(&mut q, parse(&json!({ "items": list }), &team(), ids()).unwrap()).unwrap();
+    add(
+        &mut q,
+        parse(&json!({ "items": list }), &team(), ids()).unwrap(),
+    )
+    .unwrap();
     q
 }
 
@@ -55,15 +61,26 @@ fn show(q: &mut Queue, card: &str) -> Option<usize> {
 
 #[test]
 fn the_chiefs_pick_comes_first_with_its_why_and_the_owner_by_name() {
-    let items = parse(&json!({ "items": [item("native builder", "Where should staging live?")] }), &team(), ids()).unwrap();
+    let items = parse(
+        &json!({ "items": [item("native builder", "Where should staging live?")] }),
+        &team(),
+        ids(),
+    )
+    .unwrap();
     let it = &items[0];
     assert_eq!(it.owner.id, "nb");
     assert_eq!(it.owner.name, "Native Builder");
     assert_eq!(it.options[0].label, "Vercel");
     assert!(it.options[0].recommended);
-    assert_eq!(it.options[0].why.as_deref(), Some("Native App already runs there."));
+    assert_eq!(
+        it.options[0].why.as_deref(),
+        Some("Native App already runs there.")
+    );
     assert_eq!(it.options[1].label, "Netlify");
-    assert_eq!(it.options[1].reply, "Netlify", "a reply defaults to its label, as any choice");
+    assert_eq!(
+        it.options[1].reply, "Netlify",
+        "a reply defaults to its label, as any choice"
+    );
     assert_eq!((it.at, it.of), (1, 1));
     assert_eq!(step_line(it), None, "one alone has no 1 of 1");
 }
@@ -88,9 +105,19 @@ fn a_decision_needs_another_agent_a_pick_and_a_why() {
 #[test]
 fn queued_decisions_show_one_at_a_time_in_order() {
     let mut q = queued(3);
-    assert_eq!(q.items.iter().map(|i| step_line(i).unwrap()).collect::<Vec<_>>(), ["1 of 3", "2 of 3", "3 of 3"]);
+    assert_eq!(
+        q.items
+            .iter()
+            .map(|i| step_line(i).unwrap())
+            .collect::<Vec<_>>(),
+        ["1 of 3", "2 of 3", "3 of 3"]
+    );
     assert_eq!(show(&mut q, "c1"), Some(0));
-    assert_eq!(next_to_show(&q), None, "never a second while one is on screen");
+    assert_eq!(
+        next_to_show(&q),
+        None,
+        "never a second while one is on screen"
+    );
     assert!(answered(&mut q, "c1"));
     assert_eq!(show(&mut q, "c2"), Some(1));
     assert_eq!(next_to_show(&q), None);
@@ -109,11 +136,19 @@ fn not_now_never_answers_even_a_send() {
         { "label": "Hold it", "example": "Nothing goes out." }
     ]);
     let mut q = Queue::default();
-    add(&mut q, parse(&json!({ "items": [v] }), &team(), ids()).unwrap()).unwrap();
+    add(
+        &mut q,
+        parse(&json!({ "items": [v] }), &team(), ids()).unwrap(),
+    )
+    .unwrap();
     show(&mut q, "c1");
     assert!(later(&mut q, "c1"));
     assert_eq!(q.items[0].state, State::Parked);
-    assert_ne!(q.items[0].state, State::Answered, "Not now picks nothing, the Chief's pick included");
+    assert_ne!(
+        q.items[0].state,
+        State::Answered,
+        "Not now picks nothing, the Chief's pick included"
+    );
     // Parked again: still parked, still open.
     assert!(later(&mut q, "c1"));
     assert_eq!(q.items[0].state, State::Parked);
@@ -128,22 +163,36 @@ fn not_now_never_answers_even_a_send() {
 #[test]
 fn a_full_queue_refuses_more() {
     let mut q = queued(MAX_ITEMS);
-    let more = parse(&json!({ "items": (0..MAX_ITEMS).map(|_| item("lead", "Q?")).collect::<Vec<_>>() }), &team(), ids()).unwrap();
+    let more = parse(
+        &json!({ "items": (0..MAX_ITEMS).map(|_| item("lead", "Q?")).collect::<Vec<_>>() }),
+        &team(),
+        ids(),
+    )
+    .unwrap();
     assert!(add(&mut q, more).unwrap_err().contains("already open"));
 }
 
 #[test]
 fn a_pick_on_the_chiefs_card_goes_to_its_owner() {
     let t = team();
-    let it = &parse(&json!({ "items": [item("lead", "What should the follow-up say?")] }), &t, ids()).unwrap()[0];
+    let it = &parse(
+        &json!({ "items": [item("lead", "What should the follow-up say?")] }),
+        &t,
+        ids(),
+    )
+    .unwrap()[0];
     let mut set = blocks::parse(&message_args(it)).unwrap();
     blocks::check_owner(&mut set, &t[0], &t).unwrap();
-    let mut card = super::super::runner::new_message("chief", MessageKind::Agent, it.explanation.clone());
+    let mut card =
+        super::super::runner::new_message("chief", MessageKind::Agent, it.explanation.clone());
     card.blocks = Some(serde_json::to_value(&set).unwrap());
     let plain = super::super::runner::new_message("chief", MessageKind::Agent, "Hi");
     let log = vec![plain.clone(), card.clone()];
     let owner = owner_of(&log, &card.id, &t).expect("the card's owner");
-    assert_eq!((owner.id.as_str(), owner.name.as_str()), ("lead", "Lead Gen"));
+    assert_eq!(
+        (owner.id.as_str(), owner.name.as_str()),
+        ("lead", "Lead Gen")
+    );
     // The block names it, so the card can say who for.
     let drawn = card.blocks.as_ref().unwrap()["items"][0].clone();
     assert_eq!(drawn["owner"], "lead");
@@ -154,7 +203,10 @@ fn a_pick_on_the_chiefs_card_goes_to_its_owner() {
     assert_eq!(owner_of(&log, "missing", &t), None);
     let without_lead: Vec<Agent> = t.iter().filter(|a| a.id != "lead").cloned().collect();
     assert_eq!(owner_of(&log, &card.id, &without_lead), None);
-    assert_eq!(sent_line("Lead Gen", " Keep it short "), "Sent to Lead Gen: “Keep it short”");
+    assert_eq!(
+        sent_line("Lead Gen", " Keep it short "),
+        "Sent to Lead Gen: “Keep it short”"
+    );
 }
 
 #[test]
@@ -162,10 +214,14 @@ fn only_the_chiefs_choices_name_an_owner() {
     let t = team();
     let args = json!({ "blocks": [{ "kind": "choices", "question": "Q?", "options": ["A", "B"], "owner": "Lead Gen" }] });
     let mut set = blocks::parse(&args).unwrap();
-    assert!(blocks::check_owner(&mut set, &t[1], &t).unwrap_err().contains("Only the Chief"));
+    assert!(blocks::check_owner(&mut set, &t[1], &t)
+        .unwrap_err()
+        .contains("Only the Chief"));
     let mut set = blocks::parse(&args).unwrap();
     blocks::check_owner(&mut set, &t[0], &t).unwrap();
-    let Body::Choices(c) = &set.items[0].body else { panic!() };
+    let Body::Choices(c) = &set.items[0].body else {
+        panic!()
+    };
     assert_eq!(c.owner.as_deref(), Some("lead"));
     let mut nobody = blocks::parse(&json!({ "blocks": [{ "kind": "choices", "question": "Q?", "options": ["A", "B"], "owner": "Nobody" }] })).unwrap();
     assert!(blocks::check_owner(&mut nobody, &t[0], &t).is_err());
@@ -223,7 +279,13 @@ fn the_tool_tells_the_chief_one_question_an_example_each_and_its_pick() {
 
 // ---- never the same question twice (`answered`) ----
 
-fn answered_book(owner: &str, question: &str, explanation: &str, pick: &str, at: i64) -> answered::Book {
+fn answered_book(
+    owner: &str,
+    question: &str,
+    explanation: &str,
+    pick: &str,
+    at: i64,
+) -> answered::Book {
     let q = answered::asked(owner, question, explanation);
     answered::Book {
         entries: vec![answered::Entry {
@@ -243,12 +305,27 @@ fn answered_book(owner: &str, question: &str, explanation: &str, pick: &str, at:
 
 #[test]
 fn a_question_the_user_already_answered_is_not_queued_again() {
-    let items = parse(&json!({ "items": [item("nb", "Where should staging live?")] }), &team(), ids()).unwrap();
-    let book = answered_book("Native Builder", "Where should staging live?", "Where the staging site lives. Vercel already runs Native App.", "Vercel", 1_000);
+    let items = parse(
+        &json!({ "items": [item("nb", "Where should staging live?")] }),
+        &team(),
+        ids(),
+    )
+    .unwrap();
+    let book = answered_book(
+        "Native Builder",
+        "Where should staging live?",
+        "Where the staging site lives. Vercel already runs Native App.",
+        "Vercel",
+        1_000,
+    );
     let (kept, refused) = split_answered(items, &book, 1_000 + 3600 * 1000);
     assert!(kept.is_empty());
     assert_eq!(refused.len(), 1);
-    assert!(refused[0].line.starts_with("Already answered: Vercel"), "{}", refused[0].line);
+    assert!(
+        refused[0].line.starts_with("Already answered: Vercel"),
+        "{}",
+        refused[0].line
+    );
 }
 
 #[test]
@@ -257,20 +334,40 @@ fn a_reask_with_its_reason_is_queued_and_the_rest_are_keyed() {
     a["reask"] = json!("Vercel's price changed");
     let b = item("lead", "Which list first?");
     let items = parse(&json!({ "items": [a, b] }), &team(), ids()).unwrap();
-    let book = answered_book("Native Builder", "Where should staging live?", "Where the staging site lives. Vercel already runs Native App.", "Vercel", 1_000);
+    let book = answered_book(
+        "Native Builder",
+        "Where should staging live?",
+        "Where the staging site lives. Vercel already runs Native App.",
+        "Vercel",
+        1_000,
+    );
     let (kept, refused) = split_answered(items, &book, 2_000);
     assert!(refused.is_empty());
     assert_eq!(kept.len(), 2);
     assert!(kept.iter().all(|i| !i.key.is_empty()));
     assert_eq!(kept[0].reask.as_deref(), Some("Vercel's price changed"));
     // The reason travels to the card.
-    assert_eq!(message_args(&kept[0])["blocks"][0]["reask"], "Vercel's price changed");
+    assert_eq!(
+        message_args(&kept[0])["blocks"][0]["reask"],
+        "Vercel's price changed"
+    );
 }
 
 #[test]
 fn another_owner_asking_the_same_words_is_not_a_repeat() {
-    let items = parse(&json!({ "items": [item("lead", "Where should staging live?")] }), &team(), ids()).unwrap();
-    let book = answered_book("Native Builder", "Where should staging live?", "Where the staging site lives. Vercel already runs Native App.", "Vercel", 1_000);
+    let items = parse(
+        &json!({ "items": [item("lead", "Where should staging live?")] }),
+        &team(),
+        ids(),
+    )
+    .unwrap();
+    let book = answered_book(
+        "Native Builder",
+        "Where should staging live?",
+        "Where the staging site lives. Vercel already runs Native App.",
+        "Vercel",
+        1_000,
+    );
     let (kept, _) = split_answered(items, &book, 2_000);
     assert_eq!(kept.len(), 1);
 }

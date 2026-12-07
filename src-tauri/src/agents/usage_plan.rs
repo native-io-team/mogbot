@@ -812,9 +812,9 @@ pub fn checks() -> BTreeMap<String, Check> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut checks = read_json::<ReadingsFile>(readings_path()).checks;
     checks.retain(|key, _| {
-        Engine::PLANS
-            .iter()
-            .any(|e| super::usage_read::read_between_turns(*e) && key.starts_with(&account_key(*e, "")))
+        Engine::PLANS.iter().any(|e| {
+            super::usage_read::read_between_turns(*e) && key.starts_with(&account_key(*e, ""))
+        })
     });
     checks
 }

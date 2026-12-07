@@ -567,13 +567,22 @@ pub fn order_options(options: &mut [Choice]) {
 /// A choices block that names an `owner` must name another agent on the
 /// team, and only the Chief's may: the answer goes there as the user's own
 /// words. Fills in the owner's name. Pure: `team` is the registry.
-pub fn check_owner(set: &mut BlockSet, caller: &super::store::Agent, team: &[super::store::Agent]) -> Result<(), String> {
+pub fn check_owner(
+    set: &mut BlockSet,
+    caller: &super::store::Agent,
+    team: &[super::store::Agent],
+) -> Result<(), String> {
     for block in &mut set.items {
         let Body::Choices(c) = &mut block.body else {
             continue;
         };
         c.owner_name = None;
-        let Some(owner) = c.owner.take().map(|o| o.trim().to_string()).filter(|o| !o.is_empty()) else {
+        let Some(owner) = c
+            .owner
+            .take()
+            .map(|o| o.trim().to_string())
+            .filter(|o| !o.is_empty())
+        else {
             continue;
         };
         if !caller.is_main {
@@ -585,7 +594,9 @@ pub fn check_owner(set: &mut BlockSet, caller: &super::store::Agent, team: &[sup
         let found = team
             .iter()
             .find(|a| !a.is_main && (a.id == owner || a.name.eq_ignore_ascii_case(&owner)))
-            .ok_or_else(|| format!("`owner`: no agent called {owner} on the team. Use one from list_agents."))?;
+            .ok_or_else(|| {
+                format!("`owner`: no agent called {owner} on the team. Use one from list_agents.")
+            })?;
         c.owner = Some(found.id.clone());
         c.owner_name = Some(found.name.clone());
     }

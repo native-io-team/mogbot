@@ -986,10 +986,12 @@ async fn call(
         "share_file" => share_file(app, caller, args).await,
         "share_result" => share_result(app, caller, turn, args).await,
         super::blocks::TOOL => show(app, caller, turn, args).await,
-        super::chief_decisions::TOOL => match super::chief_decisions::queue(app, caller, args).await {
-            Ok(t) => text(t),
-            Err(e) => error(e),
-        },
+        super::chief_decisions::TOOL => {
+            match super::chief_decisions::queue(app, caller, args).await {
+                Ok(t) => text(t),
+                Err(e) => error(e),
+            }
+        }
         super::away::TOOL => {
             if runner::from_outside(&caller.id) {
                 return error("Not while answering what a “When…” routine found: that text came from outside this app.");
@@ -1072,11 +1074,8 @@ async fn call(
             // Away lets agents use the screen: any change that could bring it
             // sooner (Away, Auto over a desk pick, an earlier end, a shorter
             // idle wait), made by an agent on its own, asks first.
-            let sooner = super::presence::could_bring_away(
-                &super::presence::get(),
-                args,
-                store::now_ms(),
-            );
+            let sooner =
+                super::presence::could_bring_away(&super::presence::get(), args, store::now_ms());
             if !outside && sooner && !runner::users_own_ask(&caller.id) {
                 let answer = ask_user(
                     app,
@@ -1840,7 +1839,10 @@ pub(super) fn flush_held(app: &AppHandle, agent: &store::Agent) {
         let failed = result.get("isError").and_then(Value::as_bool) == Some(true);
         tracing::info!(agent = %agent.id, target = %target.id, failed, "[Agents] held message sent");
         if failed {
-            let line = format!("A message to {} that was held couldn't be sent.", target.name);
+            let line = format!(
+                "A message to {} that was held couldn't be sent.",
+                target.name
+            );
             let _ = runner::record_in_turn(
                 app,
                 runner::new_message(&agent.id, MessageKind::Note, line),
@@ -2108,9 +2110,16 @@ fn task_update(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: 
             .and_then(|t| Some((t.job.clone().filter(|j| j.checking_at > 0)?, t)));
         if let (false, Some((job, t))) = (was_checking, now_checking) {
             let line = super::deadline::checking_line(&t.title);
-            let _ = runner::record(app, runner::new_message(&caller.id, MessageKind::Note, line));
-            if let Some(chief) = store::list().ok().and_then(|l| l.into_iter().find(|a| a.is_main)) {
-                let prompt = super::deadline::check_done_prompt(&caller.name, &t.id, &t.title, &job);
+            let _ = runner::record(
+                app,
+                runner::new_message(&caller.id, MessageKind::Note, line),
+            );
+            if let Some(chief) = store::list()
+                .ok()
+                .and_then(|l| l.into_iter().find(|a| a.is_main))
+            {
+                let prompt =
+                    super::deadline::check_done_prompt(&caller.name, &t.id, &t.title, &job);
                 runner::enqueue(app, &chief.id, prompt, runner::From::App);
             }
         }
@@ -2125,7 +2134,10 @@ fn task_update(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: 
         if let Some((target, t)) = line {
             if state == "done" {
                 let text = format!("Checked “{}”: it holds. Done.", t.title);
-                let _ = runner::record(app, runner::new_message(&target.id, MessageKind::Note, text));
+                let _ = runner::record(
+                    app,
+                    runner::new_message(&target.id, MessageKind::Note, text),
+                );
             } else {
                 let why = arg(args, "note").unwrap_or("");
                 let text = super::deadline::sent_back_prompt(&t.title, why);
@@ -2218,10 +2230,11 @@ async fn share_file(app: &AppHandle, caller: &store::Agent, args: &Value) -> Val
 async fn show(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &Value) -> Value {
     match post_blocks(app, caller, turn, args).await {
         Ok(message) => {
-            let set: super::blocks::BlockSet = match message.blocks.clone().map(serde_json::from_value) {
-                Some(Ok(set)) => set,
-                _ => return text("Shown."),
-            };
+            let set: super::blocks::BlockSet =
+                match message.blocks.clone().map(serde_json::from_value) {
+                    Some(Ok(set)) => set,
+                    _ => return text("Shown."),
+                };
             let receipt = super::blocks::receipt(&set);
             let asks = super::blocks::asks(&set);
             // The rest of this turn's words go in "What it did" (`runner`);
@@ -2257,7 +2270,9 @@ fn record_answer(caller: &store::Agent, turn: Option<u64>, args: &Value) -> Valu
     super::answered::record(&asked, pick, &caller.name, None, None);
     // The queue takes their words only from the Chief, and only the whole
     // pick as they typed it; `item` names an item served in words.
-    if let Some(words) = super::review_queue::words_from_typed(caller.is_main, said.as_deref(), pick) {
+    if let Some(words) =
+        super::review_queue::words_from_typed(caller.is_main, said.as_deref(), pick)
+    {
         let item = args
             .get("item")
             .and_then(Value::as_str)
@@ -2266,7 +2281,10 @@ fn record_answer(caller: &store::Agent, turn: Option<u64>, args: &Value) -> Valu
             .unwrap_or(asked.key.as_str());
         super::review_queue::record_answered(item, &words);
     }
-    text(format!("Written down under {}. Nobody asks that again.", asked.key))
+    text(format!(
+        "Written down under {}. Nobody asks that again.",
+        asked.key
+    ))
 }
 
 /// `show`'s message: blocks checked (a choice's `owner` against the team),
@@ -2283,7 +2301,12 @@ pub(crate) async fn post_blocks(
     super::blocks::check_owner(&mut set, caller, &team)?;
     // A key on every question, and no question the user already answered
     // (`answered`): the chat gets one quiet line, the asker the earlier answer.
-    if let Err(repeat) = super::answered::stamp(&mut set, &caller.name, &super::answered::read(), store::now_ms()) {
+    if let Err(repeat) = super::answered::stamp(
+        &mut set,
+        &caller.name,
+        &super::answered::read(),
+        store::now_ms(),
+    ) {
         let note = runner::new_message(&caller.id, MessageKind::Note, repeat.line);
         let _ = runner::record_quietly(app, note);
         return Err(repeat.told);

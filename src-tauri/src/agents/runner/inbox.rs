@@ -508,7 +508,14 @@ pub(super) fn give_answer(
             // wants something, starts at once.
             let admin = store::get(&to.id).is_ok_and(|a| crate::agents::admin::is_admin(&a));
             let batchable = crate::agents::answer_batch::batchable(outside, asked_for, admin);
-            match crate::agents::answer_batch::offer(&to.id, sender, &text, next, batchable, store::now_ms()) {
+            match crate::agents::answer_batch::offer(
+                &to.id,
+                sender,
+                &text,
+                next,
+                batchable,
+                store::now_ms(),
+            ) {
                 crate::agents::answer_batch::Verdict::Hold => {
                     tracing::info!(to = %to.id, from = %sender.id, "[Agents] answer held for the next batch");
                 }

@@ -258,7 +258,11 @@ fn an_agent_asks_before_any_change_that_brings_away_sooner() {
     // Away, Auto over a desk pick, an end on a desk pick, a shorter idle wait.
     assert!(could_bring_away(&auto, &json!({ "mode": "away" }), 0));
     assert!(could_bring_away(&desk, &json!({ "mode": "auto" }), 0));
-    assert!(could_bring_away(&desk, &json!({ "mode": "desk", "for_minutes": 5 }), 0));
+    assert!(could_bring_away(
+        &desk,
+        &json!({ "mode": "desk", "for_minutes": 5 }),
+        0
+    ));
     assert!(could_bring_away(&auto, &json!({ "idle_minutes": 1 }), 0));
     // What only keeps the user at the desk longer goes through.
     assert!(!could_bring_away(&auto, &json!({ "mode": "desk" }), 0));
@@ -277,7 +281,9 @@ fn an_agent_asks_before_any_change_that_brings_away_sooner() {
 fn the_tool_asks_on_any_change_that_brings_away_sooner() {
     let src = include_str!("mcp.rs");
     let arm = &src[src.find("super::presence::TOOL => {").expect("the arm")..];
-    let arm = &arm[..arm.find("super::away_queue::TOOL =>").expect("the next arm")];
+    let arm = &arm[..arm
+        .find("super::away_queue::TOOL =>")
+        .expect("the next arm")];
     assert!(arm.contains("super::presence::could_bring_away("));
     assert!(arm.contains("!runner::users_own_ask(&caller.id)"));
     assert!(!arm.contains("== Some(\"away\")"));
@@ -291,5 +297,9 @@ fn an_end_alone_never_slips_past_the_card() {
     };
     // Refused outright, so it can't end the desk pick without asking.
     assert!(wanted(&json!({ "idle_minutes": 240, "for_minutes": 1 }), 0).is_err());
-    assert!(!could_bring_away(&desk, &json!({ "idle_minutes": 240, "for_minutes": 1 }), 0));
+    assert!(!could_bring_away(
+        &desk,
+        &json!({ "idle_minutes": 240, "for_minutes": 1 }),
+        0
+    ));
 }

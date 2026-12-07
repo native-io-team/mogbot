@@ -72,7 +72,11 @@ fn disk_writes_replay() {
             .join(&folder)
             .join(format!("{sid}.jsonl"));
         std::fs::create_dir_all(live.parent().unwrap()).unwrap();
-        let (start_lines, chunk) = if i == 0 { (150_000, 1_300_000u64) } else { (300, 20_000u64) };
+        let (start_lines, chunk) = if i == 0 {
+            (150_000, 1_300_000u64)
+        } else {
+            (300, 20_000u64)
+        };
         let mut body = String::new();
         for k in 0..start_lines {
             body.push_str(&entry(k));

@@ -120,9 +120,7 @@ pub fn covering<'a>(
     own.iter()
         .find(|r| {
             r.scope.matches(tool, input)
-                && (r.scope.said.is_none()
-                    || r.scope.kind == RuleKind::GhRepoAction
-                    || off_floor())
+                && (r.scope.said.is_none() || r.scope.kind == RuleKind::GhRepoAction || off_floor())
         })
         .or_else(|| {
             team.iter()
@@ -144,7 +142,14 @@ pub fn covers_in(agent: &Agent, tool: &str, input: &Value, outside: bool) -> boo
         return false;
     }
     let ctx = Ctx::for_agent(agent);
-    covers_with(&agent.permissions, &team, tool, input, ctx.as_ref(), outside)
+    covers_with(
+        &agent.permissions,
+        &team,
+        tool,
+        input,
+        ctx.as_ref(),
+        outside,
+    )
 }
 
 /// [`covers_in`] on the rules themselves.
@@ -355,7 +360,10 @@ pub fn plan(
         // one rule the floor lets a chat yes keep (`gh_scope`).
         RuleKind::GhRepoAction => {
             if team {
-                return Err("That one is for one agent and one repo, never the team. Nothing was recorded.".into());
+                return Err(
+                    "That one is for one agent and one repo, never the team. Nothing was recorded."
+                        .into(),
+                );
             }
             scope.said = Some(quote.chars().take(240).collect());
             return Ok(Plan { scope, team: false });
@@ -396,7 +404,10 @@ pub fn always_note(scope: Option<&Scope>, spends: bool, is_tool_call: bool) -> O
                 .strip_prefix("reading your ")
                 .unwrap_or(&scope.label)
         ),
-        RuleKind::GhRepoAction => format!("`gh` call to {}", super::gh_scope::covers_words(&scope.value)),
+        RuleKind::GhRepoAction => format!(
+            "`gh` call to {}",
+            super::gh_scope::covers_words(&scope.value)
+        ),
         RuleKind::Tool if scope.value == "WebSearch" => "web search".to_string(),
         RuleKind::Tool => format!("“{}”", scope.label),
     };

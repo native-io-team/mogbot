@@ -159,13 +159,10 @@ pub fn count(asker: &str) -> usize {
 
 fn merged(all: Vec<Held>) -> Verdict {
     let hop = all.iter().map(|h| h.hop).max().unwrap_or(0);
-    let sender = all
-        .last()
-        .map(|h| h.sender.clone())
-        .unwrap_or(AgentRef {
-            id: String::new(),
-            name: String::new(),
-        });
+    let sender = all.last().map(|h| h.sender.clone()).unwrap_or(AgentRef {
+        id: String::new(),
+        name: String::new(),
+    });
     let text = if all.len() == 1 {
         all[0].text.clone()
     } else {
