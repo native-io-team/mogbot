@@ -37,10 +37,10 @@ button that does the send asks, and only at Bold.
 
 ## What never runs
 
-At every stop, an agent can't stop programs by name: `pkill`, `killall`, or a `kill` fed by `pgrep`
-or `ps … | grep` is refused with no card to allow, since it would also stop other agents' work. It is
-told to stop only what it started, by its exact process number or its port (`kill -TERM 12345`,
-`lsof -ti :3000 | xargs kill`), which runs as before.
+At every independence level, an agent can’t stop programs by name. `pkill`, `killall`, and a
+`kill` fed by `pgrep` or `ps … | grep` are refused without an Allow card because they can stop other
+agents’ work. An agent may stop only a process it started, using its verified process ID or a port
+reserved for that work.
 
 ## What always asks
 
