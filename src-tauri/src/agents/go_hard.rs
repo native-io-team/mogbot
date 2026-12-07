@@ -3679,12 +3679,37 @@ fn windows_tool_asks(name: &str, args: &[&str]) -> bool {
     }
 }
 
-/// `curl.exe` is `curl`.
+/// `curl.exe` is `curl`. The last four bytes can split a multi-byte
+/// character ("rmč"), so both slices go through `get`, never `[..]`.
 fn without_exe(name: &str) -> &str {
-    if name.len() > 4 && name[name.len() - 4..].eq_ignore_ascii_case(".exe") {
-        &name[..name.len() - 4]
+    if name.len() > 4
+        && name
+            .get(name.len() - 4..)
+            .is_some_and(|s| s.eq_ignore_ascii_case(".exe"))
+    {
+        name.get(..name.len() - 4).unwrap_or(name)
     } else {
         name
+    }
+}
+
+#[cfg(test)]
+mod without_exe_tests {
+    use super::without_exe;
+
+    #[test]
+    fn strips_exe_case_blind() {
+        assert_eq!(without_exe("curl.exe"), "curl");
+        assert_eq!(without_exe("CURL.EXE"), "CURL");
+        assert_eq!(without_exe("x€.exe"), "x€");
+    }
+
+    #[test]
+    fn non_ascii_names_do_not_panic() {
+        assert_eq!(without_exe("rmč"), "rmč");
+        assert_eq!(without_exe("čččč"), "čččč");
+        assert_eq!(without_exe("€"), "€");
+        assert_eq!(without_exe(""), "");
     }
 }
 
