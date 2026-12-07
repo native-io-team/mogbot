@@ -231,14 +231,18 @@ fn plain_detail(body: &[String]) -> String {
 /// Hero.tsx?"); any other question as the session asked it.
 fn plain_question(question: &str) -> String {
     let q = question.trim();
-    let lower = q.to_lowercase();
     for (asked, verb) in [
         ("do you want to make this edit to ", "Edit"),
         ("do you want to create ", "Create"),
     ] {
-        if let Some(rest) = lower.strip_prefix(asked) {
+        // Match on the session's own text: lowercasing a copy can change its
+        // byte lengths, so an offset from the copy can split a character.
+        // `asked` is ASCII, so the `get` check guarantees a boundary.
+        if q.get(..asked.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(asked))
+        {
             // The file as the session wrote it (its case), without the "?".
-            let file = q[q.len() - rest.len()..].trim_end_matches('?').trim();
+            let file = q[asked.len()..].trim_end_matches('?').trim();
             if !file.is_empty() {
                 return format!("{verb} {file}?");
             }
@@ -1190,5 +1194,27 @@ mod tests {
         let fresh = dir.path().join("fresh.json");
         trust(&fresh, &project).unwrap();
         assert!(trusted(&fresh, &project));
+    }
+}
+
+#[cfg(test)]
+mod plain_question_tests {
+    use super::plain_question;
+
+    #[test]
+    fn names_the_file_in_its_own_case() {
+        assert_eq!(
+            plain_question("Do you want to make this edit to Hero.tsx?"),
+            "Edit Hero.tsx?"
+        );
+    }
+
+    #[test]
+    fn non_ascii_file_names_do_not_panic_or_shift() {
+        // Lowercasing the Kelvin sign (3 bytes) makes the copy 2 bytes shorter,
+        // so a length taken from the copy would land inside the name.
+        let q = "Do you want to create \u{212A}\u{20AC}\u{20AC}.txt?";
+        assert_eq!(plain_question(q), "Create \u{212A}\u{20AC}\u{20AC}.txt?");
+        assert_eq!(plain_question("Ок?"), "Ок?");
     }
 }
