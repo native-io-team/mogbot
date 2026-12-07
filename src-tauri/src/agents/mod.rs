@@ -99,6 +99,7 @@ pub mod conversation_title;
 pub mod conversations;
 pub mod coverage;
 pub mod crossover;
+pub mod data_out;
 pub mod decisions;
 pub mod declined;
 pub mod defaults;

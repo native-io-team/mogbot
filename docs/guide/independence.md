@@ -165,6 +165,11 @@ folder so it can always pick up again) has it written over with `*`. The engine'
 conversation (Claude Code's in `~/.claude`, Codex's in `~/.codex`) belongs to the engine, and the
 app doesn't change it.
 
+If an agent prints a key the app knows, the app's own copy of the conversation (kept in the agent's
+folder so it can always pick up again) has it written over with `*`. The engine's own record of the
+conversation (Claude Code's in `~/.claude`, Codex's in `~/.codex`) belongs to the engine, and the
+app doesn't change it.
+
 ## Pictures in your Chrome
 
 Through Mogbot for Chrome an agent can attach a picture to a post or message, the way pasting it
