@@ -13,15 +13,10 @@ import { useGrowingInput } from './AgentComposer';
 function Box({ draft }: { draft: string }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const wrapped = useGrowingInput(ref, draft);
-  return (
-    <textarea
-      ref={ref}
-      readOnly
-      value={draft}
-      data-wrapped={wrapped}
-      style={{ lineHeight: '20px', paddingTop: '0px', paddingBottom: '0px' }}
-    />
-  );
+  // inline-style-ok: the one-line height under test (20px, no padding) is the fixture's whole
+  // point: the hook reads it back through getComputedStyle, so it must live on the element.
+  const oneLine = { lineHeight: '20px', paddingTop: '0px', paddingBottom: '0px' };
+  return <textarea ref={ref} readOnly value={draft} data-wrapped={wrapped} style={oneLine} />;
 }
 
 const scrollHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight');
