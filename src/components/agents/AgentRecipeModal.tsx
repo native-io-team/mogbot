@@ -177,7 +177,7 @@ export function AgentRecipeModal({
       title={recipeTitle(name)}
       className="agent-recipe-modal"
     >
-      <div className="agent-recipe-modal__body">
+      <div className="agent-recipe-modal__body" tabIndex={0} role="region" aria-label="The recipe">
         <p className="agent-recipe__lede">
           Anyone can make their own {name} from this. It holds what {name} is, never what it knows
           about you.
