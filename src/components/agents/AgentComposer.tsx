@@ -144,7 +144,7 @@ export function useGrowingInput(
     if (draft === '') {
       el.style.height = '';
       // eslint-disable-next-line react-hooks/set-state-in-effect -- layout measurement decides the row
-      setWrapped(false);
+      if (wrapped) setWrapped(false);
       return;
     }
     const style = getComputedStyle(el);
@@ -154,7 +154,11 @@ export function useGrowingInput(
     el.style.height = 'auto';
     const full = el.scrollHeight;
     el.style.height = `${Math.min(full, cap)}px`;
-    setWrapped(full > oneLine * 1.5);
+    // Once the words wrap they stay on their own row until the field is empty,
+    // as in the main composer: that row is wider, fits the same words on one
+    // line again, and flipping back wrapped them again, without end (H-55: a
+    // room at 800px went to "Maximum update depth exceeded").
+    if (!wrapped && full > oneLine * 1.5) setWrapped(true);
   }, [draft, inputRef, wrapped]);
   return wrapped;
 }
