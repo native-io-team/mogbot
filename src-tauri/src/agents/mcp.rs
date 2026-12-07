@@ -4422,7 +4422,7 @@ pub(super) async fn decide(
     input: &Value,
     why: Option<&str>,
 ) -> Decision {
-    let decision = decide_inner(app, caller, tool, input, why).await;
+    let decision = denied_on_panic(caller, tool, decide_inner(app, caller, tool, input, why)).await;
     // Where its browser is now, for the next card's "on <site>, as …".
     if decision == Decision::Allow {
         super::browser::note_opened(&caller.id, tool, input);
@@ -4575,9 +4575,33 @@ pub(crate) async fn decide_relayed(
     input: &Value,
 ) -> Result<(), String> {
     let caller = store::get(agent_id).map_err(|e| e.to_string())?;
-    match decide_inner(app, &caller, tool, input, None).await {
+    match denied_on_panic(&caller, tool, decide_inner(app, &caller, tool, input, None)).await {
         Decision::Allow => Ok(()),
         Decision::Deny(why) => Err(why),
+    }
+}
+
+/// What the agent is told when the app's own check failed on a call.
+pub(super) const CHECK_FAILED: &str = "Refused: the app's check failed on this call, so it didn't run. Try it a different way, or tell the user what you were trying to do.";
+
+/// A panic while deciding is a refusal, never a hang or a dropped answer
+/// (#127: a command word ending in a multi-byte character, `rmč`, panicked
+/// in `go_hard`). Every engine's call needs an explicit allow to run, so a
+/// panic never let one through, but Claude Code's approval call ended in a
+/// dropped connection and Codex's and OpenCode's waited on a reply that never
+/// came. Now each gets a plain no.
+pub(super) async fn denied_on_panic(
+    caller: &store::Agent,
+    tool: &str,
+    decide: impl std::future::Future<Output = Decision>,
+) -> Decision {
+    use futures_util::FutureExt;
+    match std::panic::AssertUnwindSafe(decide).catch_unwind().await {
+        Ok(decision) => decision,
+        Err(_) => {
+            tracing::error!(agent = %caller.id, tool, "[Agents] deciding a call panicked: refused");
+            Decision::Deny(CHECK_FAILED.to_string())
+        }
     }
 }
 
@@ -5122,6 +5146,33 @@ mod tests {
             .find(|t| t.name == "schedule_check_in")
             .unwrap();
         assert!((check_in.schema)()["properties"]["then"].is_object());
+    }
+
+    /// A panic while deciding refuses the call (#127), and a decision that
+    /// doesn't panic is passed through as it was.
+    #[tokio::test]
+    async fn a_panic_while_deciding_refuses_the_call() {
+        let agent = named("fin", "Finance");
+        let panicked = denied_on_panic(&agent, "Bash", async {
+            let word = "rmč";
+            // The shape of #127: a byte index inside a multi-byte character.
+            let _ = &word[..3];
+            Decision::Allow
+        })
+        .await;
+        assert_eq!(panicked, Decision::Deny(CHECK_FAILED.to_string()));
+        assert_eq!(
+            denied_on_panic(&agent, "Bash", async { Decision::Allow }).await,
+            Decision::Allow
+        );
+        // Both ways a call is decided go through it.
+        let src = include_str!("mcp.rs");
+        assert!(src.contains(
+            "denied_on_panic(caller, tool, decide_inner(app, caller, tool, input, why))"
+        ));
+        assert!(src.contains(
+            "denied_on_panic(&caller, tool, decide_inner(app, &caller, tool, input, None))"
+        ));
     }
 
     fn named(id: &str, name: &str) -> store::Agent {
