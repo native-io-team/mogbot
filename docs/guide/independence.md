@@ -35,6 +35,13 @@ At Bold and Unleashed, opening something in your browser (a LinkedIn post, a Sla
 issue, a tab) never asks, even when its name has a word like "Post" or "Merge" in it. Only the
 button that does the send asks, and only at Bold.
 
+## What never runs
+
+At every stop, an agent can't stop programs by name: `pkill`, `killall`, or a `kill` fed by `pgrep`
+or `ps … | grep` is refused with no card to allow, since it would also stop other agents' work. It is
+told to stop only what it started, by its exact process number or its port (`kill -TERM 12345`,
+`lsof -ti :3000 | xargs kill`), which runs as before.
+
 ## What always asks
 
 At every stop, agents ask before spending money. That includes paid tools that charge a prepaid

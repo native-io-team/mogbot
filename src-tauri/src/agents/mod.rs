@@ -144,6 +144,7 @@ pub mod interview;
 pub mod inventory;
 pub mod keep_going;
 pub mod keys;
+pub mod kill_gate;
 pub mod level_hint;
 pub mod links;
 pub mod local_links;

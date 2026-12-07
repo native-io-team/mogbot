@@ -4639,6 +4639,11 @@ async fn decide_inner(
     if let Some(why) = super::desk_gate::refusal(tool, input, super::presence::screen_allowed()) {
         return Decision::Deny(why);
     }
+    // Never by name (`kill_gate`): refused for every agent at every level, before
+    // any grant, plan, rule or admin answer; there is no card to answer.
+    if let Some(why) = super::kill_gate::refusal(tool, input) {
+        return Decision::Deny(why);
+    }
     if take_grant(&caller.id, tool, input) {
         return Decision::Allow;
     }
