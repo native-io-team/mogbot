@@ -1710,12 +1710,7 @@ const ApprovalCardBody = memo(function ApprovalCard({
           </>
         ) : fields ? (
           // A long request scrolls in its box: reachable by keyboard too (axe).
-          <dl
-            className="agent-approval__fields"
-            tabIndex={0}
-            role="group"
-            aria-label="What it asks to do"
-          >
+          <dl className="agent-approval__fields" tabIndex={0} aria-label="What it asks to do">
             {fields.map(([label, value]) => (
               <div key={label} className="agent-approval__field">
                 <dt>{label}</dt>
