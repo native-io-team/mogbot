@@ -332,7 +332,7 @@ signed-in profile, which is what Claude in Chrome does too.
 | tabs_context / tabs_create / navigate | `tabs`, `open`, `navigate` (back/forward) |
 | read_page / find / get_page_text | `read_page`, `find`, `get_text` (same refs as the agents' browser) |
 | computer: click, type, key, scroll, screenshot, hover, wait | `click`, `type`, `press`, `scroll`, `screenshot`, `hover`, `wait_for` |
-| form_input | `type` by ref; `select_option` (ref + option words or value) for a native `<select>`: click to focus, then Chrome's own type-to-pick, checked in the accessibility tree; judged as `form_input` |
+| form_input | `type` by ref; `select_option` (ref + option words or value) for a native `<select>`: click to focus, then Chrome's own type-to-pick, checked in the accessibility tree; no key goes out unless the tree shows the select itself focused (checked again before each extra press), so a click caught by an overlay or a sign-in box types nothing; judged as `form_input` |
 | list/select/switch_browser | `browsers`, `use_browser` (one connection per profile, named in the popup) |
 | tab groups | yes, one per agent, in an agents' window |
 | javascript_tool, file_upload, upload_image, gif_creator, shortcuts | deliberately not offered (arbitrary script and uploads are the widest ways out; the gate would ask for every one anyway) |

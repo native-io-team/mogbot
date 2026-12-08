@@ -14,6 +14,12 @@ struct Select {
     sent: RefCell<Vec<(String, Value)>>,
     /// Whether the box exists (a hidden select has none).
     sized: bool,
+    /// Whether the select has focus (the click focuses it unless `steals`).
+    focused: RefCell<bool>,
+    /// Something over the select takes the click: focus never reaches it.
+    steals: bool,
+    /// Focus moves away after this many characters (a page script).
+    lose_after: Option<usize>,
 }
 
 fn select(labels: &[&'static str]) -> Select {
@@ -24,6 +30,9 @@ fn select(labels: &[&'static str]) -> Select {
         fresh: RefCell::new(true),
         sent: RefCell::new(Vec::new()),
         sized: true,
+        focused: RefCell::new(false),
+        steals: false,
+        lose_after: None,
     }
 }
 
@@ -74,13 +83,30 @@ impl PageCdp for Select {
             }
             "DOM.getBoxModel" => return Err("no box".into()),
             "Accessibility.getFullAXTree" => json!({ "nodes": [
+                { "role": { "value": "textbox" }, "backendDOMNodeId": 9,
+                  "properties": [{ "name": "focused", "value": { "value": !*self.focused.borrow() } }] },
                 { "role": { "value": "combobox" }, "backendDOMNodeId": 3,
                   "value": { "value": self.labels[*self.selected.borrow()] },
-                  "properties": [{ "name": "expanded", "value": { "value": false } }] }
+                  "properties": [
+                    { "name": "expanded", "value": { "value": false } },
+                    { "name": "focused", "value": { "value": *self.focused.borrow() } }
+                  ] }
             ] }),
             "Input.dispatchKeyEvent" if params["type"] == "keyDown" => {
+                if !*self.focused.borrow() {
+                    panic!("a key went to another node: {params}");
+                }
                 if let Some(ch) = params["text"].as_str().and_then(|s| s.chars().next()) {
                     self.press(ch);
+                }
+                let typed = self
+                    .sent
+                    .borrow()
+                    .iter()
+                    .filter(|(m, p)| m == "Input.dispatchKeyEvent" && p["type"] == "keyDown")
+                    .count();
+                if self.lose_after.is_some_and(|n| typed >= n) {
+                    *self.focused.borrow_mut() = false;
                 }
                 json!({})
             }
@@ -94,6 +120,7 @@ impl PageCdp for Select {
 fn run(s: &Select, want: &str) -> Result<String, String> {
     select_option(s, 3, want, |_, _| {
         *s.fresh.borrow_mut() = true;
+        *s.focused.borrow_mut() = !s.steals;
         Ok(())
     })
 }
@@ -206,4 +233,34 @@ fn key_events_for_letters_digits_and_others() {
     let (d, _) = char_events('—');
     assert_eq!(d["text"], "—");
     assert!(d.get("code").is_none());
+}
+
+#[test]
+fn a_click_that_doesnt_focus_the_select_types_nothing() {
+    // A sign-in box or a dialog over the select takes the click: focus is on
+    // another node, so not one key goes out.
+    let mut s = select(&["Select", "A", "CNAME"]);
+    s.steals = true;
+    assert_eq!(run(&s, "CNAME").unwrap_err(), NOT_FOCUSED);
+    assert!(!s
+        .sent
+        .borrow()
+        .iter()
+        .any(|(m, _)| m == "Input.dispatchKeyEvent"));
+}
+
+#[test]
+fn focus_lost_before_a_cycling_press_stops_there() {
+    // Typing "A" lands on "AAAA" first; a page script then moves focus. The
+    // cycle checks focus before each press and stops without one more key.
+    let mut s = select(&["Select", "AAAA", "A", "CNAME"]);
+    s.lose_after = Some(1);
+    assert_eq!(run(&s, "A").unwrap_err(), NOT_FOCUSED);
+    let keys = s
+        .sent
+        .borrow()
+        .iter()
+        .filter(|(m, p)| m == "Input.dispatchKeyEvent" && p["type"] == "keyDown")
+        .count();
+    assert_eq!(keys, 1);
 }

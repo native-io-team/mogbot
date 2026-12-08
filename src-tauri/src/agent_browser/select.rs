@@ -168,9 +168,9 @@ pub fn char_events(ch: char) -> (Value, Value) {
     (down, keyup)
 }
 
-/// What the select shows now, and whether its list is open, from the
-/// accessibility tree. Pure.
-pub fn shown(nodes: &[Value], backend_node_id: i64) -> Option<(String, bool)> {
+/// What the select shows now, whether its list is open and whether it has
+/// focus, from the accessibility tree. Pure.
+pub fn shown(nodes: &[Value], backend_node_id: i64) -> Option<(String, bool, bool)> {
     let n = nodes
         .iter()
         .find(|n| n.get("backendDOMNodeId").and_then(Value::as_i64) == Some(backend_node_id))?;
@@ -179,17 +179,22 @@ pub fn shown(nodes: &[Value], backend_node_id: i64) -> Option<(String, bool)> {
         .and_then(Value::as_str)
         .map(fold)
         .unwrap_or_default();
-    let open = n
-        .get("properties")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .any(|p| {
-            p.get("name").and_then(Value::as_str) == Some("expanded")
-                && p.pointer("/value/value").and_then(Value::as_bool) == Some(true)
-        });
-    Some((value, open))
+    let on = |name: &str| {
+        n.get("properties")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .any(|p| {
+                p.get("name").and_then(Value::as_str) == Some(name)
+                    && p.pointer("/value/value").and_then(Value::as_bool) == Some(true)
+            })
+    };
+    Some((value, on("expanded"), on("focused")))
 }
+
+/// The click didn't put focus in the select (an overlay, a sign-in box or
+/// another field took it): no key is sent, so nothing lands anywhere else.
+pub const NOT_FOCUSED: &str = "Couldn't put the cursor in that dropdown, so nothing was typed. Take a screenshot: something may be covering it.";
 
 /// Chrome forgets what was typed into a list after a second.
 const TYPEAHEAD_RESET: Duration = Duration::from_millis(1100);
@@ -213,9 +218,15 @@ pub fn select_option<P: PageCdp + ?Sized>(
         .map_err(|_| gone.to_string())?;
     let all = choices(&d["node"]).map_err(str::to_string)?;
     let target = pick(&all, want)?.clone();
-    let is_it = |p: &P| -> Result<(bool, bool), String> {
-        let (now, open) = shown(&p.ax_nodes()?, backend_node_id).unwrap_or_default();
-        Ok((now.to_lowercase() == target.label.to_lowercase(), open))
+    // (picked, list open, has focus). Chrome marks the focused node in the
+    // tree in every tab, front or behind, windowed or headless (8 Dec).
+    let is_it = |p: &P| -> Result<(bool, bool, bool), String> {
+        let (now, open, focused) = shown(&p.ax_nodes()?, backend_node_id).unwrap_or_default();
+        Ok((
+            now.to_lowercase() == target.label.to_lowercase(),
+            open,
+            focused,
+        ))
     };
     let close_if_open = |p: &P, open: bool| {
         // Escape only while its own list is open: on a closed select it would
@@ -230,18 +241,25 @@ pub fn select_option<P: PageCdp + ?Sized>(
         p.cdp("Input.dispatchKeyEvent", up)?;
         Ok(())
     };
-    let (already, _) = is_it(p)?;
+    let (already, _, _) = is_it(p)?;
     if already {
         return Ok(target.label);
     }
     let (x, y) = p.center_of(backend_node_id)?;
     focus(x, y)?;
     std::thread::sleep(Duration::from_millis(150));
+    // Keys go wherever focus is, not where the gate looked: only into the
+    // select itself, never a password box, a shortcut or another field.
+    let (_, open, focused) = is_it(p)?;
+    if !focused {
+        close_if_open(p, open);
+        return Err(NOT_FOCUSED.into());
+    }
     for ch in target.label.chars() {
         type_char(p, ch)?;
     }
     std::thread::sleep(Duration::from_millis(150));
-    let (ok, open) = is_it(p)?;
+    let (ok, open, _) = is_it(p)?;
     if ok {
         close_if_open(p, open);
         return Ok(target.label);
@@ -251,9 +269,14 @@ pub fn select_option<P: PageCdp + ?Sized>(
     let mut open = open;
     for _ in 0..=cycle_len(&all, &target.label) {
         std::thread::sleep(TYPEAHEAD_RESET);
+        let (_, o, focused) = is_it(p)?;
+        if !focused {
+            close_if_open(p, o);
+            return Err(NOT_FOCUSED.into());
+        }
         type_char(p, first)?;
         std::thread::sleep(Duration::from_millis(100));
-        let (ok, o) = is_it(p)?;
+        let (ok, o, _) = is_it(p)?;
         open = o;
         if ok {
             close_if_open(p, open);
@@ -261,7 +284,7 @@ pub fn select_option<P: PageCdp + ?Sized>(
         }
     }
     close_if_open(p, open);
-    let (now, _) = shown(&p.ax_nodes()?, backend_node_id).unwrap_or_default();
+    let (now, _, _) = shown(&p.ax_nodes()?, backend_node_id).unwrap_or_default();
     Err(format!(
         "Typing “{}” into that list left “{now}” picked. Take a screenshot to see the form, then try clicking the dropdown and the option.",
         target.label
