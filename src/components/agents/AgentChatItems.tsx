@@ -1713,7 +1713,7 @@ const ApprovalCardBody = memo(function ApprovalCard({
           <dl
             className="agent-approval__fields"
             tabIndex={0}
-            role="region"
+            role="group"
             aria-label="What it asks to do"
           >
             {fields.map(([label, value]) => (
