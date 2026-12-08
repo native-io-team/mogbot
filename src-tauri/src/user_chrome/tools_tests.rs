@@ -255,3 +255,47 @@ fn only_an_extension_that_opens_tabs_behind_is_asked_to_at_the_desk() {
     assert!(opens_behind("0.2.0"));
     assert!(opens_behind("1.0.0"));
 }
+
+#[test]
+fn a_dropdown_pick_is_judged_as_filling_in_a_field() {
+    let mut page = Page::default();
+    page.url = Some("https://dcc.godaddy.com/control/dnsmanagement".into());
+    page.refs.insert("ref_7".into(), "combobox \"Type\"".into());
+    let pick = json!({ "ref": "ref_7", "option": "CNAME" });
+    assert_eq!(
+        gate(Level::Judgement, "select_option", pick.clone(), &page),
+        Gate::Allow
+    );
+    assert_eq!(
+        gate(Level::GoHard, "select_option", pick.clone(), &page),
+        Gate::Allow
+    );
+    assert_eq!(gate(Level::Often, "select_option", pick, &page), Gate::Ask);
+    let (n, i) = browser_gate::agents_equivalent(
+        "select_option",
+        &json!({ "ref": "ref_7", "option": "CNAME" }),
+    );
+    assert_eq!(n, "form_input");
+    assert_eq!(i["value"], "CNAME");
+    assert_eq!(i["ref"], "ref_7");
+}
+
+#[test]
+fn an_address_that_isnt_a_web_page_is_refused_before_any_card() {
+    for url in [
+        "javascript:document.querySelector('select').value='CNAME'",
+        "JavaScript:void(0)",
+        "file:///etc/passwd",
+        "data:text/html,hi",
+        "",
+    ] {
+        for name in ["open", "navigate"] {
+            let why = refused_up_front(name, &json!({ "url": url }))
+                .unwrap_or_else(|| panic!("{name} {url} would ask"));
+            assert!(why.contains("Only http and https"), "{why}");
+        }
+    }
+    assert!(refused_up_front("navigate", &json!({ "url": "back" })).is_none());
+    assert!(refused_up_front("open", &json!({ "url": "https://example.com/" })).is_none());
+    assert!(refused_up_front("click", &json!({ "url": "javascript:1" })).is_none());
+}

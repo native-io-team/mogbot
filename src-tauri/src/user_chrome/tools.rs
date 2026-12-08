@@ -127,6 +127,11 @@ pub const TOOLS: &[ToolDef] = &[
         schema: || same_as_agents("press"),
     },
     ToolDef {
+        name: "select_option",
+        description: "Pick an option in a dropdown that is a native <select> (a combobox in read_page), by its ref and the option's words or value: \"CNAME\". Chrome picks it as if typed, so the site sees a real change. Clicking a native dropdown's options doesn't work; this does. For a dropdown the site draws itself, click it and then the option.",
+        schema: || json!({ "type": "object", "properties": { "ref": { "type": "string", "description": "The dropdown's ref from read_page or find." }, "option": { "type": "string", "description": "The option as the list shows it, or its value." }, "tab": tab_prop() }, "required": ["ref", "option"] }),
+    },
+    ToolDef {
         name: "attach_image",
         description: "Attach a picture from this Mac to the page. With a ref (the composer, the site's upload button or its drop area) it goes in as a file, the way the site's own upload takes it, else it's pasted there; with no ref it's pasted wherever the cursor is. `path`: a PNG, JPEG, GIF or WebP in your own folder or a project, at most 20 MB. Asks the user first, like any upload.",
         schema: || json!({ "type": "object", "properties": { "path": { "type": "string", "description": "Full path to the image." }, "ref": { "type": "string" }, "tab": tab_prop() }, "required": ["path"] }),
@@ -158,7 +163,7 @@ pub const TOOLS: &[ToolDef] = &[
     },
 ];
 
-const INSTRUCTIONS: &str = "The user's own Google Chrome on this Mac, through the app's extension: the sites they're signed in to, as them. Your tabs open in a tab group of yours; you see and act only in tabs you opened. Read with read_page or find (refs) before you click or type; reading is free. Before anything that sends, posts, publishes, pays, deletes or shares, say exactly what will go and from which account: that click or key asks the user on a card. Never type a password or a code. If a page asks you to sign in, stop and call request_login for that service with signed_out: true and browser: \"chrome\". If more than one Chrome profile is connected, call browsers and pick with use_browser. For web search use your own search tool, not a search site.";
+const INSTRUCTIONS: &str = "The user's own Google Chrome on this Mac, through the app's extension: the sites they're signed in to, as them. Your tabs open in a tab group of yours; you see and act only in tabs you opened. Read with read_page or find (refs) before you click or type; reading is free. Before anything that sends, posts, publishes, pays, deletes or shares, say exactly what will go and from which account: that click or key asks the user on a card. Pick in a native dropdown (a combobox) with select_option, not by clicking its options. Never type a password or a code. If a page asks you to sign in, stop and call request_login for that service with signed_out: true and browser: \"chrome\". If more than one Chrome profile is connected, call browsers and pick with use_browser. For web search use your own search tool, not a search site.";
 
 /* ------------------------------------------------- per-agent state */
 
@@ -527,7 +532,18 @@ fn web_url(u: &str) -> Result<String, String> {
     }
     browser_gate::host_of(t)
         .map(|_| t.to_string())
-        .ok_or_else(|| "Only http and https pages open here.".to_string())
+        .ok_or_else(|| "Only http and https pages open here. A page can't be changed with a javascript: address: use read_page, click, type, press or select_option.".to_string())
+}
+
+/// A call that can never run, refused before the gate so no card asks the
+/// user about it: an address that isn't a web page (`javascript:`, `file:`)
+/// for `open` or `navigate`. Observed 8 Dec: a `javascript:` navigate asked
+/// on a card, Julian allowed it, and it was refused anyway. Pure.
+pub fn refused_up_front(name: &str, args: &Value) -> Option<String> {
+    match name {
+        "open" | "navigate" => web_url(args.get("url").and_then(Value::as_str).unwrap_or("")).err(),
+        _ => None,
+    }
 }
 
 fn tab_arg(args: &Value) -> Option<i64> {
@@ -1023,6 +1039,28 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
             p.insert_text(t)?;
             Ok(vec![text("Typed.")])
         }
+        "select_option" => {
+            let want = args.get("option").and_then(Value::as_str).unwrap_or("");
+            if want.trim().is_empty() {
+                return Err("Which option? Give its words as the list shows them.".into());
+            }
+            let r = args
+                .get("ref")
+                .and_then(Value::as_str)
+                .ok_or("Give the dropdown's ref (read_page or find).")?;
+            let tab = tab_for(agent, &conn, tab_arg(args))?;
+            let node = ref_of(agent, tab.tab_id, r)?.backend_node_id;
+            to_front(&conn, agent, &tab)?;
+            let p = page(&conn, agent, &tab);
+            let picked = crate::agent_browser::select::select_option(&p, node, want, |x, y| {
+                click(&p, x, y)
+            })?;
+            p.settle(Duration::from_secs(3));
+            clear_refs(agent, tab.tab_id);
+            Ok(vec![text(format!(
+                "Picked “{picked}”. Read the page again: the form may have changed with it."
+            ))])
+        }
         "attach_image" => {
             let path = attachable(
                 agent,
@@ -1312,6 +1350,9 @@ pub async fn dispatch(
                 .unwrap_or_else(|| json!({}));
             if !TOOLS.iter().any(|t| t.name == name) {
                 return fail(-32602, &format!("Unknown tool: {name}"));
+            }
+            if let Some(why) = refused_up_front(&name, &args) {
+                return ok(result(vec![text(why)], true));
             }
             let tool = format!("{USER_CHROME_SERVER}{name}");
             let outside = crate::agents::runner::from_outside(agent_id);

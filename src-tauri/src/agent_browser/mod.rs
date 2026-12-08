@@ -30,6 +30,7 @@ pub mod macos;
 pub mod page;
 pub mod plain;
 pub mod refusal;
+pub mod select;
 pub mod service;
 pub mod settings;
 pub mod signin;

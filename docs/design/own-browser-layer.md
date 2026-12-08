@@ -50,7 +50,7 @@ turn, Claude Code and Codex alike.
 | `link` | The socket (stale one replaced, live one never stolen, peer uid checked), the handshake, one `Conn` per Chrome profile (a reconnecting profile replaces its old link), blocking `call` with timeouts, events to the tools. |
 | `host` | The native host: refuses any other origin, tells the extension `app_not_running` when the app is away, then relays frames unchanged. `main.rs` runs it before anything else when argv[1] is `chrome-extension://…`, so there is no extra binary to ship or sign. |
 | `install` | The host manifest (`<Chrome user data>/NativeMessagingHosts/<identifier>.chrome_link.json`; on Windows in the app's folder, named by `HKCU` keys; see "Linux and Windows"), staging the extension into the app's data folder for Load unpacked, the External Extensions file once listed. |
-| `tools` | The `user_chrome` MCP server: the agents' browser's 13 tools with identical names and schemas (a test holds them equal), plus `hover`, `browsers`, `use_browser`. Per-agent tab ownership, refs, the gate, cards. |
+| `tools` | The `user_chrome` MCP server: the agents' browser's 13 tools with identical names and schemas (a test holds them equal), plus `hover`, `select_option`, `browsers`, `use_browser`. Per-agent tab ownership, refs, the gate, cards. |
 | `settings` | `user-chrome.json`, **off** by default. |
 | `win` | Windows only: the pipe's DACL and peer checks, and the registry reads and writes. |
 | `managed` | Whether Chrome's policy (this computer's, or a work profile's) keeps the extension out; the profiles, which are managed, and opening a personal one. |
@@ -332,7 +332,7 @@ signed-in profile, which is what Claude in Chrome does too.
 | tabs_context / tabs_create / navigate | `tabs`, `open`, `navigate` (back/forward) |
 | read_page / find / get_page_text | `read_page`, `find`, `get_text` (same refs as the agents' browser) |
 | computer: click, type, key, scroll, screenshot, hover, wait | `click`, `type`, `press`, `scroll`, `screenshot`, `hover`, `wait_for` |
-| form_input | `type` by ref |
+| form_input | `type` by ref; `select_option` (ref + option words or value) for a native `<select>`: click to focus, then Chrome's own type-to-pick, checked in the accessibility tree; judged as `form_input` |
 | list/select/switch_browser | `browsers`, `use_browser` (one connection per profile, named in the popup) |
 | tab groups | yes, one per agent, in an agents' window |
 | javascript_tool, file_upload, upload_image, gif_creator, shortcuts | deliberately not offered (arbitrary script and uploads are the widest ways out; the gate would ask for every one anyway) |

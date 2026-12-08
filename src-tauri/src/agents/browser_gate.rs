@@ -1854,6 +1854,18 @@ pub fn agents_equivalent(name: &str, input: &Value) -> (String, Value) {
                 with(json!({}), &[("action", json!("type"))]),
             ),
         },
+        // Picking an option fills in a field, as Claude in Chrome's
+        // `form_input` on a select does.
+        "select_option" => (
+            "form_input".into(),
+            with(
+                json!({}),
+                &[
+                    ("ref", input.get("ref").cloned().unwrap_or(Value::Null)),
+                    ("value", input.get("option").cloned().unwrap_or(Value::Null)),
+                ],
+            ),
+        ),
         "press" => (
             "computer".into(),
             with(
@@ -1893,6 +1905,10 @@ pub fn note_user_chrome_page(agent_id: &str, f: impl FnOnce(&mut Page)) {
 
 /// A user's-Chrome call about to run: what it types, for the send card.
 pub fn note_typed_user_chrome(agent_id: &str, name: &str, input: &Value) {
+    // A picked option isn't words going out: never on a send card.
+    if name == "select_option" {
+        return;
+    }
     let (n, i) = agents_equivalent(name, input);
     note_user_chrome_page(agent_id, |p| on_typed(p, &n, &i));
 }

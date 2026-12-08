@@ -30,3 +30,10 @@ Chrome · Set it up**, until Chrome is connected.
 
 An agent that needs Chrome while it isn't connected tells you so in one line and carries on with
 whatever else it can do.
+
+Agents fill in forms there as you would: they click, type, and pick from dropdowns (a site's
+own `<select>` lists, such as a DNS record's Type, are picked by typing the option, the way
+Chrome lets a person do it with the keyboard). Picking an option asks first only where filling
+in a field would. An agent never opens a `javascript:` or `file:` address in your Chrome: it's
+refused at once, without asking you.
+
