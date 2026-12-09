@@ -3932,6 +3932,10 @@ into one line (`--tools "" --strict-mcp-config --no-session-persistence`,
 dialog to edit before it's added. Cmd+K → "Edit what <agent> remembers…" opens
 the tab.
 
+### The playbook and the archive (`agents/playbook.rs`, `agents/recall.rs`)
+
+Engine only, not wired into turns yet. An agent's memory is split once into a **playbook**, the part worth every turn (standing rules, who's who, where things live), held to 2,000 tokens (an estimate, four characters a token), and an **archive** (`memory-archive.jsonl` in its home) of dated events and the status of past work. Sorting is by rule, not a model: a line reading as work status (in progress, waiting on, a branch tip, commit ids) or as a dated event with no rule in it is archived; over budget, the lines that read least like a rule follow, each with its reason. `playbook::preview` shows the whole split before anything is written; `playbook::apply` writes only the file that was shown (by fingerprint), the archive first, and refuses unless every line ends up in exactly one place. `playbook::text` is what a turn carries: memory as it stands, held to the budget, plus one line pointing at the archive. `recall("a few words")` searches the archive and memory as it stands (so lines past the budget are still found), ranked by BM25 over the agent's own lines with a whole-phrase bonus, each hit cited as `[memory N]` or `[archive N, filed DATE]`, at most 6 hits and 1,500 characters. It reads only the agent's own files.
+
 ## Import from Grok Bot (or any connected assistant)
 
 **A handover outside an import is one card.** An outside assistant can also
