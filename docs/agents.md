@@ -781,6 +781,9 @@ this work started from, 3,347 tokens before and 3,269 after for a plain agent
 foundation meanwhile, 3,827 (Chief 5,063). Trimmed: the logins rules' repeat
 of the secrets rules, the Chrome profiles sentence, the team brief, and a
 duplicate push rule; "Ship Studio" in two engine lines became "the app".
+"Asked for a thing? Give it" (9 Dec; it replaced the planned reply checker, which failed four
+eval runs) took the budgets to 14,000 / 14,600 / 18,800 after folding the failed/blocked line
+into it: a plain agent is 13,976.
 
 **Observed vs assumed** (docs fetched 2026-11-05; Claude Code 2.1.318 and
 Codex 0.166 on this Mac):
