@@ -480,35 +480,18 @@ pub fn system_prompt(agent: &Agent, bound: Option<&Bound>) -> String {
     sections.join("\n\n")
 }
 
-/// Words of each teammate's role in the Chief's "Your team": enough to route by.
-pub(crate) const TEAM_ROLE_WORDS: usize = 12;
-
-/// The Chief's team as the turn begins: who to hand work to, without a
-/// `list_agents` round trip to find out. Names and roles only, so it stays
-/// put (and cached) until the team itself changes.
-///
-/// Each role is cut to [`TEAM_ROLE_WORDS`] words: whole roles made this
-/// 12,463 characters of every Chief turn on 8 Dec (73 agents), mostly
-/// instructions the Chief doesn't need to route by.
+/// The Chief's team as the turn begins: one line pointing at `list_agents`,
+/// never the roster itself. The whole roster (every name and role) was
+/// 12,463 characters of every Chief turn on 8 Dec (73 agents); the Chief
+/// reads it when it hands work out, and "The team now" already names the
+/// freshest teammates.
 pub fn team(agents: &[Agent], me: &str) -> Option<String> {
-    let lines: Vec<String> = agents
-        .iter()
-        .filter(|a| a.id != me && !a.hidden)
-        .map(|a| match a.role.trim() {
-            "" => format!("- {}", a.name),
-            role => format!(
-                "- {}: {}",
-                a.name,
-                super::team_record::role_in_words(role, TEAM_ROLE_WORDS)
-            ),
-        })
-        .collect();
-    if lines.is_empty() {
+    let count = agents.iter().filter(|a| a.id != me && !a.hidden).count();
+    if count == 0 {
         return None;
     }
     let mut out = format!(
-        "## Your team\n\nWhat the user asks for that fits one of these roles, hand to that agent with `message_agent` rather than doing it yourself:\n\n{}",
-        lines.join("\n")
+        "## Your team\n\n{count} agents. Before you do work yourself, `list_agents` gives each one's role: hand what fits a role to that agent with `message_agent`."
     );
     if let Some(note) = copies_note(agents, me) {
         out.push_str("\n\n");
@@ -696,7 +679,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_chiefs_team_names_everyone_with_a_short_role() {
+    fn the_chiefs_team_is_one_pointer_line_not_the_roster() {
         let mk = |id: &str, name: &str, role: &str| -> Agent {
             serde_json::from_value(serde_json::json!({
                 "id": id, "name": name, "role": role, "shape": 0, "color": "red", "createdAt": 0
@@ -713,12 +696,17 @@ mod tests {
             "c",
         )
         .unwrap();
-        assert!(team_text.contains(
-            "- Field Dev: Builds and maintains the field app for the crew, then checks every…"
-        ));
-        assert!(team_text.contains("- Voice: Writes as Julian"));
-        assert!(!team_text.contains("reports to the Chief"));
-        assert!(!team_text.contains("- Chief"));
+        assert!(team_text.starts_with("## Your team\n\n2 agents."));
+        assert!(team_text.contains("`list_agents`") && team_text.contains("`message_agent`"));
+        assert!(!team_text.contains("Field Dev") && !team_text.contains("Builds"));
+        // A copy of another assistant is still named, so it isn't mistaken
+        // for the real one.
+        let with_copy = team(
+            &[mk("c", "Chief", ""), mk("g", "Grok Bot Teammate", "x")],
+            "c",
+        )
+        .unwrap();
+        assert!(with_copy.contains("\"Grok Bot Teammate\""));
     }
 
     #[test]
@@ -869,7 +857,7 @@ mod tests {
     }
 
     #[test]
-    fn the_chief_sees_its_team_by_role() {
+    fn the_chiefs_team_counts_only_visible_others() {
         let agent = |id: &str, name: &str, role: &str, hidden: bool| -> Agent {
             serde_json::from_value(serde_json::json!({
                 "id": id, "name": name, "role": role, "hidden": hidden,
@@ -884,8 +872,9 @@ mod tests {
             agent("h", "Old", "Gone", true),
         ];
         let team = team(&all, "c").unwrap();
-        assert!(team.ends_with("- Billing: Invoices\n- Research"));
-        assert!(!team.contains("Chief") && !team.contains("Old"));
+        // Itself and the hidden one aren't counted; the roster is `list_agents`.
+        assert!(team.starts_with("## Your team\n\n2 agents."));
+        assert!(!team.contains("Billing") && !team.contains("Old"));
         assert_eq!(super::team(&all[..1], "c"), None);
     }
 

@@ -1296,8 +1296,10 @@ Pull, not push: no other agent's transcript is ever put in a turn.
   line per teammate (not hidden, not itself): its name, its role in at most
   eight words, and its latest result's title and age ("today", "yesterday",
   "3 days ago"). Capped at 600 characters, header included; past that, "+N
-  more (list_agents)". The Chief's lines leave out roles, which its "Your
-  team" section already gives. Ages are coarse on purpose: the prompt is
+  more (list_agents)". The Chief's carry roles too: its "Your team" is one
+  line ("73 agents. Before you do work yourself, `list_agents` gives each
+  one's role…") plus any copies of another assistant by name, never the whole
+  roster, which was 12,463 characters of every Chief turn on 8 Dec. Ages are coarse on purpose: the prompt is
   cached, so the roster changes only when a teammate shares a result or the
   day turns over.
 - **The rule.** "Do it, don't ask" (every agent, the Chief included) says:

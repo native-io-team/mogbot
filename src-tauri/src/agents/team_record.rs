@@ -888,7 +888,7 @@ pub(crate) fn role_in_words(role: &str, max: usize) -> String {
 pub const ROSTER_HEADER: &str = "## The team now\n\nTheir latest results (team_lookup for more):";
 
 /// The roster: one line per teammate, freshest result first, never over
-/// [`ROSTER_CAP`]. `roles`: false for the Chief, whose team section names them.
+/// [`ROSTER_CAP`]. `roles`: false leaves out each teammate's role.
 pub fn roster(members: &[Member], roles: bool, now: i64) -> Option<String> {
     if members.is_empty() {
         return None;
@@ -962,7 +962,8 @@ pub fn roster_for(me: &store::Agent) -> Option<String> {
             })
             .collect::<Vec<_>>()
     });
-    roster(&members, !me.is_main, store::now_ms())
+    // Roles for the Chief too: its "Your team" is one pointer line now.
+    roster(&members, true, store::now_ms())
 }
 
 /// `team_lookup` for `caller`.
