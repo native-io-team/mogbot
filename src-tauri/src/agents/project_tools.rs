@@ -1060,10 +1060,20 @@ async fn pull_request(app: &AppHandle, caller: &store::Agent, t: &Target, args: 
             .map(|b| format!("\n\n{b}"))
             .unwrap_or_default()
     );
-    // A plan the user allowed that lists this pull request covers it: no card.
-    let planned =
-        super::plan_grant::pull_request_command(&repo, &branch, &base, title, body.as_deref());
-    let answer = if super::mcp::plan_covers_command(app, caller, &planned) {
+    // A plan the user allowed covers it only when it lists both the push it
+    // makes first and the pull request: no card then.
+    let planned = super::plan_grant::pull_request_lines(
+        &t.path,
+        &repo,
+        &branch,
+        &base,
+        title,
+        body.as_deref(),
+    );
+    let answer = if planned
+        .iter()
+        .all(|line| super::mcp::plan_covers_command(app, caller, line))
+    {
         super::mcp::Answer::Allowed
     } else {
         super::mcp::ask_user_with_summary(

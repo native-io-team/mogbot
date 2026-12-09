@@ -1317,3 +1317,74 @@ fn the_apps_push_and_pr_tools_are_not_covered_by_a_plan_for_another_repo() {
         r"git -C '/Users/x/My '\''Project'\''' push origin 'it'\''s'"
     );
 }
+
+#[test]
+fn a_plan_listing_only_the_pr_still_cards_the_apps_pull_request_tool() {
+    // The tool pushes the branch before it opens the PR, so the PR alone
+    // must not let it push.
+    let m = mac();
+    let repo = m.ctx.cwd.display().to_string();
+    let lines = pull_request_lines(&repo, "julian-fictional/shippy", "fix", "main", "T", None);
+    let all = |id: &str| lines.iter().all(|l| covers(id, Level::GoHard, &m, l));
+
+    let pr_only = "plan-test-app-pr-only";
+    grant(
+        pr_only,
+        &Plan {
+            actions: vec![action(
+                Kind::PullRequest,
+                "julian-fictional/shippy",
+                "Open the PR",
+            )],
+            why: None,
+        },
+        NOW,
+    );
+    assert!(covers(pr_only, Level::GoHard, &m, &lines[1]));
+    assert!(!covers(pr_only, Level::GoHard, &m, &lines[0]));
+    assert!(!all(pr_only));
+
+    let both = "plan-test-app-pr-and-push";
+    grant(
+        both,
+        &Plan {
+            actions: vec![
+                action(Kind::Push, "julian-fictional/shippy", "Push fix"),
+                action(Kind::PullRequest, "julian-fictional/shippy", "Open the PR"),
+            ],
+            why: None,
+        },
+        NOW,
+    );
+    assert!(all(both));
+}
+
+#[test]
+fn a_git_folder_that_cant_be_read_is_never_covered() {
+    // Not checked against the agent's own folder's repo instead.
+    let m = mac();
+    let id = "plan-test-unread-dash-c";
+    grant(
+        id,
+        &Plan {
+            actions: vec![action(Kind::Push, "julian-fictional/shippy", "Push fix")],
+            why: None,
+        },
+        NOW,
+    );
+    assert!(covers(id, Level::GoHard, &m, "git push origin fix"));
+    assert!(!covers(
+        id,
+        Level::GoHard,
+        &m,
+        "git -C \"$SOMEWHERE\" push origin fix"
+    ));
+    assert_eq!(
+        call_for_tests(
+            "Bash",
+            &bash("git -C \"$SOMEWHERE\" push origin fix"),
+            &m.ctx
+        ),
+        vec![None]
+    );
+}

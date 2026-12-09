@@ -966,6 +966,23 @@ pub(super) fn pull_request_command(
     line
 }
 
+/// Every line the app's `pull_request` tool equals. It pushes the branch
+/// before it opens the PR (`create_pull_request`), so a plan covers it only
+/// when it covers both: a plan listing just the PR still shows the card.
+pub(super) fn pull_request_lines(
+    project: &str,
+    repo: &str,
+    branch: &str,
+    base: &str,
+    title: &str,
+    body: Option<&str>,
+) -> [String; 2] {
+    [
+        push_command(project, branch),
+        pull_request_command(repo, branch, base, title, body),
+    ]
+}
+
 /// Whether a plan covers this call: the summaries of what it covers,
 /// marked used. `None` leaves the call to the usual decision.
 pub(super) fn cover(tool: &str, input: &Value, turn: &Turn) -> Option<Vec<String>> {
@@ -1383,12 +1400,9 @@ fn command_call(words: &[String], ctx: &Ctx) -> Option<Call> {
             while i < args.len() {
                 let a = args[i];
                 if a == "-C" {
-                    if let Some(d) = args
-                        .get(i + 1)
-                        .and_then(|d| super::go_hard::resolve(d, ctx))
-                    {
-                        dir = d;
-                    }
+                    // A folder we can't read is never checked against this
+                    // folder's repo instead: not a call a plan can cover.
+                    dir = super::go_hard::resolve(args.get(i + 1)?, ctx)?;
                     i += 2;
                 } else if matches!(a, "-c" | "--git-dir" | "--work-tree" | "--namespace") {
                     i += 2;

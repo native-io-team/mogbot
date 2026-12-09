@@ -713,7 +713,8 @@ async fn push(app: &AppHandle, caller: &store::Agent, project: &str) -> Value {
     let detail = push_card_detail(&remote, &branch, &commits, &uncommitted);
     // A plan the user allowed that lists this push covers it: no card.
     let planned = super::plan_grant::push_command(project, &branch);
-    let answer = if mcp::plan_covers_command(app, caller, &planned) {
+    let by_plan = mcp::plan_covers_command(app, caller, &planned);
+    let answer = if by_plan {
         Answer::Allowed
     } else {
         mcp::ask_user_with_summary(app, caller, format!("Publish {name}"), summary, detail).await
@@ -728,7 +729,7 @@ async fn push(app: &AppHandle, caller: &store::Agent, project: &str) -> Value {
             return mcp_error("The push card is still waiting for the user; nothing was pushed yet. When they allow it you're woken to push: call push again then, exactly as before, and it goes through without another card. Tell them in one line it's waiting on their OK, then stop.")
         }
     }
-    // Pushed is exactly what the card showed, or nothing.
+    // Pushed is exactly what the card showed (or the plan covered), or nothing.
     match shared::frozen_tree(project).await {
         Ok(now) if now == (head.clone(), tree.clone()) => {}
         Ok(_) => return mcp_error("The project changed after the user saw the card, so nothing was pushed. Call push again to show them the new one."),
@@ -736,8 +737,9 @@ async fn push(app: &AppHandle, caller: &store::Agent, project: &str) -> Value {
     }
     match shared::push_frozen(project, &branch, &head, &tree, PUSH_COMMIT_MESSAGE).await {
         Ok(sha) => mcp_text(format!(
-            "Pushed {name} to origin/{branch} (commit {}), exactly what the card showed.\n\nNEXT: Tell the user it's pushed, then call deploy_status and report whether it went live.",
-            &sha[..sha.len().min(8)]
+            "Pushed {name} to origin/{branch} (commit {}), exactly what the {}.\n\nNEXT: Tell the user it's pushed, then call deploy_status and report whether it went live.",
+            &sha[..sha.len().min(8)],
+            if by_plan { "plan covered" } else { "card showed" }
         )),
         Err(e) => mcp_error(format!("The push failed: {e}")),
     }
