@@ -7889,8 +7889,9 @@ was overloaded.
   same sender is bumped, never doubled); the helper's turn answering it marks it done, ending in an
   error marks it stuck. The agent adds the user's asks it can't finish in one reply with `task_add` and moves them with
   `task_update` (doing one at a time, next, waiting on the user, done, dropped with a reason); `tasks`
-  reads (`list`, `board`). Every turn's briefing ends
-  with the agent's own open list, so a restart never loses one.
+  reads (`list`, `board`). Every turn's briefing says how many are open (one line, `tasks::count_line`),
+  never the list: the whole list in every turn put old asks in front of the new message, and agents
+  answered those instead.
 - **Only real asks are the user's.** A `task_add` line takes its source from the running turn
   (`runner::turn_asker`): the user's own message (or a room turn) makes a user ask; a turn
   answering only other agents makes that agent's ask, closed when it answers; anything else (a
@@ -7920,7 +7921,7 @@ was overloaded.
   itself (a user's or an assigned line with a job, open, not held) and refuses the plan while any has
   no bar, naming each. Accepted, each target goes on its line (time defaults to when the user is
   back), the window is kept in `away.json`, and the plan is one line in the Chief's chat.
-- **The board.** The Chief's briefing carries every agent's job (its role in a few words), open
+- **The board.** `tasks` `board` answers with every agent's job (its role in a few words), open
   count, oldest age, overloaded or stuck flag, what it is doing now and its first ask, capped at
   1,400 characters, plus who has nothing open. `message_agent` tells the sender when another agent
   already has a like ask open (word overlap of 70% of the shorter), so it tells that agent instead

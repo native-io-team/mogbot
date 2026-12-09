@@ -215,6 +215,61 @@ fn agent_messages_are_framed_as_not_from_the_user() {
 }
 
 #[test]
+fn the_users_message_comes_first_whatever_arrived_before_it() {
+    let chaser = Inbound {
+        from: From::App,
+        ..from_user("[Still open on your task list: \"old ask\", from the user, 2d ago.]")
+    };
+    let helper = Inbound {
+        from: From::Agent {
+            sender: AgentRef {
+                id: "a".into(),
+                name: "Finance".into(),
+            },
+            hop: 1,
+        },
+        ..from_user("Done Y")
+    };
+    // Oldest first, as they were queued: the chaser, the helper, then the user.
+    let batch = vec![
+        chaser,
+        helper,
+        from_user("Where did we end off?"),
+        from_user("And the PR?"),
+    ];
+    let prompt = compose(&batch, &HashMap::new());
+    assert!(
+        prompt.starts_with("Where did we end off?\n\nAnd the PR?"),
+        "{prompt}"
+    );
+    let helper_at = prompt.find("[Message from Finance").unwrap();
+    let chaser_at = prompt.find("[Still open on your task list").unwrap();
+    assert!(helper_at < chaser_at, "{prompt}");
+}
+
+#[test]
+fn the_apps_notes_go_under_the_ask() {
+    let note = "[A note from the app, not the user: this Mac's disk is low.]\n\n";
+    let was = crate::agents::prompts::interrupted("Fix the table.", None);
+    let text = ask_first("Stop, do the PR first", &[&was, "", note]);
+    assert!(text.starts_with("Stop, do the PR first\n\n[You were interrupted"));
+    assert!(text.ends_with("disk is low.]"));
+    assert_eq!(ask_first("Hi", &["", ""]), "Hi");
+}
+
+#[test]
+fn the_briefing_counts_open_asks_and_never_lists_them() {
+    assert_eq!(crate::agents::tasks::count_line(0, true), None);
+    let one = crate::agents::tasks::count_line(1, false).unwrap();
+    assert!(one.contains("1 open ask on your list"));
+    assert!(!one.contains("board"));
+    let chief = crate::agents::tasks::count_line(12, true).unwrap();
+    assert!(chief.contains("12 open asks"));
+    assert!(chief.contains("`tasks` `board`"));
+    assert!(chief.chars().count() < 200, "one line, not the list");
+}
+
+#[test]
 fn result_errors_are_never_shown_as_raw_codes() {
     let missing = serde_json::json!({"type":"result","is_error":true,"subtype":"error_during_execution","result":null,"errors":["No conversation found with session ID: x"]});
     let text = result_error_text(&missing);
@@ -953,9 +1008,14 @@ fn a_lost_session_keeps_the_agents_own_reports() {
     assert!(lines[3].contains("Connect Slack (waiting)"));
     let prompt = recap_prompt(&lines, &recap_open(&log), "what was the error?");
     assert!(prompt.contains("missing_scope"));
-    assert!(prompt.contains("Waiting on the user's answer: Connect Slack"));
-    assert!(prompt.contains("unanswered: Want me to retry"));
-    assert!(prompt.ends_with("[New message]\n\nwhat was the error?"));
+    // The new message first; the conversation under it, and no "[Still
+    // open]" list of old cards and questions in front of the ask.
+    assert!(prompt.starts_with(
+        "[New message]\n\nwhat was the error?\n\n[Your previous working session was lost."
+    ));
+    assert!(!prompt.contains("[Still open]"));
+    assert!(!prompt.contains("Waiting on the user's answer"));
+    assert!(prompt.ends_with("Want me to retry once you've connected it?"));
 
     // The window: the newest lines that fit, oldest first.
     let long: Vec<AgentMessage> = (0..200)

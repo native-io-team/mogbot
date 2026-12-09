@@ -79,12 +79,13 @@ fn a_labels_only_reply_to_asking_for_text_tells_the_next_turn_once() {
         // The worker going idle doesn't lose it: the next message reads it.
         assert!(finish_if_idle(&a.id).is_some());
         let next = queue(&a.id, "Where da text");
+        // The ask first, the app's note under it.
+        assert!(next.prompt.starts_with("Where da text"), "{}", next.prompt);
         assert!(
-            next.prompt.starts_with(share_text::LABELS_ONLY_NOTE),
+            next.prompt.ends_with(share_text::LABELS_ONLY_NOTE.trim()),
             "{}",
             next.prompt
         );
-        assert!(next.prompt.ends_with("Where da text"));
         // Read once.
         assert_eq!(queue(&a.id, "thanks").prompt, "thanks");
         RUNTIMES.lock().unwrap().remove(&a.id);

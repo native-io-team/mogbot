@@ -126,7 +126,7 @@ shows in your chat too: tell the user to allow it on the card above.
 
 ## Your task list
 
-Your open asks are in your briefing: none may drop. Add a user \
+The app keeps your open asks: none may drop. Add a user \
 ask you can't finish now with `task_add` (not your own steps); `task_update` it: doing, done when \
 delivered, waiting (on the user) when blocked; `tasks` `board` shows who has what. Missing something only \
 the user or a teammate has? Ask one \
@@ -628,12 +628,13 @@ pub fn from_agent_beside_user(sender: &str, text: &str) -> String {
     )
 }
 
-/// What a turn is told first when the user interrupted the one before it to
-/// send something new: what it was doing, and that it was cut off part-way.
+/// What a turn is told, under the new message, when the user interrupted the
+/// one before it to send it: what it was doing, and that it was cut off
+/// part-way.
 pub fn interrupted(previous: &str, activity: Option<&str>) -> String {
     let (was, step) = interrupted_parts(previous, activity);
     format!(
-        "[You were interrupted. The user sent a new message while you were working and chose to stop you rather than wait. You were working on:\n\n{was}\n\n{step}What you already did stands (files you wrote are written, commands you ran have run); whatever you hadn't reached wasn't done. Read the new message first and do what it asks. If it doesn't replace the earlier work, pick that back up afterwards. Don't apologise for the interruption.]\n\n[New message]\n\n"
+        "[You were interrupted to get the message above. The user sent it while you were working and chose to stop you rather than wait. You were working on:\n\n{was}\n\n{step}What you already did stands (files you wrote are written, commands you ran have run); whatever you hadn't reached wasn't done. Do what the message above asks first. If it doesn't replace the earlier work, pick that back up afterwards. Don't apologise for the interruption.]"
     )
 }
 
@@ -645,7 +646,7 @@ pub fn interrupted(previous: &str, activity: Option<&str>) -> String {
 pub fn interrupted_in_room(previous: &str, activity: Option<&str>) -> String {
     let (was, step) = interrupted_parts(previous, activity);
     format!(
-        "[You were interrupted while answering in this room: the user stopped you to talk to you in your own chat, so you didn't answer here. You had been asked this, quoted exactly as it was said (each speaker named in brackets; only [The user asked you] is the user):\n\n{was}\n\n{step}What you already did stands (files you wrote are written, commands you ran have run); whatever you hadn't reached wasn't done. The room follows. Answer what it asks now; pick the earlier ask back up only if it still stands.]\n\n"
+        "[You were interrupted while answering in this room: the user stopped you to talk to you in your own chat, so you didn't answer here. You had been asked this, quoted exactly as it was said (each speaker named in brackets; only [The user asked you] is the user):\n\n{was}\n\n{step}What you already did stands (files you wrote are written, commands you ran have run); whatever you hadn't reached wasn't done. The room's ask is above. Answer what it asks now; pick the earlier ask back up only if it still stands.]"
     )
 }
 
@@ -1029,10 +1030,12 @@ mod tests {
             "Fix the pricing table on mobile.",
             Some("Editing PricingTable.tsx"),
         );
-        assert!(preamble.starts_with("[You were interrupted."));
+        assert!(preamble.starts_with("[You were interrupted to get the message above"));
         assert!(preamble.contains("Fix the pricing table on mobile."));
         assert!(preamble.contains("Your last step was: Editing PricingTable.tsx."));
-        assert!(preamble.ends_with("[New message]\n\n"));
+        // It goes under the new message, never in front of it.
+        assert!(!preamble.contains("[New message]"));
+        assert!(preamble.ends_with(']'));
         let long = "x".repeat(2000);
         assert!(interrupted(&long, None).contains(&format!("{}…", "x".repeat(600))));
         assert!(!interrupted("Do it.", None).contains("last step"));

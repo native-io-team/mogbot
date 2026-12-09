@@ -358,17 +358,17 @@ fn the_conversation_is_carried_over_by_recap_and_told_on_the_way_back() {
             None,
             "Now add a title",
         );
+        // The new message first, then the carry header over what was said.
         assert!(
-            carried.starts_with("[This conversation started on Claude Code."),
+            carried.starts_with(
+                "[New message]\n\nNow add a title\n\n[This conversation started on Claude Code."
+            ),
             "{carried}"
         );
         assert!(carried.contains("User: Draft the launch post"), "{carried}");
         assert!(carried.contains("You: Shorter version done."), "{carried}");
         assert!(carried.contains("CLAUDE.md"), "{carried}");
-        assert!(
-            carried.ends_with("[New message]\n\nNow add a title"),
-            "{carried}"
-        );
+        assert!(carried.ends_with("You: Shorter version done."), "{carried}");
         assert!(
             !carried.contains("Carried on with"),
             "the app's own lines aren't conversation"
@@ -382,7 +382,9 @@ fn the_conversation_is_carried_over_by_recap_and_told_on_the_way_back() {
             "Publish it",
         );
         assert!(
-            back.starts_with("[While every Claude Code account was out of usage"),
+            back.starts_with(
+                "[New message]\n\nPublish it\n\n[While every Claude Code account was out of usage"
+            ),
             "{back}"
         );
         assert!(back.contains("User: Make it shorter"), "{back}");
@@ -390,7 +392,7 @@ fn the_conversation_is_carried_over_by_recap_and_told_on_the_way_back() {
             !back.contains("Draft the launch post"),
             "its own session has that: {back}"
         );
-        assert!(back.ends_with("Publish it"));
+        assert!(back.ends_with("You: Shorter version done."), "{back}");
         // Nothing said meanwhile: the message alone.
         assert_eq!(
             runner::with_recap_as(

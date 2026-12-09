@@ -79,13 +79,13 @@ pub(super) fn recap_log(agent_id: &str) -> Result<Vec<store::AgentMessage>, Comm
 
 pub(super) const LOST_HEADER: &str = "[Your previous working session was lost. This is the recent conversation from your own chat, newest last: what \"You\" said, you said, and you know it. Pick up from here without mentioning the loss unless asked; never ask the user to repeat or paste anything in it. search_my_chat finds anything older.]";
 
-/// The recap around `prompt`: the conversation, then what is still open.
+/// The recap with `prompt`: the new message, then the conversation.
 #[cfg(test)]
 pub(super) fn recap_prompt(lines: &[String], open: &[String], prompt: &str) -> String {
     recap_prompt_with(LOST_HEADER, lines, open, prompt)
 }
 
-/// [`recap_prompt`] opening with `header`.
+/// [`recap_prompt`] with `header` over the conversation.
 #[cfg(test)]
 pub(in crate::agents) fn recap_prompt_with(
     header: &str,
@@ -96,30 +96,30 @@ pub(in crate::agents) fn recap_prompt_with(
     recap_prompt_with_queue(header, lines, open, None, prompt)
 }
 
-/// [`recap_prompt_with`] with the Chief's review queue after what is still
-/// open: whole and word for word, so a reset never loses what was served.
+/// [`recap_prompt_with`] with the Chief's review queue after the
+/// conversation: whole and word for word, so a reset never loses what was
+/// served.
+///
+/// The new message comes first. `open` (cards and questions still waiting on
+/// the user) is no longer printed: a "[Still open]" list in front of the new
+/// message had agents answer old questions again, and ask the user the same
+/// thing three times. Cards stay on screen; `tasks` has the open asks.
 pub(in crate::agents) fn recap_prompt_with_queue(
     header: &str,
     lines: &[String],
-    open: &[String],
+    _open: &[String],
     queue: Option<&str>,
     prompt: &str,
 ) -> String {
-    if lines.is_empty() && open.is_empty() && queue.is_none() {
+    if lines.is_empty() && queue.is_none() {
         return prompt.to_string();
     }
-    let mut out = format!("{header}\n\n");
+    let mut out = format!("[New message]\n\n{}\n\n{header}\n\n", prompt.trim_end());
     out.push_str(&lines.join("\n"));
-    if !open.is_empty() {
-        out.push_str("\n\n[Still open]\n");
-        out.push_str(&open.join("\n"));
-    }
     if let Some(queue) = queue {
         out.push_str("\n\n");
         out.push_str(queue);
     }
-    out.push_str("\n\n[New message]\n\n");
-    out.push_str(prompt);
     out
 }
 

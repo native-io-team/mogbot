@@ -12,10 +12,11 @@
 //! list the moment it is delivered, and is settled when that helper's turn
 //! answers it ([`answered`]) or ends in an error ([`failed`]). The agent adds
 //! the user's asks it can't finish in one reply with the `tasks` tool, and
-//! marks them done. Every turn's briefing ends with its own open list
-//! ([`briefing_for`]), so a restart or a long chat never loses one.
+//! marks them done. Every turn's briefing says how many are open
+//! ([`briefing_for`]), never the list itself, so a restart or a long chat
+//! never loses one and an old ask never stands in front of the new message.
 //!
-//! **The Chief manages from it.** Its briefing carries the board ([`board`]):
+//! **The Chief manages from it.** `tasks` `board` answers with the board ([`board`]):
 //! each agent's job in a few words, how many asks are open and how old, who is
 //! overloaded, what is stuck. [`similar_elsewhere`] tells it, as it hands out
 //! work, that another agent already has the same thing open (the Apollo
@@ -1460,14 +1461,37 @@ pub fn own_section(open: &[Task], now: i64) -> Option<String> {
     Some(out)
 }
 
+/// What a turn's briefing says of the agent's own list: one line with the
+/// count, never the list. The list itself is the `tasks` tool's answer.
+///
+/// The whole list (and, for the Chief, the board) in every turn put old asks
+/// in front of the new message, and agents answered those instead: on
+/// 8 Dec the Chief's list and board were ~4k tokens of a 609k turn whose ask
+/// was 69 characters.
 pub fn briefing_for(agent: &store::Agent) -> Option<String> {
     let (open, now) = (open_of(&agent.id), store::now_ms());
-    let list = own_section(&open, now);
+    // A deadline the user gave stays in full: the app holds the agent to it.
     let dl = super::deadline::section(&open, now);
-    match (dl, list) {
+    match (dl, count_line(open.len(), agent.is_main)) {
         (Some(d), Some(l)) => Some(format!("{d}\n\n{l}")),
         (d, l) => d.or(l),
     }
+}
+
+/// [`briefing_for`]'s line, pure. `None` when nothing is open.
+pub fn count_line(open: usize, chief: bool) -> Option<String> {
+    if open == 0 {
+        return None;
+    }
+    let asks = if open == 1 { "ask" } else { "asks" };
+    let board = if chief {
+        " `tasks` `board` shows the team's."
+    } else {
+        ""
+    };
+    Some(format!(
+        "## Open asks\n\n{open} open {asks} on your list. `tasks` lists them when you need it; the message in front of you comes first.{board}"
+    ))
 }
 
 /// Lines with a deadline the user gave that still need the app: open ones,

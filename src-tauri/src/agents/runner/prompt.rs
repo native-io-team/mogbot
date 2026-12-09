@@ -8,8 +8,8 @@ pub(super) fn compose(batch: &[Inbound], onward: &HashMap<String, Vec<AgentRef>>
     // The user (or the app) and another agent in one prompt: the reply is
     // the user's, so the agent is answered on its own (`message_agent`).
     let beside_user = batch.iter().any(|m| m.from.here());
-    batch
-        .iter()
+    ask_order(batch)
+        .into_iter()
         // A pick-up's note is said once, in the app's words, to whoever
         // asked: the request itself is already in the conversation.
         .filter(|m| m.resume == 0 || !m.text.is_empty())
@@ -34,6 +34,34 @@ pub(super) fn compose(batch: &[Inbound], onward: &HashMap<String, Vec<AgentRef>>
         })
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+/// A batch in the order a turn reads it: the user's own messages first, then
+/// other agents', then the app's (chasers, check-ins, notes), each kind in
+/// the order it arrived. Oldest-first let an app chaser about an old task
+/// stand in front of the user's new message.
+pub(super) fn ask_order(batch: &[Inbound]) -> Vec<&Inbound> {
+    let rank = |m: &Inbound| match &m.from {
+        _ if m.resume > 0 => 2,
+        From::User => 0,
+        From::Agent { .. } => 1,
+        From::App => 2,
+    };
+    let mut ordered: Vec<&Inbound> = batch.iter().collect();
+    ordered.sort_by_key(|m| rank(m));
+    ordered
+}
+
+/// The turn's text: the ask first, then the app's notes for it (an
+/// interrupted turn's work, a level hint, low disk, the page), each already
+/// in its own brackets. Empty notes are left out.
+pub(super) fn ask_first(ask: &str, notes: &[&str]) -> String {
+    let mut out = ask.trim_end().to_string();
+    for note in notes.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        out.push_str("\n\n");
+        out.push_str(note);
+    }
+    out
 }
 
 /// What a failed `result` event means, in words. The CLI puts the reason in
@@ -201,7 +229,7 @@ pub(in crate::agents) fn system_prompt_for(
         prompt.push_str("\n\n");
         prompt.push_str(&queue);
     }
-    // Its own open asks, so none drops between turns (`tasks`).
+    // How many open asks it has, so none drops between turns (`tasks`).
     if let Some(own) = crate::agents::tasks::briefing_for(agent) {
         prompt.push_str("\n\n");
         prompt.push_str(&own);
@@ -217,10 +245,8 @@ pub(in crate::agents) fn system_prompt_for(
             prompt.push_str("\n\n");
             prompt.push_str(&deadlines);
         }
-        if let Some(board) = crate::agents::tasks::board_for_chief() {
-            prompt.push_str("\n\n");
-            prompt.push_str(&board);
-        }
+        // The board is `tasks` `board`'s answer, not briefing text
+        // (`tasks::briefing_for`).
         if let Some(team) = store::list()
             .ok()
             .and_then(|all| prompts::team(&all, &agent.id))

@@ -240,7 +240,8 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     } else {
         String::new()
     };
-    let prompt = format!("{nudge}{disk}{page}{preamble}{prompt}");
+    // The ask first; what the app adds to it after (`ask_first`).
+    let prompt = ask_first(&prompt, &[&preamble, &nudge, &disk, &page]);
     Some(Batch {
         prompt,
         routine,
