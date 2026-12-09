@@ -1234,6 +1234,7 @@ fn allowing_one_browser_send_does_not_allow_the_next_on_that_host() {
     assert_eq!(widen_one(tool, &first, &t, "Post it", None, false), Ok(1));
     assert!(cover(tool, &second, &t).is_none());
     assert!(cover(tool, &first, &t).is_some());
+}
 
 #[test]
 fn one_allowed_push_and_pr_plan_covers_the_apps_own_push_and_pr_tools() {
@@ -1387,4 +1388,33 @@ fn a_git_folder_that_cant_be_read_is_never_covered() {
         ),
         vec![None]
     );
+}
+
+#[test]
+fn the_apps_push_tool_is_judged_exactly_as_the_typed_push() {
+    // Whatever a plan does for `git push origin <branch>` typed in the
+    // project, it does for the app's push tool: protected branches included,
+    // so a tighter rule for typed pushes applies to the tool too.
+    let m = mac();
+    let repo = m.ctx.cwd.display().to_string();
+    for (n, listed) in ["Push the fix branch", "Push the fix to main"]
+        .iter()
+        .enumerate()
+    {
+        for level in [Level::GoHard, Level::FullSend] {
+            for branch in ["fix/copy", "main", "master"] {
+                let id = format!("plan-test-push-same-{n}-{level:?}-{branch}");
+                let plan = Plan {
+                    actions: vec![action(Kind::Push, "julian-fictional/shippy", listed)],
+                    why: None,
+                };
+                grant(&id, &plan, NOW);
+                let typed = covers(&id, level, &m, &format!("git push origin {branch}"));
+                let id2 = format!("{id}-tool");
+                grant(&id2, &plan, NOW);
+                let tool = covers(&id2, level, &m, &push_command(&repo, branch));
+                assert_eq!(typed, tool, "{listed} / {level:?} / {branch}");
+            }
+        }
+    }
 }

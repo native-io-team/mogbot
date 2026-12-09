@@ -166,9 +166,10 @@ fn a_recap_carries_the_queue_verbatim_even_with_no_chat_lines() {
     let block = recap_block(&q, NOW + 5).unwrap();
     let with =
         crate::agents::runner::recap_prompt_with_queue("HEAD", &[], &[], Some(&block), "go on");
-    assert!(with.starts_with("HEAD"));
+    // The new message comes first, then the header, then the queue whole.
+    assert!(with.starts_with("[New message]\n\ngo on"));
     assert!(with.contains("“Vercel please”") && with.contains("Which fix first?"));
-    assert!(with.find("[Review queue").unwrap() < with.find("[New message]").unwrap());
+    assert!(with.find("HEAD").unwrap() < with.find("[Review queue").unwrap());
     // Nobody else's recap changes.
     let plain =
         crate::agents::runner::recap_prompt_with("HEAD", &["- You: hi".to_string()], &[], "go on");
