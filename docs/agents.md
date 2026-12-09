@@ -2188,7 +2188,10 @@ hour from the OK and again from each covered action, never past 8 hours
 passes). `message_agent` carries the grant to the agent it hands work to, and
 on down the chain (never from a turn answering outside text). Each covered
 call runs without a card and leaves "Under your OK · <summary>" in "What it
-did" and the chat. Production deploys, pushes to main, posting, sending and
+did" and the chat. The app's own `push` and `pull_request` tools are judged as
+the command each equals (`plan_grant::push_command`, `pull_request_command`,
+through `mcp::plan_covers_command`), so one allowed push + PR plan raises no
+"Publish" or pull-request card; before, those tools always asked. Production deploys, pushes to main, posting, sending and
 GitHub writes can be on a plan. **Never covered**: `sudo` and system tools,
 the Keychain and credentials (`gh secret`, `vercel env`, connector tools
 naming keys, tokens, passwords), payments (Stripe, payment APIs, connector

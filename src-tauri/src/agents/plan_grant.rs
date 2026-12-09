@@ -926,6 +926,46 @@ pub(super) struct Turn<'a> {
     pub typed: Vec<String>,
 }
 
+/// One word for a shell line, quoted so it is read back as exactly itself.
+fn sh_word(word: &str) -> String {
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+/// What the app's own `push` tool does, as the command it equals: so a plan
+/// covers it exactly as it covers the agent typing it (same kinds, targets,
+/// protected branches and floor). Before this the tool always raised its
+/// own "Publish" card, even under an allowed plan listing that push.
+pub(super) fn push_command(project: &str, branch: &str) -> String {
+    format!(
+        "git -C {} push origin {}",
+        sh_word(project),
+        sh_word(branch)
+    )
+}
+
+/// What the app's own `pull_request` tool does, as the command it equals
+/// (see [`push_command`]). The title and body are on the line, so a plan
+/// with exact text covers it only when its action holds those words.
+pub(super) fn pull_request_command(
+    repo: &str,
+    branch: &str,
+    base: &str,
+    title: &str,
+    body: Option<&str>,
+) -> String {
+    let mut line = format!(
+        "gh pr create --repo {} --head {} --base {} --title {}",
+        sh_word(repo),
+        sh_word(branch),
+        sh_word(base),
+        sh_word(title)
+    );
+    if let Some(body) = body {
+        line.push_str(&format!(" --body {}", sh_word(body)));
+    }
+    line
+}
+
 /// Whether a plan covers this call: the summaries of what it covers,
 /// marked used. `None` leaves the call to the usual decision.
 pub(super) fn cover(tool: &str, input: &Value, turn: &Turn) -> Option<Vec<String>> {

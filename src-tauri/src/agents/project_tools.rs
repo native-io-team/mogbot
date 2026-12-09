@@ -1060,14 +1060,21 @@ async fn pull_request(app: &AppHandle, caller: &store::Agent, t: &Target, args: 
             .map(|b| format!("\n\n{b}"))
             .unwrap_or_default()
     );
-    let answer = super::mcp::ask_user_with_summary(
-        app,
-        caller,
-        format!("Open a pull request in {}", t.name()),
-        summary,
-        detail,
-    )
-    .await;
+    // A plan the user allowed that lists this pull request covers it: no card.
+    let planned =
+        super::plan_grant::pull_request_command(&repo, &branch, &base, title, body.as_deref());
+    let answer = if super::mcp::plan_covers_command(app, caller, &planned) {
+        super::mcp::Answer::Allowed
+    } else {
+        super::mcp::ask_user_with_summary(
+            app,
+            caller,
+            format!("Open a pull request in {}", t.name()),
+            summary,
+            detail,
+        )
+        .await
+    };
     if let Some(refused) = super::mcp::refused_reply(&answer, "open it") {
         return error(refused);
     }

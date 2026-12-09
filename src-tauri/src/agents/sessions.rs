@@ -711,8 +711,13 @@ async fn push(app: &AppHandle, caller: &store::Agent, project: &str) -> Value {
     let uncommitted = shared::cap_lines(&status, 20);
     let summary = push_card_summary(&remote, &commits, new_branch, &uncommitted);
     let detail = push_card_detail(&remote, &branch, &commits, &uncommitted);
-    let answer =
-        mcp::ask_user_with_summary(app, caller, format!("Publish {name}"), summary, detail).await;
+    // A plan the user allowed that lists this push covers it: no card.
+    let planned = super::plan_grant::push_command(project, &branch);
+    let answer = if mcp::plan_covers_command(app, caller, &planned) {
+        Answer::Allowed
+    } else {
+        mcp::ask_user_with_summary(app, caller, format!("Publish {name}"), summary, detail).await
+    };
     match answer {
         Answer::Allowed => {}
         Answer::Denied(None) => return mcp_error("The user said no. Don't push."),

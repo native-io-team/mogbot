@@ -1234,4 +1234,86 @@ fn allowing_one_browser_send_does_not_allow_the_next_on_that_host() {
     assert_eq!(widen_one(tool, &first, &t, "Post it", None, false), Ok(1));
     assert!(cover(tool, &second, &t).is_none());
     assert!(cover(tool, &first, &t).is_some());
+
+#[test]
+fn one_allowed_push_and_pr_plan_covers_the_apps_own_push_and_pr_tools() {
+    let m = mac();
+    let id = "plan-test-app-tools";
+    grant(
+        id,
+        &Plan {
+            actions: vec![
+                action(Kind::Push, "julian-fictional/shippy", "Push the fix branch"),
+                action(
+                    Kind::PullRequest,
+                    "julian-fictional/shippy",
+                    "Open the PR for the fix",
+                ),
+            ],
+            why: None,
+        },
+        NOW,
+    );
+    let repo = m.ctx.cwd.display().to_string();
+    let push = push_command(&repo, "fix/copy");
+    let pr = pull_request_command(
+        "julian-fictional/shippy",
+        "fix/copy",
+        "main",
+        "Fix the copy",
+        Some("It's the 'Pricing' line."),
+    );
+    // Read as what they do.
+    assert_eq!(
+        call_for_tests("Bash", &bash(&push), &m.ctx),
+        vec![Some(Kind::Push)]
+    );
+    // Quoted text is also read as words that might run (the lexer's safety
+    // rule); at Bold and above the rest of the line is judged as usual.
+    assert_eq!(
+        call_for_tests("Bash", &bash(&pr), &m.ctx).first(),
+        Some(&Some(Kind::PullRequest))
+    );
+    // Zero extra cards: each tool's action is covered, once.
+    assert!(covers(id, Level::GoHard, &m, &push));
+    assert!(covers(id, Level::GoHard, &m, &pr));
+    // The same call again (a retry) still passes; another push doesn't.
+    assert!(covers(id, Level::GoHard, &m, &push));
+    assert!(!covers(
+        id,
+        Level::GoHard,
+        &m,
+        &push_command(&repo, "another-branch")
+    ));
+}
+
+#[test]
+fn the_apps_push_and_pr_tools_are_not_covered_by_a_plan_for_another_repo() {
+    let m = mac();
+    let id = "plan-test-app-tools-other";
+    grant(
+        id,
+        &Plan {
+            actions: vec![
+                action(Kind::Push, "someone-else/other", "Push"),
+                action(Kind::PullRequest, "someone-else/other", "PR"),
+            ],
+            why: None,
+        },
+        NOW,
+    );
+    let repo = m.ctx.cwd.display().to_string();
+    assert!(!covers(id, Level::GoHard, &m, &push_command(&repo, "fix")));
+    assert!(!covers(
+        id,
+        Level::GoHard,
+        &m,
+        &pull_request_command("julian-fictional/shippy", "fix", "main", "T", None)
+    ));
+    // A path or a title with a quote in it is still one word.
+    let odd = push_command("/Users/x/My 'Project'", "it's");
+    assert_eq!(
+        odd,
+        r"git -C '/Users/x/My '\''Project'\''' push origin 'it'\''s'"
+    );
 }

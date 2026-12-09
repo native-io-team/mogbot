@@ -4901,6 +4901,20 @@ async fn link_card(
     }
 }
 
+/// For the app's own outward tools (`push`, `pull_request`): whether a plan
+/// the user allowed covers `command`, the line the tool's action equals
+/// (`plan_grant::push_command`). Covered: no card, and the plan's line in
+/// "What it did" and the chat, as for the command itself.
+pub(super) fn plan_covers_command(app: &AppHandle, caller: &store::Agent, command: &str) -> bool {
+    under_plan(
+        app,
+        caller,
+        "Bash",
+        &serde_json::json!({ "command": command }),
+        runner::from_outside(&caller.id),
+    )
+}
+
 /// Whether a plan the user allowed (`plan_grant`) covers this call: never in
 /// a turn answering outside text. Each covered action leaves a line in "What
 /// it did" and in the chat.
