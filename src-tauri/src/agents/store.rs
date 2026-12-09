@@ -3001,6 +3001,14 @@ pub fn pending_card_messages(agent_id: &str) -> Result<Vec<AgentMessage>, Comman
     pending_cards(agent_id)
 }
 
+/// When each card still waiting in the agent's chat was raised.
+pub fn pending_card_times(agent_id: &str) -> Result<Vec<i64>, CommandError> {
+    Ok(pending_card_messages(agent_id)?
+        .into_iter()
+        .map(|m| m.ts)
+        .collect())
+}
+
 /// The oldest card still waiting on the user among one conversation's lines
 /// (every line with `None`): a chat's newest page reaches back to it
 /// (`through`), so a card the row counts as "Needs your OK" is never on a

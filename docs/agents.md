@@ -730,8 +730,11 @@ on its first turn, Codex's own default threshold. These also reach a
 take-over (its command line is the turn's).
 
 *Between turns* (`runner::maybe_tidy`). After a turn that **finished**, with
-nothing queued, no card waiting on the user, not taken over and not a turn
-answering outside text (it can't write its memory), when the
+nothing queued, no card raised in the last 15 minutes still waiting on the user
+(`tidy::cards_hold`; an older one no longer holds it back: a Chief with a few
+cards left waiting went from 220k to 627k tokens on 8 Dec with no tidy), not
+taken over and not a turn answering outside text (it can't write its memory),
+when the
 reading is ≥ 70% of the window or ≥ 200k tokens (`tidy::TIDY_PERCENT`,
 `tidy::TIDY_TOKENS`): two quiet turns in the same conversation, whose words never
 reach the chat (`tidy::QuietTurn`; no drafts, no bubbles, no vanished-session

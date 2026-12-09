@@ -109,6 +109,38 @@ pub fn between_turns(m: Moment) -> bool {
     m.finished && !m.queued && !m.waiting_on_user && !m.driven && !m.outside
 }
 
+/// How long a card just raised holds a tidy back: the user is likely
+/// answering it, and the agent carries on from where it asked.
+pub const CARD_HOLD_MS: i64 = 15 * 60 * 1000;
+
+/// Whether the cards waiting in an agent's chat (`pending_at`: when each was
+/// raised) hold a tidy back. Only a recent one does. A card left waiting
+/// longer is answered later or expires (cards live up to three days); it
+/// held every tidy back for as long as it waited, so a Chief with a few
+/// old cards grew from 220k to 627k tokens on 8 Dec without a tidy.
+pub fn cards_hold(pending_at: &[i64], now: i64) -> bool {
+    pending_at
+        .iter()
+        .any(|at| now.saturating_sub(*at) < CARD_HOLD_MS)
+}
+
+/// Why a due tidy waits, for the log. `None`: it doesn't.
+pub fn held_by(m: Moment) -> Option<&'static str> {
+    if !m.finished {
+        Some("the turn didn't finish")
+    } else if m.queued {
+        Some("a message is queued")
+    } else if m.waiting_on_user {
+        Some("a card raised in the last 15 minutes waits on the user")
+    } else if m.driven {
+        Some("the user is driving its session")
+    } else if m.outside {
+        Some("the turn answered outside text")
+    } else {
+        None
+    }
+}
+
 /// The app's own message asking the agent to update its memory first.
 /// `fresh`: the next message starts a new conversation, so memory is all
 /// that carries over.
@@ -291,6 +323,46 @@ mod tests {
         ] {
             assert!(!between_turns(busy), "{busy:?}");
         }
+    }
+
+    #[test]
+    fn only_a_card_raised_in_the_last_fifteen_minutes_holds_a_tidy_back() {
+        let now = 10 * 24 * 60 * 60 * 1000;
+        assert!(!cards_hold(&[], now));
+        // Just raised: the user may be answering it now.
+        assert!(cards_hold(&[now - 60_000], now));
+        assert!(cards_hold(&[now - CARD_HOLD_MS + 1], now));
+        // Left waiting: answered later or expires, and the tidy goes on.
+        assert!(!cards_hold(&[now - CARD_HOLD_MS], now));
+        // The Chief on 8 Dec: five cards, the newest an hour old.
+        let hour = 60 * 60 * 1000;
+        assert!(!cards_hold(
+            &[
+                now - 3 * 24 * hour,
+                now - 30 * hour,
+                now - 4 * hour,
+                now - 2 * hour,
+                now - hour
+            ],
+            now
+        ));
+        // One fresh card among old ones still holds it.
+        assert!(cards_hold(&[now - 30 * hour, now - 5 * 60_000], now));
+    }
+
+    #[test]
+    fn a_held_tidy_says_why() {
+        let idle = Moment {
+            finished: true,
+            ..Moment::default()
+        };
+        assert_eq!(held_by(idle), None);
+        let waiting = Moment {
+            waiting_on_user: true,
+            ..idle
+        };
+        assert!(held_by(waiting).is_some_and(|w| w.contains("card")));
+        assert_eq!(held_by(waiting).is_some(), !between_turns(waiting));
     }
 
     #[test]

@@ -26,11 +26,16 @@ pub(super) async fn maybe_tidy(app: &AppHandle, agent_id: &str, finished: bool) 
     let moment = super::tidy::Moment {
         finished,
         queued: has_queue(agent_id),
-        waiting_on_user: store::pending_approvals(agent_id).map_or(true, |p| !p.is_empty()),
+        // Only a card just raised holds it back: one left waiting held every
+        // tidy back for days (`tidy::cards_hold`).
+        waiting_on_user: store::pending_card_times(agent_id)
+            .map_or(true, |at| super::tidy::cards_hold(&at, store::now_ms())),
         driven: driven(agent_id),
         outside: from_outside(agent_id),
     };
-    if !super::tidy::between_turns(moment) {
+    if let Some(why) = super::tidy::held_by(moment) {
+        let used = agent.context.as_ref().map_or(0, |c| c.used);
+        tracing::info!("[Agents] {agent_id}'s tidy is due ({used} tokens) but waits: {why}");
         return;
     }
     tidy(app, agent_id, &agent).await;
