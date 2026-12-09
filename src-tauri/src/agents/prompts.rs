@@ -480,16 +480,27 @@ pub fn system_prompt(agent: &Agent, bound: Option<&Bound>) -> String {
     sections.join("\n\n")
 }
 
+/// Words of each teammate's role in the Chief's "Your team": enough to route by.
+pub(crate) const TEAM_ROLE_WORDS: usize = 12;
+
 /// The Chief's team as the turn begins: who to hand work to, without a
 /// `list_agents` round trip to find out. Names and roles only, so it stays
 /// put (and cached) until the team itself changes.
+///
+/// Each role is cut to [`TEAM_ROLE_WORDS`] words: whole roles made this
+/// 12,463 characters of every Chief turn on 8 Dec (73 agents), mostly
+/// instructions the Chief doesn't need to route by.
 pub fn team(agents: &[Agent], me: &str) -> Option<String> {
     let lines: Vec<String> = agents
         .iter()
         .filter(|a| a.id != me && !a.hidden)
         .map(|a| match a.role.trim() {
             "" => format!("- {}", a.name),
-            role => format!("- {}: {role}", a.name),
+            role => format!(
+                "- {}: {}",
+                a.name,
+                super::team_record::role_in_words(role, TEAM_ROLE_WORDS)
+            ),
         })
         .collect();
     if lines.is_empty() {
@@ -683,6 +694,32 @@ pub fn handed_back(took: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chiefs_team_names_everyone_with_a_short_role() {
+        let mk = |id: &str, name: &str, role: &str| -> Agent {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": name, "role": role, "shape": 0, "color": "red", "createdAt": 0
+            }))
+            .unwrap()
+        };
+        let long = "Builds and maintains the field app for the crew, then checks every screen at three widths in both languages and reports to the Chief";
+        let team_text = team(
+            &[
+                mk("c", "Chief", ""),
+                mk("a", "Field Dev", long),
+                mk("b", "Voice", "Writes as Julian."),
+            ],
+            "c",
+        )
+        .unwrap();
+        assert!(team_text.contains(
+            "- Field Dev: Builds and maintains the field app for the crew, then checks every…"
+        ));
+        assert!(team_text.contains("- Voice: Writes as Julian"));
+        assert!(!team_text.contains("reports to the Chief"));
+        assert!(!team_text.contains("- Chief"));
+    }
 
     #[test]
     fn a_bound_agent_is_told_its_project_and_carries_its_own_claude_md() {

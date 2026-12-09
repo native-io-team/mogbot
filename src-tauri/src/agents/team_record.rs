@@ -873,14 +873,16 @@ pub struct Member {
 }
 
 fn short_role(role: &str) -> String {
+    role_in_words(role, ROLE_WORDS)
+}
+
+/// `role` cut to its first `max` words, with "…" when it was longer.
+pub(crate) fn role_in_words(role: &str, max: usize) -> String {
     let words: Vec<&str> = role.split_whitespace().collect();
-    if words.len() <= ROLE_WORDS {
+    if words.len() <= max {
         return words.join(" ").trim_end_matches('.').to_string();
     }
-    format!(
-        "{}…",
-        words[..ROLE_WORDS].join(" ").trim_end_matches([',', '.'])
-    )
+    format!("{}…", words[..max].join(" ").trim_end_matches([',', '.']))
 }
 
 pub const ROSTER_HEADER: &str = "## The team now\n\nTheir latest results (team_lookup for more):";
