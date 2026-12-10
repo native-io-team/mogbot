@@ -99,6 +99,8 @@ pub fn picks(open: &[Task], said: &[Said], now: i64) -> Vec<Pick> {
     open.iter()
         .filter(|t| t.state.is_open() && now - t.created_at >= OLD_MS)
         .filter(|t| !t.job.as_ref().is_some_and(|j| j.held))
+        // A standing job ends only when the user drops it by hand.
+        .filter(|t| !super::standing::is_standing(t))
         .filter_map(|t| {
             let why = if delivered(t, said) {
                 Why::Delivered

@@ -127,7 +127,8 @@ pub fn add_schema() -> serde_json::Value {
         "properties": {
             "title": { "type": "string", "description": "What's owed, in the user's words, one line." },
             "done_when": { "type": "string", "description": "For a job the user wants done and sent back: one line, when it counts as done. The app then carries it on turn after turn until it is." },
-            "due_in_minutes": { "type": "integer", "description": "For a job: minutes from now until the user hears back (when they named a time). Leave out for the default." }
+            "due_in_minutes": { "type": "integer", "description": "For a job: minutes from now until the user hears back (when they named a time). Leave out for the default." },
+            "every": { "type": "string", "description": "When the user asks for it on a standing basis (\"every day\", \"each Monday\", \"weekly\"): how often, as a routine phrase (\"every day at 9:00\", \"every monday at 8am\"). It becomes a standing job: its own routine, and a line that stays open, whatever else you're asked, until the user drops it." }
         },
         "required": ["title"]
     })
@@ -355,6 +356,10 @@ pub struct Job {
     pub wait_raised: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wait_raised_at: i64,
+    /// A standing job ("do X every day", `standing`): done records a run and
+    /// the line stays open until the user drops it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing: Option<super::standing::Standing>,
 }
 
 fn is_zero(v: &i64) -> bool {
@@ -801,6 +806,19 @@ pub fn set_checked(
     note: Option<&str>,
     expected: Option<u32>,
 ) -> Result<String, String> {
+    set_as(agent_id, id, state, note, expected, false)
+}
+
+/// [`set_checked`]; `by_user`: the user's own drop, the only one that ends a
+/// standing job (and cancels its routine).
+fn set_as(
+    agent_id: &str,
+    id: &str,
+    state: State,
+    note: Option<&str>,
+    expected: Option<u32>,
+    by_user: bool,
+) -> Result<String, String> {
     let delivered = (state == State::Done)
         .then(|| {
             store::messages(agent_id, 20)
@@ -812,7 +830,31 @@ pub fn set_checked(
         })
         .flatten();
     let now = store::now_ms();
-    edit(agent_id, |tasks| {
+    let ended = edit(agent_id, |tasks| {
+        set_in(tasks, id, state, note, expected, now, delivered, by_user)
+    })?;
+    if let Some(routine) = ended.1 {
+        // The user ended a standing job: its routine goes with it.
+        let _ = super::schedule::cancel(agent_id, &routine);
+    }
+    Ok(ended.0)
+}
+
+/// [`set_as`] on a list already held: the title, and the routine to cancel
+/// when the user dropped a standing job. A standing line marked done records
+/// a run and stays open; the agent can't drop one. Pure.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn set_in(
+    tasks: &mut [Task],
+    id: &str,
+    state: State,
+    note: Option<&str>,
+    expected: Option<u32>,
+    now: i64,
+    delivered: Option<String>,
+    by_user: bool,
+) -> Result<(String, Option<String>), String> {
+    {
         let matches: Vec<usize> = tasks
             .iter()
             .enumerate()
@@ -825,12 +867,22 @@ pub fn set_checked(
                 if let Some(v) = expected.filter(|v| *v != tasks[i].current_version()) {
                     return Err(stale_text(&tasks[i], v));
                 }
+                let standing = super::standing::is_standing(&tasks[i]);
+                if standing && state == State::Dropped && !by_user {
+                    return Err(super::standing::drop_refused(&tasks[i].title));
+                }
                 if state == State::Doing {
                     for other in tasks.iter_mut().filter(|t| t.state == State::Doing) {
                         other.state = State::Next;
                     }
                 }
                 let t = &mut tasks[i];
+                if standing && state == State::Done {
+                    super::standing::record_run(t, note, now);
+                    t.updated_at = now;
+                    t.bump();
+                    return Ok((t.title.clone(), None));
+                }
                 t.state = state;
                 t.updated_at = now;
                 t.bump();
@@ -844,7 +896,16 @@ pub fn set_checked(
                         t.note = note.map(|n| clip(n, 200));
                     }
                 }
-                Ok(t.title.clone())
+                let routine = (standing && state == State::Dropped)
+                    .then(|| {
+                        t.job
+                            .as_ref()?
+                            .standing
+                            .as_ref()
+                            .map(|s| s.routine_id.clone())
+                    })
+                    .flatten();
+                Ok((t.title.clone(), routine))
             }
             [] => Err(format!(
                 "No task {id} on your list. `tasks list` shows them."
@@ -853,7 +914,7 @@ pub fn set_checked(
                 "More than one task starts with {id}: use the whole id."
             )),
         }
-    })
+    }
 }
 
 /// What an update on an older version of a line is told.
@@ -981,11 +1042,13 @@ pub fn swap_in(tasks: &mut [Task], id: &str, up: bool) -> Result<bool, String> {
 /// by you"), kept in the list for the day.
 pub fn drop_line(agent_id: &str, id: &str, reason: Option<&str>) -> Result<String, String> {
     let why = reason.map(str::trim).filter(|r| !r.is_empty());
-    set(
+    set_as(
         agent_id,
         id,
         State::Dropped,
         Some(why.unwrap_or("Dropped by you")),
+        None,
+        true,
     )
 }
 
@@ -1021,6 +1084,7 @@ pub fn overload(open: &[Task], now: i64) -> Option<String> {
     let stale = open
         .iter()
         .filter(|t| t.state != State::Waiting && is_ask(t))
+        .filter(|t| !super::standing::is_standing(t))
         .map(|t| t.updated_at)
         .min()?;
     (now - stale >= OVERLOAD_AGE_MS)
@@ -1584,6 +1648,18 @@ pub fn run_add(caller: &store::Agent, args: &serde_json::Value) -> Result<String
         Some(super::runner::TurnAsker::Agent(peer)) => (Source::Agent, Some(peer)),
         Some(super::runner::TurnAsker::Own) => (Source::Own, None),
     };
+    if let Some(every) = args
+        .get("every")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        // Only the user's own words start a standing job and its routine.
+        if source != Source::User {
+            return Err(super::standing::NOT_USERS.into());
+        }
+        return super::standing::start(&caller.id, title, Some(every));
+    }
     let (id, dup) = add(&caller.id, title, source, from);
     let done_when = args
         .get("done_when")
@@ -1817,6 +1893,7 @@ pub fn due_chase(t: &Task, now: i64) -> bool {
     if !matches!(t.state, State::Next | State::Doing | State::Stuck)
         || t.chased >= MAX_CHASES
         || !is_ask(t)
+        || super::standing::is_standing(t)
     {
         return false;
     }
@@ -1835,6 +1912,7 @@ pub fn due_chase(t: &Task, now: i64) -> bool {
 /// A task used up its nudges and is still open. Pure.
 pub fn out_of_nudges(t: &Task, now: i64) -> bool {
     is_ask(t)
+        && !super::standing::is_standing(t)
         && matches!(t.state, State::Next | State::Doing)
         && t.chased >= MAX_CHASES
         && now - t.last_chased_at >= CHASE_AGAIN_MS
@@ -2064,6 +2142,8 @@ pub fn tick(app: &tauri::AppHandle) {
         return;
     }
     LAST_TICK.store(now, Ordering::Relaxed);
+    // A missed standing run is said the same day, whatever else holds.
+    super::standing::check_missed(app, now);
     {
         let agents = store::list().unwrap_or_default();
         let chief = agents.iter().find(|a| a.is_main).cloned();
