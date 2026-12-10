@@ -210,11 +210,10 @@ export function AccountSwitcher({
               <UsedBar used={used} />
               <span className="usage-glance__headline">
                 <span className="usage-glance__figure">{glanceLineFigure(used)}</span>
-                {sessionPart}
-                {/* With the 5-hour figure the line is full: the refill is in the tooltip. */}
-                {used.refill && !session && (
-                  <span className="usage-glance__count"> · {used.refill}</span>
-                )}
+                {/* One format at every level, out included (Julian, 9 Dec): "52% ·
+                    refills in 3d", "100% · refills in 14h". The 5-hour figure is in
+                    the tooltip. */}
+                {used.refill && <span className="usage-glance__count"> · {used.refill}</span>}
               </span>
             </>
           )}

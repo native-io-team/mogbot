@@ -406,7 +406,9 @@ function rowWords(
     // Out everywhere only when every account was read: one out and three
     // never read is not "out of usage", it's that one account (round 4).
     const figure = read.length < counted.length ? outOf(read, at) : outUntil(at);
-    return { figure, refill: at ? `Refills ${at}` : null, count, notRead: null, needsYou };
+    // "Refills in 14h 3m" when the time is known: the foot says it as a countdown like any other.
+    const refill = back ? `Refills in ${countdown(back, now)}` : at ? `Refills ${at}` : null;
+    return { figure, refill, count, notRead: null, needsYou };
   }
   // The total across every account, as the Usage view's hero says it, and
   // the accounts that figure is of: an account not read yet isn't in it, so
@@ -499,14 +501,18 @@ export function glanceUsed(glance: Pick<UsageGlance, 'total' | 'tone' | 'row'>):
   const out = glance.tone === 'limited';
   const reading = total.left !== null && !out;
   const used = out ? 100 : total.left === null ? null : Math.max(0, 100 - total.left);
-  const figure = reading ? `${used}% used` : row.figure;
+  // Out is 100% used, said like every other level (Julian, 9 Dec: "Shouldn't it
+  // just show like 100% and then the amount of time it refills in?").
+  const figure = reading || out ? `${used}% used` : row.figure;
   // "Out until Sat 10:00 AM" already says when: no refill said twice.
   const saysWhen = /\bout until\b/i.test(figure);
   const refill =
     reading && total.refill
       ? `refills in ${shortCountdown(total.refill.in)}`
       : row.refill && !saysWhen
-        ? row.refill.charAt(0).toLowerCase() + row.refill.slice(1)
+        ? row.refill
+            .replace(/^Refills in (.+)$/, (_, c: string) => `Refills in ${shortCountdown(c)}`)
+            .replace(/^R/, 'r')
         : null;
   const of = reading ? `${figure} ${total.across}`.trim() : figure;
   // One sentence, each thing said once: "54% used across 2 accounts ·

@@ -14,7 +14,6 @@ const { readFileSync } = (await import(/* @vite-ignore */ fsModule)) as {
 };
 const foot = readFileSync('src/styles/features/workspace/sidebar-footer.css', 'utf8');
 const view = readFileSync('src/styles/features/usage-view.css', 'utf8');
-const tokens = readFileSync('src/styles/global/tokens-components.css', 'utf8');
 const ring = readFileSync('src/styles/features/agents-usage-ring.css', 'utf8');
 const terminal = readFileSync('src/styles/features/workspace/terminal.css', 'utf8');
 
@@ -28,23 +27,13 @@ function rule(selector: string, css = foot): string {
     .join('\n');
 }
 
-function px(token: string): number {
-  const m = tokens.match(new RegExp(`${token}:\\s*(\\d+)px`));
-  return m ? Number(m[1]) : NaN;
-}
-
 describe('the Agents foot when out of usage', () => {
   const out = rule(
     ".workspace-sidebar:not(.is-hidden) .is-agents-foot .usage-glance--line[data-tone='out'] .usage-used"
   );
 
-  it('draws the bar as a stub, so the refill time beside it is not cut', () => {
-    expect(out).toMatch(/flex-basis:\s*var\(--size-usage-line-bar-out\)/);
-    expect(out).toMatch(/width:\s*var\(--size-usage-line-bar-out\)/);
-  });
-
-  it('the stub is at most a third of the bar it replaces', () => {
-    expect(px('--size-usage-line-bar-out') * 3).toBeLessThanOrEqual(px('--size-usage-line-bar'));
+  it('draws the full bar, like every other level: "100% · refills in 14h" (Julian, 9 Dec)', () => {
+    expect(out).not.toMatch(/--size-usage-line-bar-out/);
   });
 });
 

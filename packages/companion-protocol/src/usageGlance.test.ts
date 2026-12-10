@@ -211,8 +211,11 @@ describe('usageGlance', () => {
     );
     expect(g.row.figure).toMatch(/^Codex: out( until .+)?$/);
     expect(g.row.figure).not.toContain('@');
-    // Its time is said once: no refill tacked on to be cut off.
-    expect(glanceUsed(g).line).toBe(g.row.figure);
+    // The foot: 100% then when it refills, like every other level; no "out", no address.
+    const used = glanceUsed(g);
+    expect(used.figure).toBe('100% used');
+    expect(used.refill).toMatch(/^refills \S/);
+    expect(used.line).not.toMatch(/out|@/i);
   });
 
   it('nearly empty everywhere offers the options', () => {
@@ -973,15 +976,15 @@ describe('glanceUsed (the glance, said as what is used)', () => {
     expect(glanceUsed({ total: total(20), tone: 'calm', row: row('x') }).tone).toBe('high');
   });
 
-  it('out everywhere is a full bar and the row’s own words, the refill said once', () => {
+  it('out everywhere is a full bar at 100%, then when it refills', () => {
     const u = glanceUsed({
       total: total(0),
       tone: 'limited',
       row: row('Out until Sat 10:00 AM', 'Refills Sat 10:00 AM'),
     });
     expect(u.used).toBe(100);
-    expect(u.line).toBe('Out until Sat 10:00 AM');
-    expect(u.detail).toBe('Out until Sat 10:00 AM');
+    expect(u.line).toBe('100% used · refills Sat 10:00 AM');
+    expect(u.detail).toBe('100% used · refills Sat 10:00 AM');
     expect(u.tone).toBe('out');
   });
 
