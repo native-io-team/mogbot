@@ -215,7 +215,10 @@ mod tests {
         assert!(list.len() > 40 && list.len() < 100);
         // The newest are kept, in order, untouched.
         assert_eq!(list.last().unwrap()["id"], "m099");
-        assert_eq!(list.last().unwrap()["text"].as_str().unwrap().len(), each + 2);
+        assert_eq!(
+            list.last().unwrap()["text"].as_str().unwrap().len(),
+            each + 2
+        );
         assert_eq!(v["result"]["more"], true);
         assert_eq!(v["id"], 7);
     }
