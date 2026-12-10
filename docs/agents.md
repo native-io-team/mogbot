@@ -6074,10 +6074,11 @@ timers firing; in the background, only status loops (loaders, the key).
 - **Desk, window hidden** (`data-app-hidden`): every CSS animation pauses,
   `usePolling` holds (catching up on its own cadence when seen; `whileHidden`
   for the two polls with an effect outside the window). **In the background** (`data-app-background`, another app focused):
-  the working line's shimmer and a key's Needs-your-OK pulse pause; status
+  the working line's shimmer and a working key's breath pause; status
   loops keep going. **Off-screen** (`lib/offscreen.ts`): the working loader
   holds still. Agent keys have no timers at all: a state is a data attribute,
-  and the only animation is that pulse, in CSS.
+  and the only loop is a working key's breath, in CSS (Needs your OK holds
+  still: a calm amber mark, never a pulse).
 - **Phone**: the spinner, typing dots, shimmer, avatar and key loop only
   while the app is in front and their screen is showing (`lib/moving.ts`);
   live-view polling and "2 min ago" clocks have no timer in the background.
