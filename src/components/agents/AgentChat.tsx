@@ -14,6 +14,7 @@
  * @module components/agents/AgentChat
  */
 
+import { welcomeSaysAsks } from '../../lib/welcomeBack';
 import { toastFailure } from '../../lib/toastFailure';
 import { takeRoutineAsk } from '../../lib/routineHandoff';
 import { ChatAnnouncer } from './ChatAnnouncer';
@@ -2535,7 +2536,8 @@ export const AgentChat = memo(function AgentChat({
                             },
                             {
                               id: 'requests',
-                              node: engineReady && (
+                              // The welcome-back line already says who needs you, in Catch up.
+                              node: engineReady && !welcomeSaysAsks(messages) && (
                                 <AgentRequestsBar
                                   agent={agent}
                                   peerIds={peerIds}

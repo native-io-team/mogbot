@@ -449,6 +449,20 @@ export function totalWords(
   const { total } = glance;
   const out = glance.tone === 'limited';
   const known = total.left !== null && !out;
+  // Every account out: said as the foot says it, the time once ("100% ·
+  // refills 8:33 AM"), never "Out until 8:33 AM" over "Refills 8:33 AM"
+  // (Chief, 10 Dec). One out among unread ones keeps its own sentence.
+  if (out && /^Out until /.test(glance.row.figure)) {
+    const when = glance.row.refill?.replace(/^R/, 'r');
+    return {
+      eyebrow: total.segments.length > 1 ? 'All accounts' : null,
+      figure: when ? `100% · ${when}` : '100%',
+      across: null,
+      acrossParts: null,
+      refill: null,
+      known: false,
+    };
+  }
   const figure = known ? total.figure : glance.unread ? glance.headline : glance.row.figure;
   const refill = out
     ? glance.row.refill

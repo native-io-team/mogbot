@@ -914,6 +914,18 @@ describe('totalWords', () => {
     expect(w.eyebrow).toBeNull();
     expect(w.figure).toBe(g.headline);
   });
+
+  it('out everywhere: the time once, as the foot says it', () => {
+    const w = totalWords({
+      total: { segments: [] } as unknown as UsageTotal,
+      tone: 'limited',
+      unread: null,
+      headline: 'Out until 8:33 AM',
+      row: { figure: 'Out until 8:33 AM', refill: 'Refills 8:33 AM' },
+    } as unknown as Parameters<typeof totalWords>[0]);
+    expect(w.figure).toBe('100% · refills 8:33 AM');
+    expect(w.refill).toBeNull();
+  });
 });
 
 describe('glanceUsed (the glance, said as what is used)', () => {
