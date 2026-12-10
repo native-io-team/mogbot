@@ -328,6 +328,7 @@ pub fn pick(open: &[Task], now: i64) -> Option<&Task> {
         .filter(|t| {
             t.job.as_ref().is_some_and(|j| {
                 j.checking_at == 0
+                    && j.standing.is_none()
                     && (j.stalled.is_none()
                         || (j.stalled == Some(Stall::DayCap) && day_rolled(j, now)))
             })
