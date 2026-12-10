@@ -5842,7 +5842,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 10
+      "consumerCount": 11
     },
     {
       "name": "--font-size-caption",
@@ -5850,7 +5850,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 84
+      "consumerCount": 85
     },
     {
       "name": "--tracking-micro",
@@ -5970,7 +5970,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 669
+      "consumerCount": 670
     },
     {
       "name": "--text-muted",
@@ -5978,7 +5978,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 1043
+      "consumerCount": 1044
     },
     {
       "name": "--text-faint",
@@ -6066,7 +6066,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 232
+      "consumerCount": 233
     },
     {
       "name": "--border-strong",
@@ -7002,7 +7002,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 332
+      "consumerCount": 333
     },
     {
       "name": "--spacing-xs",
@@ -7010,7 +7010,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 880
+      "consumerCount": 883
     },
     {
       "name": "--spacing-sm",
@@ -7026,7 +7026,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 719
+      "consumerCount": 720
     },
     {
       "name": "--spacing-lg",
@@ -7106,7 +7106,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 110
+      "consumerCount": 111
     },
     {
       "name": "--radius-bubble",
@@ -7626,7 +7626,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 669
+      "consumerCount": 670
     },
     {
       "name": "--text-quiet",
@@ -7642,7 +7642,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 1043
+      "consumerCount": 1044
     },
     {
       "name": "--text-faint",
@@ -7722,7 +7722,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 232
+      "consumerCount": 233
     },
     {
       "name": "--border-strong",

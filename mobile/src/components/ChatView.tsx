@@ -14,6 +14,8 @@ import {
   forkConfirm,
   goBackBlocked,
   newestResults,
+  doneCheckReplies,
+  type DoneCheck,
   rewindConfirm,
   rewoundSummary,
   REWOUND_END,
@@ -431,6 +433,8 @@ export function ChatView({
   }, [messages, agent?.copy?.id]);
   // Each result's newest version is drawn in full; older ones fold.
   const newestResult = useMemo(() => new Set(newestResults(messages).values()), [messages]);
+  // "Done means" under the last reply to each ask (`doneCheckReplies`).
+  const doneChecks = useMemo(() => doneCheckReplies(messages), [messages]);
   // Blocks that ask (choices, Pick this, a form): answered by the user's next
   // message, a send still on its way included. An answer is an ordinary send;
   // from outside text it only goes into the composer, for the user to send.
@@ -906,6 +910,9 @@ export function ChatView({
                           agent={agent}
                           liveCopyCard={liveCopyCard}
                           newestResult={newestResult}
+                          doneCheck={
+                            item.kind === 'message' ? doneChecks.get(item.message.id) : undefined
+                          }
                           latestFailure={latestFailure}
                           onError={showError}
                           onLongPress={onMessageAction}
@@ -1140,6 +1147,7 @@ const ItemView = memo(function ItemView({
   agent,
   liveCopyCard,
   newestResult,
+  doneCheck,
   latestFailure,
   onError,
   onLongPress,
@@ -1160,6 +1168,7 @@ const ItemView = memo(function ItemView({
         newestResult={!item.message.result || !!newestResult?.has(item.message.id)}
         latestFailure={item.message.id === latestFailure}
         reply={item.reply}
+        doneCheck={doneCheck}
         onError={onError}
         onLongPress={onLongPress}
       />
@@ -1242,6 +1251,8 @@ interface ItemProps {
   agent: Agent;
   liveCopyCard?: string | null;
   newestResult?: Set<string>;
+  /** On the last reply to an ask: what done means for it. */
+  doneCheck?: DoneCheck;
   latestFailure?: string | null;
   onError: (t: string) => void;
   onLongPress: (m: AgentMessage) => void;

@@ -22,6 +22,7 @@ export * from './memory';
 export * from './quotes';
 export * from './quota';
 export * from './results';
+export * from './doneCheck';
 export * from './blocks';
 export * from './sentOn';
 export * from './accounts';

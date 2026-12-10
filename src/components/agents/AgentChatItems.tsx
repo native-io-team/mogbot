@@ -58,6 +58,7 @@ import {
 } from './AgentAttachments';
 import { AgentVideoMessage } from './AgentVideoMessage';
 import { LocalLinks } from './AgentLocalLinks';
+import { DoneCheckLine } from './AgentDoneCheck';
 import type { DraftAttachment } from './useComposerAttachments';
 import { MentionText } from './AgentMentions';
 import { canReplyTo } from '../../lib/replyTo';
@@ -139,6 +140,7 @@ import {
   type Agent,
   type AgentEngine,
   type AgentMessage,
+  type DoneCheck,
   type AgentRef,
   type Approval,
   type SessionPrompt,
@@ -293,6 +295,8 @@ interface AgentBubbleProps extends Arrival {
   onRemember?: (message: AgentMessage) => void;
   /** One of the Chief's scripted lines: it types itself out when first seen (`useStreamIn`). */
   scripted?: boolean;
+  /** The last reply to an ask: what done means for it (`doneCheckReplies`). */
+  doneCheck?: DoneCheck;
 }
 
 /** A reply in prose, and any files the agent shared with it (`share_file`). */
@@ -302,6 +306,7 @@ export const AgentBubble = memo(function AgentBubble({
   arrived,
   onRemember,
   scripted,
+  doneCheck,
 }: AgentBubbleProps) {
   const onClick = useProseLinks(agent.id);
   const streamIn = useStreamIn(message.id, message.text, message.ts, !!scripted);
@@ -361,6 +366,7 @@ export const AgentBubble = memo(function AgentBubble({
       data-local-links={(message.localLinks?.length ?? 0) > 0 || undefined}
       data-blocks={blocks ? true : undefined}
       data-work={message.work ? true : undefined}
+      data-done-check={doneCheck ? true : undefined}
       data-message-ids={message.id}
     >
       {blocks ? (
@@ -380,6 +386,7 @@ export const AgentBubble = memo(function AgentBubble({
         )
       )}
       {message.stopped && <span className="agent-bubble__stopped">Stopped</span>}
+      {doneCheck && <DoneCheckLine check={doneCheck} />}
       <LocalLinks message={message} />
       {pictures ? (
         <div className="agent-chat__line agent-chat__line--agent">

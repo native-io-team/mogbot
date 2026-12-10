@@ -10,6 +10,7 @@
  * Everything below the agent types is new to the companion.
  */
 
+import type { DoneCheck } from './doneCheck';
 // ============================================================================
 // Agents: identical to src/lib/agents.ts
 // ============================================================================
@@ -1631,6 +1632,12 @@ export interface AgentMessage {
    * any other is a plain "running on this Mac" chip, never a dead link.
    */
   localLinks?: LocalLink[];
+  /**
+   * On a user message that asked for a thing: what done means, and where
+   * it stands (`agents/done_status.rs`). Drawn under the last reply after
+   * it (`doneCheckReplies`). Older Macs never send it.
+   */
+  doneCheck?: DoneCheck;
   /**
    * Blocks (`show`, `agents/blocks.rs`): charts, tables, metrics, choices,
    * a form… drawn from data, never markup. `text` carries their plain-text

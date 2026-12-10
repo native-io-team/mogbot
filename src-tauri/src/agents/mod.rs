@@ -85,6 +85,7 @@ pub mod browser_profiles;
 pub mod capabilities;
 pub mod capacity;
 pub mod checker;
+pub mod done_status;
 pub mod chief_copy;
 pub mod chief_decisions;
 pub mod chrome_health;
@@ -327,6 +328,7 @@ fn greet(agent_id: &str) {
         answers: None,
         summary: None,
         answer: false,
+        done_check: None,
         takeover: false,
         room: None,
         decide: Vec::new(),
@@ -354,6 +356,8 @@ pub fn as_shown(agent_id: &str, page: &mut [store::AgentMessage]) {
     admin::apply(page);
     // A remembered rule's line: still in force, or undone.
     remember::apply(agent_id, page);
+    // What done means for each ask, and where it stands.
+    done_status::apply(agent_id, page);
 }
 
 /// The Chief of Staff exists from the first time anyone looks.

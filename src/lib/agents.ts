@@ -816,6 +816,9 @@ export interface SessionPrompt {
   chats: string[];
 }
 
+import type { DoneCheck } from '../../packages/companion-protocol/src/doneCheck';
+export type { DoneCheck };
+
 export interface AgentMessage {
   id: string;
   agentId: string;
@@ -862,6 +865,8 @@ export interface AgentMessage {
    * Absent on lines `message_agent` sent, and from older Macs.
    */
   answer?: boolean;
+  /** On a user message that asked for a thing: what done means, and where it stands (`agents/done_status.rs`). Drawn under the last reply after it (`doneCheckReplies`). Older Macs omit it. */
+  doneCheck?: DoneCheck;
   /** On a `note` (an `error` in older logs): a take-over's terminal closed by itself, its last lines after a blank line; not a turn's failure, so no Retry. */
   takeover?: boolean;
   /**

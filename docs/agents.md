@@ -7886,6 +7886,15 @@ aren't pruned (only the floor's card stops them); a room turn doesn't get the
 low-disk note. The card wiring in `mcp::decide_inner` is covered by
 `disk::floor_asks` unit tests, not by an end-to-end approval test.
 
+## Done means (`agents/done_status.rs`, `agents/jobs.rs`, `agents/checker.rs`)
+
+When the user's own message starts a turn in the agent's own chat (never a routine, a room, another agent's request or outside text), the app writes that ask's done-check beside the turn in one sealed call (`checker::write_bar_if_ask`: the bar writer's prompt plus `NOT_ASK_RULE`, the ask and the 6 chat lines before it). One line names the thing the user will see (a link, a picture, a file, a number, a date and its owner); a message that asks for nothing (thanks, a yes, chit-chat) gets `none` and no line. Checked on the eval's 21 asks and 14 non-asks (9 Dec): 20/21 kept a line (the one skipped was a bare "Ok"), 14/14 non-asks skipped.
+
+- The record is a job (`jobs.json`) on the line `msg:<message id>`. **Running** while the turn runs; **Claimed** when it finished (`jobs::close_claimed`). A failed or stopped turn removes it; an interrupted one carries on.
+- **Never Verified.** The reply checker (`checker::check`) failed four eval runs (Phase 2, 9 Dec): it sent good answers back and cost $6 to $17 per reply gained. Nothing runs it; the prompt line "Asked for a thing? Give it" (`prompts.rs`) does that job (45/63 both judges vs 32). A job a checker verified would still read Claimed on screen until a checker passes its eval.
+- **Shown, never stored in the log:** `as_shown` adds `doneCheck` to the user's message on read (desk and phone), and the message is sent again when it changes. The clients draw it under the last plain reply after that message, before the next one (`companion-protocol/src/doneCheck.ts`, shared): a Line, muted, the tag inline after the last word, neutral in both themes.
+- **Cost:** one sealed call per such turn; an estimate from the eval, whose sealed check calls ran about $0.01 and 4 s each. What each call really spent stays on the job (`jobs::spend_summary`).
+
 ## Task lists and the Chief as manager (`agents/tasks.rs`)
 
 Observed on the 18 Nov calls: an ask given to an agent was gone once it got busy, two agents with

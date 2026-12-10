@@ -311,6 +311,35 @@ fn edit<T>(owner_id: &str, f: impl FnOnce(&mut Vec<Job>) -> T) -> Result<T, Stri
     edit_at(&p, f)
 }
 
+/// Put `job` in its owner's record (`done_status`: written outside [`open`]).
+pub fn record(job: Job) -> Result<(), String> {
+    let owner = job.owner_id.clone();
+    edit(&owner, |jobs| put(jobs, job))
+}
+
+/// The owner's turn ended with no check run: an open job closes **Claimed**
+/// (the owner says it's done; nothing independent agrees). The job, when
+/// one was open on that line.
+pub fn close_claimed(owner_id: &str, task_id: &str, now: i64) -> Result<Option<Job>, String> {
+    edit(owner_id, |jobs| {
+        let j = jobs
+            .iter_mut()
+            .find(|j| j.task_id == task_id && !j.status.is_closed())?;
+        j.status = Status::Claimed;
+        j.closed_at = Some(now);
+        Some(j.clone())
+    })
+}
+
+/// Take a job off its line (its turn failed or was stopped: nothing to claim).
+pub fn remove(owner_id: &str, task_id: &str) -> Result<bool, String> {
+    edit(owner_id, |jobs| {
+        let before = jobs.len();
+        jobs.retain(|j| j.task_id != task_id);
+        jobs.len() != before
+    })
+}
+
 /// An owner's jobs.
 pub fn list(owner_id: &str) -> Vec<Job> {
     path(owner_id).map(|p| read_from(&p)).unwrap_or_default()

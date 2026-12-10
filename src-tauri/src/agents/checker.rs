@@ -490,6 +490,56 @@ pub async fn write_bar(
     (FALLBACK_BAR.to_string(), BarSource::Fallback, spends)
 }
 
+/// Added to [`BAR_SYSTEM`] when the app writes a done-check for every
+/// message the user sends (`done_status`): a message that asks for nothing
+/// gets none.
+pub const NOT_ASK_RULE: &str = "If the message asks for nothing to be made, found, sent, checked or answered (thanks, chit-chat, a yes or no to something offered, a note on how to work), answer exactly: none";
+
+/// Whether the writer answered that the message asks for nothing. Pure.
+pub fn is_not_an_ask(text: &str) -> bool {
+    let t = text
+        .trim()
+        .trim_matches(|c: char| c == '.' || c == '"' || c == '`');
+    t.eq_ignore_ascii_case("none")
+}
+
+/// [`write_bar`] for any message the user sent: `None` when the writer says
+/// it asks for nothing. The fallback still stands when it failed.
+pub async fn write_bar_if_ask(
+    setup: &Setup,
+    before: &[String],
+    ask: &str,
+) -> Option<(String, BarSource, Vec<Spend>)> {
+    let system = format!("{BAR_SYSTEM}\n\n{NOT_ASK_RULE}");
+    let mut spends = Vec::new();
+    let mut body = bar_body(before, ask);
+    for _ in 0..2 {
+        let (answer, spend) = sealed(setup, &system, &body).await;
+        spends.push(spend);
+        if answer.as_deref().is_ok_and(is_not_an_ask) {
+            log_none(&spends);
+            return None;
+        }
+        match answer.and_then(|a| parse_bar(&a)) {
+            Ok(bar) => return Some((bar, BarSource::Written, spends)),
+            Err(why) => {
+                tracing::info!(why = %why, "[Jobs] done-check refused");
+                body = format!(
+                    "{}\nYour last answer was refused: {why} Name the thing itself.\n",
+                    bar_body(before, ask)
+                );
+            }
+        }
+    }
+    Some((FALLBACK_BAR.to_string(), BarSource::Fallback, spends))
+}
+
+fn log_none(spends: &[Spend]) {
+    let cost: f64 = spends.iter().filter_map(|s| s.cost_usd).sum();
+    let wall: u64 = spends.iter().map(|s| s.wall_ms).sum();
+    tracing::info!(target: "app_lib::timing", wall_ms = wall, cost_usd = cost, "[Timing] done-check: not an ask");
+}
+
 /// Run the check: the verdict (or why there is none), and what it spent.
 pub async fn check(
     setup: &Setup,

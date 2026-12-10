@@ -86,6 +86,10 @@ One row at the end of the chat shows your agent's key and one phrase about what 
 When it's done, a line under the reply says how long it worked, how many steps it took and how many files it edited ("Worked 1 min · 3 steps · edited 1 file"); click it to see the steps. When it looked through a video you sent, its reads of the video's frames show as one step, "Looked at 12 frames of a 0:42 video", with the frames in a strip, and count as one.
 
 
+## What done means
+
+When you ask an agent for something (a link, a picture, a file, a number, whether it's live), a quiet line under its reply says what done means for that ask: "Done means: the three design pictures, sent here in chat". While it's still working the line has no tag; once it has answered, a small **Claimed** tag sits at the end: the agent says it's done, and nothing has checked it yet. A thanks, a yes or chit-chat gets no line. The same line shows on your phone. It costs one small call per ask on your own account.
+
 ## Reply to a message
 
 On the phone, drag any message to the right to reply to it (or hold it and pick Reply). The message follows your finger up to 72 points; past 48 the arrow circle fills and you feel one tap, and letting go sets the reply. It only counts when the drag is mostly sideways, so scrolling is never taken. With VoiceOver or TalkBack, use the Reply action. The reply shows as one outlined line at the top of the message box with a × to cancel; one reply at a time. Once sent, a one-line pill sits above your bubble, outside it, with the words you replied to ("Attachment · name" for a picture, the name first in a room). Tap the pill to go to the original, which glows once; if it's gone the pill says "Message not available". Needs a Mac that supports replies.

@@ -336,6 +336,11 @@ export interface MockOptions {
   bigFile?: 'slow' | 'cut';
   /** `--reply-paths`: a Designer reply naming an image, a file, a missing file and one outside (the four path states). */
   replyPaths?: boolean;
+  /**
+   * `--done-check running|claimed`: the Designer's chat ends on an ask with
+   * its done-check (`agents/done_status.rs`): still running, or answered and Claimed.
+   */
+  doneCheck?: 'running' | 'claimed';
   /** The App Store screenshots' cast (dev/mock-store.ts), at this stage of its story. */
   store?: StoreStage;
 }
@@ -2558,6 +2563,41 @@ export function createMockServer(opts: MockOptions = {}) {
         'The notes are in `~/Desktop/Projects/acme-site/HERO-NOTES.md`, and the old draft `~/Desktop/Projects/acme-site/hero-draft.png` is gone. I also looked at `/etc/hosts.txt`.',
       ].join('\n'),
     });
+    messages.set('design', list);
+  }
+  if (opts.doneCheck) {
+    // A chat of its own: only the ask, its replies and a thanks.
+    const list: AgentMessage[] = [];
+    const t = Date.now();
+    list.push({
+      id: 'dc_ask',
+      agentId: 'design',
+      ts: t - 4 * 60_000,
+      kind: 'user',
+      text: 'Send me the design pictures again, please.',
+      doneCheck: {
+        text: 'The three Catch up pictures from Tuesday, sent here in chat',
+        state: opts.doneCheck,
+      },
+    });
+    list.push({
+      id: 'dc_on_it',
+      agentId: 'design',
+      ts: t - 3 * 60_000,
+      kind: 'agent',
+      text: 'On it. Pulling the three pictures from Tuesday’s folder.',
+    });
+    if (opts.doneCheck === 'claimed') {
+      list.push({
+        id: 'dc_done',
+        agentId: 'design',
+        ts: t - 2 * 60_000,
+        kind: 'agent',
+        text: 'Here they are again: the card, the list and the empty state, attached in the next message.',
+      });
+      list.push({ id: 'dc_thanks', agentId: 'design', ts: t - 60_000, kind: 'user', text: 'thanks!' });
+      list.push({ id: 'dc_welcome', agentId: 'design', ts: t - 50_000, kind: 'agent', text: 'Anytime.' });
+    }
     messages.set('design', list);
   }
   if (opts.catchUpSeveral) {

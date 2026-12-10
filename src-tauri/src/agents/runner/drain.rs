@@ -19,6 +19,15 @@ pub(super) struct Batch {
     pub(super) conversation: Option<String>,
 }
 
+/// Whether the turn now running carries words the user typed in the agent's
+/// own chat, with no outside text in it (`take_batch` set both).
+fn typed_by_user(agent_id: &str) -> bool {
+    let runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
+    runtimes
+        .get(agent_id)
+        .is_some_and(|r| !r.user_text.trim().is_empty() && !r.outside)
+}
+
 /// Take everything queued as the next turn, or `None` when the queue was
 /// emptied meanwhile (a Stop). The turn's mark is written *before* the
 /// batch leaves the queue (and `inbox.json`), so there is no moment when a
@@ -550,6 +559,12 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         }
         let since = store::now_ms();
         super::work::begin(&agent_id, since);
+        // What done means for the user's own ask, written beside the turn
+        // (`done_status`): never a room's, a routine's, a pick-up's or one
+        // answering outside text.
+        if room_ref.is_none() && !routine && resume == 0 && typed_by_user(&agent_id) {
+            crate::agents::done_status::begin(&app, &agent_id, conversation.as_deref());
+        }
         // What the hop cap held back goes out now this turn has room.
         if let Ok(me) = store::get(&agent_id) {
             super::mcp::flush_held(&app, &me);
@@ -651,6 +666,11 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         // own last line (an error, or not).
         let mut settle_as: Option<&str> = None;
         let finished = matches!(result, Ok(Ended::Finished));
+        // Its done-check: Claimed when it finished, gone when it failed or
+        // was stopped; an interrupted turn carries on.
+        if !matches!(result, Ok(Ended::Interrupted)) {
+            crate::agents::done_status::end(&app, &agent_id, finished);
+        }
         let mut eligible_for_job = false;
         match result {
             // Made an error above.

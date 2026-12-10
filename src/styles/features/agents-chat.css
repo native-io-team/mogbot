@@ -832,6 +832,40 @@
   color: var(--text-muted);
 }
 
+/* "Done means: …" under a reply (`AgentDoneCheck`): a Line, quiet and
+   neutral, on the reply's text edge; the tag sits inline at its end. */
+.agent-chat__row--agent[data-done-check] {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-2xs);
+}
+
+.agent-done-check {
+  margin: var(--spacing-xs) 0 0;
+  padding-left: var(--spacing-md);
+  font-size: var(--font-size-caption);
+  line-height: 1.5;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.agent-done-check__end {
+  white-space: nowrap;
+}
+
+.agent-done-check__tag {
+  display: inline-block;
+  margin-left: var(--spacing-xs);
+  padding: 0 var(--spacing-xs);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-micro);
+  line-height: 1.6;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+
 /* Wider than Narrow (Settings → Appearance → Advanced → Chat width): the
    gutter either side is the space under the composer. Bubbles stay as they
    are at every width. */

@@ -24,7 +24,13 @@ import {
   type ResultRef,
 } from '@shipstudio/companion-protocol';
 import { memo, useEffect, useState, type ReactNode } from 'react';
-import { type LayoutChangeEvent, Pressable, View, useWindowDimensions } from 'react-native';
+import {
+  type LayoutChangeEvent,
+  Pressable,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { arriving } from './Arrive';
 import { useRouter } from 'expo-router';
@@ -52,6 +58,7 @@ import {
   space,
   type,
   PRESSED,
+  radius,
 } from '../lib/theme';
 import { makeStyles, useColors } from '../lib/appearance';
 import { Attachments, BubbleImage } from './attachments';
@@ -61,7 +68,7 @@ import { useReveal } from '../lib/reveal';
 import { BubbleSize, Markdown } from './Markdown';
 import { CheckedReply } from './replyPaths';
 import { useUserBubble } from '../lib/userBubble';
-import { REPLY } from '@shipstudio/companion-protocol';
+import { REPLY, doneCheckWord, type DoneCheck } from '@shipstudio/companion-protocol';
 import { replyRefFor } from '../lib/reply';
 import { ReplyPill, SwipeReply, useReplyActions } from './Reply';
 import { Blocks } from './blocks/Blocks';
@@ -121,10 +128,13 @@ const MessageRowBody = memo(function MessageRowBody({
   onAskForChanges,
   onError,
   onLongPress,
+  doneCheck,
 }: {
   message: AgentMessage;
   agent: Agent;
   queued: boolean;
+  /** The last reply to an ask: what done means for it (`doneCheckReplies`). */
+  doneCheck?: DoneCheck;
   /** An answer to another agent: folded as "Replied to …", never a row to you. */
   reply?: boolean;
   /** The newest change card of the agent's open copy: it offers Keep / Discard. */
@@ -334,6 +344,7 @@ const MessageRowBody = memo(function MessageRowBody({
           {message.work && <WorkLine message={message} work={message.work} onError={onError} />}
           {/* A stopped turn ends in a Line, as every turn that didn't finish does. */}
           {message.stopped && <Line text="Stopped" />}
+          {doneCheck && <DoneCheckRow check={doneCheck} />}
         </Pressable>
       );
     }
@@ -1140,6 +1151,20 @@ const useStyles = makeStyles((colors) => ({
     marginRight: space.xs,
   },
   agentRow: { gap: space.sm },
+  doneCheck: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: space.xs,
+    rowGap: space['2xs'],
+    paddingHorizontal: space.xs,
+  },
+  doneCheckTag: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderDefault,
+    borderRadius: radius.pill,
+    paddingHorizontal: space.tight,
+  },
   agentBubble: {
     alignSelf: 'flex-start',
     // A percentage, never a pixel width alone: a wide table or code line inside would grow a
@@ -1183,6 +1208,38 @@ const useStyles = makeStyles((colors) => ({
  * what the user said (`agents/remember.rs`). Undo takes it back, here or on
  * the desk; the line then says "Undone".
  */
+/**
+ * "Done means: …" under the reply to an ask: one quiet line, its tag inline
+ * at the end ("Claimed" once the turn finished), never on a line of its
+ * own. Words are laid out one by one so the tag flows after the last.
+ */
+function DoneCheckRow({ check }: { check: DoneCheck }) {
+  const styles = useStyles();
+  const colors = useColors();
+  const word = doneCheckWord(check);
+  const words = `Done means: ${check.text}`.split(/\s+/).filter(Boolean);
+  return (
+    <View
+      style={styles.doneCheck}
+      accessible
+      accessibilityLabel={`Done means: ${check.text}${word ? `. ${word}` : ''}`}
+    >
+      {words.map((w, i) => (
+        <T key={i} variant="caption" color={colors.textSecondary}>
+          {w}
+        </T>
+      ))}
+      {word && (
+        <View style={styles.doneCheckTag}>
+          <T variant="caption" color={colors.textSecondary}>
+            {word}
+          </T>
+        </View>
+      )}
+    </View>
+  );
+}
+
 function RememberedLine({
   message,
   onError,

@@ -5188,6 +5188,29 @@ async function main() {
     }
   }
 
+  if (phase('done-check')) {
+    // "Done means" under the reply (agents/done_status.rs): answered (Claimed,
+    // the tag inline at the end of the words) and still running (no tag).
+    for (const theme of THEMES) {
+      for (const state of ['claimed', 'running']) {
+        await setTheme(page, theme);
+        await startMock('--done-check', state);
+        await dropCaches(page);
+        await page.goto(`${WEB}/chat/design`);
+        await sleep(8000);
+        await scrollToIncludes('Done means')(page).catch(() => {});
+        await sleep(1500);
+        await screen(page, theme, {
+          name: `done-check-${state}`,
+          check:
+            state === 'claimed'
+              ? 'Under “Here they are again…”, one quiet line “Done means: The three Catch up pictures from Tuesday, sent here in chat” wrapping, the outlined “Claimed” tag inline after the last word, never alone on a line; nothing under “On it” or “Anytime.”'
+              : 'Under “On it…”, the same quiet line with no tag',
+        });
+      }
+    }
+  }
+
   if (phase('catchup-dir2')) {
     for (const theme of THEMES) {
       await setTheme(page, theme);

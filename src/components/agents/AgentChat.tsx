@@ -195,6 +195,7 @@ import {
   setAgentPaused,
   VIDEO_MAC_FULL,
 } from '../../lib/agents';
+import { doneCheckReplies } from '../../lib/doneCheck';
 import { AgentStarters } from './AgentStarters';
 import { StatusPill } from '../primitives/StatusPill';
 import { BlockReplyContext, type BlockReply } from './blocks/blockReply';
@@ -1057,6 +1058,8 @@ export const AgentChat = memo(function AgentChat({
   const copyAgent = liveCopyCard ? agent : undefined;
   // Each result's newest version is drawn in full; older ones fold.
   const newestResult = useMemo(() => new Set(newestResults(shown).values()), [shown]);
+  // "Done means" under the last reply to each ask (`doneCheckReplies`).
+  const doneChecks = useMemo(() => doneCheckReplies(shown), [shown]);
   // Every version of each result, for a card's version switcher (v1 · v2).
   // Kept as the same Map while no result changed: `shown` is a new array for
   // every streamed draft (40 ms), and a new Map here re-rendered every result
@@ -2089,6 +2092,7 @@ export const AgentChat = memo(function AgentChat({
                 agent={rowAgent}
                 onRemember={setRemembering}
                 scripted={chiefScripts && !m.work && (m.id === firstShownId || isGuideLine(m))}
+                doneCheck={doneChecks.get(m.id)}
               />
             );
           case 'approval':
@@ -2160,6 +2164,7 @@ export const AgentChat = memo(function AgentChat({
       items,
       startIndex,
       chiefScripts,
+      doneChecks,
       firstShownId,
       agent.engine,
       projectsCtx?.openProject,

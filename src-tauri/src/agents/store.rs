@@ -702,6 +702,12 @@ pub struct AgentMessage {
     /// show it as "Messaged <peer>".
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub answer: bool,
+    /// On a user message that asked for a thing: what done means and where
+    /// it stands (`agents/done_status.rs`). Added on read, never in the log;
+    /// the clients draw it under the last reply after it. Older builds
+    /// show nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_check: Option<super::done_status::DoneCheck>,
 }
 
 impl AgentMessage {

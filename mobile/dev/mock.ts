@@ -139,6 +139,11 @@ function selfSigned(dir: string) {
         ? { bigFile: 'slow' as const }
         : {}),
     replyPaths: args.includes('--reply-paths'),
+    doneCheck: args.includes('--done-check')
+      ? args[args.indexOf('--done-check') + 1] === 'running'
+        ? 'running'
+        : 'claimed'
+      : undefined,
     ...(['pending', 'allowed', 'published'].includes(arg('--store') ?? '')
       ? { store: arg('--store') as 'pending' | 'allowed' | 'published' }
       : {}),
