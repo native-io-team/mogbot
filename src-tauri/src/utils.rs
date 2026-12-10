@@ -569,6 +569,10 @@ pub fn git_command_in(
     dir: impl AsRef<std::path::Path>,
 ) -> Result<Command, crate::errors::CommandError> {
     let dir = dir.as_ref();
+    // A test copy never runs git inside anyone's agent copy.
+    if crate::agents::test_fence() && crate::agents::in_worktree_area(dir) {
+        return Err(crate::agents::fence_refusal());
+    }
     let mut cmd = git_command()?;
     // git compares safe.directory entries against forward-slash paths,
     // including on Windows.

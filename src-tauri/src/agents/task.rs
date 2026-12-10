@@ -237,6 +237,10 @@ async fn git_for(
     args: &[&str],
     secs: u64,
 ) -> Result<std::process::Output, CommandError> {
+    // A test copy runs no agent-copy git at all on the real app's repos.
+    if super::fenced_from(dir) || super::fenced_git_args(args) {
+        return Err(super::fence_refusal());
+    }
     let mut cmd = crate::utils::git_command_in(dir)?;
     cmd.env("GIT_OPTIONAL_LOCKS", "0").args(args);
     crate::external_command::run_with_timeout(

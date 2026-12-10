@@ -174,6 +174,9 @@ fn pick_free_port(start: u16) -> Option<u16> {
 }
 
 fn run_worktree_git(cwd: &Path, args: &[&str]) -> Result<std::process::Output, CommandError> {
+    if crate::agents::fenced_git_args(args) {
+        return Err(crate::agents::fence_refusal());
+    }
     crate::utils::git_command_in(cwd)?
         .args(args)
         .output()

@@ -78,6 +78,73 @@ pub mod autoallow;
 pub mod away;
 pub mod away_queue;
 pub mod back_ref;
+
+/// Test copy only (`brand.json` names it "Mogbot Test"): its agents work in
+/// their own homes, never the user's real project folders, ask before
+/// anything that isn't a read, and the asks seeded from the real app are
+/// never nudged into turns.
+pub fn test_fence() -> bool {
+    crate::brand::NAME == "Mogbot Test"
+}
+
+/// Test copy only: a path it must keep its hands off. Everything outside
+/// its own app-support folder is the real app's (10 Dec: a copy seeded from
+/// the real registry swept the real agents' worktrees as nobody's).
+pub fn fenced_from(path: &std::path::Path) -> bool {
+    test_fence() && !path.starts_with(crate::brand::app_support_dir())
+}
+
+/// A path inside some project's `.worktrees` folder: where agent copies live.
+pub fn in_worktree_area(path: &std::path::Path) -> bool {
+    path.components().any(|c| c.as_os_str() == ".worktrees")
+}
+
+/// Test copy only: git arguments that would change a repository's worktree
+/// registry (`git worktree add/remove/prune/lock/move/repair`) or delete a
+/// branch, or that name a path inside a `.worktrees` folder.
+pub fn fenced_git_args(args: &[&str]) -> bool {
+    test_fence() && touches_worktrees(args)
+}
+
+fn touches_worktrees(args: &[&str]) -> bool {
+    let registry = args.first() == Some(&"worktree") && args.get(1) != Some(&"list");
+    let branch_delete = args.first() == Some(&"branch")
+        && args.iter().any(|a| matches!(*a, "-d" | "-D" | "--delete"));
+    registry
+        || branch_delete
+        || args
+            .iter()
+            .any(|a| in_worktree_area(std::path::Path::new(a)))
+}
+
+#[cfg(test)]
+mod fence_tests {
+    use super::touches_worktrees;
+
+    #[test]
+    fn worktree_writes_branch_deletes_and_copy_paths_are_fenced() {
+        assert!(touches_worktrees(&["worktree", "remove", "--force", "/x"]));
+        assert!(touches_worktrees(&["worktree", "prune"]));
+        assert!(touches_worktrees(&["worktree", "add", "-b", "b", "/x"]));
+        assert!(touches_worktrees(&["branch", "-d", "agent/x"]));
+        assert!(touches_worktrees(&["branch", "-D", "agent/x"]));
+        assert!(touches_worktrees(&[
+            "-C",
+            "/Users/j/ShipStudio/.worktrees/mogbot/a-0416",
+            "status"
+        ]));
+        assert!(!touches_worktrees(&["worktree", "list", "--porcelain"]));
+        assert!(!touches_worktrees(&["status", "--porcelain"]));
+        assert!(!touches_worktrees(&["branch", "--show-current"]));
+    }
+}
+
+/// The one refusal every fenced call returns.
+pub fn fence_refusal() -> crate::errors::CommandError {
+    crate::errors::CommandError::expected(
+        "This test copy never touches the real app's projects, copies or worktrees.",
+    )
+}
 pub mod blocks;
 pub mod brief;
 pub mod briefing;
