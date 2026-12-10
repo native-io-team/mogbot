@@ -15,10 +15,10 @@ While you work, your agents stay out of your way:
 - Anything that needs the screen waits until you step away. An agent's **Tasks** panel lists it
   under **When you step away**, marked *Waiting for you to step away*.
 
-When you come back after being away, the Chief of Staff says what happened and what waits for you.
-Under that, a **Welcome back** card lines up what waits as a review queue ("3 things to review, in
-order", then the first one). **Review** opens Catch up on it, one at a time; **Later** puts the card
-away, and Catch up still has everything.
+When you come back after being away, the Chief of Staff says in a few plain sentences who is
+working, who needs your OK and on how many things, what didn't finish and who posted while you were
+away ("Welcome back (away since 14:02). Access is working. Lead Gen and Scout need your OK on 3
+things between them, in Catch up."). No list of cards and no card under it: what waits is in Catch up.
 
 ## Away
 

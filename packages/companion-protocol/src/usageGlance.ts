@@ -355,9 +355,24 @@ export interface GlanceRowWords {
   needsYou: boolean;
 }
 
-/** The read accounts that are out, when others weren't read: "Work is out", "2 accounts are out". */
-function outOf(read: StackKey[]): string {
-  return read.length === 1 ? `${read[0].name} is out` : `${plural(read.length, 'account')} are out`;
+const ENGINE_SHORT: Record<string, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  opencode: 'OpenCode',
+};
+
+/**
+ * The read accounts that are out, when others weren't read: "Codex: out
+ * until 11:51 AM", "2 accounts are out". One account is named by its engine,
+ * never its address: "juliangalluzzois@gmail.com is o…" read as nothing on
+ * a narrow row (Julian, 9 Dec).
+ */
+function outOf(read: StackKey[], at: string | null = null): string {
+  if (read.length !== 1) return `${plural(read.length, 'account')} are out`;
+  // A name the user gave ("Work") says which; an address is the engine's.
+  const { name } = read[0];
+  const who = name.includes('@') ? (ENGINE_SHORT[read[0].engine] ?? read[0].engine) : name;
+  return `${who}: out${at ? ` until ${at}` : ''}`;
 }
 
 /** The figure that matters: the total across every account (`totalOf`), and its next refill. */
@@ -390,7 +405,7 @@ function rowWords(
     const at = back ? resetPhrase(back, now) : (soonest?.resetsAt ?? null);
     // Out everywhere only when every account was read: one out and three
     // never read is not "out of usage", it's that one account (round 4).
-    const figure = read.length < counted.length ? outOf(read) : outUntil(at);
+    const figure = read.length < counted.length ? outOf(read, at) : outUntil(at);
     return { figure, refill: at ? `Refills ${at}` : null, count, notRead: null, needsYou };
   }
   // The total across every account, as the Usage view's hero says it, and
@@ -1392,7 +1407,7 @@ export function usageGlance(
     tone = 'limited';
     headline =
       read.length < counted.length
-        ? outOf(read)
+        ? outOf(read, back ? resetPhrase(back.at, now) : null)
         : back
           ? outUntil(resetPhrase(back.at, now))
           : `${OUT_OF_USAGE} everywhere`;

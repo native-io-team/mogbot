@@ -108,6 +108,97 @@ pub fn compose(
     Some(out.join("\n"))
 }
 
+/// "A, B and 2 more": names in one phrase, each once.
+fn names(list: &[String]) -> String {
+    let mut seen: Vec<&String> = Vec::new();
+    for n in list {
+        if !seen.contains(&n) {
+            seen.push(n);
+        }
+    }
+    match seen.as_slice() {
+        [] => String::new(),
+        [a] => (*a).clone(),
+        [a, b] => format!("{a} and {b}"),
+        [a, b, c] => format!("{a}, {b} and {c}"),
+        [a, b, rest @ ..] => format!("{a}, {b} and {} more", rest.len()),
+    }
+}
+
+fn things(n: usize) -> String {
+    if n == 1 {
+        "1 thing".into()
+    } else {
+        format!("{n} things")
+    }
+}
+
+/// The line, in plain sentences (Julian, 9 Dec: "it's just simple and it
+/// explains what it's doing"): who is working, who needs an OK and on how
+/// many things, what didn't finish, what ran or posted while away. No
+/// headings, no card titles listed: the cards themselves are in Catch up.
+/// `None` when there is nothing to say.
+pub fn plain(
+    away_since: i64,
+    facts: Option<&super::brief::Facts>,
+    working: &[String],
+    held: &[String],
+    ran: &[String],
+) -> Option<String> {
+    let mut said: Vec<String> = Vec::new();
+    if !working.is_empty() {
+        let verb = if names(working).contains(" and ") {
+            "are"
+        } else {
+            "is"
+        };
+        said.push(format!("{} {verb} working.", names(working)));
+    }
+    if let Some(f) = facts {
+        let mut by: Vec<(String, usize)> = Vec::new();
+        for w in &f.waiting {
+            match by.iter_mut().find(|(a, _)| *a == w.agent) {
+                Some((_, n)) => *n += 1,
+                None => by.push((w.agent.clone(), 1)),
+            }
+        }
+        match by.as_slice() {
+            [] => {}
+            [(a, n)] => said.push(format!("{a} needs your OK on {}, in Catch up.", things(*n))),
+            many => {
+                let who: Vec<String> = many.iter().map(|(a, _)| a.clone()).collect();
+                let total: usize = many.iter().map(|(_, n)| n).sum();
+                said.push(format!(
+                    "{} need your OK on {} between them, in Catch up.",
+                    names(&who),
+                    things(total)
+                ));
+            }
+        }
+        if !f.failed.is_empty() {
+            let who: Vec<String> = f.failed.iter().map(|x| x.agent.clone()).collect();
+            said.push(format!("{} didn’t finish something.", names(&who)));
+        }
+    }
+    if !ran.is_empty() {
+        said.push(format!(
+            "While you were away, {} ran what you’d queued.",
+            names(ran)
+        ));
+    }
+    if !held.is_empty() {
+        said.push(format!("{} posted while you were away.", names(held)));
+    }
+    if said.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{HEAD} (away since {}). {}",
+        hm(away_since),
+        said.join(" ")
+    ))
+}
+
 /// "Keep the batch for my return" off: what was held while away comes back
 /// as one notification instead of a count in the welcome back.
 pub fn release_held(app: &tauri::AppHandle) {
@@ -177,22 +268,29 @@ pub fn post(app: &tauri::AppHandle, away_since: i64, now: i64, held: Vec<String>
         let facts =
             tokio::task::spawn_blocking(move || super::brief::facts_now(None, away_since, now))
                 .await;
-        let brief = match facts {
-            // A short absence speaks only for what waits or failed; the
-            // routines planned today aren't news on the way back.
-            Ok(Ok(mut f)) => {
-                f.today.clear();
+        let facts = match facts {
+            // A short absence speaks only for what waits or failed.
+            Ok(Ok(f)) => {
                 let short = now - away_since < SHORT_MS;
-                if short && f.waiting.is_empty() && f.failed.is_empty() {
-                    None
-                } else {
-                    super::brief::compose(&f, false, &chrono::Local, now)
-                }
+                (!(short && f.waiting.is_empty() && f.failed.is_empty())).then_some(f)
             }
             _ => None,
         };
-        let ran = super::away_queue::take_released();
-        let Some(text) = compose(brief, away_since, &held, &ran) else {
+        let working: Vec<String> = store::list()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|a| !a.hidden && super::runner::status_of(&a.id).state == "working")
+            .map(|a| a.name)
+            .collect();
+        let ran: Vec<String> = super::away_queue::take_released()
+            .iter()
+            .map(|item| {
+                store::get(&item.agent_id)
+                    .map(|a| a.name)
+                    .unwrap_or_else(|_| "An agent".into())
+            })
+            .collect();
+        let Some(text) = plain(away_since, facts.as_ref(), &working, &held, &ran) else {
             return;
         };
         let Some(chief) = store::list()
@@ -211,6 +309,81 @@ pub fn post(app: &tauri::AppHandle, away_since: i64, now: i64, held: Vec<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn facts(waiting: &[(&str, &str)], failed: &[&str]) -> super::super::brief::Facts {
+        use super::super::brief::{Facts, Failed, Waiting};
+        Facts {
+            since: 0,
+            did: vec![],
+            waiting: waiting
+                .iter()
+                .map(|(a, t)| Waiting {
+                    agent: (*a).into(),
+                    title: (*t).into(),
+                })
+                .collect(),
+            today: vec![],
+            failed: failed
+                .iter()
+                .map(|a| Failed {
+                    agent: (*a).into(),
+                    routine: None,
+                    at: 0,
+                    detail: None,
+                    count: 1,
+                })
+                .collect(),
+            usage: None,
+            checks: vec![],
+        }
+    }
+
+    #[test]
+    fn the_line_says_who_works_and_who_needs_an_ok_in_words() {
+        let f = facts(
+            &[
+                ("Lead Gen", "Do these under your name?"),
+                ("Lead Gen", "Run a command"),
+                ("Scout", "Run a command"),
+            ],
+            &[],
+        );
+        let got = plain(0, Some(&f), &["Access".into()], &[], &[]).unwrap();
+        assert!(got.starts_with("Welcome back (away since "), "{got}");
+        assert!(got.contains("Access is working."), "{got}");
+        assert!(
+            got.contains("Lead Gen and Scout need your OK on 3 things between them, in Catch up."),
+            "{got}"
+        );
+        // No card titles, headings or lists: one plain paragraph.
+        assert!(
+            !got.contains("Run a command") && !got.contains("Do these"),
+            "{got}"
+        );
+        assert!(!got.contains("**") && !got.contains("\n"), "{got}");
+    }
+
+    #[test]
+    fn one_agent_waiting_reads_as_one_sentence() {
+        let f = facts(&[("Scout", "Send the post?")], &["Maverick"]);
+        let got = plain(0, Some(&f), &[], &["Ops".into()], &["Scout".into()]).unwrap();
+        assert!(
+            got.contains("Scout needs your OK on 1 thing, in Catch up."),
+            "{got}"
+        );
+        assert!(got.contains("Maverick didn’t finish something."), "{got}");
+        assert!(
+            got.contains("While you were away, Scout ran what you’d queued."),
+            "{got}"
+        );
+        assert!(got.contains("Ops posted while you were away."), "{got}");
+    }
+
+    #[test]
+    fn nothing_new_says_nothing() {
+        assert_eq!(plain(0, Some(&facts(&[], &[])), &[], &[], &[]), None);
+        assert_eq!(plain(0, None, &[], &[], &[]), None);
+    }
 
     #[test]
     fn the_brief_opening_becomes_welcome_back() {

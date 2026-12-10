@@ -127,7 +127,8 @@ describe('which account is working', () => {
   it('the sidebar row says the account and its tighter room', () => {
     const [claude] = switcherView([mac, work], inventory([line('default', 38, 95)]), { now: NOW });
     const row = workingLine(claude)!;
-    expect(row.name).toBe('sam@example.com');
+    // A narrow row: an email's name part; the whole address is in the detail.
+    expect(row.name).toBe('sam');
     expect(row.room).toBe('95% used');
     expect(row.tone).toBe('warning');
     expect(row.several).toBe(true);
@@ -144,7 +145,10 @@ describe('which account is working', () => {
       { now: NOW }
     )[0];
     expect(out.allOut).toBe(true);
-    expect(workingLine(out)?.room).toBe('Out of usage');
+    // Out: the engine and until when, never an email cut off mid-word (Julian, 9 Dec).
+    expect(workingLine(out)?.name).toBe('Claude');
+    expect(workingLine(out)?.room).toMatch(/^out until \S/);
+    expect(workingLine(out)?.name).not.toContain('@');
 
     const unread = switcherView([mac], null, { now: NOW })[0];
     expect(workingLine(unread)?.room).toBeUndefined();

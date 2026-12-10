@@ -189,9 +189,28 @@ describe('usageGlance', () => {
       ]),
       { now: NOW }
     );
-    expect(g.headline).toBe('Work is out');
-    expect(g.row.figure).toBe('Work is out');
+    expect(g.headline).toMatch(/^Work: out( until .+)?$/);
+    expect(g.row.figure).toMatch(/^Work: out( until .+)?$/);
     expect(g.low).toBeNull();
+  });
+
+  it('an account named by its address is said by its engine when out, never cut mid-word', () => {
+    // Julian, 9 Dec: "juliangalluzzois@gmail.com is o…" on the foot's narrow row.
+    const g = usageGlance(
+      [
+        acct('default'),
+        acct('cx', { engine: 'codex', name: 'sam@example.com', out: true }),
+        acct('p', { name: 'Personal' }),
+      ],
+      inv([
+        line('default'),
+        line('cx', { engine: 'codex', name: 'sam@example.com', out: true, windows: [week(100)] }),
+        line('p', { name: 'Personal' }),
+      ]),
+      { now: NOW }
+    );
+    expect(g.row.figure).toMatch(/^Codex: out( until .+)?$/);
+    expect(g.row.figure).not.toContain('@');
   });
 
   it('nearly empty everywhere offers the options', () => {

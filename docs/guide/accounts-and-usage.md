@@ -96,6 +96,8 @@ With two or more Claude Code accounts signed in, the agent tabs in your projects
   nothing switches until you click.
 - A project in another workspace keeps that workspace's own login and is never switched.
 - If every account is out, the tab says when the first one is back.
+- One account out while the others aren't read yet: the foot says it by the name you gave it, or by
+  its engine when it's named by its email ("Codex: out until 11:51 AM"), never cut off mid-word.
 - A Codex tab starts on an account with room, but isn't moved partway through: Codex tabs don't
   keep a conversation to pick up. After `/clear` in a Claude Code tab, its next limit is left to
   Claude Code's own message.

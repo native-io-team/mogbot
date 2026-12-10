@@ -305,6 +305,17 @@ export interface WorkingLine {
   away?: boolean;
 }
 
+/** An account's name on a narrow row: an email's name part, anything else as it is. */
+export function shortName(name: string): string {
+  const at = name.indexOf('@');
+  return at > 0 ? name.slice(0, at) : name;
+}
+
+/** "out until 11:51 AM" from a row's "Out until 11:51 AM"; plain "out" without a time. */
+function outWords(state: string | undefined): string {
+  return state && state.startsWith('Out until') ? `out${state.slice(3)}` : 'out';
+}
+
 /**
  * `away`: agents of this engine are carrying on with the other while every
  * account they may use is out (`agents/crossover.rs`): the line says so,
@@ -338,10 +349,12 @@ export function workingLine(
   if (!row) return null;
   if (view.allOut) {
     const back = view.rows.map((r) => r.state).find((s) => s.startsWith('Out until'));
+    // Julian, 9 Dec: "juliangalluzzois@gmail.com is o..." read as nothing.
+    // Out, the row names the engine, never an email, and says until when.
     return {
       engine: view.engine,
-      name: row.name,
-      room: 'Out of usage',
+      name: view.engine === 'claude' ? 'Claude' : 'Codex',
+      room: outWords(back),
       tone: 'out',
       detail: `Every ${engine} account is out of usage.${back ? ` ${row.name}: ${back.toLowerCase()}.` : ''}`,
       several,
@@ -350,7 +363,7 @@ export function workingLine(
   if (!row.signedIn) {
     return {
       engine: view.engine,
-      name: row.name,
+      name: shortName(row.name),
       room: 'Not signed in',
       tone: 'off',
       detail: `${row.name} isn’t signed in to ${engine}.`,
@@ -360,8 +373,8 @@ export function workingLine(
   if (row.tone === 'out') {
     return {
       engine: view.engine,
-      name: row.name,
-      room: row.state,
+      name: shortName(row.name),
+      room: outWords(row.state),
       tone: 'out',
       detail: `${row.name}: ${row.state.toLowerCase()}.`,
       several,
@@ -371,7 +384,7 @@ export function workingLine(
   const lead = `Agents on ${engine} are using ${row.name}.`;
   return {
     engine: view.engine,
-    name: row.name,
+    name: shortName(row.name),
     room: tight ? `${tight.used}% used` : undefined,
     tone: tight && tight.tone !== 'calm' ? (tight.tone === 'limited' ? 'out' : 'warning') : 'ok',
     detail: tight

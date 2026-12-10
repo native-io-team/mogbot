@@ -86,19 +86,6 @@
   margin-top: var(--spacing-xs);
 }
 
-/* The welcome-back card (Presence): "1 of 3 · Lead Gen: …" on the button
-   row, left of Later, as the mock has it; it gives way before the buttons. */
-.agent-welcome-back__queue {
-  flex: 1 1 0;
-  min-width: 0;
-  margin-inline-end: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-size-body-sm);
-  color: var(--text-muted);
-}
-
 /* A card's or a bar's answer is one height: a compact button there was a
    20px target beside a 30px Allow. */
 :is(.agent-card__actions, .agent-bar__actions) > .button--size-compact:not(.button--icon-only) {

@@ -1334,7 +1334,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                   onInstallEngine={installShown}
                   onImport={openImport}
                   onSetUpPhone={shown.isMain ? openPhone : undefined}
-                  onOpenCatchUp={shown.isMain ? openCatchUp : undefined}
                   onOpenApps={openShownApps}
                   onMoreIdeas={shown.isMain ? openIdeas : undefined}
                   onEscape={escapeSearch}
