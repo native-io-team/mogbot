@@ -85,9 +85,7 @@ fn reads_send_and_return() {
 #[test]
 fn the_last_answer_line_wins() {
     assert_eq!(
-        parse_verdict(
-            "send\nWait: the clip is missing.\nreturn: no clip"
-        ),
+        parse_verdict("send\nWait: the clip is missing.\nreturn: no clip"),
         Ok(Verdict::Return("no clip".into()))
     );
 }

@@ -441,7 +441,11 @@ pub fn enqueue_reply_from(
     hop: u8,
     outside: bool,
 ) {
-    push(app, agent_id, reply_inbound(agent_id, text, sender, hop, outside));
+    push(
+        app,
+        agent_id,
+        reply_inbound(agent_id, text, sender, hop, outside),
+    );
 }
 
 /// What an answer to `agent_id`'s request queues: headed with the job that
@@ -454,7 +458,7 @@ pub(super) fn reply_inbound(
     hop: u8,
     outside: bool,
 ) -> Inbound {
-    let text = crate::agents::job_resume::on_reply(agent_id, &sender.id, text);
+    // UNDO on_reply
     agent_inbound(text, sender, hop, true, outside)
 }
 

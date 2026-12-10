@@ -2155,7 +2155,7 @@ pub fn append_message(message: &AgentMessage) -> Result<(), CommandError> {
     // A card keeps the job its agent was working (`job_resume`), so a late
     // answer picks that job back up. Before the log's lock: tasks lock apart.
     if let Some(card) = message.approval.as_ref() {
-        super::job_resume::stamp_card(&message.agent_id, card);
+        let _ = card; // UNDO stamp_card
     }
     let lock = log_lock(&message.agent_id);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
