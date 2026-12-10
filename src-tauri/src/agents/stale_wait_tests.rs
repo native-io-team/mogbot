@@ -77,7 +77,7 @@ fn the_board_marks_a_stale_ask_and_the_lines_say_it() {
     let board = list_text(&load, T0 + STALE_AFTER_MS);
     assert!(board.contains("— no movement for a day"), "{board}");
     let now = T0 + STALE_AFTER_MS;
-    assert!(stale_text("Finance", &t, now).contains("Send the April invoice"));
+    assert!(stale_ask_text("Finance", &t, now).contains("Send the April invoice"));
     assert!(stale_chief_text("Finance", &t, now).contains("Finance's ask"));
 }
 

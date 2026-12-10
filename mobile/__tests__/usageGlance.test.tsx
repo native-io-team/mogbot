@@ -8,6 +8,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import {
+  glanceLineFigure,
   glanceUsed,
   usageGlance,
   type UsageAccount,
@@ -147,8 +148,9 @@ describe('usage at a glance, on the phone', () => {
     expect(glance.row.needsYou).toBeFalsy();
     await render(<GlanceRow glance={glance} onPress={() => {}} />);
     const amber = [palettes.light.accentWarning, palettes.dark.accentWarning];
-    const figure = glanceUsed(glance).figure;
-    expect(amber).not.toContain(colorOf(figure));
+    // The row says "100%" (the desk foot's words), then when it refills.
+    const figure = glanceLineFigure(glanceUsed(glance));
+    expect(amber).not.toContain(colorOf(new RegExp(`^${figure}`)));
     const bar = screen.getByRole('progressbar', { includeHiddenElements: true });
     const fill = StyleSheet.flatten(
       (bar.props.children as { props: { style: object } }).props.style

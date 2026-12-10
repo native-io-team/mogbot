@@ -2564,8 +2564,12 @@ fn wake(
     note: Option<&str>,
 ) -> Result<(), CommandError> {
     if !mcp::answer_approval(&approval.request_id, allow) {
-        mcp::answer_late(app, agent_id, approval, allow)?;
-        if let Some(note) = note {
+        // Raised in a job still open: the answer re-queues that job, with
+        // the user's words if they gave any (`job_resume`).
+        let job_note = agents::job_resume::late_note(agent_id, approval, allow, note);
+        let resumed = job_note.is_some();
+        mcp::answer_late_with(app, agent_id, approval, allow, job_note)?;
+        if let Some(note) = note.filter(|_| !resumed) {
             runner::enqueue(
                 app,
                 agent_id,

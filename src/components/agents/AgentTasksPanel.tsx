@@ -13,12 +13,17 @@ import { IconButton } from '../primitives/IconButton';
 import { TextField } from '../primitives/TextField';
 import { getTaskBoard, isChecking, type AgentTask } from '../../lib/agentTasks';
 import { addAgentTask, type TaskCounts } from '../../lib/agents';
-import { TASK_CHECKING } from '../../../packages/companion-protocol/src/taskWords';
+import {
+  TASK_CHECKING,
+  standingSubLine,
+} from '../../../packages/companion-protocol/src/taskWords';
+import { isStanding } from '../../../packages/companion-protocol/src/tasks';
 import { listen } from '@tauri-apps/api/event';
 import { DESK_EVENT, getAwayWaiting, heldTitle, type AwayWaiting } from '../../lib/deskStatus';
 
 export const TASK_COPY = {
   title: 'Tasks',
+  ongoing: 'Ongoing',
   doing: 'Doing',
   next: 'Next',
   waits: 'Waits on you',
@@ -54,17 +59,30 @@ export function TaskLine({ tasks, onOpen }: { tasks: TaskCounts; onOpen: () => v
   );
 }
 
-type Group = { key: 'doing' | 'next' | 'waits' | 'done'; label: string; tasks: AgentTask[] };
+type Group = {
+  key: 'ongoing' | 'doing' | 'next' | 'waits' | 'done';
+  label: string;
+  tasks: AgentTask[];
+};
 
-/** The four groups, in order; "Done today" is what finished in the last day. */
+/**
+ * The groups, in order: Ongoing (standing jobs, "every day", until the user
+ * drops one), then the four; "Done today" is what finished in the last day.
+ */
 export function groupTasks(open: AgentTask[], recent: AgentTask[], now = Date.now()): Group[] {
   const day = 24 * 60 * 60 * 1000;
+  const ongoing = (t: AgentTask) => isStanding(t) && t.state !== 'waiting';
   return [
-    { key: 'doing', label: TASK_COPY.doing, tasks: open.filter((t) => t.state === 'doing') },
+    { key: 'ongoing', label: TASK_COPY.ongoing, tasks: open.filter(ongoing) },
+    {
+      key: 'doing',
+      label: TASK_COPY.doing,
+      tasks: open.filter((t) => t.state === 'doing' && !ongoing(t)),
+    },
     {
       key: 'next',
       label: TASK_COPY.next,
-      tasks: open.filter((t) => t.state === 'next' || t.state === 'stuck'),
+      tasks: open.filter((t) => (t.state === 'next' || t.state === 'stuck') && !ongoing(t)),
     },
     { key: 'waits', label: TASK_COPY.waits, tasks: open.filter((t) => t.state === 'waiting') },
     {
@@ -91,6 +109,8 @@ function sub(task: AgentTask): string {
   const at = clock(task.createdAt);
   if (task.state === 'dropped') return task.note ? `Dropped · ${task.note}` : 'Dropped';
   if (isChecking(task)) return TASK_CHECKING;
+  const standing = task.state !== 'waiting' ? standingSubLine(task) : null;
+  if (standing) return standing;
   if ((task.source === 'agent' || task.source === 'assigned') && task.from)
     return `from ${task.from.name} · ${at}`;
   if (task.state === 'waiting' && task.waitingOn) return `${task.waitingOn}`;

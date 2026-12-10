@@ -709,6 +709,12 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                         since,
                     );
                 }
+                // Usage or disk running short is said once per cause a day
+                // (`speak_up`); off the drain, it reads files.
+                {
+                    let a = app.clone();
+                    tauri::async_runtime::spawn_blocking(move || crate::agents::speak_up::check(&a));
+                }
                 return_results(&app, &agent_id, since, None);
                 // An open job carries on by itself (`keep_going`): only after a
                 // finished turn in the agent's own chat, never a routine's.

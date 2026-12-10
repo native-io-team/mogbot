@@ -269,6 +269,29 @@ export const agentsTasksScenarios: Scenario[] = [
     { steps: [...OPEN_TASKS], requires: '.agent-tasks__group' }
   ),
   scenario(
+    'panel-ongoing',
+    'a standing job under Ongoing',
+    'Ongoing sits first, above Doing: “AEO check: where Mogbot shows up in AI answers” with “every day at 9:00 AM · last ran” and a time; it reads calm (no amber), and the four groups follow as in the plain panel.',
+    { doing: 'Drafting intros', toDo: 3, waits: 1 },
+    LOAD(
+      [
+        task('t0', 'AEO check: where Mogbot shows up in AI answers', 'next', 60 * 30, {
+          job: {
+            standing: {
+              every: 'every day at 9:00 AM',
+              runs: 1,
+              last_run_at: NOW - 14 * 60 * MIN,
+              last_report: '3 of 10 answers name Mogbot',
+            },
+          },
+        }),
+        ...OPEN,
+      ],
+      RECENT
+    ),
+    { steps: [...OPEN_TASKS], requires: '.agent-tasks__group' }
+  ),
+  scenario(
     'panel-away',
     'the task panel, work waiting for the user to step away',
     'Under the header, before Doing, a WHEN YOU STEP AWAY group: “Send 12 intros to Acme” with the sub line “needs the screen” and a quiet outlined chip at the right, “Waiting for you to step away”; then “Held for you · 4 messages” with “Chief will show them on your return” and a muted 4 at the right. Both neutral (no amber, no accent); the usual groups follow.',

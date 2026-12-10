@@ -441,11 +441,21 @@ pub fn enqueue_reply_from(
     hop: u8,
     outside: bool,
 ) {
-    push(
-        app,
-        agent_id,
-        agent_inbound(text, sender, hop, true, outside),
-    );
+    push(app, agent_id, reply_inbound(agent_id, text, sender, hop, outside));
+}
+
+/// What an answer to `agent_id`'s request queues: headed with the job that
+/// asked, which goes back in front (`job_resume::on_reply`). Queued behind
+/// a turn in progress like any message, it wakes that job when it runs.
+pub(super) fn reply_inbound(
+    agent_id: &str,
+    text: String,
+    sender: AgentRef,
+    hop: u8,
+    outside: bool,
+) -> Inbound {
+    let text = crate::agents::job_resume::on_reply(agent_id, &sender.id, text);
+    agent_inbound(text, sender, hop, true, outside)
 }
 
 /// How an answer owed to an agent that asked reaches it, sent on behalf of
@@ -558,6 +568,8 @@ pub fn enqueue_request(
 ) {
     // Its answer goes back to the conversation asking now.
     super::conversations::note_asked(&sender.id, agent_id);
+    // And wakes the job the sender is working when it comes (`job_resume`).
+    crate::agents::job_resume::note_asked(&sender.id, agent_id);
     // And starts the asker's turn however deep the chain is (`ask_ledger`).
     super::super::ask_ledger::note(&sender.id, agent_id, store::now_ms());
     push(

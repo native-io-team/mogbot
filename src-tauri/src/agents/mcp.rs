@@ -4064,13 +4064,34 @@ pub fn answer_late(
     approval: &Approval,
     allow: bool,
 ) -> Result<(), CommandError> {
+    answer_late_with(app, agent_id, approval, allow, None)
+}
+
+/// [`answer_late`], with the note that puts the card's job back in front
+/// (`job_resume::late_note`): it opens the turn the answer starts in place
+/// of the plain line. A Deny with one wakes the agent to hear the no; it
+/// never runs what was asked.
+pub fn answer_late_with(
+    app: &AppHandle,
+    agent_id: &str,
+    approval: &Approval,
+    allow: bool,
+    job_note: Option<String>,
+) -> Result<(), CommandError> {
+    if !allow {
+        if let Some(note) = job_note {
+            runner::enqueue(app, agent_id, note, runner::From::App);
+            return Ok(());
+        }
+    }
     // A plan: the grant was made where it was answered; wake the agent to do it.
     if let Some(plan) = &approval.plan {
         if allow {
+            let line = super::plan_grant::late_line(plan);
             runner::enqueue(
                 app,
                 agent_id,
-                super::plan_grant::late_line(plan),
+                job_note.map_or(line.clone(), |n| format!("{line}\n{n}")),
                 runner::From::App,
             );
         }
@@ -4100,7 +4121,7 @@ pub fn answer_late(
     runner::enqueue(
         app,
         agent_id,
-        late_allow_prompt(approval),
+        job_note.unwrap_or_else(|| late_allow_prompt(approval)),
         runner::From::App,
     );
     Ok(())

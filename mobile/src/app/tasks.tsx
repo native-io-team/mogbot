@@ -198,6 +198,7 @@ function TasksSheet() {
   const todo = tasks?.open.length ?? 0;
   const empty =
     !!groups &&
+    !groups.ongoing.length &&
     !groups.doing.length &&
     !groups.next.length &&
     !groups.waits.length &&
@@ -281,6 +282,7 @@ function TasksSheet() {
         )}
         {groups && (
           <>
+            <Group label={TASK_WORDS.ongoing} items={groups.ongoing} mode={mode} onDrop={dropIt} />
             <Group label={TASK_WORDS.doing} items={groups.doing} mode={mode} onDrop={dropIt} />
             <Group
               label={TASK_WORDS.next}

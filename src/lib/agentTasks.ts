@@ -7,6 +7,7 @@
  */
 
 import { invoke } from '@tauri-apps/api/core';
+import type { StandingJob } from '../../packages/companion-protocol/src/tasks';
 
 export type TaskState = 'doing' | 'next' | 'waiting' | 'stuck' | 'done' | 'dropped';
 
@@ -22,7 +23,7 @@ export interface AgentTask {
   note?: string;
   chased: number;
   /** A goal with the user's time (`agents/tasks.rs` Job, snake_case on disk). */
-  job?: { checking_at?: number };
+  job?: { checking_at?: number; standing?: StandingJob };
 }
 
 /**

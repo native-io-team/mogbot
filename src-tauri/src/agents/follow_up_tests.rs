@@ -367,3 +367,139 @@ fn the_user_writing_first_folds_it_into_their_turn() {
     assert_eq!(fold_into_user_turn(&agent.id), None);
     store::set_root_for_tests(None);
 }
+
+/* ------------------------------------------- asked before looking */
+
+#[test]
+fn a_question_for_a_fact_is_found_and_a_decision_is_not() {
+    for text in [
+        "I searched your work inbox and found nothing. Where is the thread with the ski barons?",
+        "Nothing in the shared drive. Do you have the signed contract?",
+        "Couldn't find it. Which account did they email you on?",
+        "Checked Slack. Can you send me the invoice number?",
+    ] {
+        assert!(lookup_question(text).is_some(), "{text}");
+    }
+    for text in [
+        "Drafted both. Should I send the first one?",
+        "Two venues fit. Which one do you prefer?",
+        "The plan is ready. Want me to go ahead?",
+        "Where is the thread? I found it in the end, it's in the launch folder.",
+        "I found the thread and replied.",
+    ] {
+        let found = lookup_question(text);
+        assert!(found.is_none(), "{text}: {found:?}");
+    }
+}
+
+fn steps(
+    list: &[(super::super::work::StepKind, &str)],
+) -> Vec<(super::super::work::StepKind, String)> {
+    list.iter().map(|(k, l)| (*k, l.to_string())).collect()
+}
+
+fn ski_sources() -> Sources {
+    Sources {
+        mail: vec![
+            "connected: Gmail (jo@work.example)".into(),
+            "the user's own Chrome, on mail.google.com".into(),
+        ],
+        chrome_profiles: vec!["Work".into(), "Personal".into()],
+    }
+}
+
+#[test]
+fn the_ski_barons_miss_names_what_it_didnt_search() {
+    use super::super::work::StepKind;
+    // It searched the work Gmail only, then asked.
+    let done = steps(&[(StepKind::Tool, "Searched Gmail · jo@work.example")]);
+    let left = unsearched(&ski_sources(), &done);
+    assert_eq!(
+        left,
+        vec![
+            "mail: the user's own Chrome, on mail.google.com".to_string(),
+            "the user's Chrome (profiles: Work, Personal)".to_string(),
+            "your chat and the team's (search them)".to_string(),
+            concat!("files on this ", crate::computer::noun!()).to_string(),
+        ]
+    );
+    let reply = "Nothing in your work Gmail. Where is the thread with the ski barons?";
+    let turn = Turn {
+        last_reply: Some(reply),
+        unsearched: left,
+        ..Default::default()
+    };
+    let Decision::FollowUp(note) = decide(&turn, &[]) else {
+        panic!("no nudge")
+    };
+    assert!(note.starts_with(
+        "Asked “Where is the thread with the ski barons?” before looking everywhere."
+    ));
+    assert!(note.contains("profiles: Work, Personal"));
+    assert!(note.contains("mail.google.com"));
+}
+
+#[test]
+fn what_it_searched_is_left_out() {
+    use super::super::work::StepKind;
+    let done = steps(&[
+        (StepKind::Tool, "Searched Gmail · jo@work.example"),
+        (StepKind::Web, "Used your Chrome · mail.google.com"),
+        (StepKind::Read, "Looked back through the chat"),
+        (StepKind::Search, "Searched for “ski”"),
+    ]);
+    // Chrome used, but two profiles: the other one is still named.
+    assert_eq!(
+        unsearched(&ski_sources(), &done),
+        vec!["each of the user's Chrome profiles, not just one (Work, Personal)".to_string()]
+    );
+    let one_profile = Sources {
+        chrome_profiles: vec!["Personal".into()],
+        ..ski_sources()
+    };
+    assert!(unsearched(&one_profile, &done).is_empty());
+    // Chrome steps elsewhere don't count as mail searched in Chrome.
+    let elsewhere = steps(&[
+        (StepKind::Tool, "Searched Gmail · jo@work.example"),
+        (StepKind::Web, "Used your Chrome · docs.example.com"),
+    ]);
+    assert!(unsearched(&one_profile, &elsewhere)
+        .contains(&"mail: the user's own Chrome, on mail.google.com".to_string()));
+}
+
+#[test]
+fn a_lookup_nudge_waits_like_the_others_and_needs_somewhere_left() {
+    let reply = "Nothing in the work inbox. Which account did they email you on?";
+    let turn = Turn {
+        last_reply: Some(reply),
+        unsearched: vec!["the user's Chrome (profiles: Personal)".into()],
+        ..Default::default()
+    };
+    assert!(matches!(decide(&turn, &[]), Decision::FollowUp(_)));
+    for t in [
+        Turn {
+            unsearched: Vec::new(),
+            ..turn.clone()
+        },
+        Turn {
+            card_open: true,
+            ..turn.clone()
+        },
+        Turn {
+            waiting: true,
+            ..turn.clone()
+        },
+        Turn {
+            acted_after: true,
+            ..turn.clone()
+        },
+    ] {
+        assert_eq!(decide(&t, &[]), Decision::Nothing, "{t:?}");
+    }
+    // A decision question never gets one, however much is left.
+    let decision = Turn {
+        last_reply: Some("Both drafts are ready. Should I send the first one?"),
+        ..turn.clone()
+    };
+    assert_eq!(decide(&decision, &[]), Decision::Nothing);
+}

@@ -1993,12 +1993,14 @@ pub fn wait_reraise_due(t: &Task, last_user_at: i64, now: i64) -> bool {
     }
 }
 
-/// Whether a teammate's wait on this line is already the Chief's to raise
-/// (Chief Brain's `agent_waits::waits_on_teammate(t, me, team).is_some()`,
-/// on its branch): such a line is never put to the user. A stub until it
-/// lands; Builder wires it at merge.
-pub fn teammate_wait_is_chiefs(_t: &Task, _agent_id: &str) -> bool {
-    false
+/// Whether this line waits on a teammate, which the Chief hears of
+/// (`agent_waits`): such a line is never put to the user.
+pub fn teammate_wait_is_chiefs(
+    t: &Task,
+    agent_id: &str,
+    team: &[super::agent_waits::Mate],
+) -> bool {
+    super::agent_waits::waits_on_teammate(t, agent_id, team).is_some()
 }
 
 /// The lines whose "waiting on you" is due again, without those a teammate's
@@ -2016,7 +2018,7 @@ pub fn reraise_lines(
 }
 
 /// The line the user gets when an ask hasn't moved. Pure.
-pub fn stale_text(agent_name: &str, t: &Task, now: i64) -> String {
+pub fn stale_ask_text(agent_name: &str, t: &Task, now: i64) -> String {
     format!(
         "“{}” hasn't moved in {} ({agent_name}). Say keep going, tell me what changed, or drop it.",
         t.title,
@@ -2062,6 +2064,14 @@ pub fn raise_stale_and_waiting(
     chief: Option<&store::Agent>,
     now: i64,
 ) {
+    let mates: Vec<super::agent_waits::Mate> = agents
+        .iter()
+        .filter(|a| !a.hidden)
+        .map(|a| super::agent_waits::Mate {
+            id: a.id.clone(),
+            name: a.name.clone(),
+        })
+        .collect();
     for agent in agents.iter().filter(|a| !a.hidden) {
         let open = open_of(&agent.id);
         if open.is_empty() {
@@ -2074,7 +2084,7 @@ pub fn raise_stale_and_waiting(
             0
         };
         let waiting = reraise_lines(&open, last_user, now, |t| {
-            teammate_wait_is_chiefs(t, &agent.id)
+            teammate_wait_is_chiefs(t, &agent.id, &mates)
         });
         if stale.is_empty() && waiting.is_empty() {
             continue;
@@ -2101,7 +2111,7 @@ pub fn raise_stale_and_waiting(
             }
         });
         for t in &stale {
-            let line = stale_text(&agent.name, t, now);
+            let line = stale_ask_text(&agent.name, t, now);
             let _ = super::runner::record(
                 app,
                 super::runner::new_message(&agent.id, store::MessageKind::Note, line.clone()),
@@ -2144,6 +2154,8 @@ pub fn tick(app: &tauri::AppHandle) {
     LAST_TICK.store(now, Ordering::Relaxed);
     // A missed standing run is said the same day, whatever else holds.
     super::standing::check_missed(app, now);
+    // A wait between agents goes to the Chief once (`agent_waits`).
+    super::agent_waits::tell_chief(app, now);
     {
         let agents = store::list().unwrap_or_default();
         let chief = agents.iter().find(|a| a.is_main).cloned();

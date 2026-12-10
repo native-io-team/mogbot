@@ -558,6 +558,159 @@ pub fn untried_note(said: &str) -> String {
     )
 }
 
+/* ------------------------------------------- asked before looking */
+
+/// Asking the user for a decision, never a fact it could look up.
+const DECIDING: &[&str] = &[
+    "should i",
+    "shall i",
+    "do you want",
+    "would you like",
+    "want me to",
+    "ok to",
+    "okay to",
+    "ok if",
+    "okay if",
+    "go ahead",
+    "prefer",
+    "rather",
+    "approve",
+    "happy with",
+    "sound good",
+    "sounds good",
+    "look right",
+    "which one do you",
+    "which option",
+    "which way",
+];
+
+/// Asking the user for something that may already be written down.
+const LOOKUPS: &[&str] = &[
+    "where is",
+    "where's",
+    "where are",
+    "where can i find",
+    "where do i find",
+    "where would i find",
+    "which account",
+    "which email",
+    "which inbox",
+    "which address",
+    "what is the",
+    "what's the",
+    "what was the",
+    "what is your",
+    "what's your",
+    "who is",
+    "who's the",
+    "who was",
+    "do you have",
+    "do you know",
+    "do you remember",
+    "can you send",
+    "could you send",
+    "can you share",
+    "could you share",
+    "can you paste",
+    "could you paste",
+    "can you forward",
+    "could you forward",
+    "can you tell me",
+    "could you tell me",
+    "send me",
+    "point me to",
+    "remind me",
+];
+
+/// The question that ends `text`, when it asks the user for a fact (an
+/// address, an account, a name, a thread) rather than a decision. Pure.
+/// Observed (6 Dec 2026, the ski barons): an agent searched one Gmail,
+/// asked the user where the thread was, and it was in their personal Gmail,
+/// which their Chrome could open.
+pub fn lookup_question(text: &str) -> Option<String> {
+    sentences(text)
+        .into_iter()
+        .last()
+        .filter(|s| s.trim_end().ends_with('?'))
+        .filter(|s| {
+            let lower = norm(s);
+            !DECIDING.iter().any(|d| lower.contains(d))
+                && LOOKUPS.iter().any(|l| has_word(&lower, l))
+        })
+        .map(|s| s.chars().take(200).collect())
+}
+
+/// Where the user's things may be, for [`unsearched`]: what the app knows
+/// this agent can open, as plain words.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Sources {
+    /// Each way into mail (`team_reach::ways` for Gmail): "connected: Gmail
+    /// (jo@work.example)", "the user's own Chrome, on mail.google.com".
+    pub mail: Vec<String>,
+    /// Each Chrome profile connected now, by its label ("Personal").
+    pub chrome_profiles: Vec<String>,
+}
+
+/// The sources this turn didn't search, given its steps (kind, label), in
+/// the order a person would look. Chat and files are always there. Pure.
+pub fn unsearched(sources: &Sources, steps: &[(super::work::StepKind, String)]) -> Vec<String> {
+    use super::work::{StepKind, YOUR_CHROME};
+    let label = |p: &dyn Fn(&StepKind, &str) -> bool| steps.iter().any(|(k, l)| p(k, &norm(l)));
+    let chrome_used = label(&|_, l| l.starts_with(&format!("used {}", norm(YOUR_CHROME))));
+    let chat = label(&|_, l| l == "looked back through the chat" || l == "checked the team");
+    let files = label(&|k, l| {
+        matches!(k, StepKind::Read | StepKind::Search)
+            && l != "looked back through the chat"
+            && l != "checked the team"
+    });
+    let mut out = Vec::new();
+    for way in &sources.mail {
+        let w = norm(way);
+        let tried = if super::team_reach::is_browser_way(way) {
+            label(&|_, l| {
+                l.starts_with(&format!("used {}", norm(YOUR_CHROME))) && l.contains("mail.")
+            })
+        } else {
+            // "connected: Gmail (jo@work.example)": that account by name;
+            // without one, any mail step.
+            match w.split_once('(').and_then(|(_, a)| a.split_once(')')) {
+                Some((account, _)) => label(&|_, l| l.contains(account)),
+                None => label(&|_, l| l.contains("mail")),
+            }
+        };
+        if !tried {
+            out.push(format!("mail: {way}"));
+        }
+    }
+    match (chrome_used, sources.chrome_profiles.len()) {
+        (_, 0) => {}
+        (false, _) => out.push(format!(
+            "the user's Chrome (profiles: {})",
+            sources.chrome_profiles.join(", ")
+        )),
+        (true, 1) => {}
+        (true, _) => out.push(format!(
+            "each of the user's Chrome profiles, not just one ({})",
+            sources.chrome_profiles.join(", ")
+        )),
+    }
+    if !chat {
+        out.push("your chat and the team's (search them)".to_string());
+    }
+    if !files {
+        out.push(concat!("files on this ", crate::computer::noun!()).to_string());
+    }
+    out
+}
+
+/// The note for a question it could have looked up: where to look first.
+pub fn lookup_note(said: &str, unsearched: &[String]) -> String {
+    format!(
+        "Asked “{said}” before looking everywhere. Not searched yet: {}. Search them first; ask only if none has it, and then say where you looked.",
+        unsearched.join("; ")
+    )
+}
+
 /* --------------------------------------------------------- the decision */
 
 /// What a finished turn left, as far as the decision needs.
@@ -572,6 +725,8 @@ pub struct Turn<'a> {
     pub waiting: bool,
     /// A card it raised is still waiting on the user.
     pub card_open: bool,
+    /// Where it could have looked and didn't ([`unsearched`]).
+    pub unsearched: Vec<String>,
 }
 
 /// What the app does about a turn.
@@ -612,6 +767,11 @@ pub fn decide(turn: &Turn, contradicted: &[Contradicted]) -> Decision {
     }
     if let Some(said) = untried_cant(reply) {
         return Decision::FollowUp(untried_note(&said));
+    }
+    if !turn.unsearched.is_empty() {
+        if let Some(asked) = lookup_question(reply) {
+            return Decision::FollowUp(lookup_note(&asked, &turn.unsearched));
+        }
     }
     promise(reply).map_or(Decision::Nothing, |s| Decision::FollowUp(promise_note(&s)))
 }
@@ -695,11 +855,21 @@ pub fn after_turn(app: &AppHandle, agent_id: &str, since: i64, eligible: bool) -
             (!ways.is_empty()).then_some((said, service, ways))
         })
         .collect();
+    // Asked the user for a fact: where it could have looked and didn't.
+    let unsearched = if lookup_question(&last.text).is_some() {
+        let steps: Vec<(super::work::StepKind, String)> = super::work::load(agent_id, &last.id)
+            .map(|w| w.steps.into_iter().map(|s| (s.kind, s.label)).collect())
+            .unwrap_or_default();
+        unsearched(&sources_for(&agent), &steps)
+    } else {
+        Vec::new()
+    };
     let turn = Turn {
         last_reply: Some(&last.text),
         acted_after,
         waiting,
         card_open,
+        unsearched,
     };
     let Decision::FollowUp(note) = decide(&turn, &contradicted) else {
         return None;
@@ -729,6 +899,30 @@ pub fn after_turn(app: &AppHandle, agent_id: &str, since: i64, eligible: bool) -
     tracing::info!(agent = %agent_id, "[Agents] follow-up recorded");
     let _ = app.emit(super::runner::EVENT_REGISTRY, ());
     None
+}
+
+/// What `agent` could search for the user's things, now: its ways into
+/// mail, and the Chrome profiles connected when it may use the user's Chrome.
+pub fn sources_for(agent: &store::Agent) -> Sources {
+    let mail = super::team_reach::service_named("gmail")
+        .map(|s| super::team_reach::ways(&super::team_reach::facts(agent, s), s))
+        .unwrap_or_default();
+    let chrome_profiles = if super::browser::for_turn(agent, false) {
+        let mut labels: Vec<String> = crate::user_chrome::registry()
+            .conns()
+            .iter()
+            .map(|c| c.profile_label.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+        labels.dedup();
+        labels
+    } else {
+        Vec::new()
+    };
+    Sources {
+        mail,
+        chrome_profiles,
+    }
 }
 
 /// Add the follow-up check-in.

@@ -51,6 +51,13 @@ It doesn't run for routines or for turns answering outside text, and it runs at 
 per agent. It makes one short call to the agent's own engine each time, so it counts a little against
 your plan.
 
+An approval card remembers the job it was raised in. Answer it hours later and that job comes back
+to the front: Allow and the agent does exactly what the card showed, then carries on with the job;
+Deny (with your reason, if you give one) and the agent is told not to do it and carries on without
+it. A job that's finished by then stays finished. The same goes for a teammate's answer that lands
+while the agent is busy on something else: it waits its turn, then picks the job that asked for it
+back up.
+
 ## Where to see it
 
 Open **What's in flight**. **Team tasks** lists each agent with something open: its first asks, how

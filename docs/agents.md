@@ -2243,7 +2243,18 @@ call behind it (a push) the same ask by its key (`mcp::grant_card_once`), so a
 push whose commits changed since is a new card. It leaves the line "Allowed
 after it had stopped waiting · <title>. Picking it back up." and queues a turn
 telling the agent the user allowed exactly that and nothing else. A late Deny
-just records the No. **Stop** withdraws an agent's open cards as "Expired —
+just records the No, unless the card belongs to a job (below). **A card keeps
+its job** (`agents/job_resume.rs`): when a card is written to a chat, the line
+its agent is working (its `doing` task) is recorded against the request id
+(`<home>/card-jobs.json`). A late Allow or Deny on it puts that job back in
+front (`doing`, a no-progress stall cleared) and the turn it queues opens with
+the job: an Allow does exactly what the card showed and carries on with the
+job; a Deny, with the user's words if any, says not to run it, retry it or work
+around it, and to carry on without it. A job done or dropped since is never
+revived. **A teammate's answer wakes the job that asked**: a `message_agent`
+request records the asker's `doing` line (`ask-jobs.json`), and its answer,
+queued behind the asker's turn in progress like any message, is headed with
+that job and puts it back in front. **Stop** withdraws an agent's open cards as "Expired —
 the agent moved on" (`Moment::Stopped`): the user ended that work and a late
 Allow must not restart it. A card nobody answers in three days
 (`CARD_STAYS_SECS`) closes the same way. Sign-ins and secure input don't block

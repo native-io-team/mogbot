@@ -1126,3 +1126,57 @@ async fn keep_makes_a_tidy_give_way_but_never_the_users_turn() {
     drop(quiet);
     RUNTIMES.lock().unwrap().remove(id);
 }
+
+/// A teammate's answer lands while the agent that asked is busy on another
+/// job: it is queued behind the turn in progress (no second worker), headed
+/// with the job that asked, and that job is back in front for the turn it
+/// starts (`job_resume`).
+#[test]
+fn a_teammates_answer_during_a_busy_turn_resumes_the_job_that_asked() {
+    use crate::agents::tasks::{self, State};
+    let _serial = store::tests_lock();
+    let dir = tempfile::tempdir().unwrap();
+    store::set_root_for_tests(Some(dir.path().to_path_buf()));
+    std::fs::create_dir_all(store::agent_home("asker1").unwrap()).unwrap();
+    let (footer, _) = tasks::add(
+        "asker1",
+        "Ship the pricing footer",
+        tasks::Source::User,
+        None,
+    );
+    tasks::set("asker1", &footer, State::Doing, None).unwrap();
+    crate::agents::job_resume::note_asked("asker1", "fin1");
+    let (other, _) = tasks::add("asker1", "Tidy the changelog", tasks::Source::User, None);
+    tasks::set("asker1", &other, State::Doing, None).unwrap();
+
+    let mut busy = Runtime {
+        running: true,
+        ..Default::default()
+    };
+    let sender = AgentRef {
+        id: "fin1".into(),
+        name: "Finance".into(),
+    };
+    let reply = reply_inbound("asker1", "Prices confirmed.".into(), sender, 1, false);
+    let started = busy.admit(reply).unwrap();
+    let footer_state = tasks::find("asker1", &footer).unwrap().state;
+    let other_state = tasks::find("asker1", &other).unwrap().state;
+    store::set_root_for_tests(None);
+
+    assert!(
+        !started,
+        "queued behind the turn in progress, no second worker"
+    );
+    assert_eq!(busy.queue.len(), 1);
+    let queued = &busy.queue[0];
+    assert!(queued.reply);
+    assert!(
+        queued.text.starts_with(&format!(
+            "[This answers what you asked for your job {footer}"
+        )),
+        "{}",
+        queued.text
+    );
+    assert_eq!(footer_state, State::Doing);
+    assert_eq!(other_state, State::Next);
+}

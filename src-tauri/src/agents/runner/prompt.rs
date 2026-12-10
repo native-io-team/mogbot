@@ -229,6 +229,12 @@ pub(in crate::agents) fn system_prompt_for(
         prompt.push_str("\n\n");
         prompt.push_str(&queue);
     }
+    // Its standing jobs ("every day"), ahead of the task list (`standing`).
+    let standing = crate::agents::standing::context_for(&agent.id);
+    if !standing.trim().is_empty() {
+        prompt.push_str("\n\n");
+        prompt.push_str(standing.trim_end());
+    }
     // How many open asks it has, so none drops between turns (`tasks`).
     if let Some(own) = crate::agents::tasks::briefing_for(agent) {
         prompt.push_str("\n\n");

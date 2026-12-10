@@ -36,9 +36,23 @@ export interface AgentTask {
   archived?: boolean;
   /** A goal with the user's time (the Mac's Job, snake_case on disk).
    * `checking_at`: the owner said done with its proof; it stays open until
-   * the Chief's check passes it. */
-  job?: { checking_at?: number };
+   * the Chief's check passes it. `standing`: a job the user asked for on a
+   * schedule ("every day"); done records a run and it stays open. */
+  job?: { checking_at?: number; standing?: StandingJob };
 }
+
+/** A standing job (`agents::standing` on the Mac, snake_case on disk). */
+export interface StandingJob {
+  /** "every day at 9:00 AM", as its routine describes itself. */
+  every: string;
+  runs?: number;
+  last_run_at?: number;
+  last_report?: string;
+}
+
+/** An open line the user asked to run on a schedule: it stays until they drop it. */
+export const isStanding = (t: Pick<AgentTask, 'state' | 'job'>): boolean =>
+  t.state !== 'done' && t.state !== 'dropped' && !!t.job?.standing;
 
 /** One agent's list: open asks oldest first, the last few closed. */
 export interface AgentTasks {
@@ -86,6 +100,7 @@ export function endOfDayLabel(e: Pick<EndOfDay, 'on' | 'at'> | null | undefined)
 
 /** The state's word in a list. */
 export function taskStateLabel(t: Pick<AgentTask, 'state' | 'waitingOn' | 'job'>): string {
+  if (isStanding(t) && t.state !== 'waiting' && t.state !== 'stuck') return 'Ongoing';
   if (t.state !== 'done' && t.state !== 'dropped' && (t.job?.checking_at ?? 0) > 0)
     return 'Checking';
   switch (t.state) {

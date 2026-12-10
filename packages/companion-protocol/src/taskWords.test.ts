@@ -88,3 +88,37 @@ describe('Checking', () => {
     expect(taskStateLabel(t({ state: 'done', job: { checking_at: 0 } }))).toBe('Done');
   });
 });
+
+describe('Ongoing (standing jobs)', () => {
+  const aeo = (over: Partial<AgentTask> = {}) =>
+    t({
+      id: 'aeo',
+      title: 'AEO check',
+      job: { standing: { every: 'every day at 9:00 AM', runs: 2, last_run_at: at(9, 4) } },
+      ...over,
+    });
+
+  it('sits first, above Doing, and stays there after a run', async () => {
+    const { taskStateLabel } = await import('./tasks');
+    const g = taskGroups(list([t({ id: 'n' }), aeo(), t({ id: 'd', state: 'doing' })]), at(12));
+    expect(g.ongoing.map((x) => x.id)).toEqual(['aeo']);
+    expect(g.next.map((x) => x.id)).toEqual(['n']);
+    expect(g.doing.map((x) => x.id)).toEqual(['d']);
+    expect(taskStateLabel(aeo())).toBe('Ongoing');
+    expect(taskSubLine(aeo())).toBe('every day at 9:00 AM · last ran 09:04');
+  });
+
+  it('says not run yet before its first run, and waits with what waits', () => {
+    expect(taskSubLine(aeo({ job: { standing: { every: 'every day at 9:00 AM' } } }))).toBe(
+      'every day at 9:00 AM · not run yet'
+    );
+    const waiting = aeo({ state: 'waiting', waitingOn: 'your OK' });
+    const g = taskGroups(list([waiting]), at(12));
+    expect(g.ongoing).toEqual([]);
+    expect(g.waits.map((x) => x.id)).toEqual(['aeo']);
+  });
+
+  it('a dropped one is never Ongoing', () => {
+    expect(taskSubLine(aeo({ state: 'dropped' }))).not.toMatch(/every day/);
+  });
+});
