@@ -39,6 +39,10 @@ An ask never just stops with nothing next. If two turns in a row change nothing,
 agent once to name the next step and who owns it, or to do it. If it still can't, you get one line
 saying the ask has no next step and is waiting on you.
 
+If one of your asks goes a day without moving, you get one line saying so, the Chief hears it too,
+and its board marks it. If an agent is waiting on you, it says so again after 4 hours, then once a
+day, until you answer in that chat. A wait on a teammate is never put to you.
+
 After a turn that began with your own words, the app also reads what was asked and how the turn ended. If
 the agent missed something you asked for, it is added to the list with a short title of its own; if
 the agent ended on a question, the line it concerns moves to **Waits on you**. It only ever adds
