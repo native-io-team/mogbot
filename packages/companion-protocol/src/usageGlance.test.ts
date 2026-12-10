@@ -211,6 +211,8 @@ describe('usageGlance', () => {
     );
     expect(g.row.figure).toMatch(/^Codex: out( until .+)?$/);
     expect(g.row.figure).not.toContain('@');
+    // Its time is said once: no refill tacked on to be cut off.
+    expect(glanceUsed(g).line).toBe(g.row.figure);
   });
 
   it('nearly empty everywhere offers the options', () => {

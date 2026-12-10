@@ -141,7 +141,77 @@ const commands = {
   agents_crossover: { claude: 'ask', codex: 'ask', away: [] },
 };
 
+/** Julian's Mogbot Test (9 Dec): a Codex account named by its address, out; Claude not read yet. */
+const CODEX_OUT_ACCOUNTS = [
+  {
+    id: 'default',
+    engine: 'claude',
+    name: 'Signed in on this Mac',
+    named: false,
+    thisMac: true,
+    signedIn: true,
+    out: false,
+  },
+  {
+    id: 'default',
+    engine: 'codex',
+    name: 'sam.longname.example@example.com',
+    named: false,
+    thisMac: true,
+    signedIn: true,
+    email: 'sam.longname.example@example.com',
+    limit: { at: now - 30 * 60_000, resetsAt: now + 2 * H },
+    out: true,
+  },
+];
+
+const CODEX_OUT_INVENTORY = {
+  ...ACCOUNTS_INVENTORY,
+  engines: [
+    {
+      id: 'claude',
+      label: 'Claude Code',
+      installed: true,
+      signedIn: true,
+      agents: TEAM.length,
+      allOut: false,
+    },
+    { id: 'codex', label: 'Codex', installed: true, signedIn: true, agents: 1, allOut: true },
+  ],
+  accounts: [
+    { ...line('default', 'Signed in on this Mac', []), engine: 'claude' },
+    {
+      ...line('default', 'sam.longname.example@example.com', [win('seven_day', 100, 2 * H)], {
+        out: true,
+        outUntil: now + 2 * H,
+      }),
+      engine: 'codex',
+    },
+  ],
+  totals: { nextRoom: { at: now + 2 * H } },
+};
+
+const codexOutCommands = {
+  ...commands,
+  // Some of the team runs on Codex, so its account is shown.
+  agents_overview: overview(TEAM.map((a) => (a.id === 'chief' ? { ...a, engine: 'codex' } : a))),
+  agents_accounts: CODEX_OUT_ACCOUNTS,
+  agents_usage_overview: CODEX_OUT_INVENTORY,
+  agents_account_use: CODEX_OUT_ACCOUNTS,
+  agents_account_reorder: CODEX_OUT_ACCOUNTS,
+};
+
 export const agentsAccountsScenarios: Scenario[] = [
+  {
+    id: 'agents-account-row-codex-out',
+    title: 'Agents — the foot with a Codex account named by its email, out',
+    looksRightWhen:
+      'The foot’s usage line reads “Codex: out until …” in full: no email address, nothing cut off mid-word, grey (never amber).',
+    openSelector: AGENTS_TAB,
+    requires: '[data-testid="account-switcher"]',
+    clipSelector: '.workspace-sidebar-footer',
+    commands: codexOutCommands,
+  },
   {
     id: 'agents-account-row',
     title: 'Agents — which account is working, at the sidebar’s foot',

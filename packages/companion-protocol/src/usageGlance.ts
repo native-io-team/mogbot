@@ -501,7 +501,7 @@ export function glanceUsed(glance: Pick<UsageGlance, 'total' | 'tone' | 'row'>):
   const used = out ? 100 : total.left === null ? null : Math.max(0, 100 - total.left);
   const figure = reading ? `${used}% used` : row.figure;
   // "Out until Sat 10:00 AM" already says when: no refill said twice.
-  const saysWhen = figure.startsWith('Out until');
+  const saysWhen = /\bout until\b/i.test(figure);
   const refill =
     reading && total.refill
       ? `refills in ${shortCountdown(total.refill.in)}`
