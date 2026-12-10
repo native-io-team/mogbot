@@ -351,3 +351,18 @@ fn a_like_standing_ask_is_kept_not_doubled_and_context_is_capped() {
     );
     assert!(ctx.contains("more standing: `tasks list`"), "{ctx}");
 }
+
+#[test]
+fn only_the_users_own_ask_starts_a_standing_job() {
+    // run_add reads the turn's asker; a turn the user didn't start is refused
+    // before any routine is made.
+    let src = include_str!("tasks.rs");
+    let body = &src[src.find("pub fn run_add").unwrap()..];
+    let check = body
+        .find("if source != Source::User {\n            return Err(super::standing::NOT_USERS.into());")
+        .expect("the user-only check");
+    let start = body
+        .find("super::standing::start(&caller.id, title, Some(every))")
+        .expect("the start");
+    assert!(check < start, "checked before it starts");
+}

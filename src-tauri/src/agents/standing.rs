@@ -67,6 +67,10 @@ pub fn record_run(t: &mut Task, report: Option<&str>, now: i64) {
     t.state = State::Next;
 }
 
+/// `every` in a turn the user didn't start: someone else's words never plant
+/// a standing job.
+pub const NOT_USERS: &str = "Only the user's own ask makes a standing job. Add it as a one-off, or ask the user whether it should repeat.";
+
 /// What an agent is told when it tries to drop a standing line.
 pub fn drop_refused(title: &str) -> String {
     format!("\"{title}\" is a standing job: it stays until the user drops it. Marking it done records today's run and keeps it. If it should stop, ask the user.")

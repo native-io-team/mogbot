@@ -120,7 +120,8 @@ pub fn add_schema() -> serde_json::Value {
         "properties": {
             "title": { "type": "string", "description": "What's owed, in the user's words, one line." },
             "done_when": { "type": "string", "description": "For a job the user wants done and sent back: one line, when it counts as done. The app then carries it on turn after turn until it is." },
-            "due_in_minutes": { "type": "integer", "description": "For a job: minutes from now until the user hears back (when they named a time). Leave out for the default." }
+            "due_in_minutes": { "type": "integer", "description": "For a job: minutes from now until the user hears back (when they named a time). Leave out for the default." },
+            "every": { "type": "string", "description": "When the user asks for it on a standing basis (\"every day\", \"each Monday\", \"weekly\"): how often, as a routine phrase (\"every day at 9:00\", \"every monday at 8am\"). It becomes a standing job: its own routine, and a line that stays open, whatever else you're asked, until the user drops it." }
         },
         "required": ["title"]
     })
@@ -1618,6 +1619,18 @@ pub fn run_add(caller: &store::Agent, args: &serde_json::Value) -> Result<String
         Some(super::runner::TurnAsker::Agent(peer)) => (Source::Agent, Some(peer)),
         Some(super::runner::TurnAsker::Own) => (Source::Own, None),
     };
+    if let Some(every) = args
+        .get("every")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        // Only the user's own words start a standing job and its routine.
+        if source != Source::User {
+            return Err(super::standing::NOT_USERS.into());
+        }
+        return super::standing::start(&caller.id, title, Some(every));
+    }
     let (id, dup) = add(&caller.id, title, source, from);
     let done_when = args
         .get("done_when")
