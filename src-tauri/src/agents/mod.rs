@@ -77,6 +77,7 @@ pub mod attachments;
 pub mod autoallow;
 pub mod away;
 pub mod away_queue;
+pub mod back_ref;
 pub mod blocks;
 pub mod brief;
 pub mod briefing;

@@ -477,6 +477,17 @@ and told the user its own line was wrong. Likewise, in "What it did" a Claude
 in Chrome call Claude Code refuses because no extension is connected reads
 as tried and failed, never "it wasn't allowed".
 
+**Something said before** (`agents/back_ref.rs`). A typed message that points
+back at an earlier conversation ("the ski barons thing I told you about", "what
+ever happened to the initiative") gets one hidden note on its turn: look for it
+in every place it could have been said, each its own step, even after the chat
+finds a match (the agent's and the team's chats, then the user's mail, Slack
+and calendar in their Chrome), say what was found and where, and for work that
+stopped say when and why, who owns it now and by when, with every choice still
+waiting on the user together on one card. Observed: agents matched the words to the nearest name in
+their own chat and never opened the inbox where it was asked. A fixed phrase
+list; a false hit costs one extra search.
+
 **"Can't" with nothing tried** (`follow_up::untried_cant`, #117). A first-person
 "can't" about access ("I can't open a PR, I only have read access", "I don't
 have permission to push") in a reply that says nothing it tried gets the same

@@ -114,7 +114,7 @@ pub fn parse_ask(text: &str) -> Option<String> {
 
 /// The routine's own note: what each run does.
 pub fn routine_note(title: &str) -> String {
-    format!("Standing job: {title}. Do this run now, then report it in one line and mark the standing line done with task_update (that records the run; the line stays open).")
+    format!("Standing job: {title}. Do this run now, then tell the user in a line or two what was done since the last run, with numbers where there are any, and mark the standing line done with task_update (that records the run; the line stays open).")
 }
 
 /// A standing line on a list already held: an open one alike in words is
@@ -175,7 +175,7 @@ pub fn start(agent_id: &str, ask: &str, when: Option<&str>) -> Result<String, St
     let now = store::now_ms();
     let (id, _) = tasks::edit_list(agent_id, |list| add_in(list, &title, standing, now));
     Ok(format!(
-        "Standing job set: \"{title}\", {every} (task {id}, routine {}). It stays on your list, whatever else you're asked, until the user drops it. Each run: do it, then task_update done with a one-line report (the line stays open). {}",
+        "Standing job set: \"{title}\", {every} (task {id}, routine {}). It stays on your list, whatever else you're asked, until the user drops it. Each run: do it, tell the user what was done since the last run, then task_update done with a one-line report (the line stays open). Tell the user now who owns it and that the first report comes {every}. {}",
         created.check_in.id, created.summary
     ))
 }

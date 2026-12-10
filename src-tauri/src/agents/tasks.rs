@@ -128,7 +128,7 @@ pub fn add_schema() -> serde_json::Value {
             "title": { "type": "string", "description": "What's owed, in the user's words, one line." },
             "done_when": { "type": "string", "description": "For a job the user wants done and sent back: one line, when it counts as done. The app then carries it on turn after turn until it is." },
             "due_in_minutes": { "type": "integer", "description": "For a job: minutes from now until the user hears back (when they named a time). Leave out for the default." },
-            "every": { "type": "string", "description": "When the user asks for it on a standing basis (\"every day\", \"each Monday\", \"weekly\"): how often, as a routine phrase (\"every day at 9:00\", \"every monday at 8am\"). It becomes a standing job: its own routine, and a line that stays open, whatever else you're asked, until the user drops it." }
+            "every": { "type": "string", "description": "When the user asks for it on a standing basis (\"every day\", \"each Monday\", \"weekly\", \"always be doing X\"): how often, as a routine phrase (\"every day at 9:00\", \"every monday at 8am\"). It becomes a standing job: its own routine, and a line that stays open, whatever else you're asked, until the user drops it. Each run reports to the user what was done." }
         },
         "required": ["title"]
     })

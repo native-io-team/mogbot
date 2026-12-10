@@ -58,6 +58,10 @@ pub fn enqueue_user_in(
         // A time they gave is the job's deadline; any word makes its forecast stale.
         if let Some(words) = typed.as_deref() {
             crate::agents::deadline::user_said(app, agent_id, words);
+            // Something said before: look everywhere first (`back_ref`).
+            if crate::agents::back_ref::points_back(words) {
+                add_nudge(agent_id, &crate::agents::back_ref::note());
+            }
         }
         // A follow-up not run yet goes into their turn instead (`follow_up`).
         if let Some(note) = super::follow_up::fold_into_user_turn(agent_id) {
@@ -458,7 +462,7 @@ pub(super) fn reply_inbound(
     hop: u8,
     outside: bool,
 ) -> Inbound {
-    // UNDO on_reply
+    let text = crate::agents::job_resume::on_reply(agent_id, &sender.id, text);
     agent_inbound(text, sender, hop, true, outside)
 }
 
