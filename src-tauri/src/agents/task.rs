@@ -1048,6 +1048,11 @@ pub enum Branch {
 }
 
 pub async fn remove(copy: &TaskCopy, branch: Branch) -> Result<(), CommandError> {
+    if super::test_fence() {
+        return Err(CommandError::expected(
+            "This test copy never removes a working copy: they belong to the real app.",
+        ));
+    }
     let project = Path::new(&copy.project);
     let dir = Path::new(&copy.path);
     let anchor = if project.is_dir() {
@@ -1985,6 +1990,11 @@ pub fn forget(agent_id: &str, path: &str) {
 /// pending work is committed first, and a copy is kept whenever something
 /// couldn't be. Branches with work on them are kept.
 pub async fn sweep() {
+    // A test copy seeded from the real app sees the real agents' copies as
+    // nobody's: it must never prune or remove them (10 Dec: it removed 20).
+    if super::test_fence() {
+        return;
+    }
     let Ok(agents) = store::list() else { return };
     let mut projects: Vec<String> = Vec::new();
     for agent in &agents {
