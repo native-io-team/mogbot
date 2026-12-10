@@ -7,6 +7,9 @@
 //! one line naming the thing (a link, a picture, a file, a number, a date and
 //! its owner). A message that asks for nothing (thanks, a yes, chit-chat)
 //! gets none. The record is a job (`jobs`) on the line `msg:<message id>`.
+//! The ask itself goes on the agent's list as a job that carries on by
+//! itself (`ask_jobs`), opened before the done-check is written; the
+//! done-check becomes its bar.
 //!
 //! - **Running** while the turn runs; **Claimed** when it finished: the agent
 //!   says it's done and nothing independent has checked. Nothing here says
@@ -173,6 +176,9 @@ pub fn begin(app: &AppHandle, agent_id: &str, conversation: Option<&str>) {
     if jobs::get(agent_id, &task_id(&ask.id)).is_some() {
         return;
     }
+    // The ask goes on the list as a job now, before the turn can end
+    // (`ask_jobs`): its bar follows from the writer below.
+    let opened = super::ask_jobs::open(agent_id, &ask.id, &ask.text);
     let app = app.clone();
     let id = agent_id.to_string();
     let engine = agent.engine;
@@ -183,8 +189,15 @@ pub fn begin(app: &AppHandle, agent_id: &str, conversation: Option<&str>) {
         let Some((bar, source, spends)) =
             checker::write_bar_if_ask(&setup, &before, &ask.text).await
         else {
+            // It asks for nothing: the line this turn made comes off.
+            if let Some(o) = &opened {
+                super::ask_jobs::not_an_ask(&id, o);
+            }
             return;
         };
+        if let Some(o) = &opened {
+            super::ask_jobs::set_bar(&id, &o.id, &bar);
+        }
         let now = store::now_ms();
         let mut job = Job::new(&id, &task_id(&ask.id), &ask.text, &bar, source, now);
         job.ask_msg = Some(ask.id.clone());

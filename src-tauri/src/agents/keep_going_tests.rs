@@ -69,13 +69,53 @@ fn two_turns_with_nothing_new_stop_it_with_one_line_and_the_task_waits() {
         idle_turns: 1,
         ..facts()
     };
+    // It won't end there with no next step: one hidden turn asks for it.
+    assert_eq!(decide(&second), Decision::AskNextStep { idle_turns: 2 });
+    let third = Facts {
+        progressed: false,
+        idle_turns: 2,
+        next_step_asked: true,
+        ..facts()
+    };
     assert_eq!(
-        decide(&second),
+        decide(&third),
         Decision::Stall {
             why: Stall::NoProgress,
-            idle_turns: 2
+            idle_turns: 3
         }
     );
+    assert!(stall_line("Site", &Stall::NoProgress).contains("no next step"));
+}
+
+#[test]
+fn the_next_step_ask_never_goes_past_the_caps() {
+    let at_cap = Facts {
+        progressed: false,
+        idle_turns: 1,
+        turns: CAP,
+        ..facts()
+    };
+    assert!(matches!(decide(&at_cap), Decision::Stall { .. }));
+    let day_used = Facts {
+        progressed: false,
+        idle_turns: 1,
+        day_turns: DAY_CAP,
+        ..facts()
+    };
+    assert!(matches!(decide(&day_used), Decision::Stall { .. }));
+}
+
+#[test]
+fn progress_after_the_ask_gives_the_next_stall_its_ask_again() {
+    let mut job = Job {
+        next_step_asked: true,
+        ..Job::default()
+    };
+    apply(&mut job, &Decision::CarryOn { idle_turns: 0 }, 1);
+    assert!(!job.next_step_asked);
+    apply(&mut job, &Decision::AskNextStep { idle_turns: 2 }, 2);
+    assert!(job.next_step_asked);
+    assert_eq!(job.turns, 2, "the ask counts as a carry-on");
 }
 
 #[test]

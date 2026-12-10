@@ -19,8 +19,11 @@
 //!   teammate or scheduled its own check-in (it waits on those);
 //! - the agent is paused, or the usage mode is "Save my limits";
 //! - [`IDLE_STOP`] turns in a row changed nothing the app can see (a real
-//!   step beyond reading, a result, a changed file): the task goes to
-//!   Waiting on the user with one quiet line;
+//!   step beyond reading, a result, a changed file): the app won't let the
+//!   ask end there with no next step, so first one hidden turn asks for the
+//!   next step and its owner, or to do it ([`next_step_text`]); a turn after
+//!   that with still nothing to show puts the task to Waiting on the user
+//!   with one line saying it has no next step;
 //! - [`CAP`] carry-ons are used, or [`DAY_CAP`] in a day for one job (the
 //!   runaway guard): one quiet line naming both numbers, and "Keep going"
 //!   (+[`CAP`]) or a word from the user restarts it.
@@ -199,6 +202,8 @@ pub struct Facts {
     pub idle_turns: u32,
     /// Carry-ons in the last day.
     pub day_turns: u32,
+    /// The app already asked for the next step since the last progress.
+    pub next_step_asked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -209,6 +214,9 @@ pub enum Decision {
     Hold { idle_turns: u32 },
     /// Start the next turn.
     CarryOn { idle_turns: u32 },
+    /// The turn would end on an open ask with no next step: one hidden turn
+    /// asking for it ([`next_step_text`]) before the line to the user.
+    AskNextStep { idle_turns: u32 },
     /// Stop, say so once.
     Stall { why: Stall, idle_turns: u32 },
 }
@@ -223,6 +231,9 @@ pub fn decide(f: &Facts) -> Decision {
         return Decision::Hold {
             idle_turns: f.idle_turns,
         };
+    }
+    if idle >= IDLE_STOP && !f.next_step_asked && f.turns < CAP && f.day_turns < DAY_CAP {
+        return Decision::AskNextStep { idle_turns: idle };
     }
     if idle >= IDLE_STOP {
         return Decision::Stall {
@@ -268,6 +279,23 @@ pub fn carry_on_text(t: &Task, job: &Job, now: i64) -> String {
         due,
         job.turns + 1,
         CAP
+    )
+}
+
+/// The hidden note for a turn that would end on an open ask with no next
+/// step: do it, or name it and who owns it, in a way the app can see.
+pub fn next_step_text(t: &Task, job: &Job) -> String {
+    let done = if job.done_when.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" It is done when: {}.", job.done_when.trim())
+    };
+    format!(
+        "[The app won't end here: \"{}\" is still open and your last turns left no next step.{done}] \
+         Name the next step and its owner, or do it now. If it's yours, do it now. If it's a teammate's, \
+         hand it over with message_agent. If it's the user's, ask them one question. If it's done, call \
+         share_result and mark it done. If it can't be done, say why and drop it.",
+        t.title
     )
 }
 
@@ -362,8 +390,65 @@ fn progressed_since(agent_id: &str, since: i64) -> bool {
     )
 }
 
-/// Carry-ons in the last day.
-fn day_count(job: &Job, now: i64) -> u32 {
+/// What a decision does to the job's own counters, and what the app does
+/// next. The one place they change after a turn: [`after_turn`] and the
+/// fake-engine tests run this same code. Pure.
+pub fn apply(job: &mut Job, decision: &Decision, now: i64) -> Step {
+    match decision {
+        Decision::Leave => Step::Nothing,
+        Decision::Hold { idle_turns } => {
+            job.idle_turns = *idle_turns;
+            Step::Nothing
+        }
+        Decision::CarryOn { idle_turns } => {
+            if now - job.day_start >= DAY_MS {
+                job.day_start = now;
+                job.day_turns = 0;
+            }
+            job.day_turns += 1;
+            job.turns += 1;
+            job.idle_turns = *idle_turns;
+            job.last_turn_at = now;
+            if *idle_turns == 0 {
+                // Real progress: the next stall gets its ask again.
+                job.next_step_asked = false;
+            }
+            Step::CarryOn
+        }
+        Decision::AskNextStep { idle_turns } => {
+            if now - job.day_start >= DAY_MS {
+                job.day_start = now;
+                job.day_turns = 0;
+            }
+            job.day_turns += 1;
+            job.turns += 1;
+            job.idle_turns = *idle_turns;
+            job.last_turn_at = now;
+            job.next_step_asked = true;
+            Step::AskNextStep
+        }
+        Decision::Stall { why, idle_turns } => {
+            job.idle_turns = *idle_turns;
+            job.stalled = Some(why.clone());
+            Step::Stall(why.clone())
+        }
+    }
+}
+
+/// What the app does after [`apply`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    Nothing,
+    /// Start the next turn with [`carry_on_text`].
+    CarryOn,
+    /// Start one hidden turn with [`next_step_text`].
+    AskNextStep,
+    /// Say [`stall_line`] once; no progress also puts the line to Waiting.
+    Stall(Stall),
+}
+
+/// Carry-ons in the last day. Pure.
+pub fn day_count(job: &Job, now: i64) -> u32 {
     if now - job.day_start < DAY_MS {
         job.day_turns
     } else {
@@ -417,32 +502,31 @@ pub fn after_turn(app: &AppHandle, agent_id: &str, since: i64, own_chat: bool) {
         turns: job.turns,
         idle_turns: job.idle_turns,
         day_turns: day_count(&job, store::now_ms()),
+        next_step_asked: job.next_step_asked,
     };
-    match decide(&facts) {
-        Decision::Leave => {}
-        Decision::Hold { idle_turns } => {
-            tasks::update_job(agent_id, &task.id, |j| j.idle_turns = idle_turns);
-        }
-        Decision::CarryOn { idle_turns } => {
-            let text = carry_on_text(task, &job, now);
-            tasks::update_job(agent_id, &task.id, |j| {
-                if now - j.day_start >= DAY_MS {
-                    j.day_start = now;
-                    j.day_turns = 0;
-                }
-                j.day_turns += 1;
-                j.turns += 1;
-                j.idle_turns = idle_turns;
-                j.last_turn_at = now;
-            });
+    let decision = decide(&facts);
+    if decision == Decision::Leave {
+        return;
+    }
+    let text = carry_on_text(task, &job, now);
+    let mut step = Step::Nothing;
+    tasks::update_job(agent_id, &task.id, |j| step = apply(j, &decision, now));
+    match step {
+        Step::Nothing => {}
+        Step::CarryOn => {
             tracing::info!(agent = %agent_id, task = %task.id, "[Agents] job carried on");
             super::runner::enqueue(app, agent_id, text, super::runner::From::App);
         }
-        Decision::Stall { why, idle_turns } => {
-            tasks::update_job(agent_id, &task.id, |j| {
-                j.idle_turns = idle_turns;
-                j.stalled = Some(why.clone());
-            });
+        Step::AskNextStep => {
+            tracing::info!(agent = %agent_id, task = %task.id, "[Agents] asked for the next step");
+            super::runner::enqueue(
+                app,
+                agent_id,
+                next_step_text(task, &job),
+                super::runner::From::App,
+            );
+        }
+        Step::Stall(why) => {
             if why == Stall::NoProgress {
                 let _ = tasks::set(agent_id, &task.id, State::Waiting, Some("the user"));
             }
@@ -457,7 +541,7 @@ pub fn after_turn(app: &AppHandle, agent_id: &str, since: i64, own_chat: bool) {
 pub fn stall_line(title: &str, why: &Stall) -> String {
     match why {
         Stall::NoProgress => format!(
-            "Stopped carrying on “{title}”: two turns in a row changed nothing. It waits on you."
+            "“{title}” is still open with no next step: its turns changed nothing and it couldn't name one. It waits on you."
         ),
         Stall::Cap => format!(
             "Used all {CAP} carry-ons on “{title}” (most it gets is {DAY_CAP} a day). Say keep going to give it {CAP} more."

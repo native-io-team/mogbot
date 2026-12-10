@@ -48,6 +48,13 @@ pub const CHASE_USER_AFTER_MS: i64 = 8 * 3_600_000;
 pub const MAX_CHASES: u32 = 2;
 /// A line is chased at most once a day.
 pub const CHASE_AGAIN_MS: i64 = 24 * 3_600_000;
+/// A user's ask with no movement this long is said once to the user and the
+/// Chief ([`stale_due`]).
+pub const STALE_AFTER_MS: i64 = 24 * 3_600_000;
+/// "Waiting on you" is raised again this long after the wait began
+/// ([`wait_reraise_due`]), then every [`WAIT_AGAIN_MS`] until answered.
+pub const WAIT_FIRST_MS: i64 = 4 * 3_600_000;
+pub const WAIT_AGAIN_MS: i64 = 24 * 3_600_000;
 /// The agent's own steps (a line added in a turn nobody asked for) kept
 /// open at once; a newer one drops the oldest, said so.
 pub const OWN_OPEN: usize = 5;
@@ -334,6 +341,28 @@ pub struct Job {
     /// card asking the user to move it. A time the user gives clears it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub team_time: bool,
+    /// The app asked for the next step and its owner once since the last
+    /// real progress (`keep_going`): a second turn with none ends in a line
+    /// to the user.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub next_step_asked: bool,
+    /// When the user and the Chief were last told this ask hadn't moved in
+    /// [`STALE_AFTER_MS`] (ms), 0 never: once per still stretch.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub stale_told_at: i64,
+    /// Times "waiting on you" was raised again for this wait, and the last (ms).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub wait_raised: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub wait_raised_at: i64,
+}
+
+fn is_zero(v: &i64) -> bool {
+    *v == 0
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
 }
 
 /// A deadline the user moved: the old time, the new one and why.
@@ -1759,6 +1788,7 @@ fn list_text(l: &Load, now: i64) -> String {
             match t.state {
                 State::Waiting => " — waiting",
                 State::Stuck => " — stuck",
+                _ if stale_marked(t) => " — no movement for a day",
                 _ => "",
             }
         ));
@@ -1823,6 +1853,206 @@ pub fn nudge_text(t: &Task, now: i64) -> String {
     )
 }
 
+/* ------------------------------------------------- stale and waiting */
+
+/// The last time a line moved: changed by anyone, carried on, or reported. Pure.
+pub fn moved_at(t: &Task) -> i64 {
+    let j = t.job.as_ref();
+    t.updated_at
+        .max(j.map(|j| j.last_turn_at).unwrap_or(0))
+        .max(j.map(|j| j.last_report_at).unwrap_or(0))
+}
+
+/// The line waits on the user (not a teammate or a thing). Pure.
+pub fn waits_on_user(t: &Task) -> bool {
+    t.state == State::Waiting
+        && t.waiting_on.as_deref().is_none_or(|w| {
+            let w = w.trim().to_ascii_lowercase();
+            w.is_empty() || w.contains("user") || w == "you" || w.starts_with("you ")
+        })
+}
+
+/// A user's open ask (a job) that hasn't moved in [`STALE_AFTER_MS`] and
+/// hasn't been said for this still stretch. One waiting on the user is
+/// raised by [`wait_reraise_due`] instead. Pure.
+pub fn stale_due(t: &Task, now: i64) -> bool {
+    if t.source != Source::User || t.job.is_none() || !t.state.is_open() || waits_on_user(t) {
+        return false;
+    }
+    let moved = moved_at(t);
+    let told = t.job.as_ref().map(|j| j.stale_told_at).unwrap_or(0);
+    now - moved >= STALE_AFTER_MS && told < moved.max(1)
+}
+
+/// Said stale and still not moved since. Pure.
+pub fn stale_marked(t: &Task) -> bool {
+    t.job
+        .as_ref()
+        .is_some_and(|j| j.stale_told_at > 0 && j.stale_told_at >= moved_at(t))
+}
+
+/// "Waiting on you" is due again: [`WAIT_FIRST_MS`] after the wait began,
+/// then every [`WAIT_AGAIN_MS`], until the user writes in this chat after it
+/// began (`last_user_at`). A wait on a teammate is never raised. Pure.
+pub fn wait_reraise_due(t: &Task, last_user_at: i64, now: i64) -> bool {
+    if !waits_on_user(t) || !is_ask(t) || t.job.is_none() {
+        return false;
+    }
+    let since = t.updated_at;
+    if last_user_at > since {
+        return false;
+    }
+    let (raised, at) = t
+        .job
+        .as_ref()
+        .map(|j| (j.wait_raised, j.wait_raised_at))
+        .unwrap_or((0, 0));
+    // A raise from before this wait began doesn't count for it.
+    if raised == 0 || at < since {
+        now - since >= WAIT_FIRST_MS
+    } else {
+        now - at >= WAIT_AGAIN_MS
+    }
+}
+
+/// Whether a teammate's wait on this line is already the Chief's to raise
+/// (Chief Brain's `agent_waits::waits_on_teammate(t, me, team).is_some()`,
+/// on its branch): such a line is never put to the user. A stub until it
+/// lands; Builder wires it at merge.
+pub fn teammate_wait_is_chiefs(_t: &Task, _agent_id: &str) -> bool {
+    false
+}
+
+/// The lines whose "waiting on you" is due again, without those a teammate's
+/// wait hands to the Chief (`chiefs`). Pure.
+pub fn reraise_lines(
+    open: &[Task],
+    last_user_at: i64,
+    now: i64,
+    chiefs: impl Fn(&Task) -> bool,
+) -> Vec<Task> {
+    open.iter()
+        .filter(|t| wait_reraise_due(t, last_user_at, now) && !chiefs(t))
+        .cloned()
+        .collect()
+}
+
+/// The line the user gets when an ask hasn't moved. Pure.
+pub fn stale_text(agent_name: &str, t: &Task, now: i64) -> String {
+    format!(
+        "“{}” hasn't moved in {} ({agent_name}). Say keep going, tell me what changed, or drop it.",
+        t.title,
+        age(now - moved_at(t))
+    )
+}
+
+/// The line on the Chief's chat for the same. Pure.
+pub fn stale_chief_text(agent_name: &str, t: &Task, now: i64) -> String {
+    format!(
+        "{agent_name}'s ask from the user “{}” hasn't moved in {}. It's marked on the board.",
+        t.title,
+        age(now - moved_at(t))
+    )
+}
+
+/// "Waiting on you", raised again. Pure.
+pub fn wait_text(t: &Task, now: i64) -> String {
+    format!(
+        "Still waiting on you for “{}” ({} now). One answer here and it carries on.",
+        t.title,
+        age(now - t.updated_at)
+    )
+}
+
+/// The newest message the user wrote in this agent's own chat (ms), 0 none.
+fn last_user_at(agent_id: &str) -> i64 {
+    store::messages(agent_id, 40)
+        .unwrap_or_default()
+        .iter()
+        .filter(|m| m.kind == store::MessageKind::User && m.room.is_none())
+        .map(|m| m.ts)
+        .max()
+        .unwrap_or(0)
+}
+
+/// Stale asks and waits on the user, for every agent: said, never silent.
+/// No turn is started: lines and a notification only. Runs in Save my
+/// limits too (it costs nothing); quiet hours hold the notification.
+pub fn raise_stale_and_waiting(
+    app: &tauri::AppHandle,
+    agents: &[store::Agent],
+    chief: Option<&store::Agent>,
+    now: i64,
+) {
+    for agent in agents.iter().filter(|a| !a.hidden) {
+        let open = open_of(&agent.id);
+        if open.is_empty() {
+            continue;
+        }
+        let stale: Vec<Task> = open.iter().filter(|t| stale_due(t, now)).cloned().collect();
+        let last_user = if open.iter().any(waits_on_user) {
+            last_user_at(&agent.id)
+        } else {
+            0
+        };
+        let waiting = reraise_lines(&open, last_user, now, |t| {
+            teammate_wait_is_chiefs(t, &agent.id)
+        });
+        if stale.is_empty() && waiting.is_empty() {
+            continue;
+        }
+        let ids: Vec<&str> = stale.iter().map(|t| t.id.as_str()).collect();
+        let wids: Vec<&str> = waiting.iter().map(|t| t.id.as_str()).collect();
+        edit(&agent.id, |tasks| {
+            for t in tasks.iter_mut() {
+                let (s, w) = (ids.contains(&t.id.as_str()), wids.contains(&t.id.as_str()));
+                if !(s || w) {
+                    continue;
+                }
+                let Some(j) = t.job.as_mut() else { continue };
+                if s {
+                    j.stale_told_at = now;
+                }
+                if w {
+                    if j.wait_raised_at < t.updated_at {
+                        j.wait_raised = 0;
+                    }
+                    j.wait_raised += 1;
+                    j.wait_raised_at = now;
+                }
+            }
+        });
+        for t in &stale {
+            let line = stale_text(&agent.name, t, now);
+            let _ = super::runner::record(
+                app,
+                super::runner::new_message(&agent.id, store::MessageKind::Note, line.clone()),
+            );
+            super::notify::alert_user(app, &agent.id, &line);
+            if let Some(c) = chief.filter(|c| c.id != agent.id) {
+                let _ = super::runner::record(
+                    app,
+                    super::runner::new_message(
+                        &c.id,
+                        store::MessageKind::Note,
+                        stale_chief_text(&agent.name, t, now),
+                    ),
+                );
+            }
+            tracing::info!(agent = %agent.id, task = %t.id, "[Agents] a user's ask went a day without moving");
+        }
+        for t in &waiting {
+            let line = wait_text(t, now);
+            let _ = super::runner::record(
+                app,
+                super::runner::new_message(&agent.id, store::MessageKind::Note, line.clone()),
+            );
+            super::notify::alert_user(app, &agent.id, &line);
+            tracing::info!(agent = %agent.id, task = %t.id, "[Agents] raised waiting on you again");
+        }
+    }
+}
+
 static LAST_TICK: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 /// From the check-in tick: nudge asks that sit, say when one ran out of
@@ -1834,6 +2064,11 @@ pub fn tick(app: &tauri::AppHandle) {
         return;
     }
     LAST_TICK.store(now, Ordering::Relaxed);
+    {
+        let agents = store::list().unwrap_or_default();
+        let chief = agents.iter().find(|a| a.is_main).cloned();
+        raise_stale_and_waiting(app, &agents, chief.as_ref(), now);
+    }
     if super::quiet::holding_now() || super::usage_plan::mode().0 == super::usage_plan::Mode::Save {
         return;
     }
@@ -1907,3 +2142,7 @@ pub fn tick(app: &tauri::AppHandle) {
 #[cfg(test)]
 #[path = "tasks_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "stale_wait_tests.rs"]
+mod stale_wait_tests;
