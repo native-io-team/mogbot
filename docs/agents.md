@@ -482,7 +482,8 @@ back at an earlier conversation ("the ski barons thing I told you about", "what
 ever happened to the initiative") gets one hidden note on its turn: look for it
 in every place it could have been said, each its own step, even after the chat
 finds a match (the agent's and the team's chats, then the user's mail, Slack
-and calendar in their Chrome), say what was found and where, and for work that
+and calendar in their Chrome), answer what was asked in the first sentence,
+then say where it was found, and for work that
 stopped say when and why, who owns it now and by when, with every choice still
 waiting on the user together on one card. Observed: agents matched the words to the nearest name in
 their own chat and never opened the inbox where it was asked. A fixed phrase

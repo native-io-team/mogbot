@@ -12,7 +12,7 @@
 //! miss costs nothing and a false hit costs one extra search.
 
 /// Lower-case phrases that point back at an earlier conversation.
-const PHRASES: [&str; 24] = [
+const PHRASES: [&str; 23] = [
     "i told you",
     "told you about",
     "i mentioned",
@@ -23,7 +23,6 @@ const PHRASES: [&str; 24] = [
     "we talked about",
     "we discussed",
     "remember the",
-    "what happened to",
     "what ever happened",
     "whatever happened",
     "what about the",
@@ -51,7 +50,8 @@ pub fn note() -> String {
      Before acting or asking, look for it in every place it could have been said, each its own step, \
      even after one finds a match (a chat often holds only part of it): your chat and the team's \
      (search_my_chat, agent: \"team\"), then their mail, Slack and calendar in their own Chrome. \
-     Say what you found and where. If it is work that stopped, say when and why from what you found, \
+     Your first sentence answers what they asked, from what you found; then say where you found it. \
+     If it is work that stopped, say when and why from what you found, \
      who owns it now and by when, and put every choice still waiting on them in front of them \
      now, together on one card. \
      Don't mention this note.]\n\n"
@@ -80,6 +80,10 @@ mod tests {
 
     #[test]
     fn a_plain_ask_does_not() {
+        // About now, not something said before: answer it first.
+        assert!(!points_back(
+            "what happened to inline images? I cant see them now either"
+        ));
         assert!(!points_back("Make the homepage headline shorter"));
         assert!(!points_back("ok thanks"));
         assert!(!points_back("Send me the numbers for today"));
