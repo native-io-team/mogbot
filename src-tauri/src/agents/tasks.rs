@@ -334,6 +334,11 @@ pub struct Job {
     /// card asking the user to move it. A time the user gives clears it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub team_time: bool,
+    /// The app asked for the next step and its owner once since the last
+    /// real progress (`keep_going`): a second turn with none ends in a line
+    /// to the user.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub next_step_asked: bool,
 }
 
 /// A deadline the user moved: the old time, the new one and why.

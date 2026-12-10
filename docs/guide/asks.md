@@ -29,7 +29,17 @@ a computer running a recent enough Mogbot; an older one hides the rows.
 
 ## What you ask isn't lost
 
-After a turn that began with your own words, the app reads what was asked and how the turn ended. If
+What you ask an agent in its chat goes on its list the moment its turn starts, as a job: done
+means the line written under your message ("Done means…"), and you hear back by the usual time.
+The agent carries it on by itself, turn after turn, until it's done or it needs you; you don't have
+to nudge it. Asking the same thing again doesn't add a second line. A "thanks" or a "yes" adds
+nothing.
+
+An ask never just stops with nothing next. If two turns in a row change nothing, the app asks the
+agent once to name the next step and who owns it, or to do it. If it still can't, you get one line
+saying the ask has no next step and is waiting on you.
+
+After a turn that began with your own words, the app also reads what was asked and how the turn ended. If
 the agent missed something you asked for, it is added to the list with a short title of its own; if
 the agent ended on a question, the line it concerns moves to **Waits on you**. It only ever adds
 lines and parks them: it never marks anything Done or Dropped, that is the agent's call (or yours).

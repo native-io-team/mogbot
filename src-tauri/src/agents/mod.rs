@@ -73,6 +73,7 @@ pub mod arrival;
 pub mod ask_ledger;
 pub mod attachments;
 pub mod autoallow;
+pub mod ask_jobs;
 pub mod away;
 pub mod away_queue;
 pub mod blocks;
