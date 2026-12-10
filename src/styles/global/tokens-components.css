@@ -79,7 +79,7 @@
   --size-catchup-card: 640px;
   --size-catchup-narrow: 880px;
   --size-catchup-action: 36px;
-  --catchup-title-size: 22px;
+  --catchup-title-size: var(--font-size-subhead-lg);
   --catchup-row-size: 13.5px;
   --catchup-card-radius: 16px;
   --catchup-dot: 7px;

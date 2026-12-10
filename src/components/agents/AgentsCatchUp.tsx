@@ -512,7 +512,6 @@ export function Decision({
             {CATCH_UP.openChat} <kbd>O</kbd>
           </Button>
         )}
-        <span className="agents-catchup__grow" />
         {here && (
           <Button
             tabIndex={0}

@@ -16,7 +16,7 @@
  *   face and spills onto the surface under the key in the key's own colour.
  * - Live: lit and still (the same backlight and spill, no breathing).
  * - Needs your OK (the loudest): sitting proud, its face deepened further,
- *   the legend backlit amber-gold with a wide glow, pulsing (--motion-pulse, 1.6s).
+ *   the legend backlit amber-gold with a wide glow, holding still.
  * At a glance (the squint test, harness-keys.html?only=squint): working is
  * pressed and softly lit, free is at rest and unlit, needs-you is raised and
  * bright amber; paused is grey and sunk. Each still differs with Reduce
@@ -28,7 +28,7 @@
  * goes down on press (and on its bound key, `data-hit`).
  *
  * Performance: only opacity, transform/translate and the legend's filter
- * animate; only Working (breathing) and Needs your OK (pulse) loop; no
+ * animate; only Working (breathing) loops; no
  * timers; everything holds still in a hidden or background window and with
  * Reduce Motion.
  */
@@ -543,8 +543,9 @@
   filter: blur(max(3px, calc(9 * var(--agent-key-u))));
 }
 
-/* Needs your OK spills amber, wider and stronger, and pulses: the loudest
-   thing on a board or a list. */
+/* Needs your OK spills amber, wider and stronger, and holds still: a calm
+   mark, never a pulse (Julian, 9 Dec: "all of these agents like glowing and
+   it's very distracting"). Working keeps its breath. */
 .agent-key[data-state='needsOk']::before {
   content: '';
   position: absolute;
@@ -554,7 +555,6 @@
   pointer-events: none;
   background: radial-gradient(closest-side, var(--agent-key-ask-spill), transparent);
   filter: blur(max(3px, calc(9 * var(--agent-key-u))));
-  animation: agent-key-pulse var(--motion-pulse) infinite;
 }
 .agent-key[data-state='needsOk'] .agent-key__face::after {
   content: '';
@@ -629,7 +629,6 @@
   stroke: var(--agent-key-ask);
   filter: drop-shadow(0 0 1px var(--agent-key-ask-core))
     drop-shadow(0 0 var(--agent-key-glow-high) var(--agent-key-ask-halo));
-  animation: agent-key-pulse var(--motion-pulse) infinite;
 }
 .agent-key[data-state='needsOk'] .agent-key__sub {
   color: var(--agent-key-ask);
@@ -706,15 +705,6 @@
   animation-play-state: paused;
 }
 
-@keyframes agent-key-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.6;
-  }
-}
 @keyframes agent-key-breathe {
   0%,
   100% {

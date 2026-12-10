@@ -783,11 +783,14 @@ button.agents-catchup__row:hover:not(.is-selected) {
   margin-top: var(--spacing-xl);
 }
 
-/* Allow and Deny, equal halves (designs/approval-card-fix). */
-.agents-catchup__actions:has([data-allow]) {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
+/* Allow and Deny side by side at one width, then Open chat and Later as
+   text actions right after them, never floated to the far edge (Designer,
+   teammate polish 9 Dec). */
+.agents-catchup__actions:has([data-allow]) > .button--strong,
+.agents-catchup__actions:has([data-allow]) > .button--secondary {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: calc(var(--size-catchup-action) * 3);
 }
 
 .agents-catchup__actions > .button {
@@ -839,18 +842,20 @@ button.agents-catchup__row:hover:not(.is-selected) {
   margin-top: var(--spacing-md);
 }
 
+/* Key hints are plain letters after the label, the desk's rule (24 Nov):
+   no box, no pill, the same on every button and in the header's "esc". The
+   letter takes its button's own ink, a little lighter, so it reads on the
+   strong Allow and the outline Deny alike. */
 .agents-catchup .button kbd,
 .agents-catchup kbd {
   margin-left: var(--spacing-xs);
   font: inherit;
-  font-size: var(--font-size-11);
-  padding: 0 var(--spacing-tight);
-  border-radius: var(--radius-6);
-  border: var(--border-width-default) solid var(--border-strong);
-  background: var(--surface-control);
-  /* The chip carries its own fill, so its letter is the primary text colour on
-     it: at least 4.5:1 on every button, strong or not (axe). */
-  color: var(--text-primary);
+  font-size: var(--font-size-12);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  opacity: 0.72; /* css-ok: a lighter hint in the button's own ink */
 }
 
 .agents-catchup__summary .agents-catchup__who {

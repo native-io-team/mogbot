@@ -54,7 +54,7 @@
 }
 
 .agents-catchup__section h3 {
-  margin: 0 0 8px;
+  margin: var(--spacing-lg) 0 var(--spacing-xs);
   font-size: var(--font-size-body-md);
   font-weight: var(--font-weight-label);
   color: var(--text-muted);
@@ -184,9 +184,8 @@
 
 /* Narrow: Open chat and Later keep a real gap, and the key chips stay inside
    their own button (no clipped “O” against “Later”). */
-.agents-catchup__actions .button--ghost + .button--ghost,
-.agents-catchup__actions .button--ghost:last-child {
-  margin-left: var(--spacing-md);
+.agents-catchup__actions .button--ghost {
+  margin-left: var(--spacing-lg);
 }
 
 .agents-catchup__actions .button--ghost kbd {

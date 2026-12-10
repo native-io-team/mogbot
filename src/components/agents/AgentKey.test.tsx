@@ -94,13 +94,13 @@ describe('AgentKey', () => {
         'agent-key-breathe var(--motion-breathe) infinite',
         'agent-key-glow-in var(--motion-breathe) infinite',
         'agent-key-glow-out var(--motion-breathe) infinite',
-        'agent-key-pulse var(--motion-pulse) infinite',
-        'agent-key-pulse var(--motion-pulse) infinite',
         'agent-key-seat var(--agent-key-seat) var(--agent-key-ease-arrive) both',
         'agent-key-socket-in var(--agent-key-socket-in) var(--agent-key-ease-arrive) both',
       ].sort()
     );
-    // The loops are the motion system's (1.6s pulse, 2.4s breath; motionTokens.test.ts).
+    // Needs your OK holds still (Julian, 9 Dec): no pulse anywhere on a key.
+    expect(css).not.toMatch(/agent-key-pulse/);
+    // The loops are the motion system's (2.4s breath; motionTokens.test.ts).
     // Keyframes move only opacity, translate and (on the legend) filter.
     const frames = [...css.matchAll(/@keyframes [\w-]+ \{([\s\S]*?)\n\}/g)].map((m) => m[1]);
     for (const f of frames) {
