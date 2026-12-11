@@ -174,6 +174,17 @@ pub fn users_message_alone(agent_id: &str) -> bool {
         .is_some_and(|r| r.running && r.user_asked && !r.outside && !r.noted && !r.agent_in)
 }
 
+/// The user's own typed message is among what the turn in progress answers,
+/// whatever else rides with it (another agent's message, outside text). For
+/// what their ask covers (`task_grant`), with outside text's own floor.
+pub fn user_typed_in_turn(agent_id: &str) -> bool {
+    RUNTIMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .is_some_and(|r| r.running && r.user_asked)
+}
+
 /// The Chief (or an admin) passing on the user's own request, "try again":
 /// as good as the user writing to `target` themselves, so a card that
 /// expired there may be raised again (`expiry::new_task`). Returns whether

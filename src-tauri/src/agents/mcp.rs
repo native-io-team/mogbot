@@ -4837,15 +4837,17 @@ async fn decide_inner(
         return Decision::Allow;
     }
     // The user's own ask covers the steps it takes (`task_grant`): in a turn
-    // answering only what they typed, anything below the floor (money,
+    // that answers what they typed, anything below the floor (money,
     // credentials, deleting for good, push, deploy, publish, any send) runs
-    // with a line saying so. Never for a browser step, an exact-text send,
-    // a full disk or what reading outside content holds back.
+    // with a line saying so; with outside text in the turn or read before,
+    // network writes and new packages are on the floor too. Never for a
+    // browser step, an exact-text send or a full disk.
     if !guarded
         && super::autoallow::Ctx::for_agent(caller).is_some_and(|ctx| {
             super::task_grant::covers(
                 super::policy::chosen_level(caller),
-                !outside && runner::users_message_alone(&caller.id),
+                runner::users_message_alone(&caller.id) || runner::user_typed_in_turn(&caller.id),
+                outside || super::exposure::read_outside(&caller.id),
                 tool,
                 input,
                 &ctx,

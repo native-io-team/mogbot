@@ -16,9 +16,33 @@ use serde_json::Value;
 /// The line in "What it did" for a step the ask covered.
 pub const LINE: &str = "Allowed — part of your ask";
 
-/// Whether the user's own ask in this turn covers this call.
-pub fn covers(level: Level, users_own_turn: bool, tool: &str, input: &Value, ctx: &Ctx) -> bool {
-    users_own_turn && level != Level::Often && !floor(tool, input, ctx)
+/// Whether the user's own ask in this turn covers this call. `outside`: the
+/// turn also answers, or the conversation read, outside text (Chief's d,
+/// 10 Dec): the ask still covers local work, but anything that writes off
+/// this Mac or fetches a package new to the project asks, as outside
+/// reading always makes it (`autoallow::after_outside_asks`).
+pub fn covers(
+    level: Level,
+    users_own_turn: bool,
+    outside: bool,
+    tool: &str,
+    input: &Value,
+    ctx: &Ctx,
+) -> bool {
+    users_own_turn
+        && level != Level::Often
+        && !floor(tool, input, ctx)
+        && !(outside && outside_floor(tool, input, ctx))
+}
+
+/// What outside text adds to the floor: network writes anywhere off this
+/// Mac and packages new to the project, judged as at Bold.
+fn outside_floor(tool: &str, input: &Value, ctx: &Ctx) -> bool {
+    let bold = Ctx {
+        full_send: false,
+        ..ctx.clone()
+    };
+    super::autoallow::after_outside_asks(tool, input, &bold)
 }
 
 /// What an ask alone never covers: money, credentials, deleting for good,

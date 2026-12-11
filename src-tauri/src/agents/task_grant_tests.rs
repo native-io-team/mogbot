@@ -63,10 +63,29 @@ fn local_work_the_ask_needs_runs() {
 #[test]
 fn only_the_users_own_turn_and_never_at_careful() {
     let push = json!({ "command": "node scripts/build.mjs" });
-    assert!(covers(Level::GoHard, true, "Bash", &push, &ctx()));
-    assert!(covers(Level::Judgement, true, "Bash", &push, &ctx()));
-    assert!(!covers(Level::Often, true, "Bash", &push, &ctx()));
-    assert!(!covers(Level::GoHard, false, "Bash", &push, &ctx()));
+    assert!(covers(Level::GoHard, true, false, "Bash", &push, &ctx()));
+    assert!(covers(Level::Judgement, true, false, "Bash", &push, &ctx()));
+    assert!(!covers(Level::Often, true, false, "Bash", &push, &ctx()));
+    assert!(!covers(Level::GoHard, false, false, "Bash", &push, &ctx()));
     let send = json!({ "command": "git push origin main" });
-    assert!(!covers(Level::FullSend, true, "Bash", &send, &ctx()));
+    assert!(!covers(Level::FullSend, true, false, "Bash", &send, &ctx()));
+}
+
+/// Julian's ask in a turn that also carries outside text (a teammate's
+/// tainted message, 10 Dec 21:23): local work still runs; anything off the
+/// Mac or a new package asks.
+#[test]
+fn with_outside_text_the_ask_covers_local_work_only() {
+    let local = json!({ "command": "timeout 400 node scripts/harness-capture.mjs a --out /tmp/x" });
+    assert!(covers(Level::GoHard, true, true, "Bash", &local, &ctx()));
+    for asks in [
+        "curl -s -X POST https://hooks.example.test/notify -d '{\"ok\":true}'",
+        "npx -y left-pad-new@1.0.0",
+    ] {
+        let call = json!({ "command": asks });
+        assert!(
+            !covers(Level::GoHard, true, true, "Bash", &call, &ctx()),
+            "{asks}"
+        );
+    }
 }
