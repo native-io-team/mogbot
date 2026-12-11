@@ -121,6 +121,9 @@ describe('AgentKey', () => {
     );
     expect(css).toMatch(/\[data-state='needsOk'\]::before \{[^}]*--agent-key-ask-spill/);
     expect(css).toMatch(
+      /\[data-state='needsOk'\]::before \{[^}]*inset: -14% -14% -18%;[^}]*opacity: 0\.32;[^}]*calc\(3 \* var\(--agent-key-u\)\)/
+    );
+    expect(css).toMatch(
       /\[data-state='working'\] \{\s*--agent-key-ty: calc\(var\(--agent-key-rest-depth\)/
     );
     expect(css).toMatch(/\[data-state='needsOk'\] \{\s*--agent-key-ty: calc\(-5/);

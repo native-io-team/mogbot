@@ -543,18 +543,20 @@
   filter: blur(max(3px, calc(9 * var(--agent-key-u))));
 }
 
-/* Needs your OK spills amber, wider and stronger, and holds still: a calm
-   mark, never a pulse (Julian, 9 Dec: "all of these agents like glowing and
-   it's very distracting"). Working keeps its breath. */
+/* Needs your OK keeps a tight amber edge light and holds still: a calm mark,
+   never a pulse. The old full-opacity 40–50% spill overwhelmed both sidebar
+   and header keys, so its spread, opacity and blur are about one third as
+   strong. Working keeps its breath. */
 .agent-key[data-state='needsOk']::before {
   content: '';
   position: absolute;
   z-index: -1;
-  inset: -40% -40% -50%;
+  inset: -14% -14% -18%;
   border-radius: 50%;
   pointer-events: none;
   background: radial-gradient(closest-side, var(--agent-key-ask-spill), transparent);
-  filter: blur(max(3px, calc(9 * var(--agent-key-u))));
+  opacity: 0.32;
+  filter: blur(max(1px, calc(3 * var(--agent-key-u))));
 }
 .agent-key[data-state='needsOk'] .agent-key__face::after {
   content: '';
