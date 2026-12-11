@@ -17,7 +17,8 @@ from "Asks a lot" to "Just does it".
 
 At Steady, Bold and Unleashed, when an agent is working on what you typed in its chat, the local
 steps that needs run without a card, each with a line in "What it did" that says what it was in plain words ("Allowed — part of
-your ask · Built it"); the exact command is one click away, behind that line's arrow. Spending money, your keys and logins, deleting for good, pushing, deploying, publishing and
+your ask · Built it", or "Built it, and 1 more step" when one command line ran several). Where the command alone can't say, the
+agent's own description of it is shown, marked "(agent's words)". The exact command is one click away, behind that line's arrow. Spending money, your keys and logins, deleting for good, pushing, deploying, publishing and
 sending still ask, on a card that names the task in your words. When outside text came in with your
 message (or the conversation read a web page), your ask still covers local work, but anything
 written off your computer and any package new to the project asks too. A turn started only by a

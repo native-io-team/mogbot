@@ -429,14 +429,14 @@ fn covered_steps_are_named_in_plain_words() {
             "Bash",
             &json!({ "command": "python3 tidy.py", "description": "tidy the speaker list" })
         ),
-        "Tidy the speaker list"
+        "Tidy the speaker list (agent's words)"
     );
     assert_eq!(
         plain_step(
             "Bash",
             &json!({ "command": "frobnicate --all", "description": "rebuild the index" })
         ),
-        "Rebuild the index"
+        "Rebuild the index (agent's words)"
     );
 
     assert_eq!(
@@ -447,6 +447,48 @@ fn covered_steps_are_named_in_plain_words() {
         plain_step("Bash", &json!({ "command": ["bash", "-lc", "npm test"] })),
         "Ran the tests"
     );
+}
+
+/// A line of several steps names the last it can and counts the rest (CTO,
+/// 11 Dec: `pnpm build && rm -rf dist` read only "Built it"); moving about,
+/// printing, redirects, quoted text and a here-document's text are not steps.
+#[test]
+fn a_line_of_several_steps_says_how_many_more() {
+    let bash = |c: &str| plain_step("Bash", &json!({ "command": c }));
+    for (command, plain) in [
+        ("pnpm build && rm -rf dist", "Built it, and 1 more step"),
+        (
+            "pnpm build && pnpm test; git commit -m \"build; test && ship\"",
+            "Saved it locally, and 2 more steps",
+        ),
+        ("cd x && pnpm build 2>&1", "Built it"),
+        ("cd x && echo start && pnpm build &> build.log", "Built it"),
+        (
+            "FOO=1 pnpm build && frobnicate",
+            "Built it, and 1 more step",
+        ),
+        (
+            "python3 - <<'EOF'\nimport os\nprint(1)\nEOF",
+            "Ran a script",
+        ),
+    ] {
+        assert_eq!(bash(command), plain, "{command}");
+    }
+    // An unnamed part still counts as a step (Chief, 11 Dec).
+    assert_eq!(
+        bash("frobnicate && pnpm build"),
+        "Built it, and 1 more step"
+    );
+    // The agent's words keep their mark, and the count follows them.
+    assert_eq!(
+        plain_step(
+            "Bash",
+            &json!({ "command": "frobnicate && defrob", "description": "rebuild the index" })
+        ),
+        "Rebuild the index (agent's words), and 1 more step"
+    );
+    // Labels named by the command never carry the mark.
+    assert!(!bash("cd x && pnpm build").contains("agent's words"));
 }
 
 /// The line `mcp::decide` writes for a covered step (`step_line`): the mark,

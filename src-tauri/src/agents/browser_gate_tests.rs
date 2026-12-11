@@ -543,7 +543,7 @@ fn cards_are_in_plain_words() {
     ]});
     assert_eq!(
         d("browser_batch", batch),
-        "Click “Send” on mail.google.com (and 1 more steps)"
+        "Click “Send” on mail.google.com (and 1 more step)"
     );
     // No raw tool names, anywhere.
     for tool in [

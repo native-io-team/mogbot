@@ -560,8 +560,9 @@ fn sends_as_user(tool: &str, input: &Value, ctx: &Ctx) -> bool {
 /// The step an ask covered, in plain words for "What it did" (Julian, 10
 /// Dec: "commands that mean nothing to me"): what the command is for ("Ran
 /// the tests", "Took screenshots"); where that's only "ran something", the
-/// agent's own description of the call when it gave one; else "Ran a step".
-/// The command itself stays one click away, behind the step's chevron.
+/// agent's own description of the call when it gave one, marked "(agent's
+/// words)"; else "Ran a step". A line of several steps adds ", and N more
+/// steps". The command itself stays one click away, behind the step's chevron.
 pub fn plain_step(tool: &str, input: &Value) -> String {
     let command = match input.get("command") {
         Some(Value::String(c)) => c.clone(),
@@ -597,13 +598,101 @@ pub fn plain_step(tool: &str, input: &Value) -> String {
     // not a record (CTO, 11 Dec: an agent that read outside text could call
     // anything "Ran the tests"). It names the step only where the command
     // says nothing more specific than running something.
-    if VAGUE.contains(&shown) {
-        if let Some(d) = described(input) {
-            return d;
-        }
+    // Marked as the agent's own words, so the audit line never passes off its
+    // claim as what the app saw (CTO, 11 Dec).
+    let label = match described(input).filter(|_| VAGUE.contains(&shown)) {
+        Some(d) => format!("{d} (agent's words)"),
+        None => shown.to_string(),
+    };
+    // A line that ran several steps says so (CTO, 11 Dec: `pnpm build && rm
+    // -rf dist` read only "Built it"), as cards name every part that asks.
+    match steps_in(&command).saturating_sub(1) {
+        0 => label,
+        1 => format!("{label}, and 1 more step"),
+        n => format!("{label}, and {n} more steps"),
     }
-    shown.to_string()
 }
+
+/// How many steps a command line runs: its parts joined by `&&`, `||`, `;`,
+/// `&` or a new line (a pipeline is one step), quotes respected, not counting
+/// parts that only move about or print (`cd`, `echo`, `true`…). Quoted text
+/// (a commit message) and a here-document's text are never parts of their
+/// own here, unlike the shell reader's words; `2>&1` and `&>` are redirects.
+fn steps_in(command: &str) -> usize {
+    let source = super::go_hard::without_heredoc_data(command);
+    let mut parts = vec![String::new()];
+    let (mut quote, mut chars) = (None::<char>, source.chars().peekable());
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some('"'), '\\') | (None, '\\') => {
+                parts.last_mut().unwrap().push(c);
+                if let Some(n) = chars.next() {
+                    parts.last_mut().unwrap().push(n);
+                }
+                continue;
+            }
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, ';' | '\n') => {
+                parts.push(String::new());
+                continue;
+            }
+            (None, '&')
+                if parts.last().unwrap().ends_with(['>', '<']) || chars.peek() == Some(&'>') => {}
+            (None, '&' | '|') => {
+                let doubled = chars.peek() == Some(&c);
+                if doubled {
+                    chars.next();
+                }
+                if doubled || c == '&' {
+                    parts.push(String::new());
+                } else {
+                    parts.last_mut().unwrap().push(c);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        parts.last_mut().unwrap().push(c);
+    }
+    // A here-document's closing word stays on its own line: not a step.
+    let delims: Vec<String> = source
+        .split("<<")
+        .skip(1)
+        .filter(|after| !after.starts_with('<'))
+        .filter_map(|after| after.trim_start_matches('-').split_whitespace().next())
+        .map(|d| d.replace(['\'', '"', '\\'], ""))
+        .collect();
+    parts
+        .iter()
+        .filter(|p| !delims.iter().any(|d| p.trim() == d))
+        .filter(|p| {
+            // The first word that isn't a `NAME=value` setting, a bracket or
+            // a shell keyword (`then x`, `do y`).
+            let first = p
+                .split_whitespace()
+                .map(|w| w.trim_matches(['(', ')', '{', '}']))
+                .find(|w| {
+                    !w.is_empty()
+                        && !SHELL_WORDS.contains(w)
+                        && !w.split_once('=').is_some_and(|(k, _)| {
+                            !k.is_empty()
+                                && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                        })
+                });
+            first.is_some_and(|w| !NOT_A_STEP.contains(&super::go_hard::base(w)))
+        })
+        .count()
+}
+
+/// Parts of a line that only move about or print: not steps of their own.
+const NOT_A_STEP: &[&str] = &[
+    "cd", "pushd", "popd", "true", ":", "echo", "printf", "sleep", "export", "set",
+];
+
+/// The shell's own words around a step, passed over to the step itself.
+const SHELL_WORDS: &[&str] = &["then", "do", "else", "done", "fi", "esac", "!"];
 
 /// The "What it did" line for a covered step and the call kept behind its
 /// chevron: what `mcp::decide` writes (`work::on_step_exact`). `fallback`: the

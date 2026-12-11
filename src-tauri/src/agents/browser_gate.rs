@@ -2174,7 +2174,8 @@ pub fn describe(tool: &str, input: &Value, page: &Page) -> (String, String) {
                 .find(|(n, i)| !is_look(n, i))
                 .map(|(n, i)| describe(&format!("{SERVER}{n}"), i, page));
             match first {
-                Some((t, d)) if steps.len() > 1 => {
+                Some((t, d)) if steps.len() == 2 => (format!("{t} (and 1 more step)"), d),
+                Some((t, d)) if steps.len() > 2 => {
                     (format!("{t} (and {} more steps)", steps.len() - 1), d)
                 }
                 Some(td) => td,
