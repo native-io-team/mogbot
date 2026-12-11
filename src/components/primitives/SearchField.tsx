@@ -17,6 +17,9 @@ export interface SearchFieldProps extends Omit<
   density?: 'standard' | 'compact';
   className?: string;
   inputClassName?: string;
+  /** Override the leading search glyph without changing other SearchField users. */
+  iconSize?: number;
+  iconStrokeWidth?: number;
 }
 
 /** Search input with shared icon, input styling, and an accessible clear action. */
@@ -30,6 +33,8 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
     density = 'standard',
     className,
     inputClassName,
+    iconSize = 13,
+    iconStrokeWidth,
     ...inputProps
   },
   ref
@@ -44,7 +49,12 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
         .filter(Boolean)
         .join(' ')}
     >
-      <SearchIcon className="ss-search-field__icon" size={13} aria-hidden="true" />
+      <SearchIcon
+        className="ss-search-field__icon"
+        size={iconSize}
+        strokeWidth={iconStrokeWidth}
+        aria-hidden="true"
+      />
       <TextField
         ref={ref}
         type="search"

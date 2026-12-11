@@ -1,8 +1,7 @@
 /**
- * The Agents sidebar's top: Catch up and your status as two rows in one
- * bordered group (Julian's pick, "B: grouped pair", 2 Dec). Each row's hover
- * sits 4px inside the group, never on its border. A hidden (rail) sidebar
- * keeps the compact Catch up tile and the status dot instead.
+ * The Agents sidebar's top: Catch up and your status as two 30px rows inset in
+ * one filled group (refined Direction A, 10 Dec). A hidden (rail) sidebar keeps
+ * the compact Catch up tile and the status dot instead.
  *
  * @module components/agents/SidebarTopGroup
  */
@@ -31,6 +30,7 @@ export function SidebarTopGroup({
     );
   }
   const shown = count > 99 ? '99+' : String(count);
+  const countLabel = `${shown} ${count === 1 ? 'needs' : 'need'} you`;
   return (
     <div className="top-group">
       <button
@@ -41,8 +41,12 @@ export function SidebarTopGroup({
       >
         <span className="top-group__name">Catch up</span>
         {count > 0 ? (
-          <span className="top-group__chip">
-            {shown} {count === 1 ? 'needs' : 'need'} you
+          <span className="top-group__chip" aria-label={countLabel}>
+            <span>{shown}</span>
+            <span className="top-group__chip-label">
+              {'\u00a0'}
+              {count === 1 ? 'needs' : 'need'} you
+            </span>
           </span>
         ) : (
           <span className="top-group__value">All clear</span>

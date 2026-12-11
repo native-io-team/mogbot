@@ -29,6 +29,8 @@ interface AgentsSearchBoxProps {
   search: AgentsSearchState;
   field: RefObject<HTMLInputElement | null>;
   className?: string;
+  iconSize?: number;
+  iconStrokeWidth?: number;
   /** In the popover: leaving it empty puts it away. */
   closeOnBlur?: boolean;
   placeholder?: string;
@@ -41,6 +43,8 @@ export function AgentsSearchBox({
   search,
   field,
   className,
+  iconSize,
+  iconStrokeWidth,
   closeOnBlur,
   placeholder = 'Search conversations',
 }: AgentsSearchBoxProps) {
@@ -48,6 +52,8 @@ export function AgentsSearchBox({
     <SearchField
       ref={field}
       density="compact"
+      iconSize={iconSize}
+      iconStrokeWidth={iconStrokeWidth}
       className={className}
       value={search.query}
       onChange={search.setQuery}
@@ -115,9 +121,12 @@ export function AgentsTopSearch({
   }
   return (
     <div ref={setWrap} className="agents-top-search" role="search">
+      {/* Icon compatibility maps the compact 12px request to a 14px glyph. */}
       <AgentsSearchBox
         search={search}
         field={field}
+        iconSize={12}
+        iconStrokeWidth={1.25}
         className="agents-top-search__field"
         placeholder={short ? 'Search' : undefined}
       />

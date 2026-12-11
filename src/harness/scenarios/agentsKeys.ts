@@ -92,6 +92,10 @@ const TEAM_KEYS = TWELVE.map((a) =>
       : a
 );
 
+const CHIEF_NEEDS_OK = TEAM_KEYS.map((a) =>
+  a.id === 'chief' ? { ...a, status: status('waiting', 'Waiting for your OK') } : a
+);
+
 const commands = {
   agents_overview: { ...overview(TEAM_KEYS), independence: 'judgement' },
   agents_messages: messagesFor,
@@ -168,6 +172,19 @@ export const agentsKeysScenarios: Scenario[] = [
     openSelector: AGENTS_TAB,
     requires: '.agents-list__row .agent-key[data-icon="mogbot"]',
     commands,
+  },
+  {
+    id: 'agents-keys-chief-glow',
+    title: 'Agents — Chief needs your OK in the sidebar and chat header',
+    looksRightWhen:
+      'The Chief keeps the amber needs-your-OK meaning in both its 30px sidebar key and 44px chat-header key, with only a tight edge glow around each cap.',
+    openSelector: AGENTS_TAB,
+    requires: '.agent-chat__header .agent-key[data-state="needsOk"]',
+    viewport: { width: 1440, height: 900 },
+    commands: {
+      agents_overview: { ...overview(CHIEF_NEEDS_OK), independence: 'judgement' },
+      agents_messages: messagesFor,
+    },
   },
   {
     id: 'agents-keys-picker',

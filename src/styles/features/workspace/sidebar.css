@@ -13,6 +13,7 @@
   font-family: var(--font-ui);
   font-size: var(--font-size-11);
   color: var(--text-primary);
+  container-type: inline-size;
 }
 
 /* The project titlebar is rendered above `.workspace-body`, while the
