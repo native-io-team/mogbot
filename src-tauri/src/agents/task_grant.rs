@@ -68,7 +68,9 @@ pub fn floor(tool: &str, input: &Value, ctx: &Ctx) -> bool {
         // a network write, mail and chat programs.
         "Bash" | "Monitor" => {
             let command = input.get("command").and_then(Value::as_str).unwrap_or("");
-            go_hard::sends_off_mac(command, ctx) || sends_as_user(tool, input, ctx)
+            go_hard::sends_off_mac(command, ctx)
+                || sends_as_user(tool, input, ctx)
+                || backend_write(command)
         }
         // PowerShell reads differently: Bold's whole list stays.
         "PowerShell" => go_hard::asks(tool, input, ctx, false),
@@ -76,6 +78,70 @@ pub fn floor(tool: &str, input: &Value, ctx: &Ctx) -> bool {
         t if t.starts_with("mcp__") => go_hard::asks(tool, input, ctx, false),
         _ => false,
     }
+}
+
+/// Backend CLIs that act on a hosted deployment (`npx convex run … --prod`,
+/// `supabase db push`): anything but their local-only commands. Found in
+/// the replay of 3 days of real cards (10 Dec): `npx convex run` against a
+/// named deployment was the one cloud write no other rule read.
+fn backend_write(command: &str) -> bool {
+    const LOCAL: &[(&str, &[&str])] = &[
+        (
+            "convex",
+            &[
+                "dev",
+                "codegen",
+                "logs",
+                "dashboard",
+                "docs",
+                "typecheck",
+                "--help",
+                "-h",
+                "--version",
+            ],
+        ),
+        (
+            "supabase",
+            &[
+                "start",
+                "stop",
+                "status",
+                "gen",
+                "init",
+                "--help",
+                "-h",
+                "--version",
+            ],
+        ),
+    ];
+    super::go_hard::commands(command).iter().any(|words| {
+        let w: Vec<&str> = words.iter().map(String::as_str).collect();
+        let mut rest = super::go_hard::unwrapped(&w);
+        // `npx convex …`, `pnpm exec convex …`, `bunx supabase …`.
+        while let Some((&p, more)) = rest.split_first() {
+            let p = super::go_hard::base(p);
+            if matches!(
+                p,
+                "npx" | "pnpx" | "bunx" | "exec" | "pnpm" | "yarn" | "npm"
+            ) || p.starts_with('-')
+            {
+                rest = more;
+            } else {
+                break;
+            }
+        }
+        let Some((&prog, args)) = rest.split_first() else {
+            return false;
+        };
+        let prog = super::go_hard::base(prog);
+        LOCAL.iter().any(|(name, local)| {
+            *name == prog
+                && args
+                    .iter()
+                    .find(|a| !a.starts_with('-') || local.contains(a))
+                    .is_none_or(|first| !local.contains(first))
+        })
+    })
 }
 
 /// A command Bold asks for that names a send (`full_send::describe`): mail,

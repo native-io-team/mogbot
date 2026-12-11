@@ -36,6 +36,10 @@ fn the_floor_holds_money_credentials_deletes_pushes_deploys_publishing_and_sends
         "vercel --prod",
         "npm publish",
         "scp ./db.sql box.example.com:/tmp/",
+        // A hosted backend (the replay of 10 Dec's real cards).
+        "cd ~/ShipStudio/app && npx convex run --deployment mellow-hamster-469 security:project '{}'",
+        "npx convex deploy",
+        "supabase db push",
     ] {
         assert!(bash(asks), "{asks}");
     }
@@ -55,6 +59,9 @@ fn local_work_the_ask_needs_runs() {
         "cargo test --lib",
         "rm -rf ./node_modules && pnpm install",
         "git commit -am 'wip'",
+        "npx convex dev --once",
+        "npx convex codegen",
+        "supabase start",
     ] {
         assert!(!bash(runs), "{runs}");
     }
