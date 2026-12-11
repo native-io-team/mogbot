@@ -314,8 +314,6 @@ const SMALL_CHATS: Record<string, ReturnType<typeof msg>[]> = {
   ],
 };
 
-const REVIEW_BUTTON = '[data-bar="requests"] .agent-requests__review';
-
 /**
  * The Chief is an admin: it answered Lead Gen's local work and brought the
  * one request only the user can decide here, as `admin::bring_to_user`
@@ -364,42 +362,13 @@ export const agentsRequestsScenarios: Scenario[] = [
     id: 'agents-requests-import',
     title: 'Agents — 16 imported agents asking for 39 logins, from the Chief’s chat',
     looksRightWhen:
-      'The Chief’s chat ends on its working line (“Looking at your projects · 2 steps”) and nothing under it: no stack of per-agent chips. Above the composer, one bar with an amber dot: “16 agents need your OK” and “39 logins to add”, with a quiet “Logins by app” (opens What your team needs, one row per app) and a Review button on the right. The bar is one fixed height and stays put when you type.',
+      'The Chief’s chat ends on its working line (“Looking at your projects · 2 steps”) and nothing under it: no stack of per-agent chips. Above the composer, the live review slot (designs/needs-you-one/spec.md): the first imported agent in sidebar order “asks”, its login as one line with a secondary Open (a login is entered in its own chat), and under it “15 more in Catch up”. No summary bar, no amber or glow.',
     command: 'agents.open',
-    requires: '[data-bar="requests"] .agent-bar',
+    requires: '[data-testid="chief-top-request"] .agent-top-request__open',
     commands: {
       agents_overview: importedTeam(true),
       agents_messages: importedMessages,
       agents_logins_team: { needs: [], done: 0, total: 0 },
-    },
-  },
-  {
-    id: 'agents-requests-import-open',
-    title: 'Agents — reviewing every imported agent’s requests in one place',
-    looksRightWhen:
-      'Opened from the bar: one panel rising from it, the reading column’s width, headed “Needs your OK” with “16 agents · 39 logins”. Agents in name order, all folded so the whole list shows: each a row with its avatar, name and a quiet line (“4 logins: Slack bot token, Slack user token…”), a chevron, and an “Open chat” link. It scrolls inside itself; the composer stays where it was. No focus ring (opened by a click).',
-    command: 'agents.open',
-    requires: '.agent-requests-panel__toggle',
-    steps: [{ click: REVIEW_BUTTON }],
-    commands: {
-      agents_overview: importedTeam(true),
-      agents_messages: importedMessages,
-    },
-  },
-  {
-    id: 'agents-requests-import-agent',
-    title: 'Agents — one imported agent opened in the review panel',
-    looksRightWhen:
-      'As agents-requests-import-open with Slack Watch opened (chevron turned): its four secure cards under its row, spanning the text column, each with Deny and a neutral Save. The other agents stay folded below.',
-    command: 'agents.open',
-    requires: '.agent-requests-panel .agent-secret',
-    steps: [
-      { click: REVIEW_BUTTON },
-      { click: '.agent-requests-panel__toggle', text: 'Slack Watch' },
-    ],
-    commands: {
-      agents_overview: importedTeam(true),
-      agents_messages: importedMessages,
     },
   },
   {
@@ -428,26 +397,27 @@ export const agentsRequestsScenarios: Scenario[] = [
   },
   {
     id: 'agents-requests-two',
-    title: 'Agents — two agents waiting, from the Chief’s chat',
+    title: 'Agents — two agents waiting, from the Chief’s chat (live review slot)',
     looksRightWhen:
-      'One bar above the composer naming them: “Finance and Lead Gen need your OK” with “2 requests, 1 of them a login”, and Review. No chips at the foot of the chat.',
+      'Above the composer, one request, not a summary bar: “Finance asks” with Finance’s key, then its secure-entry card as one line (“Secure input · stripe_key”) with a secondary Open, and under it the quiet link “1 more in Catch up”. No amber border, glow or pill; no chips at the foot of the chat (designs/needs-you-one/spec.md).',
     openSelector: AGENTS_TAB,
-    requires: '[data-bar="requests"] .agent-bar',
+    requires: '[data-testid="chief-top-request"] .agent-top-request__open',
     commands: {
       agents_overview: smallTeam(),
       agents_messages: (args: Record<string, unknown>) => SMALL_CHATS[String(args.agentId)] ?? [],
     },
   },
   {
-    id: 'agents-requests-two-open',
-    title: 'Agents — two agents’ requests opened from the bar',
+    id: 'agents-requests-chief-inline',
+    title: 'Agents — the Chief’s live review slot with a card answered in place',
     looksRightWhen:
-      'The panel lists Finance (“1 login: stripe_key”) and Lead Gen (“Send an email · Gmail”), both expanded since there are only two: the secure card and the Allow / Deny card with the email, answerable in place.',
+      'Only Lead Gen waits: above the composer “Lead Gen asks” with its key, then its own Send an email · Gmail card with the email’s fields and neutral Deny / Allow, answerable here. No “more in Catch up” line (it is the only one), no summary bar, no amber or glow.',
     openSelector: AGENTS_TAB,
-    requires: '.agent-requests-panel .agent-approval',
-    steps: [{ click: REVIEW_BUTTON }],
+    requires: '[data-testid="chief-top-request"] .agent-approval',
     commands: {
-      agents_overview: smallTeam(),
+      agents_overview: overview(
+        TEAM.map((a) => (a.id === 'leadgen' ? { ...a, pendingApprovals: 1 } : a))
+      ),
       agents_messages: (args: Record<string, unknown>) => SMALL_CHATS[String(args.agentId)] ?? [],
     },
   },

@@ -45,6 +45,7 @@ import { CompactModeToggle } from '../workspace/ModeToggle';
 import { TextButton } from '../primitives/TextButton';
 import { AgentComposer, LiveSecretHint } from './AgentComposer';
 import { AgentRequestsBar } from './AgentRequests';
+import { ChiefTopRequest } from './ChiefTopRequest';
 import { AgentKey } from './AgentKey';
 import { ReportsRow } from './AgentReportsRow';
 import { GO_BACK_MENU, type AgentActions } from './AgentActions';
@@ -475,6 +476,8 @@ interface AgentChatProps extends AgentActions {
    * how a card waiting elsewhere in this agent's chat is reached.
    */
   onOpenMessage?: (agentId: string, messageId: string, conversation?: string) => void;
+  /** The Chief's chat: open Catch up (its live review slot's "N more"). */
+  onOpenCatchUp?: () => void;
   /** Words put in the composer for you to finish ("Set up an agent that "); `n` asks again. */
   prefill?: { text: string; n: number } | null;
   /** "Apps your agents can use", for a ready-made agent that needs one. */
@@ -517,6 +520,7 @@ export const AgentChat = memo(function AgentChat({
   jumpTo,
   onJumped,
   onOpenMessage,
+  onOpenCatchUp,
   prefill,
   onOpenApps,
   onMoreIdeas,
@@ -2537,14 +2541,26 @@ export const AgentChat = memo(function AgentChat({
                             {
                               id: 'requests',
                               // The welcome-back line already says who needs you, in Catch up.
-                              node: engineReady && !welcomeSaysAsks(messages) && (
-                                <AgentRequestsBar
+                              // In the Chief's chat, the one request first in line takes
+                              // the bar's place (ChiefTopRequest), answered here.
+                              node: engineReady && (
+                                <ChiefTopRequest
                                   agent={agent}
-                                  peerIds={peerIds}
-                                  askers={foreignOwners}
                                   shownRequestIds={shownRequestIds}
-                                  onOpenAgent={onOpenAgent}
-                                  setup={setupBarTarget}
+                                  onOpenMessage={onOpenMessage}
+                                  onOpenCatchUp={onOpenCatchUp}
+                                  fallback={
+                                    !welcomeSaysAsks(messages) && (
+                                      <AgentRequestsBar
+                                        agent={agent}
+                                        peerIds={peerIds}
+                                        askers={foreignOwners}
+                                        shownRequestIds={shownRequestIds}
+                                        onOpenAgent={onOpenAgent}
+                                        setup={setupBarTarget}
+                                      />
+                                    )
+                                  }
                                 />
                               ),
                             },

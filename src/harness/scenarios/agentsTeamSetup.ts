@@ -397,9 +397,10 @@ export const agentsTeamSetupScenarios: Scenario[] = [
     id: 'agents-team-setup-before',
     title: 'Agents — after a 16-agent import, before (an older build)',
     looksRightWhen:
-      'Without this change (the state the upgrade folds in): the Chief’s chat ends in the fan-out’s replies, and above the composer the requests bar counts every imported agent as needing your OK, logins and folder requests together; sixteen sidebar rows say Needs your OK. Nothing here is the new design.',
+      'Without this change (the state the upgrade folds in): the Chief’s chat ends in the fan-out’s replies, and above the composer the Chief’s live review slot shows the first imported agent’s request with “15 more in Catch up” (the requests bar it replaced counted every imported agent); sixteen sidebar rows say Needs your OK. Nothing here is the new design.',
     command: 'agents.open',
-    requires: '[data-testid="agent-requests-bar"]',
+    // The Chief's live review slot now stands where that bar was.
+    requires: '[data-testid="chief-top-request"]',
     commands: {
       agents_overview: overview(agentsFor(false)),
       agents_messages: messages(false),

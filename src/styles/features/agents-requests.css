@@ -1133,3 +1133,44 @@ button.agents-catchup__row:hover:not(.is-selected) {
   border: var(--border-width-default) solid var(--border-strong);
   border-radius: var(--radius-pill);
 }
+
+/* The Chief's live review slot (ChiefTopRequest, designs/needs-you-one):
+   one request first in line, its asker named above it, the card as in its
+   own chat, and a quiet "N more in Catch up" under it. No amber, no glow. */
+.agent-top-request {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  margin-bottom: var(--spacing-sm);
+}
+
+.agent-top-request__source {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  color: var(--text-secondary);
+}
+
+.agent-top-request__source:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+
+.agent-top-request .agent-approval {
+  width: auto;
+  max-width: none;
+}
+
+.agent-top-request__open {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md) var(--spacing-lg);
+  border-radius: var(--radius-lg);
+  background: var(--agents-card-surface);
+}
+
+.agent-top-request__more {
+  align-self: flex-start;
+}

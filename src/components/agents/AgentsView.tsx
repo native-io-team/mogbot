@@ -29,6 +29,7 @@ import { SideBySideToggle } from '../workspace/SideBySideToggle';
 import { DropdownDivider, DropdownItem } from '../primitives/Dropdown';
 import { PhoneMenuItem } from '../phone/PhoneIndicator';
 import { AgentsCatchUp } from './AgentsCatchUp';
+import { useTopRequest } from './useTopRequest';
 import { AgentsSearchPopover, AgentsTopSearch } from './AgentsSearchBox';
 import { EngineSignInModal, type EngineSetup } from './EngineSignInModal';
 import { AgentChat } from './AgentChat';
@@ -72,7 +73,6 @@ import {
   focusAgent,
   markAgentUnread,
   needsAttention,
-  needsYou,
   noEngineInstalled,
   sendAgentMessage,
   sortAgents,
@@ -86,7 +86,6 @@ import {
 } from '../../lib/agents';
 import {
   getAgentsSnapshot,
-  loadMessages,
   loadRoomMessages,
   openConversation,
   readChat,
@@ -158,6 +157,14 @@ import { useResumableTeamSetup, useTeamSetup, withoutHeldLogins } from '../../li
 import { THIS_COMPUTER } from '../../lib/computer';
 
 const SELECTED_KEY = 'shipstudio.agents.selected';
+
+/** Whether this launch already chose where Agents opens (see `useTopRequest`'s use below). */
+let launchDecided = false;
+
+/** Test hook. */
+export function __resetLaunchChoice() {
+  launchDecided = false;
+}
 
 function readSelected(): string | null {
   try {
@@ -622,16 +629,25 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   );
   const needsYouCount = waitingNames.length;
 
-  // The oldest card waiting on you, on the first agent (sidebar order) with one.
-  const waitingOn = sortAgents(listed).find((a) => !a.hidden && needsYou(a)) ?? null;
-  const topCard = useAgentsSelector((s) =>
-    waitingOn
-      ? (s.messages[waitingOn.id] ?? []).find((m) => m.approval?.status === 'pending')
-      : undefined
-  );
+  // The oldest card waiting on you, on the first agent (sidebar order) with
+  // one: the same request the Chief's live slot, Catch up and ⌘K show.
+  const { waitingOn, topCard } = useTopRequest(agents);
+
+  // A cold launch with something waiting opens on the Chief, whose chat puts
+  // that one request in front of you (designs/needs-you-one/spec.md). Once
+  // per app launch: reopening Agents, or coming back to the window, keeps
+  // the screen you were on.
+  // Only while nothing was opened since launch (a notification, Catch up, ⌘K).
+  const launchSelected = useRef(selectedId);
   useEffect(() => {
-    if (waitingOn && !getAgentsSnapshot().messages[waitingOn.id]) void loadMessages(waitingOn.id);
-  }, [waitingOn?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (launchDecided || agents.length === 0) return;
+    launchDecided = true;
+    if (selectedId !== launchSelected.current) return;
+    const chief = agents.find((a) => a.isMain);
+    // Once per launch, after the first list arrives: not a render loop.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (waitingOn && chief) setSelectedId(chief.id);
+  }, [agents, waitingOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const answerTop = useCallback(
     (allow: boolean) => {
@@ -1342,6 +1358,7 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                   jumpTo={jump?.agentId === shown.id ? jump.messageId : null}
                   onJumped={clearJump}
                   onOpenMessage={openMessage}
+                  onOpenCatchUp={shown.isMain ? openCatchUp : undefined}
                   prefill={prefill?.agentId === shown.id ? prefill : null}
                 />
               )}
