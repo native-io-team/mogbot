@@ -214,14 +214,11 @@ const TOKEN_PREFIXES: &[&str] = &[
     "ya29.",
 ];
 
-/// Prefixes short enough to sit inside ordinary words (`task-`, `risk-`,
-/// `pnpm_`). They count only at the start of a run or after a character that
-/// is not a letter or digit (MOG-17: prose and markup carded otherwise).
-const SHORT_TOKEN_PREFIXES: &[&str] = &["sk-", "hf_", "npm_"];
-
-/// A credential prefix followed by a token body, anywhere in decoded text.
-/// The AWS key prefixes need exactly 16 more upper-case letters or digits
-/// after them, so `ASIAPACIFIC...` in prose does not match.
+/// A credential prefix followed by a token body, anywhere in decoded text. A
+/// prefix counts only at the start of a run or after a character that is not a
+/// letter or digit: inside a word (`task-`, `risk-`, `pnpm_`, `ASIA` in
+/// `ASIAPACIFIC...`) it is not a credential (MOG-17). The AWS key prefixes
+/// also need exactly 16 more upper-case letters or digits, then a boundary.
 fn token_inside(text: &str) -> bool {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')))
         .any(|run| {
@@ -230,7 +227,7 @@ fn token_inside(text: &str) -> bool {
                     let rest = &run[i + p.len()..];
                     let at_word_start =
                         i == 0 || !run[..i].ends_with(|c: char| c.is_ascii_alphanumeric());
-                    if SHORT_TOKEN_PREFIXES.contains(p) && !at_word_start {
+                    if !at_word_start {
                         return false;
                     }
                     if matches!(*p, "AKIA" | "ASIA") {
@@ -391,6 +388,25 @@ mod tests {
                 "json body, prefix {prefix:?}"
             );
         }
+    }
+
+    /// MOG-17: a prefix inside a longer word is not a credential, whatever the
+    /// prefix (`ASIA` in `ASIAPACIFIC...`). A real token after a boundary still
+    /// matches. The first assertion fails before the boundary rule.
+    #[test]
+    fn a_prefix_inside_a_word_is_not_a_token_but_a_bounded_one_is() {
+        use base64::engine::general_purpose::STANDARD;
+        use base64::Engine as _;
+        let inside =
+            "ASIAPACIFICREGIONALOFFICEABCDEFGHIJKLMNOP and taskghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123";
+        assert!(!token_inside(inside), "{inside}");
+        assert!(!holds_secret(
+            &format!("d={}", STANDARD.encode(inside)),
+            &known()
+        ));
+        assert!(token_inside("see AKIAIOSFODNN7EXAMPLE now"));
+        assert!(token_inside("x ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123"));
+        assert!(token_inside("a;ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123"));
     }
 
     /// MOG-17: prose and markup that hold short prefixes inside words (`task-`,
