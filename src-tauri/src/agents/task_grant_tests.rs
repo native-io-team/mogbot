@@ -230,7 +230,7 @@ fn round_two_unread_code_keeps_its_card_at_steady() {
 }
 
 /// CTO round 3 (10 Dec): what `xargs` runs, past its options and their
-/// values, on what it reads (`$XARGS`, a path no rule can read).
+/// values (read by `go_hard::commands`, which these pin).
 #[test]
 fn xargs_hands_its_input_on() {
     for asks in [

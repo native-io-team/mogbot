@@ -95,7 +95,8 @@ pub fn runs_unread_code(tool: &str, input: &Value) -> bool {
 /// Every command a line runs, as `go_hard::commands` reads it, plus what
 /// `find` runs for it (CTO, 10 Dec): each `-exec`/`-execdir`/`-ok`/`-okdir`
 /// command (its `{}` read as a file under each root) and `-delete` as
-/// `rm -r` of each root; and what `xargs` hands its input to.
+/// `rm -r` of each root. `xargs` needs nothing here: `go_hard::commands`
+/// already reads past its options to what it runs (tests pin it).
 fn expanded(command: &str) -> Vec<Vec<String>> {
     let mut out = Vec::new();
     for words in super::go_hard::commands(command) {
@@ -151,107 +152,11 @@ fn expanded(command: &str) -> Vec<Vec<String>> {
                     }
                     i += 1;
                 }
-            } else if super::go_hard::base(prog) == "xargs" {
-                if let Some(inner) = xargs_runs(args) {
-                    out.push(inner);
-                }
             }
         }
         out.push(words);
     }
     out
-}
-
-/// What `xargs` runs, with what it reads standing in as `$XARGS` (a path
-/// no rule can read, so `whole_tree` fails closed): its options and their
-/// values skipped (`-n 1`, `-n1`, `--max-args=1`, `-I {}`), the `-I`/`-i`
-/// replace-string swapped for it, else `$XARGS` last (CTO, 10 Dec).
-fn xargs_runs(args: &[&str]) -> Option<Vec<String>> {
-    const TAKES: &str = "nILPsdEa";
-    const LONG: &[&str] = &[
-        "--max-args",
-        "--replace",
-        "--max-lines",
-        "--max-procs",
-        "--max-chars",
-        "--delimiter",
-        "--eof",
-        "--arg-file",
-        "--process-slot-var",
-    ];
-    let mut replace: Option<String> = None;
-    let mut i = 0;
-    while i < args.len() {
-        let a = args[i];
-        if a == "--" {
-            i += 1;
-            break;
-        }
-        if let Some(long) = a.strip_prefix("--") {
-            let (name, value) = match long.split_once('=') {
-                Some((n, v)) => (n, Some(v.to_string())),
-                None => (long, None),
-            };
-            let takes = LONG.contains(&format!("--{name}").as_str());
-            let value = if takes && value.is_none() {
-                i += 1;
-                args.get(i).map(|v| v.to_string())
-            } else {
-                value
-            };
-            if name == "replace" {
-                replace = Some(value.unwrap_or_else(|| "{}".to_string()));
-            }
-            i += 1;
-            continue;
-        }
-        if a.len() < 2 || !a.starts_with('-') {
-            break;
-        }
-        // A cluster of short options: the first that takes a value takes
-        // the rest of the word, or the next word.
-        let flags: Vec<char> = a[1..].chars().collect();
-        for (k, &c) in flags.iter().enumerate() {
-            let joined: String = flags[k + 1..].iter().collect();
-            if TAKES.contains(c) {
-                let value = if joined.is_empty() {
-                    i += 1;
-                    args.get(i).map(|v| v.to_string())
-                } else {
-                    Some(joined)
-                };
-                if c == 'I' {
-                    replace = value;
-                }
-                break;
-            }
-            // GNU's `-i[str]`, `-e[eof]`, `-l[n]`: the value only joined.
-            if matches!(c, 'i' | 'e' | 'l') {
-                if c == 'i' {
-                    replace = Some(if joined.is_empty() {
-                        "{}".to_string()
-                    } else {
-                        joined
-                    });
-                }
-                break;
-            }
-        }
-        i += 1;
-    }
-    let inner = &args[i.min(args.len())..];
-    if inner.is_empty() {
-        return None;
-    }
-    const READ: &str = "$XARGS";
-    let mut cmd: Vec<String> = match replace.as_deref().filter(|r| !r.is_empty()) {
-        Some(r) => inner.iter().map(|w| w.replace(r, READ)).collect(),
-        None => inner.iter().map(|w| w.to_string()).collect(),
-    };
-    if replace.is_none() || !cmd.iter().any(|w| w.contains(READ)) {
-        cmd.push(READ.to_string());
-    }
-    Some(cmd)
 }
 
 /// What outside text adds to the floor: network writes anywhere off this
