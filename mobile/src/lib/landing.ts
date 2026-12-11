@@ -2,8 +2,7 @@
  * Where the app opens (the rules are `lib/catchUpTab.ts`'s): Catch up when
  * something waits on you, else Agents. Decided at launch (from the saved
  * copy, then put right once by the Mac's first answer if you haven't moved)
- * and on coming back after a while away; never while you're in a chat, a
- * request or a sheet. A tapped notification or quick action wins: it moves
+ * and only then: coming back to the app keeps the screen you left. A tapped notification or quick action wins: it moves
  * the app first, and nothing here moves it again.
  *
  * Also when you last caught up, for the tab's "Since you last caught up".
@@ -11,10 +10,8 @@
 
 import { usePathname, useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
-import { AppState } from 'react-native';
 import {
   landingOnLaunch,
-  landingOnReturn,
   settleLaunch,
   SETTLE_MS,
   type ChiefChat,
@@ -63,8 +60,8 @@ export function launchLanding(): Landing {
 const RETURN_SETTLE_MS = 500;
 
 /**
- * Mounted with the tabs: puts the launch right once the Mac answers, and
- * opens Catch up on coming back after `AWAY_MS` or more.
+ * Mounted with the tabs: puts the launch right once the Mac answers. Coming
+ * back to the app never moves you (`catchUpTab.ts`, "Where the app opens").
  */
 export function useLanding() {
   const router = useRouter();
@@ -99,34 +96,6 @@ export function useLanding() {
     }, RETURN_SETTLE_MS);
     return () => clearTimeout(timer);
   }, [live, router]);
-
-  // Coming back: away long enough, and still where you left it.
-  useEffect(() => {
-    let leftAt: number | null = null;
-    let leftFrom = '';
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'background') {
-        leftAt = Date.now();
-        leftFrom = where.current;
-        return;
-      }
-      if (state !== 'active' || leftAt === null) return;
-      const awayMs = Date.now() - leftAt;
-      leftAt = null;
-      if (timer) clearTimeout(timer);
-      // After a tapped alert has had its moment: if it moved the app, stay.
-      timer = setTimeout(() => {
-        if (where.current !== leftFrom) return;
-        const go = landingOnReturn({ awayMs, pathname: where.current, waiting: waitingNow() });
-        if (go) router.navigate(go);
-      }, RETURN_SETTLE_MS);
-    });
-    return () => {
-      sub.remove();
-      if (timer) clearTimeout(timer);
-    };
-  }, [router]);
 }
 
 // ---- When you last caught up ---------------------------------------------------------

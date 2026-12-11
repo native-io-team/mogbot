@@ -163,8 +163,6 @@ export const sinceTitle = (lastVisit: number | null) =>
 
 // ---- Where the app opens -----------------------------------------------------------
 
-/** Away at least this long, and coming back is like opening the app. */
-export const AWAY_MS = 10 * 60 * 1000;
 /** At launch, the first answer from the Mac may still settle where it opened, this soon. */
 export const SETTLE_MS = 4000;
 
@@ -173,10 +171,6 @@ export const AGENTS = '/agents';
 /** The Chief's chat, where its live review slot shows the one request first in line. */
 export type ChiefChat = `/chat/${string}`;
 export type Landing = typeof CATCH_UP | typeof AGENTS | ChiefChat;
-
-/** The tabs' own screens: the only places the app may move you from. */
-const TAB_ROOTS = new Set(['/catch-up', '/agents', '/projects', '/search']);
-export const onTabRoot = (pathname: string) => TAB_ROOTS.has(pathname);
 
 /**
  * At launch: the Chief's chat when another agent's request is first in line
@@ -205,18 +199,10 @@ export function settleLaunch(args: {
   return want === args.landed ? null : want;
 }
 
-/**
- * Coming back to the app: after `AWAY_MS` or more away, and only from one
- * of the tabs (never a chat, a request or a sheet), Catch up when anything
- * waits. With nothing waiting it stays put, except an emptied Catch up,
- * which hands you to Agents.
+/*
+ * Coming back to the app (a warm resume) never moves you: the screen you
+ * left is the one you come back to, however long you were away
+ * (designs/needs-you-one/spec.md). Only a cold launch chooses where the app
+ * opens (`landingOnLaunch`); what waits is on Catch up's badge and in the
+ * Chief's live review slot.
  */
-export function landingOnReturn(args: {
-  awayMs: number;
-  pathname: string;
-  waiting: number;
-}): Landing | null {
-  if (args.awayMs < AWAY_MS || !onTabRoot(args.pathname)) return null;
-  if (args.waiting > 0) return args.pathname === CATCH_UP ? null : CATCH_UP;
-  return args.pathname === CATCH_UP ? AGENTS : null;
-}

@@ -7,13 +7,11 @@
 
 import type { Agent, AgentMessage, Approval } from '@shipstudio/companion-protocol';
 import {
-  AWAY_MS,
   SETTLE_MS,
   fromLine,
   groupByAgent,
   headline,
   landingOnLaunch,
-  landingOnReturn,
   settleLaunch,
   sinceItems,
   sinceTitle,
@@ -165,24 +163,5 @@ describe('where the app opens', () => {
     expect(
       settleLaunch({ landed: '/agents', pathname: '/agents', sinceLaunchMs: 500, waiting: 3 })
     ).toBe('/catch-up');
-  });
-
-  it('coming back after a while: Catch up when anything waits', () => {
-    expect(landingOnReturn({ awayMs: AWAY_MS, pathname: '/agents', waiting: 1 })).toBe('/catch-up');
-    expect(landingOnReturn({ awayMs: AWAY_MS, pathname: '/projects', waiting: 1 })).toBe(
-      '/catch-up'
-    );
-    expect(landingOnReturn({ awayMs: AWAY_MS, pathname: '/catch-up', waiting: 1 })).toBeNull();
-  });
-
-  it('never yanks: not after a short break, never from a chat or a sheet', () => {
-    expect(landingOnReturn({ awayMs: AWAY_MS - 1, pathname: '/agents', waiting: 4 })).toBeNull();
-    expect(landingOnReturn({ awayMs: AWAY_MS * 9, pathname: '/chat/site', waiting: 4 })).toBeNull();
-    expect(landingOnReturn({ awayMs: AWAY_MS * 9, pathname: '/request', waiting: 4 })).toBeNull();
-  });
-
-  it('nothing waiting: stays put, except an emptied Catch up hands you to Agents', () => {
-    expect(landingOnReturn({ awayMs: AWAY_MS, pathname: '/projects', waiting: 0 })).toBeNull();
-    expect(landingOnReturn({ awayMs: AWAY_MS, pathname: '/catch-up', waiting: 0 })).toBe('/agents');
   });
 });
