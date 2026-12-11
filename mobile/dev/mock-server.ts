@@ -6295,7 +6295,7 @@ export function createMockServer(opts: MockOptions = {}) {
       res.writeHead(200, { 'Content-Type': 'text/plain' }).end(pairingLink());
       return;
     }
-    // Answers the first `n` cards waiting (`agent=` limits it to one agent's), on the desk (qa:web's Catch up mid-run).
+    // Answers the first `n` cards waiting (`agent=` limits it to one agent's; `as=` says Allow or Deny), on the desk (qa:web's Catch up mid-run).
     if (req.method === 'GET' && req.url?.startsWith('/dev/answer?')) {
       const q = new URL(req.url, 'http://x').searchParams;
       const n = Number(q.get('n') ?? 1);
@@ -6306,6 +6306,8 @@ export function createMockServer(opts: MockOptions = {}) {
       // `all=1` takes logins and secrets too; `leave=<k>` answers all but the last k.
       const all = q.get('all') === '1';
       const leave = q.get('leave');
+      // `as=allowed`: the desk's answer was Allow (the default stays Deny, as qa:web's Catch up shots expect).
+      const status = q.get('as') === 'allowed' ? ('allowed' as const) : ('denied' as const);
       const picked = [...messages].flatMap(([agentId, list]) =>
         (only && agentId !== only) || agentId === except
           ? []
@@ -6321,7 +6323,7 @@ export function createMockServer(opts: MockOptions = {}) {
       let done = 0;
       for (const { agentId, m } of picked.slice(0, take)) {
         if (!m.approval) continue;
-        putMessage({ ...m, approval: { ...m.approval, status: 'denied' } });
+        putMessage({ ...m, approval: { ...m.approval, status } });
         settle(agentId);
         done += 1;
       }

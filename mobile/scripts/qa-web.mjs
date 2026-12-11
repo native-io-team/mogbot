@@ -3294,12 +3294,12 @@ async function chiefSlotShots(page) {
       'chief-slot-before-desk',
       'Before: the first request in line and “N more in Catch up”'
     );
-    log('desk', await desk(1));
+    log('desk', await fetch(`${MOCK}/dev/answer?n=1&as=allowed`).then((r) => r.text()));
     await sleep(3500);
     await toSlot();
     await shot(
       'chief-slot-answered-elsewhere',
-      'Answered on the desk: the next request takes the slot, the count one lower, nothing copied into the chat'
+      'Allowed on the desk: the next request takes the slot, the count one lower, nothing copied into the chat'
     );
     log('desk', await desk(60));
     await sleep(3500);
