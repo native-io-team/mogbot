@@ -4836,6 +4836,30 @@ async fn decide_inner(
         );
         return Decision::Allow;
     }
+    // The user's own ask covers the steps it takes (`task_grant`): in a turn
+    // answering only what they typed, anything below the floor (money,
+    // credentials, deleting for good, push, deploy, publish, any send) runs
+    // with a line saying so. Never for a browser step, an exact-text send,
+    // a full disk or what reading outside content holds back.
+    if !guarded
+        && super::autoallow::Ctx::for_agent(caller).is_some_and(|ctx| {
+            super::task_grant::covers(
+                super::policy::chosen_level(caller),
+                !outside && runner::users_message_alone(&caller.id),
+                tool,
+                input,
+                &ctx,
+            )
+        })
+    {
+        super::work::on_step(
+            &caller.id,
+            super::work::StepKind::Approval,
+            &format!("{} · {}", super::task_grant::LINE, one_line(tool, input)),
+            store::now_ms(),
+        );
+        return Decision::Allow;
+    }
     let (title, mut detail) = describe_request(tool, input);
     let why = why.map(str::trim).filter(|w| !w.is_empty());
     if let Some(why) = why {

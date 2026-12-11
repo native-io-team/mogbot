@@ -299,6 +299,7 @@ pub mod tab_accounts;
 pub mod takeover;
 pub mod task;
 pub mod task_card;
+pub mod task_grant;
 pub mod task_hygiene;
 pub mod tasks;
 pub mod tasks_keep;

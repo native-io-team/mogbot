@@ -13,6 +13,14 @@ from "Asks a lot" to "Just does it".
 | **Bold** (where a new install starts) | Does local work on your computer; asks before anything leaves it. |
 | **Unleashed** | Does anything you ask; stops only before spending money. |
 
+## What you ask for covers its steps
+
+At Steady, Bold and Unleashed, when an agent is working on what you typed in its chat, the local
+steps that needs run without a card, each with a line in "What it did" ("Allowed — part of your
+ask"). Spending money, your keys and logins, deleting for good, pushing, deploying, publishing and
+sending still ask, on a card that names the task in your words. A turn started by a routine, another
+agent or outside text doesn't count as your ask. At Careful everything still asks.
+
 ## Setting it
 
 - For the whole team: **Settings → Independence**, or on the phone in Settings.
