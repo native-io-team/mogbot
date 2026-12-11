@@ -373,6 +373,11 @@ fn editors_and_apps_are_unread() {
     ] {
         let call = json!({ "command": unread });
         assert!(runs_unread_code("Bash", &call), "{unread}");
+        // Cards at Steady, like mysql's pager and editor.
+        assert!(
+            !covers(Level::Judgement, true, false, "Bash", &call, &ctx()),
+            "{unread}"
+        );
     }
     for read in [
         "psql -c 'SELECT * FROM efforts'",

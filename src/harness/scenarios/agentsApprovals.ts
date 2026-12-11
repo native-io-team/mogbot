@@ -279,6 +279,19 @@ export const agentsApprovalScenarios: Scenario[] = [
     'push the memberstack page live'
   ),
   scenario(
+    'agents-approval-task-psql-ef',
+    'a psql \\ef call keeps its card at Steady',
+    'psql \\ef opens an editor, which the rules can’t read: the user’s ask doesn’t cover it, so it asks. No outcome title for a database client, so the card says “Run a command” with the command on its face.',
+    card({
+      title: 'Run a command',
+      tool: 'Bash',
+      detail: "psql -d app -c '\\ef public.refresh_totals'",
+      input: { command: "psql -d app -c '\\ef public.refresh_totals'" },
+    }),
+    {},
+    'fix the totals function in the app database'
+  ),
+  scenario(
     'agents-approval-task-details',
     'asks about the task, Details open',
     'Details open: “Action: Push to GitHub”, then the exact command in its code box, wrapped inside the card.',
