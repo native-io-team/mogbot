@@ -678,8 +678,10 @@ async fn handle_connection(stream: TcpStream, addr: SocketAddr, target_port: u16
 
 /// What may frame a preview page: the app's own webviews (the Tauri protocol
 /// on macOS and Linux, `https://tauri.localhost` on Windows, and the dev server
-/// `devUrl` in tauri.conf.json) and nothing else (MOG-13).
-pub(crate) const PREVIEW_FRAME_POLICY: &str = "frame-ancestors tauri://localhost https://tauri.localhost http://tauri.localhost http://127.0.0.1:1420";
+/// `devUrl` in tauri.conf.json), and the preview's own pages (`'self'`), so a
+/// preview that frames another page from the same proxy (Storybook's iframe
+/// inside its manager) still renders. Nothing else (MOG-13).
+pub(crate) const PREVIEW_FRAME_POLICY: &str = "frame-ancestors 'self' tauri://localhost https://tauri.localhost http://tauri.localhost http://127.0.0.1:1420";
 
 /// Handle a single HTTP request by proxying it to the target dev server.
 async fn handle_request(
@@ -2256,7 +2258,7 @@ mod e2e_tests {
 
         let lower = resp.to_lowercase();
         assert!(
-            lower.contains("content-security-policy: frame-ancestors tauri://localhost"),
+            lower.contains("content-security-policy: frame-ancestors 'self' tauri://localhost"),
             "{resp}"
         );
         assert!(!lower.contains("frame-ancestors *"), "{resp}");
