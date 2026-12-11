@@ -51,7 +51,7 @@ export function createIcon(
 ): IconComponent {
   const AssetWithTitle = Asset as ComponentType<SVGProps<SVGSVGElement> & { title?: string }>;
   const Icon = forwardRef<SVGSVGElement, IconProps>(function Icon(
-    { size, title, role, 'aria-hidden': ariaHidden, ...props },
+    { size, title, role, strokeWidth, 'aria-hidden': ariaHidden, ...props },
     ref
   ) {
     const labelled = isLabelled({ ...props, title });
@@ -64,7 +64,9 @@ export function createIcon(
         title={title}
         width={resolvedSize}
         height={resolvedSize}
-        {...(meta.strokeWidth === undefined ? {} : { strokeWidth: meta.strokeWidth })}
+        {...(strokeWidth === undefined && meta.strokeWidth === undefined
+          ? {}
+          : { strokeWidth: strokeWidth ?? meta.strokeWidth })}
         data-icon-name={meta.name}
         data-icon-kind={meta.kind}
         data-icon-source={meta.source}

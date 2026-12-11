@@ -990,15 +990,24 @@ body[data-agent-dragging] * {
   display: none;
 }
 
-/* The sidebar's top group (Julian's pick B): Catch up and Status as two rows
-   in one bordered box. Each row's hover is inset 4px, never on the border. */
+/* Refined Direction A: in Agents mode the switch, Search and the grouped pair
+   are one 12px-spaced stack. Projects keeps the shared sidebar chrome. */
+.workspace-sidebar:not(.is-hidden) .workspace-sidebar-search-panel:has(.agents-top-search) {
+  min-height: 0;
+  justify-content: initial;
+  gap: var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-sm) 0;
+  border-bottom: none;
+}
+
+/* Catch up and Status share Search's quiet filled surface. Two 30px rows sit
+   in an even 4px inset; only interaction or current state adds another fill. */
 .top-group {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-3xs);
-  margin: var(--spacing-sm) var(--spacing-sm) var(--spacing-sm);
+  margin: var(--spacing-md) var(--spacing-sm) var(--spacing-sm);
   padding: var(--spacing-xs);
-  border: var(--border-width-default) solid var(--border-subtle);
+  background: var(--surface-app);
   border-radius: var(--radius-lg);
 }
 
@@ -1012,10 +1021,12 @@ body[data-agent-dragging] * {
   justify-content: space-between;
   gap: var(--spacing-sm);
   width: 100%;
-  padding: var(--spacing-sm);
+  height: var(--control-height-standard);
+  padding: 0 var(--spacing-sm);
   font: inherit;
-  font-size: var(--font-size-body-md);
-  color: var(--text-primary);
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-label);
+  color: var(--text-secondary);
   text-align: left;
   background: none;
   border: none;
@@ -1024,9 +1035,13 @@ body[data-agent-dragging] * {
 }
 
 .top-group__row:hover,
-.top-group__row[aria-expanded='true'],
-.top-group__row.is-current {
+.top-group__row:active,
+.top-group__row[aria-expanded='true'] {
   background: var(--surface-control-hover);
+}
+
+.top-group__row.is-current {
+  background: var(--surface-control);
 }
 
 .top-group__name {
@@ -1035,25 +1050,82 @@ body[data-agent-dragging] * {
 
 .top-group__value {
   display: inline-flex;
+  flex: 1 1 auto;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--spacing-tight);
   min-width: 0;
   font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-label);
   color: var(--text-secondary);
 }
 
 .top-group__chip {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
-  white-space: nowrap;
-  border: var(--border-width-default) solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--spacing-lg) + var(--spacing-tight));
+  padding: 0 var(--spacing-tight);
   border-radius: var(--radius-control);
-  padding: var(--spacing-2xs) var(--spacing-tight);
+  background: var(--surface-warning);
+  color: var(--text-warning);
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-label);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.top-group__status-copy {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-group__status-copy .desk-status__detail {
+  margin-inline-start: var(--spacing-tight);
 }
 
 .top-group__chevron {
   flex: none;
-  color: var(--text-muted);
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  transform: translateY(calc(var(--border-width-default) / 2));
+}
+
+/* Presence is fixed semantic colour, never the current agent's accent. Auto
+   is blue, a held Away is amber, and a held At my desk is green. */
+.top-group .desk-status__dot--mode-auto {
+  background: var(--status-info);
+}
+
+.top-group .desk-status__dot--mode-away {
+  background: var(--accent-warning);
+}
+
+.top-group .desk-status__dot--mode-desk {
+  background: var(--accent-success);
+}
+
+/* At the resizer's 150px floor, preserve both targets and accessible names:
+   only the count's number is drawn, and status copy yields to its chevron. */
+@container (max-width: 170px) {
+  .workspace-sidebar.is-narrow .agents-top-search__kbd {
+    display: inline-flex;
+  }
+
+  .top-group__chip-label {
+    display: none;
+  }
+
+  .top-group__row {
+    gap: var(--spacing-xs);
+  }
+
+  .top-group__value {
+    gap: var(--spacing-xs);
+  }
 }
 
 /* At my desk / Away (`DeskStatusRow`): one compact row at the top of the

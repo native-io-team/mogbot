@@ -24,10 +24,11 @@
 .agents-top-search .agents-top-search__field > .ss-search-field__input {
   font-size: var(--font-size-body-sm);
   font-weight: var(--font-weight-label);
+  color: var(--text-secondary);
 }
 
 .agents-top-search .ss-search-field__input::placeholder {
-  color: var(--text-faint);
+  color: var(--text-secondary);
 }
 
 .agents-top-search__kbd {

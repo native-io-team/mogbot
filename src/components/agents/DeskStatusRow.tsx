@@ -1,5 +1,5 @@
 /**
- * At my desk / Away, at the top of the Agents sidebar (direction B): one
+ * At my desk / Away, at the top of the Agents sidebar: one
  * row saying what holds now, opening a menu with At my desk, Away and Auto.
  * Auto follows the lock and idle time; a pick holds until changed (a locked
  * screen is still away). Rules… opens Settings → Status.
@@ -43,10 +43,15 @@ export function DeskStatusRow({
           <button type="button" className="top-group__row" aria-label={`Status: ${label}`} {...p}>
             <span className="top-group__name">Status</span>
             <span className="top-group__value">
-              <span className={`desk-status__dot desk-status__dot--${status.status}`} aria-hidden />
-              <span className="desk-status__label">{label}</span>
-              {detail && <span className="desk-status__detail">{detail}</span>}
-              <ChevronIcon size={10} className="top-group__chevron" />
+              <span
+                className={`desk-status__dot desk-status__dot--mode-${status.mode}`}
+                aria-hidden
+              />
+              <span className="top-group__status-copy">
+                <span className="desk-status__label">{label}</span>
+                {detail && <span className="desk-status__detail">{detail}</span>}
+              </span>
+              <ChevronIcon size={14} strokeWidth={1.25} className="top-group__chevron" />
             </span>
           </button>
         ) : (
