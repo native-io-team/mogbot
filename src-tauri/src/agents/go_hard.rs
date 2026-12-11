@@ -4406,9 +4406,29 @@ pub(super) fn unwrapped<'a, 'b>(mut rest: &'a [&'b str]) -> &'a [&'b str] {
             Some(w) if base(w) == "xargs" => {
                 rest = &rest[1..];
                 while rest.first().is_some_and(|w| w.starts_with('-')) {
+                    if rest[0] == "--" {
+                        rest = &rest[1..];
+                        break;
+                    }
+                    // Options that take the next word (`-a list`,
+                    // `--max-args 1`): CTO, 10 Dec.
                     let takes = matches!(
                         *rest.first().unwrap(),
-                        "-I" | "-n" | "-P" | "-L" | "-d" | "-s"
+                        "-I" | "-n"
+                            | "-P"
+                            | "-L"
+                            | "-d"
+                            | "-s"
+                            | "-a"
+                            | "-E"
+                            | "--arg-file"
+                            | "--max-args"
+                            | "--max-lines"
+                            | "--max-procs"
+                            | "--max-chars"
+                            | "--delimiter"
+                            | "--eof"
+                            | "--process-slot-var"
                     );
                     rest = rest.get(if takes { 2 } else { 1 }..).unwrap_or(&[]);
                 }

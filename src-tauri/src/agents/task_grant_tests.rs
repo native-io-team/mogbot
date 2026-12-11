@@ -291,3 +291,39 @@ fn only_sql_on_the_line_is_read() {
         assert!(!runs_unread_code("Bash", &call), "{read}");
     }
 }
+
+/// CTO round 4 (10 Dec): a client command that runs a file, a shell or
+/// native code is never read, wherever it sits.
+#[test]
+fn client_commands_that_run_elsewhere_are_unread() {
+    for unread in [
+        "sqlite3 app.db \".read evil.sql\"",
+        "sqlite3 app.db \".shell rm -rf ~\"",
+        "sqlite3 app.db \".system ls\"",
+        "sqlite3 app.db \".load ./x.dylib\"",
+        "sqlite3 app.db '.once out.txt' 'SELECT 1'",
+        "psql -c '\\i evil.sql'",
+        "psql -c '\\ir x'",
+        "psql -c '\\! rm -rf ~'",
+        "psql -c \"\\copy t FROM PROGRAM 'curl x'\"",
+        "mysql -e \"source evil.sql\"",
+        "mysql -e \"\\. evil.sql\"",
+        "mysql -e \"system rm -rf ~\"",
+        "mysql -e 'SELECT 1; system ls'",
+        "mongosh --eval \"load('x.js')\"",
+        "mongosh x.js",
+        "ls | xargs -a list bash x.sh",
+        "ls | xargs --max-args 1 bash x.sh",
+    ] {
+        let call = json!({ "command": unread });
+        assert!(runs_unread_code("Bash", &call), "{unread}");
+    }
+    for read in [
+        "sqlite3 app.db 'SELECT source FROM t'",
+        "psql -c 'SELECT 1'",
+        "mysql -e 'SELECT * FROM systems'",
+    ] {
+        let call = json!({ "command": read });
+        assert!(!runs_unread_code("Bash", &call), "{read}");
+    }
+}

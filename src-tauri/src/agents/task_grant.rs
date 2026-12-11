@@ -226,6 +226,11 @@ fn inline_sql(prog: &str, args: &[&str]) -> bool {
     {
         return false;
     }
+    // Client commands that run a file, a shell or native code are never
+    // read, wherever they sit in the text (CTO, 10 Dec).
+    if args.iter().any(|a| runs_elsewhere(a)) {
+        return false;
+    }
     let mongo = matches!(prog, "mongosh" | "mongo");
     let starts = |a: &str| {
         let t = a.trim().trim_matches(['"', '\'']).trim_start();
@@ -259,6 +264,52 @@ fn inline_sql(prog: &str, args: &[&str]) -> bool {
         prev = Some(a);
     }
     false
+}
+
+/// A database client's own command that runs a file, a shell or native
+/// code: sqlite's `.read`/`.shell`/`.system`/`.load`/`.once`, psql's
+/// `\\i`/`\\ir`/`\\include`/`\\!`/`\\copy … program`, mysql's
+/// `source`/`\\.`/`system`/`\\!`, mongo's `load(`.
+fn runs_elsewhere(text: &str) -> bool {
+    let l = text.to_ascii_lowercase();
+    let lead = |prefix: &str| {
+        l.match_indices(prefix).any(|(i, _)| {
+            // At the start or after a separator, and a whole word.
+            let after = l[i + prefix.len()..].chars().next();
+            let whole = after.is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_');
+            // mysql's plain words count only where a statement starts
+            // (`SELECT source FROM t` is SQL); a client command anywhere
+            // after a space.
+            let start = l[..i].trim_end().chars().next_back();
+            let placed = if prefix.starts_with(['.', '\\']) {
+                l[..i]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '"' | '\''))
+            } else {
+                start.is_none_or(|c| matches!(c, ';' | '"' | '\''))
+            };
+            whole && placed
+        })
+    };
+    [
+        ".read",
+        ".shell",
+        ".system",
+        ".load",
+        ".once",
+        "\\i",
+        "\\ir",
+        "\\include",
+        "\\!",
+        "\\.",
+        "source",
+        "system",
+    ]
+    .iter()
+    .any(|p| lead(p))
+        || l.contains("load(")
+        || (l.contains("\\copy") && l.contains("program"))
 }
 
 /// Whether `text` holds `word` followed by whitespace (`DROP\s`).
