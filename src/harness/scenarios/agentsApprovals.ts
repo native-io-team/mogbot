@@ -305,7 +305,7 @@ export const agentsApprovalScenarios: Scenario[] = [
     'asks about the task: long question and long ask at 800',
     'At 800 wide the question wraps to two lines and the For line wraps under it; Deny / Allow stay whole; nothing clips.',
     card({
-      title: 'Send a POST request to hooks.slack.com/services/acme-launch-updates?',
+      title: 'Send data to hooks.slack.com/…/acme-launch-updates?',
       action: 'Run a command',
       askFor:
         'can you tell the acme team in their launch channel that the new pricing page is live and link it',
@@ -336,4 +336,111 @@ export const agentsApprovalScenarios: Scenario[] = [
     {},
     'Morning check-in.'
   ),
+  // Real cards from 7-10 Dec (replay), before and after task cards.
+  scenario(
+    'agents-approval-real-push-before',
+    'real card before: a push',
+    'Today’s card for a push: “Run a command” and the raw command.',
+    card({
+      title: 'Run a command',
+      tool: 'Bash',
+      detail:
+        'cd "/Users/juliangalluzzo/Library/Application Support/Mogbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/scratchpad/wt-netlify" && git log --oneline -1 && git push origin HEAD:refs/heads/aeo/with-netlify 2>&1 | tail -1 && cat > /private/tmp/claude-501/pr-netlify.md <<\'EOF\'\nA new page for Netlify-hosted sites. It shows how to add sign-up, login, Stripe plans and members-only pages with Memberstack\'s script and data attributes. Netlify facts come from its docs, read December 9, 2026: deploying a folder or repo, environment variables, Snippet Injection, and `*.netlify.app` domains. The Memberstack script and attributes are Memberstack\'s documented custom-HTML path.\n\nNot tested on a live Netlify site yet. Typecheck, lint and the production build pass.\n\nReviewer: Magnaem-a\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\ncd /Users/juliangalluzzo/Desktop/Projects/memberstack-marketing && gh pr create -R Memberstack/memberstack-marketing --base main --head aeo/with-netlify --title "Add /with/netlify: Memberstack on a Netlify site" --body-file /private/tmp/claude-501/pr-netlify.md 2>&1 | tail -1',
+      input: {
+        command:
+          'cd "/Users/juliangalluzzo/Library/Application Support/Mogbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/scratchpad/wt-netlify" && git log --oneline -1 && git push origin HEAD:refs/heads/aeo/with-netlify 2>&1 | tail -1 && cat > /private/tmp/claude-501/pr-netlify.md <<\'EOF\'\nA new page for Netlify-hosted sites. It shows how to add sign-up, login, Stripe plans and members-only pages with Memberstack\'s script and data attributes. Netlify facts come from its docs, read December 9, 2026: deploying a folder or repo, environment variables, Snippet Injection, and `*.netlify.app` domains. The Memberstack script and attributes are Memberstack\'s documented custom-HTML path.\n\nNot tested on a live Netlify site yet. Typecheck, lint and the production build pass.\n\nReviewer: Magnaem-a\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\ncd /Users/juliangalluzzo/Desktop/Projects/memberstack-marketing && gh pr create -R Memberstack/memberstack-marketing --base main --head aeo/with-netlify --title "Add /with/netlify: Memberstack on a Netlify site" --body-file /private/tmp/claude-501/pr-netlify.md 2>&1 | tail -1',
+      },
+      risk: 'high',
+    }),
+    {},
+    'plz add to your list, and keep going thx'
+  ),
+  scenario(
+    'agents-approval-real-push-after',
+    'real card after: a push',
+    'The question names what happens, For quotes the message the turn answered, the command is behind Details.',
+    card({
+      title: 'Push branch aeo/with-netlify?',
+      action: 'Run a command',
+      askFor: 'plz add to your list, and keep going thx',
+      tool: 'Bash',
+      detail:
+        'cd "/Users/juliangalluzzo/Library/Application Support/Mogbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/scratchpad/wt-netlify" && git log --oneline -1 && git push origin HEAD:refs/heads/aeo/with-netlify 2>&1 | tail -1 && cat > /private/tmp/claude-501/pr-netlify.md <<\'EOF\'\nA new page for Netlify-hosted sites. It shows how to add sign-up, login, Stripe plans and members-only pages with Memberstack\'s script and data attributes. Netlify facts come from its docs, read December 9, 2026: deploying a folder or repo, environment variables, Snippet Injection, and `*.netlify.app` domains. The Memberstack script and attributes are Memberstack\'s documented custom-HTML path.\n\nNot tested on a live Netlify site yet. Typecheck, lint and the production build pass.\n\nReviewer: Magnaem-a\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\ncd /Users/juliangalluzzo/Desktop/Projects/memberstack-marketing && gh pr create -R Memberstack/memberstack-marketing --base main --head aeo/with-netlify --title "Add /with/netlify: Memberstack on a Netlify site" --body-file /private/tmp/claude-501/pr-netlify.md 2>&1 | tail -1',
+      input: {
+        command:
+          'cd "/Users/juliangalluzzo/Library/Application Support/Mogbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/scratchpad/wt-netlify" && git log --oneline -1 && git push origin HEAD:refs/heads/aeo/with-netlify 2>&1 | tail -1 && cat > /private/tmp/claude-501/pr-netlify.md <<\'EOF\'\nA new page for Netlify-hosted sites. It shows how to add sign-up, login, Stripe plans and members-only pages with Memberstack\'s script and data attributes. Netlify facts come from its docs, read December 9, 2026: deploying a folder or repo, environment variables, Snippet Injection, and `*.netlify.app` domains. The Memberstack script and attributes are Memberstack\'s documented custom-HTML path.\n\nNot tested on a live Netlify site yet. Typecheck, lint and the production build pass.\n\nReviewer: Magnaem-a\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\ncd /Users/juliangalluzzo/Desktop/Projects/memberstack-marketing && gh pr create -R Memberstack/memberstack-marketing --base main --head aeo/with-netlify --title "Add /with/netlify: Memberstack on a Netlify site" --body-file /private/tmp/claude-501/pr-netlify.md 2>&1 | tail -1',
+      },
+      risk: 'high',
+    }),
+    {},
+    'plz add to your list, and keep going thx'
+  ),
+  scenario(
+    'agents-approval-real-pr-before',
+    'real card before: a pull request',
+    'Today’s card for a pull request: “Run a command” and the raw command.',
+    card({
+      title: 'Run a command',
+      tool: 'Bash',
+      detail:
+        'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Dashbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Dashbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
+      input: {
+        command:
+          'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Dashbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Dashbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
+      },
+      risk: 'high',
+    }),
+    {},
+    'Send it again'
+  ),
+  scenario(
+    'agents-approval-real-pr-after',
+    'real card after: a pull request',
+    'The question names what happens, For quotes the message the turn answered, the command is behind Details.',
+    card({
+      title:
+        'Open pull request \u201cComparison pages: real tables, sources and a new alternative\u2026\u201d in Memberstack/memberstack-marketing?',
+      action: 'Run a command',
+      askFor: 'Send it again',
+      tool: 'Bash',
+      detail:
+        'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Dashbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Dashbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
+      input: {
+        command:
+          'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Dashbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Dashbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
+      },
+      risk: 'high',
+    }),
+    {},
+    'Send it again'
+  ),
+  scenario(
+    'agents-approval-real-commit-before',
+    'real card before: a local commit',
+    'Today’s card for a local commit: “Run a command” and the raw command.',
+    card({
+      title: 'Run a command',
+      tool: 'Bash',
+      detail:
+        'cd ~/ShipStudio/na-ws-off && git add -A src api public vercel.json && git status --short | grep -v "^[MRA] " ; git commit -q -m "Take WorkSpan off the site until Chase approves it in writing\n\nJulian, 2026-12-09. The case study page no longer routes (kept as\nsrc/pages/work/_workspan.astro) and /work/workspan redirects to /work.\nThe entry stays in src/data/work.ts with hidden: true, so the /work\nlisting, homepage, marquee, /process and prev/next ring all drop it.\nAlso off: the homepage featured card, the technical-team and\nwebflow-migration proof sections and hero links, the migrations page\ncase card and FAQ lines, the ask-bot answer, the migration checker\'s\ncomparison (now an unnamed 400-page client site), llms.txt and the\ngenerated facts and knowledge.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" && git log --oneline -1 && git fetch -q origin && git merge-base --is-ancestor origin/main HEAD && echo ff-ok',
+      input: {
+        command:
+          'cd ~/ShipStudio/na-ws-off && git add -A src api public vercel.json && git status --short | grep -v "^[MRA] " ; git commit -q -m "Take WorkSpan off the site until Chase approves it in writing\n\nJulian, 2026-12-09. The case study page no longer routes (kept as\nsrc/pages/work/_workspan.astro) and /work/workspan redirects to /work.\nThe entry stays in src/data/work.ts with hidden: true, so the /work\nlisting, homepage, marquee, /process and prev/next ring all drop it.\nAlso off: the homepage featured card, the technical-team and\nwebflow-migration proof sections and hero links, the migrations page\ncase card and FAQ lines, the ask-bot answer, the migration checker\'s\ncomparison (now an unnamed 400-page client site), llms.txt and the\ngenerated facts and knowledge.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" && git log --oneline -1 && git fetch -q origin && git merge-base --is-ancestor origin/main HEAD && echo ff-ok',
+      },
+      risk: 'high',
+    }),
+    {},
+    'needs to be live within 150 seconds'
+  ),
+  {
+    ...scenario(
+      'agents-approval-real-commit-after',
+      'real card after: a local commit',
+      'No card: the commit was part of the ask and runs, with a line in What it did.',
+      msg('agent', 'Working on it.', 3),
+      {},
+      'needs to be live within 150 seconds'
+    ),
+    requires: '.agent-chat',
+  },
 ];

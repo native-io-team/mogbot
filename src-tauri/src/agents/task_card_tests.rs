@@ -25,7 +25,7 @@ fn a_call_that_says_what_it_does_becomes_the_question() {
     );
     assert_eq!(
         bash("curl -X POST https://api.example.com/v1/items -d x=1").as_deref(),
-        Some("Send a POST request to api.example.com?")
+        Some("Send data to api.example.com?")
     );
 }
 
@@ -56,4 +56,13 @@ fn the_for_line_is_the_users_words_on_one_line() {
     let cut = for_line(&no_clause).unwrap();
     assert!(cut.ends_with('…'));
     assert_eq!(cut.chars().count(), 94);
+}
+
+#[test]
+fn a_long_address_in_a_question_keeps_its_ends() {
+    assert_eq!(
+        short_words("Send data to hooks.slack.com/services/T000/B000/acme-launch-updates?"),
+        "Send data to hooks.slack.com/…/acme-launch-updates?"
+    );
+    assert_eq!(short_words("Push branch main?"), "Push branch main?");
 }

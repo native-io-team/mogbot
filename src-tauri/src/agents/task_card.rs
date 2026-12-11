@@ -30,7 +30,40 @@ pub fn question(tool: &str, input: &Value, ctx: Option<&Ctx>) -> Option<String> 
     } else {
         return None;
     };
-    present(&what, &place)
+    present(&what, &place).map(|q| short_words(&q))
+}
+
+/// Long paths and addresses in a question (`hooks.slack.com/services/a/b`)
+/// keep their first and last parts (`hooks.slack.com/…/b`), so a title never
+/// wraps inside a URL; the whole address stays in Details.
+fn short_words(question: &str) -> String {
+    const LONG: usize = 32;
+    question
+        .split(' ')
+        .map(|w| {
+            if w.chars().count() <= LONG || !w.contains('/') {
+                return w.to_string();
+            }
+            let end = w.ends_with('?');
+            let core = w.trim_end_matches('?').trim_end_matches('/');
+            let parts: Vec<&str> = core.split('/').filter(|p| !p.is_empty()).collect();
+            let short = match parts.as_slice() {
+                [first, .., last] if parts.len() > 2 => format!("{first}/…/{last}"),
+                _ => core.to_string(),
+            };
+            let short = if short.chars().count() > LONG + 8 {
+                clip(&short, LONG)
+            } else {
+                short
+            };
+            if end {
+                format!("{short}?")
+            } else {
+                short
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// A past-tense line from `full_send::describe` ("pushed branch", "main")
@@ -67,6 +100,13 @@ fn present(what: &str, place: &str) -> Option<String> {
             ("", to) => format!("Send an email to {to}?"),
             (what, "") => format!("Email {what}?"),
             (what, to) => format!("Email {what} {to}?"),
+        });
+    }
+    // "sent a POST request" "to host": the outcome, not the HTTP method.
+    if verb == "sent" && rest.ends_with("request") {
+        return Some(match place.trim() {
+            "" => "Send this data off your Mac?".into(),
+            to => format!("Send data {to}?"),
         });
     }
     // "pushed" with "a branch": "Push these changes?" (the spec's fallback).
