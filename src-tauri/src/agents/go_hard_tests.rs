@@ -654,3 +654,31 @@ fn the_ask_list_ignores_case_where_the_disk_does() {
         false
     ));
 }
+
+/// Printed text is never a program (Chief's hourly commit count, 10 Dec:
+/// `echo "$(basename $r): $n"` read `$(…):` as an unknown program and
+/// asked on every run). What the substitution runs is still judged, and
+/// text handed to a shell is still read as commands.
+#[test]
+fn a_substitution_in_printed_text_is_not_an_unknown_program() {
+    for runs in [
+        r#"for r in ~/ShipStudio/a ~/ShipStudio/b; do [ -d "$r" ] && n=$(git -C "$r" log --all --since=2.hours --oneline 2>/dev/null | wc -l | tr -d ' ') && echo "$(basename $r): $n"; done"#,
+        r#"for r in ~/ShipStudio/a; do echo "$(basename $r): $(git -C $r log --all --since=1.hour --oneline 2>/dev/null | wc -l | tr -d ' ')"; done"#,
+        r#"echo "$(date): $(git -C ~/ShipStudio/a rev-parse HEAD)""#,
+        r#"printf '%s\n' "$(basename ~/ShipStudio/a) done""#,
+    ] {
+        assert!(!bash_asks(runs, false), "{runs}");
+    }
+    for still_asks in [
+        // What the substitution itself runs.
+        r#"echo "$(git push origin main): pushed""#,
+        r#"echo "$(rm -rf ~/Documents) gone""#,
+        // Printed text handed to a shell is commands.
+        r#"echo "$(cat ~/x) push" | sh"#,
+        r#"X="$(cat ~/prog) push"; $X"#,
+        // A substitution in a program's place on a real command line.
+        r#"$(cat ~/prog) push"#,
+    ] {
+        assert!(bash_asks(still_asks, false), "{still_asks}");
+    }
+}

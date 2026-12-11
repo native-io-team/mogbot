@@ -756,6 +756,11 @@ enum Text {
     /// `echo "<style>$(cat a.css)</style></head>"` building a local page
     /// raised a card on every render, as a write outside the home.
     Data,
+    /// Text `echo` / `printf` only print: [`Text::Data`], and a substitution
+    /// in it never stands in a program's place (`echo "$(basename $r): $n"`
+    /// runs `basename`, never its output). A variable's value stays `Data`:
+    /// `X="$(cat p) push"; $X` runs what `cat` printed.
+    Printed,
 }
 
 /// Programs whose quoted arguments are data, not code.
@@ -1167,7 +1172,7 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
     let mut nested: Vec<String> = Vec::new();
     // Quoted text given to `echo` / `printf` or put in a variable: data,
     // unless this line hands text to a shell (decided once it is read).
-    let mut data: Vec<String> = Vec::new();
+    let mut data: Vec<(String, bool)> = Vec::new();
     let flush_word = |word: &mut String, started: &mut bool, words: &mut Vec<String>| {
         if *started {
             words.push(std::mem::take(word));
@@ -1185,7 +1190,14 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
             || (c == '`' && !matches!(subs.last(), Some(Sub::Backtick(_))));
         if opens {
             let held = Held {
-                program: !started
+                // Text that is only printed (`echo "$(basename $r): $n"`)
+                // never runs the word a substitution makes, so it is no
+                // unknown program; the substitution's own command is still
+                // read and judged. A line that hands its data to a shell
+                // re-reads it as `Text::Shell`. Observed (10 Dec): Chief's
+                // commit-count loop asked on every run at "Bold".
+                program: text != Text::Printed
+                    && !started
                     && words.iter().all(|w| {
                         is_assignment(w)
                             || KEYWORDS.contains(&w.as_str())
@@ -1249,7 +1261,11 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
                     .map(String::as_str)
                     .find(|w| !is_assignment(w) && !KEYWORDS.contains(w));
                 let assigning = is_assignment(&word) && lead.is_none_or(|l| SETTERS.contains(&l));
-                let is_data = text == Text::Data
+                let printed = text == Text::Printed
+                    || (text == Text::Shell
+                        && !assigning
+                        && lead.is_some_and(|l| DATA_TAKERS.contains(&base(l))));
+                let is_data = text != Text::Shell
                     || assigning
                     || lead.is_some_and(|l| DATA_TAKERS.contains(&base(l)));
                 if is_data {
@@ -1257,7 +1273,7 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
                     if double {
                         nested.extend(substitutions(&inner));
                     }
-                    data.push(inner);
+                    data.push((inner, printed));
                 } else if !pattern_text(&words, &inner) {
                     // A `sed` or `grep` pattern is text, not commands it runs
                     // (`'/<script src="/old.js">/d'` isn't a redirect into
@@ -1267,7 +1283,7 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
                 i = end + 1;
                 continue;
             }
-            '<' | '>' if text == Text::Data => flush_word(&mut word, &mut started, &mut words),
+            '<' | '>' if text != Text::Shell => flush_word(&mut word, &mut started, &mut words),
             ' ' | '\t' => flush_word(&mut word, &mut started, &mut words),
             ';' | '&' | '|' | '\n' | '(' | ')' | '{' | '}' => {
                 flush_word(&mut word, &mut started, &mut words);
@@ -1328,7 +1344,11 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
     // A line that hands text to a shell (`echo "…" | sh`, `eval "$X"`,
     // `ssh box "$CMD"`): its data may be parsed as commands after all.
     let to_shell = text == Text::Shell && out[start..].iter().any(|w| hands_to_shell(w));
-    let data_text = if to_shell { Text::Shell } else { Text::Data };
+    let data_text = |printed: bool| match (to_shell, printed) {
+        (true, _) => Text::Shell,
+        (false, true) => Text::Printed,
+        (false, false) => Text::Data,
+    };
     // GNU parallel's replacement strings (`{.}`, `{/}`, `{#}`) are one word
     // to a shell (no space after `{`), never a group running `.` (CTO
     // round 4, 3 Dec: `parallel 'convert {} {.}.jpg'` asked).
@@ -1343,9 +1363,9 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
                 lex_into(&words_only(&n), out, depth + 1, Text::Shell);
             }
         }
-        for n in data {
+        for (n, printed) in data {
             if n.chars().any(char::is_whitespace) {
-                lex_into(&words_only(&n), out, depth + 1, data_text);
+                lex_into(&words_only(&n), out, depth + 1, data_text(printed));
             }
         }
     }
