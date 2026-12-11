@@ -19,6 +19,52 @@ const card = (over: Over) =>
     approval: { requestId: 'cmd1', title: 'Run a command', detail: '', status: 'pending', ...over },
   });
 
+/** A turn under the user's own ask: its timeline (open), then the one card left. */
+const taskTurn = (
+  id: string,
+  title: string,
+  looksRightWhen: string,
+  ask: string,
+  steps: [string, string][],
+  approval: ReturnType<typeof msg>,
+  reply: string
+): Scenario => {
+  const start = Date.now() - 5 * 60 * 1000;
+  const work = {
+    startedAt: start,
+    endedAt: start + 4 * 60 * 1000,
+    stepCount: steps.length,
+    fileCount: 0,
+    files: [],
+    steps: steps.map(([kind, label], i) => ({ at: start + (i + 1) * 30000, kind, label })),
+  };
+  const ran = {
+    ...msg('agent', reply, 2),
+    id: `${id}-ran`,
+    work,
+  };
+  return {
+    id,
+    title: `Agents — approval card: ${title}`,
+    looksRightWhen,
+    requires: '.agent-approval',
+    openSelector: AGENTS_TAB,
+    steps: [
+      { click: '[data-agent-id="chief"]' },
+      { click: `[data-message-ids="${id}-ran"] .agent-work__toggle` },
+      { wait: 300 },
+    ],
+    viewport: VIEW,
+    commands: {
+      agents_overview: overview(),
+      agents_messages: (args: Record<string, unknown>) =>
+        args.agentId === 'chief' ? [msg('user', ask, 6), ran, approval] : messagesFor(args),
+      agents_turn_work: () => work,
+      agents_answer_approval: null,
+    },
+  };
+};
+
 const scenario = (
   id: string,
   title: string,
@@ -348,6 +394,56 @@ export const agentsApprovalScenarios: Scenario[] = [
     }),
     {},
     'Morning check-in.'
+  ),
+  // b and d (Chief, 10 Dec): Julian's own ask covers its local steps, which
+  // run with a line in What it did and no card; only the floor still asks,
+  // as the task in his words. With outside text in the turn (d), local work
+  // still runs; a network write off this Mac is what asks.
+  taskTurn(
+    'agents-approval-task-b',
+    'b: his ask covers the local steps, the push still asks',
+    'Julian’s ask, then “Worked 4 min · 4 steps” open: three steps start “Allowed — part of your ask” (build, harness screenshots, a local commit) with no card for any of them; then one card: “Push branch pricing-prototype?” with “For: “make a web based prototype of the pricing page and push it to a branch”” under it, no raw command until Details. Allow neutral strong.',
+    'make a web based prototype of the pricing page and push it to a branch',
+    [
+      ['edit', 'Edited prototype/pricing.html'],
+      ['approval', 'Allowed — part of your ask · pnpm build'],
+      ['approval', 'Allowed — part of your ask · node scripts/harness-capture.mjs pricing'],
+      ['approval', 'Allowed — part of your ask · git commit -m "Pricing prototype"'],
+    ],
+    card({
+      title: 'Push branch pricing-prototype?',
+      action: 'Push to GitHub',
+      askFor: 'make a web based prototype of the pricing page and push it to a branch',
+      tool: 'Bash',
+      detail: 'git push origin pricing-prototype',
+      input: { command: 'git push origin pricing-prototype' },
+      risk: 'high',
+    }),
+    'The prototype is built, screenshotted and committed locally. Pushing it is the one thing that needs you.'
+  ),
+  taskTurn(
+    'agents-approval-task-d',
+    'd: outside text read, local work runs, the send off this Mac asks',
+    'Julian’s ask, then “Worked 3 min · 4 steps” open: it read a web page (outside text), and the local steps after it still start “Allowed — part of your ask”, no card; then one card: “Send data to api.airtable.com?” with “For: “pull the speakers from the conference site and add them to our airtable”” under it, no raw command until Details. Allow neutral strong.',
+    'pull the speakers from the conference site and add them to our airtable',
+    [
+      ['web', 'Read confworld.io/speakers'],
+      ['approval', 'Allowed — part of your ask · python3 parse_speakers.py speakers.html'],
+      ['edit', 'Wrote speakers.csv'],
+      ['approval', 'Allowed — part of your ask · wc -l speakers.csv'],
+    ],
+    card({
+      title: 'Send data to api.airtable.com?',
+      action: 'Run a command',
+      askFor: 'pull the speakers from the conference site and add them to our airtable',
+      tool: 'Bash',
+      detail: 'curl -X POST https://api.airtable.com/v0/appX/Speakers -d @speakers.json',
+      input: {
+        command: 'curl -X POST https://api.airtable.com/v0/appX/Speakers -d @speakers.json',
+      },
+      risk: 'high',
+    }),
+    'I have the 42 speakers in a list here. Adding them to your Airtable is the one thing that needs you.'
   ),
   // Real cards from 7-10 Dec (replay), before and after task cards.
   scenario(
