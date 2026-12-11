@@ -3677,6 +3677,17 @@ async fn ask_inner(
             approval.always_refused = true;
         }
     }
+    // The card asks about the task (`task_card`): the outcome question the
+    // call itself says, and the user's own words for the ask it serves.
+    if let Some((tool, input)) = call {
+        let ctx = super::autoallow::Ctx::for_agent(caller);
+        if let Some(q) = super::task_card::question(tool, input, ctx.as_ref()) {
+            approval.action = Some(std::mem::replace(&mut approval.title, q));
+        }
+    }
+    if call.is_some() || plan.is_some() {
+        approval.ask_for = super::task_card::ask_for(&caller.id);
+    }
     approval.risk = risk_of(caller, call, plan.is_some() || raw);
     approval.send_from = plan.as_ref().and_then(super::plan_grant::send_from);
     approval.plan = plan;
@@ -3980,6 +3991,8 @@ pub(crate) fn new_card(
         connector: None,
         login: None,
         set_aside: None,
+        ask_for: None,
+        action: None,
         expiry: None,
         answered_from: None,
         from_outside: None,

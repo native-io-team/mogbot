@@ -345,8 +345,18 @@ pub enum ApprovalStatus {
 #[serde(rename_all = "camelCase")]
 pub struct Approval {
     pub request_id: String,
-    /// What the agent wants to do, in a few words ("Run a command").
+    /// What the agent wants to do, in a few words ("Run a command"), or the
+    /// outcome question the app wrote from the call ("Push branch main?",
+    /// `task_card::question`), with the plain line kept in `action`.
     pub title: String,
+    /// The ask this card serves, in the user's own words (`For: "…"`,
+    /// `task_card::ask_for`). Absent when an agent asks on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_for: Option<String>,
+    /// The plain line for the call ("Run a command") when `title` is the
+    /// outcome question: the card shows it as Details' Action.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
     /// The exact thing it will do (the command, the file, the URL).
     pub detail: String,
     /// A plain-English sentence the card leads with, when `detail` is raw
@@ -536,6 +546,8 @@ impl Approval {
             connector: None,
             login: None,
             set_aside: None,
+            ask_for: None,
+            action: None,
             expiry: None,
             answered_from: None,
             always_note: None,

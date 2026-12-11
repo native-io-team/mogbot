@@ -509,7 +509,10 @@ export function ApprovalCard({
           ? `From ${approval.connector.source} · over Remote access`
           : gate
             ? `${gate.routine} · step ${gate.done} of ${gate.total} done`
-            : undefined
+            : approval.askFor
+              ? // The ask it serves, in the user's own words; none when it asks on its own.
+                `For: “${approval.askFor}”`
+              : undefined
       }
       // The pin above the chat shows the question while this can't fit whole.
       hideHead={fit.pinned}
@@ -1127,12 +1130,15 @@ function Summarized({
   const [open, setOpen] = useState(openAtFirst);
   const summary = approval.summary?.trim();
   if (approval.plan) return <PlanList plan={approval.plan} />;
-  if (!summary || approvalFields(approval.tool, approval.input)) {
+  // The Mac's outcome question leads (`task_card`): the call itself, with the
+  // plain action line, stays folded under Details.
+  const asked = !!approval.action;
+  if (!asked && (!summary || approvalFields(approval.tool, approval.input))) {
     return <Detail approval={approval} lines={lines} />;
   }
   return (
     <View style={{ gap: space.xs }}>
-      <T color={colors.textBody}>{summary}</T>
+      {!!summary && <T color={colors.textBody}>{summary}</T>}
       {!!approval.detail && (
         // On the summary's own edge, and the same quiet text action as a
         // login's "Other ways": a 12pt caption here was the card's smallest
@@ -1145,6 +1151,11 @@ function Summarized({
             onPress={() => setOpen((v) => !v)}
           />
         </View>
+      )}
+      {open && asked && (
+        <T variant="small" color={colors.textSecondary}>
+          Action: {approval.action}
+        </T>
       )}
       {open && <Detail approval={approval} lines={lines} />}
     </View>

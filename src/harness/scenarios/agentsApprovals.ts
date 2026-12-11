@@ -260,4 +260,80 @@ export const agentsApprovalScenarios: Scenario[] = [
     {},
     'Tell #77 it’s fixed in the next build.'
   ),
+  // Task cards (designs/task-cards/spec.md): the Mac's outcome question,
+  // the user's own words under it, the call folded under Details.
+  scenario(
+    'agents-approval-task-short',
+    'asks about the task: a push for a typed ask',
+    'Title is the question “Push branch memberstack-page?”; under it “For: “push the memberstack page live”” in secondary text; no raw command until Details. Allow neutral strong.',
+    card({
+      title: 'Push branch memberstack-page?',
+      action: 'Push to GitHub',
+      askFor: 'push the memberstack page live',
+      tool: 'Bash',
+      detail: 'git push origin memberstack-page',
+      input: { command: 'git push origin memberstack-page' },
+      risk: 'high',
+    }),
+    {},
+    'push the memberstack page live'
+  ),
+  scenario(
+    'agents-approval-task-details',
+    'asks about the task, Details open',
+    'Details open: “Action: Push to GitHub”, then the exact command in its code box, wrapped inside the card.',
+    card({
+      title: 'Push branch memberstack-page?',
+      action: 'Push to GitHub',
+      askFor: 'push the memberstack page live',
+      tool: 'Bash',
+      detail: 'git push origin memberstack-page',
+      input: { command: 'git push origin memberstack-page' },
+      risk: 'high',
+    }),
+    {
+      steps: [
+        { click: '[data-agent-id="chief"]' },
+        { click: '.agent-approval .agent-approval__show-all' },
+        { wait: 300 },
+      ],
+    },
+    'push the memberstack page live'
+  ),
+  scenario(
+    'agents-approval-task-long',
+    'asks about the task: long question and long ask at 800',
+    'At 800 wide the question wraps to two lines and the For line wraps under it; Deny / Allow stay whole; nothing clips.',
+    card({
+      title: 'Send a POST request to hooks.slack.com/services/acme-launch-updates?',
+      action: 'Run a command',
+      askFor:
+        'can you tell the acme team in their launch channel that the new pricing page is live and link it',
+      tool: 'Bash',
+      detail:
+        'curl -X POST https://hooks.slack.com/services/acme-launch-updates -d \'{"text":"Pricing is live"}\'',
+      input: {
+        command:
+          'curl -X POST https://hooks.slack.com/services/acme-launch-updates -d \'{"text":"Pricing is live"}\'',
+      },
+      risk: 'high',
+    }),
+    { viewport: { width: 800, height: 900 } },
+    'can you tell the acme team in their launch channel that the new pricing page is live and link it'
+  ),
+  scenario(
+    'agents-approval-task-noask',
+    'asks about the task: the agent asks on its own',
+    'Question only (“Delete old-exports?”), no For line and no gap where it would be.',
+    card({
+      title: 'Delete old-exports?',
+      action: 'Run a command',
+      tool: 'Bash',
+      detail: 'rm -rf ~/ShipStudio/acme/old-exports',
+      input: { command: 'rm -rf ~/ShipStudio/acme/old-exports' },
+      risk: 'high',
+    }),
+    {},
+    'Morning check-in.'
+  ),
 ];

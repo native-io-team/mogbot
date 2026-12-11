@@ -138,12 +138,15 @@ export function planScope(kinds: string[]): string | null {
  * command" and the command is one we can name.
  */
 export function plainApprovalTitle(
-  approval: Pick<Approval, 'title' | 'tool' | 'detail' | 'input'>
+  approval: Pick<Approval, 'title' | 'tool' | 'detail' | 'input' | 'action'>
 ): {
   title: string;
   /** The title came from reading the command: its raw text belongs behind Details. */
   plain: boolean;
 } {
+  // The Mac wrote the outcome question from the call (`agents/task_card.rs`):
+  // it leads, and the raw call sits behind Details.
+  if (approval.action) return { title: approval.title, plain: true };
   if (!GENERIC.has(approval.title.trim().toLowerCase()))
     return { title: approval.title, plain: false };
   const input = approval.input as { command?: unknown } | undefined;
@@ -164,7 +167,9 @@ export function plainApprovalTitle(
  * general one ("Write files outside its folder"). A yes should say what it
  * says yes to; the whole command is under it.
  */
-export function cardTitle(approval: Pick<Approval, 'title' | 'tool' | 'detail' | 'input'>): string {
+export function cardTitle(
+  approval: Pick<Approval, 'title' | 'tool' | 'detail' | 'input' | 'action'>
+): string {
   const plain = plainApprovalTitle(approval);
   if (plain.plain) return plain.title;
   const input = approval.input as { command?: unknown } | undefined;

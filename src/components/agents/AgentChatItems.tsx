@@ -1572,6 +1572,8 @@ const ApprovalCardBody = memo(function ApprovalCard({
           )
         }
         title={shownTitle}
+        // The ask it serves, in the user's own words; none when it asks on its own.
+        source={approval.askFor ? `For: “${approval.askFor}”` : undefined}
         meta={
           gate
             ? `${gate.routine} · step ${gate.done} of ${gate.total} done`
@@ -1713,7 +1715,16 @@ const ApprovalCardBody = memo(function ApprovalCard({
             >
               {details ? 'Hide details' : 'Details'}
             </TextButton>
-            {details && <pre className="agent-approval__detail">{rawCommand}</pre>}
+            {details && (
+              <>
+                {approval.action && (
+                  <p className="agent-card__note agent-approval__action">
+                    Action: {approval.action}
+                  </p>
+                )}
+                <pre className="agent-approval__detail">{rawCommand}</pre>
+              </>
+            )}
           </>
         ) : fields ? (
           // A long request scrolls in its box: reachable by keyboard too (axe).

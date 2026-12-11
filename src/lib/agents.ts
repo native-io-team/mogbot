@@ -676,6 +676,10 @@ export interface Approval {
   detail: string;
   /** A plain sentence the card leads with when `detail` is raw (a push); detail then sits behind Details. */
   summary?: string;
+  /** The ask this card serves, in the user's own words ("For: …"); absent when the agent asks on its own. */
+  askFor?: string;
+  /** The plain line for the call ("Run a command") when `title` is the Mac's outcome question; shown in Details. */
+  action?: string;
   status: 'pending' | 'allowed' | 'denied' | 'expired';
   tool?: string;
   input?: unknown;

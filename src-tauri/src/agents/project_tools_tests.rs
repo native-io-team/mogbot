@@ -253,6 +253,10 @@ fn a_project_that_defines_nothing_to_run_gets_no_card() {
     assert!(!nothing_to_approve(&pending, dir.path()));
     // A package.json with no scripts still has dependencies whose install
     // scripts approval would let run: a card.
-    std::fs::write(dir.path().join("package.json"), r#"{"dependencies":{"x":"1"}}"#).unwrap();
+    std::fs::write(
+        dir.path().join("package.json"),
+        r#"{"dependencies":{"x":"1"}}"#,
+    )
+    .unwrap();
     assert!(!nothing_to_approve(&empty, dir.path()));
 }

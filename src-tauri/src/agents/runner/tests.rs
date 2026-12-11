@@ -775,6 +775,8 @@ fn starting_fresh_waits_for_a_card_or_a_delegated_answer() {
             connector: None,
             login: None,
             set_aside: None,
+            ask_for: None,
+            action: None,
             expiry: None,
             answered_from: None,
             always_note: None,

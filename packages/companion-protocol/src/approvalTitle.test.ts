@@ -66,3 +66,17 @@ describe('cardTitle (the phone)', () => {
     ).toBe('Allow Gmail');
   });
 });
+
+describe('the Mac’s outcome question (task cards)', () => {
+  it('leads with it and keeps the raw call behind Details', () => {
+    const a = {
+      title: 'Push branch memberstack-page?',
+      action: 'Run a command',
+      tool: 'Bash',
+      detail: 'git push origin memberstack-page',
+      input: { command: 'git push origin memberstack-page' },
+    };
+    expect(plainApprovalTitle(a)).toEqual({ title: 'Push branch memberstack-page?', plain: true });
+    expect(cardTitle(a)).toBe('Push branch memberstack-page?');
+  });
+});
