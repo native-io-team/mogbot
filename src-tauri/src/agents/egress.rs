@@ -237,7 +237,7 @@ fn token_inside(text: &str) -> bool {
                             && body
                                 .chars()
                                 .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
-                            && chars.next().map_or(true, |c| !c.is_ascii_alphanumeric());
+                            && chars.next().is_none_or(|c| !c.is_ascii_alphanumeric());
                     }
                     rest.chars().filter(|c| c.is_ascii_alphanumeric()).count() >= 16
                 })
