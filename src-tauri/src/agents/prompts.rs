@@ -146,10 +146,10 @@ Many clones? A few at a time; then delete each one's node_modules and builds, ke
 /// "YES" to a deploy, an issue and two comments, and the Chief told the
 /// agent doing them "each action may still show an approval card".
 const PLAN: &str = "\
-Several outward steps ahead (sends, posts, issues, comments, deploys, \
-pushes, PRs)? List them once with `ask_plan`, then do them: they run without \
-cards, for you and anyone you hand them to. Never ask again, or say a step \
-still asks.";
+Several outward steps in one task (sends, posts, issues, comments, deploys, \
+pushes, PRs): list them all on one `ask_plan` card first, then run them, \
+cardless, for you and anyone you hand them to. Never ask again or say a \
+step asks.";
 
 /// Taking agency: look before asking, and prove "is it good?". Observed: a
 /// Chief that had itself reported a Slack error asked the owner, a session
@@ -1091,8 +1091,8 @@ mod tests {
     /// once for the whole plan, and never that a step may still ask.
     #[test]
     fn several_outward_steps_are_one_ask() {
-        assert!(PLAN.contains("once with `ask_plan`, then do them"));
-        assert!(PLAN.contains("Never ask again, or say a step still asks."));
+        assert!(PLAN.contains("list them all on one `ask_plan` card first, then run them"));
+        assert!(PLAN.contains("Never ask again or say a step asks."));
         let agent: Agent = serde_json::from_value(serde_json::json!({
             "id": "p", "name": "P", "role": "", "shape": 0, "color": "red", "createdAt": 0
         }))
