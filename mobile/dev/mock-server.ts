@@ -264,6 +264,8 @@ export interface MockOptions {
   statesB?: boolean;
   /** The task list answers after 60s (the sheet while it loads). */
   tasksSlow?: boolean;
+  /** The design chat ends on two task cards: a push for a typed ask, and a delete the agent asks on its own. */
+  taskCard?: boolean;
   /** The task list answers once, then fails (the sheet's stale line). */
   tasksFlaky?: boolean;
   /** Something happened while away, with no ask: the queue ends on "While you were away". */
@@ -847,7 +849,7 @@ export function createMockServer(opts: MockOptions = {}) {
       chief.status = { state: 'idle', activity: null, since: null };
     }
   }
-  const messages = new Map<string, AgentMessage[]>(agents.map((a) => [a.id, seedMessages(a, now)]));
+  const messages = new Map<string, AgentMessage[]>(agents.map((a) => [a.id, seedMessages(a, now, !!opts.taskCard)]));
   if (opts.importing) {
     const chief = agents.find((a) => a.id === 'chief');
     if (chief) {
@@ -6883,7 +6885,7 @@ pnpm build && pnpm run deploy --prod
 
 > Three of four checks are green. The last one is yours.`;
 
-function seedMessages(a: Agent, now: number): AgentMessage[] {
+function seedMessages(a: Agent, now: number, taskCard = false): AgentMessage[] {
   const out: AgentMessage[] = [];
   const add = (m: Omit<AgentMessage, 'id' | 'agentId'>) =>
     out.push({ id: `${a.id}_${String(out.length).padStart(4, '0')}`, agentId: a.id, ...m });
@@ -7193,6 +7195,41 @@ function seedMessages(a: Agent, now: number): AgentMessage[] {
         },
       },
     });
+    // Task cards (designs/task-cards/spec.md): the Mac's outcome question,
+    // the user's words under it, the call behind Details.
+    if (taskCard) {
+      add({
+        ts: now - 600,
+        kind: 'approval',
+        text: '',
+        approval: {
+          requestId: 'req_task_push',
+          title: 'Push branch memberstack-page?',
+          action: 'Run a command',
+          askFor: 'push the memberstack page live',
+          detail: 'git push origin memberstack-page',
+          risk: 'high',
+          status: 'pending',
+          tool: 'Bash',
+          input: { command: 'git push origin memberstack-page' },
+        },
+      });
+      add({
+        ts: now - 400,
+        kind: 'approval',
+        text: '',
+        approval: {
+          requestId: 'req_task_delete',
+          title: 'Delete old-exports?',
+          action: 'Run a command',
+          detail: 'rm -rf ~/ShipStudio/acme/old-exports',
+          risk: 'high',
+          status: 'pending',
+          tool: 'Bash',
+          input: { command: 'rm -rf ~/ShipStudio/acme/old-exports' },
+        },
+      });
+    }
     // Folded cards: where each answer came from.
     for (const [i, [from, status]] of (
       [

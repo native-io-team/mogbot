@@ -109,6 +109,7 @@ function selfSigned(dir: string) {
     deskAway: args.includes('--desk-away'),
     statesB: args.includes('--states-b'),
     tasksSlow: args.includes('--tasks-slow'),
+    taskCard: args.includes('--task-card'),
     tasksFlaky: args.includes('--tasks-flaky'),
     tasks: args.includes('--tasks-empty') ? 'empty' : args.includes('--tasks') ? 'rich' : undefined,
     catchUpSeveral: args.includes('--catchup-several'),

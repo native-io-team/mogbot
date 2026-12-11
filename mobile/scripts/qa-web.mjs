@@ -6193,6 +6193,36 @@ async function main() {
     }
   }
 
+  if (phase('task-cards')) {
+    // Task cards (designs/task-cards/spec.md): opt-in, `--phases task-cards`.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--task-card');
+      await dropCaches(page);
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(7000);
+      await scrollToIncludes('Push branch memberstack-page?')(page).catch(() => {});
+      await sleep(1500);
+      await screen(page, theme, {
+        name: 'card-task-short',
+        check:
+          'The question “Push branch memberstack-page?”, then “For: “push the memberstack page live”” in secondary text, Details folded, no raw command',
+      });
+      await page.clickText('Details').catch(() => {});
+      await sleep(800);
+      await screen(page, theme, {
+        name: 'card-task-details',
+        check: 'Details open: “Action: Run a command”, then the exact command inside the card',
+      });
+      await scrollToIncludes('Delete old-exports?')(page).catch(() => {});
+      await sleep(1200);
+      await screen(page, theme, {
+        name: 'card-task-noask',
+        check: 'The agent asks on its own: the question, no For line and no gap',
+      });
+    }
+  }
+
   if (phase('nested-list')) {
     for (const theme of THEMES) {
       await setTheme(page, theme);
