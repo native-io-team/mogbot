@@ -152,6 +152,7 @@ import { RowBoundary, rowResetKey } from './RowBoundary';
 import { Arrive } from './Arrive';
 import { useArrivedKeys } from '../lib/arrivals';
 import { Composer } from './Composer';
+import { ChiefTopRequest } from './ChiefTopRequest';
 import { LinkProblem } from './ConnectionPill';
 import { Line } from './surfaces';
 import { ConversationPage } from './ConversationPage';
@@ -986,26 +987,32 @@ export function ChatView({
                       windowSize={13}
                       // Inverted: the header sits at the newest end, under the welcome.
                       ListHeaderComponent={
-                        firstOpen && agent.starters ? (
-                          <Starters
-                            starters={agent.starters}
-                            onSend={(text) => {
-                              haptic.light();
-                              send(agent.id, text).catch((e: unknown) =>
-                                showError(describeError(e))
-                              );
-                            }}
-                          />
-                        ) : chiefFirst ? (
-                          <ChiefStarters
-                            onPick={(idea) => {
-                              haptic.select();
-                              // Typed in for you to finish: nothing goes until you press Send.
-                              setComposer(agent.id, { text: idea.text });
-                              setFocusKey((k) => k + 1);
-                            }}
-                          />
-                        ) : undefined
+                        <>
+                          {/* The one request first in line, at the newest end (ChiefTopRequest). */}
+                          {agent.isMain && (
+                            <ChiefTopRequest chiefId={agent.id} onError={showError} />
+                          )}
+                          {firstOpen && agent.starters ? (
+                            <Starters
+                              starters={agent.starters}
+                              onSend={(text) => {
+                                haptic.light();
+                                send(agent.id, text).catch((e: unknown) =>
+                                  showError(describeError(e))
+                                );
+                              }}
+                            />
+                          ) : chiefFirst ? (
+                            <ChiefStarters
+                              onPick={(idea) => {
+                                haptic.select();
+                                // Typed in for you to finish: nothing goes until you press Send.
+                                setComposer(agent.id, { text: idea.text });
+                                setFocusKey((k) => k + 1);
+                              }}
+                            />
+                          ) : undefined}
+                        </>
                       }
                       ListFooterComponent={
                         chat?.loaded && !chat.more ? (

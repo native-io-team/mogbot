@@ -1535,6 +1535,15 @@ const LIVE = [
       'Catch up: "N things need you", then one card per agent (its key, name, count), its rows one line of what is asked and one of why; the tab badge is the number of rows; short low-risk ones Deny · Allow (neutral, compact), risky or long ones Review, keys/logins their own action, copies Discard · Keep changes; then "Since you last caught up" from real records',
   },
   {
+    // The Chief's live review slot (designs/needs-you-one/spec.md, "Phone").
+    name: 'chief-top-request',
+    route: '/chat/chief',
+    ready: 'asks',
+    act: () => sleep(1500),
+    check:
+      'The Chief’s chat, at its newest end above the composer: “<Agent> asks” with that agent’s key, its own card with its normal answers (or Open for a key or login), and “N more in Catch up” under it; no amber, no glow, one card only',
+  },
+  {
     name: 'catchup-first',
     route: '/one-at-a-time',
     ready: 'Catch up',

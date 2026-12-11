@@ -17,27 +17,45 @@ import {
   landingOnReturn,
   settleLaunch,
   SETTLE_MS,
+  type ChiefChat,
   type Landing,
 } from './catchUpTab';
+import { topRequest } from './topRequest';
 import { feedItems, waitingCount } from './needsYou';
 import { readJson, writeJson } from './persist';
 import { canCall } from './session';
 import { getApp, useApp } from './store';
 
+/** Catch up's rows now (its list and order). */
+function feedNow() {
+  const s = getApp();
+  if (!s.overview) return [];
+  return feedItems(
+    s.overview.agents,
+    s.chats,
+    s.teamSetup,
+    canCall('agents.import.review', s.welcome)
+  );
+}
+
 /** The rows Catch up would show now, counted (its badge's number). */
 export function waitingNow(): number {
+  return waitingCount(feedNow());
+}
+
+/** The Chief's chat, when another agent's request is first in line (its live slot shows it). */
+export function chiefChatNow(): ChiefChat | null {
   const s = getApp();
-  if (!s.overview) return 0;
-  return waitingCount(
-    feedItems(s.overview.agents, s.chats, s.teamSetup, canCall('agents.import.review', s.welcome))
-  );
+  const chief = s.overview?.agents.find((a) => a.isMain);
+  if (!s.overview || !chief) return null;
+  return topRequest(feedNow(), s.overview.agents, s.chats, chief.id) ? `/chat/${chief.id}` : null;
 }
 
 let launch: { landed: Landing; at: number } | null = null;
 
 /** The first screen, from what's saved. Once per run. */
 export function launchLanding(): Landing {
-  launch ??= { landed: landingOnLaunch(waitingNow()), at: Date.now() };
+  launch ??= { landed: landingOnLaunch(waitingNow(), chiefChatNow()), at: Date.now() };
   return launch.landed;
 }
 
@@ -75,6 +93,7 @@ export function useLanding() {
         pathname: where.current,
         sinceLaunchMs: Date.now() - launch.at,
         waiting: waitingNow(),
+        chiefChat: chiefChatNow(),
       });
       if (go) router.navigate(go);
     }, RETURN_SETTLE_MS);

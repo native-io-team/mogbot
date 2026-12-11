@@ -170,14 +170,22 @@ export const SETTLE_MS = 4000;
 
 export const CATCH_UP = '/catch-up';
 export const AGENTS = '/agents';
-export type Landing = typeof CATCH_UP | typeof AGENTS;
+/** The Chief's chat, where its live review slot shows the one request first in line. */
+export type ChiefChat = `/chat/${string}`;
+export type Landing = typeof CATCH_UP | typeof AGENTS | ChiefChat;
 
 /** The tabs' own screens: the only places the app may move you from. */
 const TAB_ROOTS = new Set(['/catch-up', '/agents', '/projects', '/search']);
 export const onTabRoot = (pathname: string) => TAB_ROOTS.has(pathname);
 
-/** At launch: Catch up when anything waits, else Agents. */
-export const landingOnLaunch = (waiting: number): Landing => (waiting > 0 ? CATCH_UP : AGENTS);
+/**
+ * At launch: the Chief's chat when another agent's request is first in line
+ * (its live review slot puts that one request in front of you, desk and
+ * phone alike: designs/needs-you-one/spec.md), else Catch up when anything
+ * waits, else Agents.
+ */
+export const landingOnLaunch = (waiting: number, chiefChat: ChiefChat | null = null): Landing =>
+  chiefChat ?? (waiting > 0 ? CATCH_UP : AGENTS);
 
 /**
  * At launch, once the Mac has answered: where the app should be now, or
@@ -190,9 +198,10 @@ export function settleLaunch(args: {
   pathname: string;
   sinceLaunchMs: number;
   waiting: number;
+  chiefChat?: ChiefChat | null;
 }): Landing | null {
   if (args.sinceLaunchMs > SETTLE_MS || args.pathname !== args.landed) return null;
-  const want = landingOnLaunch(args.waiting);
+  const want = landingOnLaunch(args.waiting, args.chiefChat ?? null);
   return want === args.landed ? null : want;
 }
 
