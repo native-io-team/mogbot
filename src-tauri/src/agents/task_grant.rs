@@ -49,7 +49,7 @@ pub fn runs_unread_code(tool: &str, input: &Value) -> bool {
         _ => return false,
     }
     let command = input.get("command").and_then(Value::as_str).unwrap_or("");
-    go_hard::commands(command).iter().any(|words| {
+    expanded(command).iter().any(|words| {
         let w: Vec<&str> = words.iter().map(String::as_str).collect();
         let rest = go_hard::unwrapped(&w);
         let Some((&prog, args)) = rest.split_first() else {
@@ -64,7 +64,16 @@ pub fn runs_unread_code(tool: &str, input: &Value) -> bool {
         }
         let first = args.iter().find(|a| !a.starts_with('-')).copied();
         match go_hard::base(prog) {
-            "npx" | "pnpx" | "bunx" | "make" | "gradle" | "mvn" | "rake" | "just" => true,
+            "npx" | "pnpx" | "bunx" | "make" | "gradle" | "mvn" | "rake" | "just" | "tsx"
+            | "ts-node" | "pytest" | "jest" | "vitest" | "playwright" | "docker" | "podman"
+            | "brew" | "gem" | "bundle" | "composer" | "dotnet" | "xcodebuild" => true,
+            // A database client given no SQL on the line runs what it reads
+            // from a file, a pipe or a here-document (CTO, 10 Dec).
+            p if DB_CLIENTS.contains(&p) => !inline_sql(args),
+            // Settings that run code: `git -c core.sshCommand=…`, `alias.x=!…`.
+            "git" => args
+                .windows(2)
+                .any(|w| w[0] == "-c" && (w[1].starts_with("core.") || w[1].starts_with("alias."))),
             "npm" | "pnpm" | "yarn" | "bun" => {
                 !matches!(
                     first,
@@ -81,6 +90,81 @@ pub fn runs_unread_code(tool: &str, input: &Value) -> bool {
             _ => false,
         }
     })
+}
+
+/// Every command a line runs, as `go_hard::commands` reads it, plus what
+/// `find` runs for it (CTO, 10 Dec): each `-exec`/`-execdir`/`-ok`/`-okdir`
+/// command (its `{}` read as a file under each root) and `-delete` as
+/// `rm -r` of each root; and what `xargs` hands its input to.
+fn expanded(command: &str) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    for words in super::go_hard::commands(command) {
+        let w: Vec<&str> = words.iter().map(String::as_str).collect();
+        let rest = super::go_hard::unwrapped(&w);
+        if let Some((&prog, args)) = rest.split_first() {
+            if super::go_hard::base(prog) == "find" {
+                let roots: Vec<&str> = args
+                    .iter()
+                    .copied()
+                    .take_while(|a| !a.starts_with('-') && !matches!(*a, "!" | "(" | ")"))
+                    .collect();
+                let roots = if roots.is_empty() { vec!["."] } else { roots };
+                if args.contains(&"-delete") {
+                    let mut rm = vec!["rm".to_string(), "-r".to_string()];
+                    rm.extend(roots.iter().map(|r| r.to_string()));
+                    out.push(rm);
+                }
+                let mut i = 0;
+                while i < args.len() {
+                    if matches!(args[i], "-exec" | "-execdir" | "-ok" | "-okdir") {
+                        let inner: Vec<&str> = args[i + 1..]
+                            .iter()
+                            .copied()
+                            .take_while(|w| !matches!(*w, ";" | "\\;" | "+"))
+                            .collect();
+                        for root in &roots {
+                            // `find` hands `{}` the root itself as well as
+                            // what is under it.
+                            for found in [
+                                root.trim_end_matches('/').to_string(),
+                                format!("{}/x", root.trim_end_matches('/')),
+                            ] {
+                                // The shell reader drops `{}`: what find hands on
+                                // goes last when it isn't spelled.
+                                let mut cmd: Vec<String> = inner
+                                    .iter()
+                                    .map(|w| {
+                                        if *w == "{}" {
+                                            found.clone()
+                                        } else {
+                                            w.to_string()
+                                        }
+                                    })
+                                    .collect();
+                                if !inner.contains(&"{}") {
+                                    cmd.push(found.clone());
+                                }
+                                out.push(cmd);
+                            }
+                        }
+                        i += inner.len() + 1;
+                    }
+                    i += 1;
+                }
+            } else if super::go_hard::base(prog) == "xargs" {
+                let inner: Vec<String> = args
+                    .iter()
+                    .skip_while(|a| a.starts_with('-'))
+                    .map(|a| a.to_string())
+                    .collect();
+                if !inner.is_empty() {
+                    out.push(inner);
+                }
+            }
+        }
+        out.push(words);
+    }
+    out
 }
 
 /// What outside text adds to the floor: network writes anywhere off this
@@ -129,13 +213,44 @@ pub fn floor(tool: &str, input: &Value, ctx: &Ctx) -> bool {
     }
 }
 
+/// Database command-line clients.
+const DB_CLIENTS: &[&str] = &[
+    "sqlite3", "psql", "mysql", "mongosh", "mongo", "turso", "duckdb",
+];
+
+/// SQL written on the line itself (not read from `-f`, a pipe or a file).
+fn inline_sql(args: &[&str]) -> bool {
+    const SQL: &[&str] = &[
+        "SELECT", "INSERT", "UPDATE", "DELETE", "DROP", "CREATE", "ALTER", "TRUNCATE", "PRAGMA",
+        ".TABLES", ".SCHEMA", "\\DT", "\\D", "DB.",
+    ];
+    !args
+        .iter()
+        .any(|a| matches!(*a, "-f" | "--file" | "-init" | ".read"))
+        && args.iter().any(|a| {
+            let u = a.to_ascii_uppercase();
+            SQL.iter().any(|k| u.contains(k))
+        })
+}
+
+/// Whether `text` holds `word` followed by whitespace (`DROP\s`).
+fn has_word(text: &str, word: &str) -> bool {
+    let u = text.to_ascii_uppercase();
+    u.match_indices(word).any(|(i, _)| {
+        u[i + word.len()..]
+            .chars()
+            .next()
+            .is_some_and(char::is_whitespace)
+    })
+}
+
 /// Deleting for good what can't come back from anywhere (CTO, 10 Dec):
 /// git's discards (uncommitted work, untracked files, a branch, a stash),
 /// `rm -r` of a whole working copy, project or agent home (unpushed commits
 /// go with it), and a database statement that drops or deletes rows.
 fn discards(command: &str, ctx: &Ctx) -> bool {
     use super::go_hard;
-    go_hard::commands(command).iter().any(|words| {
+    expanded(command).iter().any(|words| {
         let w: Vec<&str> = words.iter().map(String::as_str).collect();
         let rest = go_hard::unwrapped(&w);
         let Some((&prog, args)) = rest.split_first() else {
@@ -157,17 +272,14 @@ fn discards(command: &str, ctx: &Ctx) -> bool {
                         .filter(|a| !a.starts_with('-'))
                         .any(|t| whole_tree(t, ctx))
             }
-            "sqlite3" | "psql" | "mysql" | "mongosh" | "turso" => args.iter().any(|a| {
+            p if DB_CLIENTS.contains(&p) => args.iter().any(|a| {
                 let u = a.to_ascii_uppercase();
-                [
-                    "DROP ",
-                    "DELETE ",
-                    "TRUNCATE ",
-                    "DELETEMANY",
-                    "DROPDATABASE",
-                ]
-                .iter()
-                .any(|k| u.contains(k))
+                ["DROP", "DELETE", "TRUNCATE"]
+                    .iter()
+                    .any(|k| has_word(a, k))
+                    || u.contains("DELETEMANY")
+                    || u.contains("DROPDATABASE")
+                    || u.contains(".DROP(")
             }),
             _ => false,
         }
@@ -201,6 +313,10 @@ fn git_discards(args: &[&str]) -> bool {
         "stash" => rest.first().is_some_and(|s| matches!(*s, "drop" | "clear")),
         "branch" => has("-D") || ((has("-d") || has("--delete")) && (has("-f") || has("--force"))),
         "worktree" => rest.first() == Some(&"remove") && (has("--force") || has("-f")),
+        "switch" => has("-f") || has("--force") || has("--discard-changes"),
+        "rm" => has("--force") || short('f'),
+        "reflog" => rest.first() == Some(&"expire"),
+        "gc" => rest.iter().any(|a| a.starts_with("--prune")),
         _ => false,
     }
 }
@@ -215,6 +331,21 @@ fn whole_tree(raw: &str, ctx: &Ctx) -> bool {
         return true;
     };
     if p.join(".git").exists() || p == ctx.home || p == ctx.own_home {
+        return true;
+    }
+    // The history itself (`rm -rf .git`), and a projects folder, the agents'
+    // folder or any folder above one (`~/ShipStudio`, `~/Desktop`, the app's
+    // data): CTO, 10 Dec.
+    if p.file_name().is_some_and(|n| n == ".git") {
+        return true;
+    }
+    let mut keep: Vec<std::path::PathBuf> = super::go_hard::PROJECT_FOLDERS
+        .iter()
+        .map(|f| ctx.home.join(f))
+        .collect();
+    keep.extend(ctx.app_data.iter().map(|d| d.join("agents")));
+    keep.push(ctx.own_home.clone());
+    if keep.iter().any(|k| k.starts_with(&p)) {
         return true;
     }
     let parent = p.parent();
