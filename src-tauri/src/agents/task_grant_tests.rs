@@ -361,3 +361,24 @@ fn output_to_a_command_is_unread() {
         assert!(!runs_unread_code("Bash", &call), "{read}");
     }
 }
+
+#[test]
+fn editors_and_apps_are_unread() {
+    for unread in [
+        "psql -c '\\ef my_fn'",
+        "psql -c 'SELECT 1' -c '\\ev my_view'",
+        "sqlite3 app.db '.excel' 'SELECT 1'",
+        "sqlite3 app.db '.once -x' 'SELECT 1'",
+        "sqlite3 app.db \"SELECT edit(body) FROM notes\"",
+    ] {
+        let call = json!({ "command": unread });
+        assert!(runs_unread_code("Bash", &call), "{unread}");
+    }
+    for read in [
+        "psql -c 'SELECT * FROM efforts'",
+        "sqlite3 app.db 'SELECT excel FROM t'",
+    ] {
+        let call = json!({ "command": read });
+        assert!(!runs_unread_code("Bash", &call), "{read}");
+    }
+}

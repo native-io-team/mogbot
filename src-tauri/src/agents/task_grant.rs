@@ -311,6 +311,11 @@ fn runs_elsewhere(text: &str) -> bool {
         "\\p",
         "edit",
         "\\e",
+        // psql: edit a function or view in an editor; sqlite: open the
+        // result in a spreadsheet app (`.once -x` is `.once` above).
+        "\\ef",
+        "\\ev",
+        ".excel",
     ]
     .iter()
     .any(|p| lead(p))
@@ -327,8 +332,8 @@ fn runs_elsewhere(text: &str) -> bool {
                     .starts_with('|')
             })
         })
-        // mongosh reaching Node or a shell.
-        || ["load(", "require(", "run(", "runprogram(", "_runmongoprogram(", "process."]
+        // mongosh reaching Node or a shell; sqlite's edit() opens an editor.
+        || ["load(", "require(", "run(", "runprogram(", "_runmongoprogram(", "process.", "edit("]
             .iter()
             .any(|p| l.contains(p))
         || (l.contains("\\copy") && l.contains("program"))
