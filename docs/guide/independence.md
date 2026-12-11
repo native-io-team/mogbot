@@ -16,8 +16,8 @@ from "Asks a lot" to "Just does it".
 ## What you ask for covers its steps
 
 At Steady, Bold and Unleashed, when an agent is working on what you typed in its chat, the local
-steps that needs run without a card, each with a line in "What it did" ("Allowed — part of your
-ask"). Spending money, your keys and logins, deleting for good, pushing, deploying, publishing and
+steps that needs run without a card, each with a line in "What it did" that says what it was in plain words ("Allowed — part of
+your ask · Built it"); the exact command is one click away, behind that line's arrow. Spending money, your keys and logins, deleting for good, pushing, deploying, publishing and
 sending still ask, on a card that names the task in your words. When outside text came in with your
 message (or the conversation read a web page), your ask still covers local work, but anything
 written off your computer and any package new to the project asks too. A turn started only by a

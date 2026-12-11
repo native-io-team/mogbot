@@ -4860,10 +4860,17 @@ async fn decide_inner(
             )
         })
     {
-        super::work::on_step(
+        // The step in plain words; the call itself behind its chevron.
+        super::work::on_step_exact(
             &caller.id,
             super::work::StepKind::Approval,
-            &format!("{} · {}", super::task_grant::LINE, one_line(tool, input)),
+            &format!(
+                "{} · {}",
+                super::task_grant::LINE,
+                super::task_grant::plain_step(tool, input)
+            ),
+            &super::work::detail::exact_of(tool, Some(input))
+                .unwrap_or_else(|| one_line(tool, input)),
             store::now_ms(),
         );
         return Decision::Allow;

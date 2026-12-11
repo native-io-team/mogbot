@@ -557,6 +557,111 @@ fn sends_as_user(tool: &str, input: &Value, ctx: &Ctx) -> bool {
     SENDS.contains(&verb)
 }
 
+/// The step an ask covered, in plain words for "What it did" (Julian, 10
+/// Dec: "commands that mean nothing to me"). The agent's own description of
+/// the call when it gave one (Claude Code's `description`), else what the
+/// command is for ("Ran the tests", "Took screenshots"), else "Ran a step".
+/// The command itself stays one click away, behind the step's chevron.
+pub fn plain_step(tool: &str, input: &Value) -> String {
+    let described = input
+        .get("description")
+        .and_then(Value::as_str)
+        .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|d| !d.is_empty());
+    if let Some(d) = described {
+        let d: String = d.chars().take(80).collect();
+        let mut chars = d.chars();
+        return match chars.next() {
+            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            None => d,
+        };
+    }
+    let command = match input.get("command") {
+        Some(Value::String(c)) => c.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => String::new(),
+    };
+    if command.trim().is_empty() {
+        return match tool {
+            "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "apply_patch" => "Edited a file",
+            "Read" | "Glob" | "Grep" | "LS" => "Looked through files",
+            "WebFetch" | "WebSearch" => "Read the web",
+            _ => "Ran a step",
+        }
+        .to_string();
+    }
+    // The last part of the line that names a kind of step says what it was
+    // for (`cd x && pnpm build`); the shell reader also yields quoted text as
+    // words of its own (a commit message), which name nothing and are passed.
+    expanded(&command)
+        .iter()
+        .rev()
+        .map(|words| {
+            let w: Vec<&str> = words.iter().map(String::as_str).collect();
+            plain_for(&w)
+        })
+        .find(|p| *p != "Ran a step")
+        .unwrap_or("Ran a step")
+        .to_string()
+}
+
+fn plain_for(w: &[&str]) -> &'static str {
+    let Some((&prog, args)) = w.split_first() else {
+        return "Ran a step";
+    };
+    let prog = super::go_hard::base(prog);
+    let has = |word: &str| args.iter().any(|a| a.contains(word));
+    let first = args.first().copied().unwrap_or("");
+    match prog {
+        "git" => match first {
+            "commit" => "Saved it locally",
+            "add" => "Got the changes ready to save",
+            "status" | "diff" | "log" | "show" => "Looked at the changes",
+            "checkout" | "switch" | "branch" => "Switched branches",
+            "stash" => "Set changes aside",
+            _ => "Worked with the project’s history",
+        },
+        "npm" | "pnpm" | "yarn" | "bun" | "npx" | "cargo" | "make" | "go" | "deno" => {
+            if has("test") || has("vitest") || has("jest") {
+                "Ran the tests"
+            } else if has("lint") || has("clippy") || has("tsc") || has("check") {
+                "Checked the code"
+            } else if has("install") || first == "add" || first == "i" {
+                "Installed what it needs"
+            } else if has("build") || has("bundle") {
+                "Built it"
+            } else if has("dev") || has("start") || has("serve") || has("preview") {
+                "Started it to look at"
+            } else if has("harness") || has("capture") || has("screenshot") {
+                "Took screenshots"
+            } else {
+                "Ran a project task"
+            }
+        }
+        "vitest" | "jest" | "pytest" | "mocha" => "Ran the tests",
+        "tsc" | "eslint" | "prettier" | "rustfmt" | "ruff" => "Checked the code",
+        "screencapture" => "Took screenshots",
+        "node" | "python" | "python3" | "ruby" | "bash" | "sh" | "zsh" | "tsx" | "ts-node" => {
+            if has("capture") || has("screenshot") || has("shoot") {
+                "Took screenshots"
+            } else if has("test") {
+                "Ran the tests"
+            } else {
+                "Ran a script"
+            }
+        }
+        "mkdir" | "cp" | "mv" | "touch" | "ln" => "Arranged files",
+        "cat" | "head" | "tail" | "less" | "ls" | "find" | "grep" | "rg" | "wc" | "sed" | "awk"
+        | "jq" | "sort" | "uniq" | "diff" => "Looked through files",
+        "open" => "Opened it",
+        _ => "Ran a step",
+    }
+}
+
 #[cfg(test)]
 #[path = "task_grant_tests.rs"]
 mod tests;

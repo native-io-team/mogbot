@@ -387,3 +387,47 @@ fn editors_and_apps_are_unread() {
         assert!(!runs_unread_code("Bash", &call), "{read}");
     }
 }
+
+/// "What it did" names a covered step in plain words, never the command
+/// (Julian, 10 Dec: "commands that mean nothing to me"); the agent's own
+/// description wins when it gave one.
+#[test]
+fn covered_steps_are_named_in_plain_words() {
+    let bash = |c: &str| json!({ "command": c });
+    for (command, plain) in [
+        ("pnpm build", "Built it"),
+        ("cd ~/ShipStudio/acme && npm run build", "Built it"),
+        (
+            "node scripts/harness-capture.mjs pricing",
+            "Took screenshots",
+        ),
+        ("git commit -m \"Pricing prototype\"", "Saved it locally"),
+        ("pnpm test -- --watch=false", "Ran the tests"),
+        ("cargo clippy", "Checked the code"),
+        ("python3 parse_speakers.py speakers.html", "Ran a script"),
+        ("wc -l speakers.csv", "Looked through files"),
+        ("frobnicate --all", "Ran a step"),
+    ] {
+        let got = plain_step("Bash", &bash(command));
+        assert_eq!(got, plain, "{command}");
+        assert!(
+            !got.contains("pnpm") && !got.contains("git ") && !got.contains("--"),
+            "{got}"
+        );
+    }
+    assert_eq!(
+        plain_step(
+            "Bash",
+            &json!({ "command": "pnpm build", "description": "build the prototype" })
+        ),
+        "Build the prototype"
+    );
+    assert_eq!(
+        plain_step("Write", &json!({ "file_path": "/x/a.html" })),
+        "Edited a file"
+    );
+    assert_eq!(
+        plain_step("Bash", &json!({ "command": ["bash", "-lc", "npm test"] })),
+        "Ran the tests"
+    );
+}

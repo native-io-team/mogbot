@@ -2281,6 +2281,25 @@ pub fn on_step(agent_id: &str, kind: StepKind, label: &str, now: i64) {
     });
 }
 
+/// A step the app took for the turn, in plain words, with the exact call
+/// behind its chevron (redacted and scrubbed like every kept command).
+pub fn on_step_exact(agent_id: &str, kind: StepKind, label: &str, exact: &str, now: i64) {
+    let label = clean(label);
+    let exact = detail::exact(exact);
+    with_live(agent_id, |live| {
+        let n = live.push(WorkStep {
+            at: now,
+            kind,
+            label,
+            outcome: None,
+            image: None,
+            has_exact: exact.is_some(),
+            ..WorkStep::blank()
+        });
+        live.keep_exact(n, exact);
+    });
+}
+
 /// What the turn runs on: the engine and the account the runner started
 /// it with (the last try's, when a limit moved it to another account).
 pub fn on_ran_on(agent_id: &str, engine: &str, account: &str) {

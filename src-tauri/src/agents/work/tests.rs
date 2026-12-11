@@ -1159,3 +1159,27 @@ fn only_claude_in_chrome_calls_can_wait_on_chromes_allow_window() {
     assert_eq!(chrome["chrome"], json!(true));
     assert!(chrome.get("locked").is_none());
 }
+
+/// A step the user's ask covered reads in plain words, with the call kept
+/// behind its chevron (cleaned, like every kept command), never on the line.
+#[test]
+fn a_covered_step_keeps_its_command_behind_the_chevron() {
+    let agent = "covered_step_exact";
+    begin(agent, 0);
+    on_step_exact(
+        agent,
+        StepKind::Approval,
+        "Allowed — part of your ask · Built it",
+        "cd ~/ShipStudio/acme && pnpm build --token=abcdefghijklmnopqrstuvwxyz012345",
+        1,
+    );
+    let steps = live(agent).unwrap().steps;
+    assert_eq!(steps[0].label, "Allowed — part of your ask · Built it");
+    assert!(steps[0].has_exact);
+    let kept = with_live(agent, |l| l.exacts.get(&0).cloned())
+        .flatten()
+        .unwrap();
+    assert!(kept.contains("pnpm build"), "{kept}");
+    assert!(!kept.contains("abcdefghijklmnopqrstuvwxyz012345"), "{kept}");
+    forget_agent(agent);
+}
