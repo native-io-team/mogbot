@@ -269,7 +269,8 @@ fn inline_sql(prog: &str, args: &[&str]) -> bool {
 /// A database client's own command that runs a file, a shell or native
 /// code: sqlite's `.read`/`.shell`/`.system`/`.load`/`.once`, psql's
 /// `\\i`/`\\ir`/`\\include`/`\\!`/`\\copy … program`, mysql's
-/// `source`/`\\.`/`system`/`\\!`, mongo's `load(`.
+/// `source`/`\\.`/`system`/`\\!`/`pager`/`edit`, output piped to a
+/// command, mongo's `load(`/`require(`/`run(`/`process.`.
 fn runs_elsewhere(text: &str) -> bool {
     let l = text.to_ascii_lowercase();
     let lead = |prefix: &str| {
@@ -305,10 +306,31 @@ fn runs_elsewhere(text: &str) -> bool {
         "\\.",
         "source",
         "system",
+        // mysql: output to a command, an editor (CTO, 11 Dec).
+        "pager",
+        "\\p",
+        "edit",
+        "\\e",
     ]
     .iter()
     .any(|p| lead(p))
-        || l.contains("load(")
+        // Output piped to a command: psql `\\o |cmd`, `\\g |cmd`, sqlite
+        // `.output |cmd`, `.import '|cmd' t`.
+        || [
+            "\\o", "\\g", "\\gx", "\\w", ".output", ".import", ".once",
+        ]
+        .iter()
+        .any(|p| {
+            l.match_indices(p).any(|(i, _)| {
+                l[i + p.len()..]
+                    .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\''))
+                    .starts_with('|')
+            })
+        })
+        // mongosh reaching Node or a shell.
+        || ["load(", "require(", "run(", "runprogram(", "_runmongoprogram(", "process."]
+            .iter()
+            .any(|p| l.contains(p))
         || (l.contains("\\copy") && l.contains("program"))
 }
 

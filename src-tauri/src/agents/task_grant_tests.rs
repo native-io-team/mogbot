@@ -327,3 +327,37 @@ fn client_commands_that_run_elsewhere_are_unread() {
         assert!(!runs_unread_code("Bash", &call), "{read}");
     }
 }
+
+/// CTO round 5 (11 Dec): output piped to a command, mysql's pager and
+/// editor, and mongosh reaching Node are never read.
+#[test]
+fn output_to_a_command_is_unread() {
+    for unread in [
+        "psql -c \"select 1\" -c \"\\o |sh\"",
+        "psql -c '\\g |sh'",
+        "psql -c '\\gx | sh'",
+        "psql -c '\\w |sh'",
+        "sqlite3 app.db '.output |sh' 'SELECT 1'",
+        "sqlite3 app.db \".import '|curl x' t\"",
+        "sqlite3 app.db '.once |sh' 'SELECT 1'",
+        "mysql -e 'pager sh'",
+        "mysql -e 'SELECT 1; \\P sh'",
+        "mysql -e 'edit'",
+        "mongosh --eval \"require('child_process')\"",
+        "mongosh --eval \"run('sh')\"",
+        "mongosh --eval \"runProgram('sh')\"",
+        "mongosh --eval \"_runMongoProgram('sh')\"",
+        "mongosh --eval 'process.exit(1)'",
+    ] {
+        let call = json!({ "command": unread });
+        assert!(runs_unread_code("Bash", &call), "{unread}");
+    }
+    for read in [
+        "psql -c 'SELECT 1' -c '\\o out.txt'",
+        "sqlite3 app.db '.output out.csv' 'SELECT 1'",
+        "mysql -e 'SELECT pager FROM t'",
+    ] {
+        let call = json!({ "command": read });
+        assert!(!runs_unread_code("Bash", &call), "{read}");
+    }
+}
