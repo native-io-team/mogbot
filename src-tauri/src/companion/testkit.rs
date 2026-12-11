@@ -3301,6 +3301,7 @@ pub fn plan_card() -> crate::agents::store::AgentMessage {
     m.id = "m42".into();
     m.ts = 1_762_290_200_000;
     let action = |kind, target: &str, summary: &str| PlanAction {
+        command: None,
         kind,
         target: target.into(),
         summary: summary.into(),

@@ -31,6 +31,22 @@ export function tailSegments(path: string, n: number): string {
  * A long path with its middle left out: "~/ShipStudio/acme-site/…/final-export".
  * Short paths, and ones with too few segments to cut, are returned as they are.
  */
+/**
+ * A command line kept to `max` characters on a card: its start and its end,
+ * an ellipsis between (the whole line is under Details).
+ */
+export function shortCommand(line: string, max = 56): string {
+  // Where it runs is Details' business: the leading `cd … &&` goes first, so
+  // what's cut is never the verb (`git…sh` hid "push").
+  const one = line
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^(cd\s+\S+\s*&&\s*)+/, '');
+  if (one.length <= max) return one;
+  const head = Math.ceil((max - 1) * 0.6);
+  return `${one.slice(0, head).trimEnd()}…${one.slice(one.length - (max - 1 - head)).trimStart()}`;
+}
+
 export function shortMiddle(path: string, max = 32): string {
   if (path.length <= max) return path;
   const parts = path.replace(/\/+$/, '').split('/');

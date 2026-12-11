@@ -324,6 +324,7 @@ fn each_narrow_applies_at_once_and_only_when_offered() {
             &a.id,
             &Plan {
                 actions: vec![PlanAction {
+                    command: None,
                     kind: PlanKind::Push,
                     target: "acme/site".into(),
                     summary: "Push fix/copy".into(),

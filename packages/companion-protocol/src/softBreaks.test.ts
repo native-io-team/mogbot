@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { plainCommandTitle } from './approvalTitle';
-import { shortMiddle, softBreaks, tailSegments } from './softBreaks';
+import { shortMiddle, softBreaks, tailSegments, shortCommand } from './softBreaks';
 
 const ZW = '​';
 
@@ -38,5 +38,21 @@ describe('shortening a path for a title', () => {
     expect(plainCommandTitle('rm -r ~/ShipStudio/acme-site/src/pages/final-export')).toBe(
       'Delete ~/ShipStudio/acme-site/…/final-export'
     );
+  });
+});
+
+describe('shortCommand', () => {
+  it('keeps a short line whole and a long one by its ends', () => {
+    expect(shortCommand('git push origin main')).toBe('git push origin main');
+    const long =
+      'cd /private/tmp/claude-501/-Users-x-Library-Application-Support/wt && vercel deploy --prod --yes --scope acme-team --token-from-env --archive=tgz';
+    const s = shortCommand(long);
+    expect(s.length).toBeLessThanOrEqual(56);
+    expect(s.startsWith('vercel deploy')).toBe(true);
+    expect(s.endsWith('--archive=tgz')).toBe(true);
+    expect(shortCommand('cd ~/a && git push origin pricing-page')).toBe(
+      'git push origin pricing-page'
+    );
+    expect(s).toContain('…');
   });
 });

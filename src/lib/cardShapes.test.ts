@@ -93,3 +93,19 @@ describe('readPlan', () => {
     expect(readPlan(raw).actions).toEqual([]);
   });
 });
+
+describe('readPlan command', () => {
+  it('keeps each step’s exact command', () => {
+    const plan = readPlan({
+      actions: [
+        {
+          kind: 'push',
+          target: 'acme/site',
+          summary: 'Push main',
+          command: 'git push origin main',
+        },
+      ],
+    });
+    expect(plan.actions[0].command).toBe('git push origin main');
+  });
+});

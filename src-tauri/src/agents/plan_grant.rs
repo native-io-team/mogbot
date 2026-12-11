@@ -123,6 +123,10 @@ pub struct PlanAction {
     /// title; never what a step is matched on (kind and target are).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
+    /// The exact command line a step runs (Chief, 10 Dec): required for a
+    /// push, deploy or release, so the card shows what the yes covers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
 }
 
 /// What a plan card carries (`Approval::plan`).
@@ -149,6 +153,7 @@ pub fn schema() -> Value {
                         "target": { "type": "string", "description": "Where, as its bare name: the repo (owner/repo), the project's name (fisher-farms-site), the channel, the site or address. Not a sentence." },
                         "summary": { "type": "string", "description": "What it does, in a few words the user reads on the card, said to them (\"your site\", never their name)." },
                         "channel": { "type": "string", "description": "Where it goes out, in a word or two: Gmail, X, Slack, LinkedIn, GitHub, Chrome." },
+                        "command": { "type": "string", "description": "The exact command line this step runs, word for word (`git push origin main`, `vercel deploy --prod`). Required for push, deploy and release; give it for any other step that runs a command. The card shows it." },
                         "text": { "type": "string", "description": "For a send, post, comment, email, issue or pull request: everything it will send (title and body), word for word. Required to cover it when the user OKs exact text; the call must send exactly these words. For an email (target is the address), start the text with `Subject: …` and, if any, `CC: …` lines, then a blank line and the body: the card shows it as a draft the user can edit, discard, send or open in Gmail." }
                     },
                     "required": ["kind", "target", "summary"]
@@ -535,7 +540,22 @@ pub fn parse(args: &Value) -> Result<Plan, String> {
                 "Keep each action's `text` under {MAX_TEXT} characters; ask for a longer one on its own card."
             ));
         }
+        let command = a
+            .get("command")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|c| !c.is_empty());
+        if command.is_none() && matches!(kind, Kind::Push | Kind::Deploy | Kind::Release) {
+            return Err(format!(
+                "Give each {} step its exact `command` (the line it will run): the card shows it.",
+                field("kind")
+            ));
+        }
+        if command.is_some_and(|c| c.chars().count() > MAX_TEXT) {
+            return Err(format!("Keep each `command` under {MAX_TEXT} characters."));
+        }
         actions.push(PlanAction {
+            command: command.map(str::to_string),
             kind,
             target: clean(target).chars().take(200).collect(),
             summary: summary.chars().take(200).collect(),
@@ -574,10 +594,17 @@ pub fn send_from(plan: &Plan) -> Option<String> {
 
 /// An action's exact words, as the card shows them under it.
 fn text_line(a: &PlanAction) -> String {
-    a.text
+    let runs = a
+        .command
+        .as_deref()
+        .map(|c| format!("\n   Runs: {c}"))
+        .unwrap_or_default();
+    let text = a
+        .text
         .as_deref()
         .map(|t| format!("\n   Exactly: “{t}”"))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    format!("{runs}{text}")
 }
 
 /// The numbered list, as the card and the agent read it.
@@ -1259,6 +1286,7 @@ pub(super) fn widen_one(
             };
             g.slots.push(Slot {
                 action: PlanAction {
+                    command: None,
                     kind: c.kind,
                     target: c.places.first().cloned().unwrap_or_default(),
                     summary: clean(summary).chars().take(200).collect(),

@@ -73,6 +73,7 @@ fn an_unleashed_turn_that_read_a_page_then_sends_pushes_and_installs_raises_no_c
     assert!(crate::agents::outward::required(&u));
     let words = "Three agents shipped a site overnight while I slept";
     let mut post = crate::agents::plan_grant::PlanAction {
+        command: None,
         kind: crate::agents::plan_grant::Kind::Post,
         target: "linkedin.com".into(),
         summary: "Post the overnight site note".into(),

@@ -1337,6 +1337,7 @@ mod tests {
             &mine.id,
             &Plan {
                 actions: vec![PlanAction {
+                    command: None,
                     kind: Kind::Push,
                     target: "acme/site".into(),
                     summary: "Push the fix".into(),

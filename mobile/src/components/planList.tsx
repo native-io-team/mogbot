@@ -5,7 +5,7 @@
  * action (for an hour, and for any agent it hands the work to).
  */
 
-import type { PlanCard } from '@shipstudio/companion-protocol';
+import { shortCommand, type PlanCard } from '@shipstudio/companion-protocol';
 import { View } from 'react-native';
 import { makeStyles, useColors } from '../lib/appearance';
 import { space } from '../lib/theme';
@@ -26,6 +26,12 @@ export function PlanList({ plan }: { plan: PlanCard }) {
             <T variant="small" color={colors.textMuted}>
               {a.target}
             </T>
+            {!!a.command && (
+              // The exact command, its middle shortened; the whole line is under Details.
+              <T variant="mono" color={colors.textBody}>
+                {shortCommand(a.command, 40)}
+              </T>
+            )}
             {!!a.text && (
               <T variant="small" color={colors.textBody}>
                 {`“${a.text}”`}

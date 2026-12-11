@@ -443,4 +443,44 @@ export const agentsApprovalScenarios: Scenario[] = [
     ),
     requires: '.agent-chat',
   },
+  // A plan whose push and deploy name their exact commands (ask_plan `command`).
+  scenario(
+    'agents-approval-plan-commands',
+    'plan with each step’s command',
+    'Three steps: under the push and the deploy their command in code type, middle shortened; the comment shows its exact words. Details (full width) opens every whole command.',
+    card({
+      title: 'Do these under your name?',
+      tool: undefined,
+      detail:
+        '1. Push the pricing page (acme/site)\n   Runs: cd ~/ShipStudio/acme-site && git push origin pricing-page\n2. Deploy to production (acme-site)\n   Runs: cd ~/ShipStudio/acme-site && npx vercel deploy --prod --yes --scope acme-team\n3. Tell the team it’s live (#launch)\n   Exactly: “The new pricing page is live.”',
+      summary: 'Push, deploy and tell the team',
+      risk: 'high',
+      plan: {
+        actions: [
+          {
+            kind: 'push',
+            target: 'acme/site',
+            summary: 'Push the pricing page',
+            command: 'cd ~/ShipStudio/acme-site && git push origin pricing-page',
+          },
+          {
+            kind: 'deploy',
+            target: 'acme-site',
+            summary: 'Deploy to production',
+            command:
+              'cd ~/ShipStudio/acme-site && npx vercel deploy --prod --yes --scope acme-team',
+          },
+          {
+            kind: 'post',
+            target: '#launch',
+            summary: 'Tell the team it’s live',
+            text: 'The new pricing page is live.',
+          },
+        ],
+        why: 'Pricing goes live tonight',
+      },
+    }),
+    {},
+    'push the pricing page live and tell the team'
+  ),
 ];

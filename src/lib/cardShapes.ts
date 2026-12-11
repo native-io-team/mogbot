@@ -154,11 +154,13 @@ export function readPlan(v: unknown): PlanCard {
       const summary = text(a.summary);
       if (!summary) return null;
       const said = text(a.text);
+      const runs = text(a.command);
       return {
         kind: (text(a.kind) ?? 'request') as PlanAction['kind'],
         summary,
         target: text(a.target) ?? '',
         ...(said ? { text: said } : {}),
+        ...(runs ? { command: runs } : {}),
       };
     })
     .filter((a): a is PlanAction => a !== null);

@@ -1700,7 +1700,26 @@ const ApprovalCardBody = memo(function ApprovalCard({
         ) : gate ? (
           <AgentGateBody gate={gate} produced={approval.detail} />
         ) : plan ? (
-          <AgentPlanList plan={plan} />
+          <>
+            <AgentPlanList plan={plan} />
+            {/* Every step's whole command, word for word. */}
+            {plan.actions.some((a) => a.command) && approval.detail && (
+              <>
+                <Button
+                  tabIndex={0}
+                  variant="ghost"
+                  width="fill"
+                  className="agent-approval__details-row"
+                  aria-expanded={details}
+                  onClick={() => setDetails((v) => !v)}
+                >
+                  Details
+                  <ChevronIcon size={14} className="agent-approval__details-chevron" />
+                </Button>
+                {details && <pre className="agent-approval__detail">{approval.detail}</pre>}
+              </>
+            )}
+          </>
         ) : plainCommand ? (
           <>
             {/* The ask it serves, in the user's own words; none when it asks on its own. */}

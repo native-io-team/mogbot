@@ -41,6 +41,7 @@ fn mac() -> Mac {
 
 fn action(kind: Kind, target: &str, summary: &str) -> PlanAction {
     PlanAction {
+        command: None,
         kind,
         target: target.into(),
         summary: summary.into(),
@@ -521,13 +522,16 @@ fn the_tool_refuses_what_a_plan_cant_hold() {
     );
     let plan = parse(&json!({
         "actions": [
-            { "kind": "deploy", "target": "shippy", "summary": "Redeploy production" },
+            { "kind": "deploy", "target": "shippy", "summary": "Redeploy production", "command": "vercel redeploy --prod" },
             { "kind": "comment", "target": "julian-fictional/shippy", "summary": "Comment on #12" }
         ],
         "why": "Fix the deploy"
     }))
     .unwrap();
-    assert_eq!(numbered(&plan), "1. Redeploy production\n2. Comment on #12");
+    assert_eq!(
+        numbered(&plan),
+        "1. Redeploy production\n   Runs: vercel redeploy --prod\n2. Comment on #12"
+    );
 }
 
 #[test]
@@ -566,6 +570,7 @@ fn with_exact_text_on_a_plan_covers_only_the_words_it_listed() {
     let m = mac();
     let id = "plan-test-exact";
     let with_text = |summary: &str, text: Option<&str>| PlanAction {
+        command: None,
         text: text.map(str::to_string),
         ..action(Kind::Comment, "julian-fictional/shippy", summary)
     };
@@ -728,6 +733,7 @@ fn a_plan_closing_issues_with_notes_covers_each_close() {
     let actions = notes
         .iter()
         .map(|(n, text)| PlanAction {
+            command: None,
             text: Some(text.to_string()),
             ..action(
                 Kind::Issue,
@@ -1417,4 +1423,27 @@ fn the_apps_push_tool_is_judged_exactly_as_the_typed_push() {
             }
         }
     }
+}
+
+/// A push, deploy or release on a plan names its exact command, and the
+/// card shows it (Chief, 10 Dec: every step shows its exact command or text).
+#[test]
+fn a_push_deploy_or_release_step_names_its_command() {
+    for kind in ["push", "deploy", "release"] {
+        let missing = serde_json::json!({ "actions": [{ "kind": kind, "target": "acme/site", "summary": "Ship it" }] });
+        let err = parse(&missing).unwrap_err();
+        assert!(err.contains("exact `command`"), "{kind}: {err}");
+    }
+    let plan = parse(&serde_json::json!({ "actions": [
+        { "kind": "push", "target": "acme/site", "summary": "Push main", "command": "git push origin main" },
+        { "kind": "comment", "target": "acme/site", "summary": "Say it's live", "text": "Live now." }
+    ] }))
+    .unwrap();
+    assert_eq!(
+        plan.actions[0].command.as_deref(),
+        Some("git push origin main")
+    );
+    let detail = card_detail(&plan);
+    assert!(detail.contains("Runs: git push origin main"), "{detail}");
+    assert!(detail.contains("Exactly: “Live now.”"), "{detail}");
 }

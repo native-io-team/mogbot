@@ -1129,7 +1129,26 @@ function Summarized({
   const cardStyles = useCardStyles();
   const [open, setOpen] = useState(openAtFirst);
   const summary = approval.summary?.trim();
-  if (approval.plan) return <PlanList plan={approval.plan} />;
+  if (approval.plan) {
+    const runs = approval.plan.actions.some((a) => a.command);
+    return (
+      <View style={{ gap: space.xs }}>
+        <PlanList plan={approval.plan} />
+        {runs && !!approval.detail && (
+          // Every step's whole command, word for word.
+          <View style={cardStyles.detailsRow}>
+            <TextAction
+              label={open ? 'Hide details' : 'Details'}
+              muted
+              expanded={open}
+              onPress={() => setOpen((v) => !v)}
+            />
+          </View>
+        )}
+        {runs && open && <Command text={approval.detail} lines={lines} />}
+      </View>
+    );
+  }
   // The Mac's outcome question leads (`task_card`): the call itself, with the
   // plain action line, stays folded under Details.
   const asked = !!approval.action;

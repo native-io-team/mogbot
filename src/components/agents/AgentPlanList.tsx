@@ -9,6 +9,7 @@
  */
 
 import type { PlanCard } from '../../../packages/companion-protocol/src/model';
+import { shortCommand } from '../../../packages/companion-protocol/src/softBreaks';
 
 export function AgentPlanList({ plan }: { plan: PlanCard }) {
   return (
@@ -24,6 +25,8 @@ export function AgentPlanList({ plan }: { plan: PlanCard }) {
             <span className="agent-plan__number" aria-hidden="true">{`${i + 1}.`}</span>
             <span className="agent-plan__summary">{a.summary}</span>
             <span className="agent-plan__target">{a.target}</span>
+            {/* The exact command, its middle shortened; the whole line is under Details. */}
+            {a.command && <code className="agent-plan__command">{shortCommand(a.command)}</code>}
             {a.text && <span className="agent-plan__text">“{a.text}”</span>}
           </li>
         ))}

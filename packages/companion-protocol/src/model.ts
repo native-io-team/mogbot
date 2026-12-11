@@ -45,6 +45,8 @@ export interface PlanAction {
   summary: string;
   /** The exact words it sends, posts or comments, when it does. */
   text?: string;
+  /** The exact command line it runs; always there for a push, deploy or release. */
+  command?: string;
 }
 
 /** "Do these under your name?" (`ask_plan`): one card, one Allow, for the whole plan. */

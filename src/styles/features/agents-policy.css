@@ -178,8 +178,17 @@
 
 .agent-plan__summary,
 .agent-plan__target,
+.agent-plan__command,
 .agent-plan__text {
   grid-column: 2;
+}
+
+/* The exact command a step runs, middle shortened (the whole line: Details). */
+.agent-plan__command {
+  font-family: var(--font-code);
+  font-size: var(--font-size-body-sm);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .agent-plan__target {

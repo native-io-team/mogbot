@@ -404,6 +404,7 @@ fn a_chat_yes_counts_only_on_the_users_message_alone() {
         let id = "mixed-batch-plan-yes";
         let plan = Plan {
             actions: vec![PlanAction {
+                command: None,
                 kind: Kind::Deploy,
                 target: "shippy".into(),
                 summary: "Redeploy shippy's production".into(),
