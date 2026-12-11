@@ -231,3 +231,28 @@ fn package_managers_are_the_four_the_install_plan_accepts() {
     assert_eq!(package_manager("npm"), "npm");
     assert_eq!(package_manager("something-else"), "npm");
 }
+
+#[test]
+fn a_project_that_defines_nothing_to_run_gets_no_card() {
+    let dir = tempfile::tempdir().unwrap();
+    let empty = DevServerConsent {
+        state: ConsentState::New,
+        fingerprint: "f".into(),
+        surface: DevCommandSurface::default(),
+        install_scripts_pending: false,
+    };
+    // A static site (index.html, no package.json): nothing to approve.
+    std::fs::write(dir.path().join("index.html"), "<p>hi</p>").unwrap();
+    assert!(nothing_to_approve(&empty, dir.path()));
+    // Scripts, files that run code, or skipped install scripts: a card.
+    assert!(!nothing_to_approve(&consent(ConsentState::New), dir.path()));
+    let pending = DevServerConsent {
+        install_scripts_pending: true,
+        ..empty.clone()
+    };
+    assert!(!nothing_to_approve(&pending, dir.path()));
+    // A package.json with no scripts still has dependencies whose install
+    // scripts approval would let run: a card.
+    std::fs::write(dir.path().join("package.json"), r#"{"dependencies":{"x":"1"}}"#).unwrap();
+    assert!(!nothing_to_approve(&empty, dir.path()));
+}

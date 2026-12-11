@@ -346,6 +346,15 @@ pub fn consent_card(name: &str, consent: &DevServerConsent) -> (String, String, 
     (title, summary, detail)
 }
 
+/// True when approving would allow nothing: no package.json at the root, no
+/// scripts, dev command, workspaces or code-running files, and no skipped
+/// install scripts waiting.
+pub fn nothing_to_approve(consent: &DevServerConsent, project: &std::path::Path) -> bool {
+    consent.surface == Default::default()
+        && !consent.install_scripts_pending
+        && !project.join("package.json").exists()
+}
+
 /// The project's own commands are approved, asking the user on a card if
 /// they aren't yet. `Err` is the tool's answer.
 async fn ensure_consent(app: &AppHandle, caller: &store::Agent, t: &Target) -> Result<(), Value> {
@@ -354,6 +363,14 @@ async fn ensure_consent(app: &AppHandle, caller: &store::Agent, t: &Target) -> R
         .map_err(|e| error(e.to_string()))?;
     if consent.state == ConsentState::Approved {
         return Ok(());
+    }
+    // Nothing of the project's own would run (a static site): no card asking
+    // the user to approve nothing. Recorded for exactly this empty set, so a
+    // package.json or script added later still asks.
+    if nothing_to_approve(&consent, std::path::Path::new(&t.path)) {
+        return crate::commands::projects::approve_dev_server(t.path.clone(), consent.fingerprint)
+            .await
+            .map_err(|e| error(e.to_string()));
     }
     let (title, summary, detail) = consent_card(t.name(), &consent);
     let answer = super::mcp::ask_user_with_summary(app, caller, title, summary, detail).await;
