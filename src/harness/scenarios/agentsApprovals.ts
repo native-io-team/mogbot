@@ -36,7 +36,13 @@ const taskTurn = (
     stepCount: steps.length,
     fileCount: 0,
     files: [],
-    steps: steps.map(([kind, label], i) => ({ at: start + (i + 1) * 30000, kind, label })),
+    steps: steps.map(([kind, label], i) => ({
+      at: start + (i + 1) * 30000,
+      kind,
+      label,
+      // A covered step keeps its command one click away, behind its chevron.
+      hasExact: kind === 'approval',
+    })),
   };
   const ran = {
     ...msg('agent', reply, 2),
@@ -402,13 +408,13 @@ export const agentsApprovalScenarios: Scenario[] = [
   taskTurn(
     'agents-approval-task-b',
     'b: his ask covers the local steps, the push still asks',
-    'Julian’s ask, then “Worked 4 min · 4 steps” open: three steps start “Allowed — part of your ask” (build, harness screenshots, a local commit) with no card for any of them; then one card: “Push branch pricing-prototype?” with “For: “make a web based prototype of the pricing page and push it to a branch”” under it, no raw command until Details. Allow neutral strong.',
+    'Julian’s ask, then “Worked 4 min · 4 steps” open: three steps read “Allowed — part of your ask · Built it”, “· Took screenshots”, “· Saved it locally”, each with a small chevron and no command on the line with no card for any of them; then one card: “Push branch pricing-prototype?” with “For: “make a web based prototype of the pricing page and push it to a branch”” under it, no raw command until Details. Allow neutral strong.',
     'make a web based prototype of the pricing page and push it to a branch',
     [
       ['edit', 'Edited prototype/pricing.html'],
-      ['approval', 'Allowed — part of your ask · pnpm build'],
-      ['approval', 'Allowed — part of your ask · node scripts/harness-capture.mjs pricing'],
-      ['approval', 'Allowed — part of your ask · git commit -m "Pricing prototype"'],
+      ['approval', 'Allowed — part of your ask · Built it'],
+      ['approval', 'Allowed — part of your ask · Took screenshots'],
+      ['approval', 'Allowed — part of your ask · Saved it locally'],
     ],
     card({
       title: 'Push branch pricing-prototype?',
@@ -424,13 +430,13 @@ export const agentsApprovalScenarios: Scenario[] = [
   taskTurn(
     'agents-approval-task-d',
     'd: outside text read, local work runs, the send off this Mac asks',
-    'Julian’s ask, then “Worked 3 min · 4 steps” open: it read a web page (outside text), and the local steps after it still start “Allowed — part of your ask”, no card; then one card: “Send data to api.airtable.com?” with “For: “pull the speakers from the conference site and add them to our airtable”” under it, no raw command until Details. Allow neutral strong.',
+    'Julian’s ask, then “Worked 3 min · 4 steps” open: it read a web page (outside text), and the local steps after it still read “Allowed — part of your ask · Ran a script” and “· Looked through files”, no command on the line and no card; then one card: “Send data to api.airtable.com?” with “For: “pull the speakers from the conference site and add them to our airtable”” under it, no raw command until Details. Allow neutral strong.',
     'pull the speakers from the conference site and add them to our airtable',
     [
       ['web', 'Read confworld.io/speakers'],
-      ['approval', 'Allowed — part of your ask · python3 parse_speakers.py speakers.html'],
+      ['approval', 'Allowed — part of your ask · Ran a script'],
       ['edit', 'Wrote speakers.csv'],
-      ['approval', 'Allowed — part of your ask · wc -l speakers.csv'],
+      ['approval', 'Allowed — part of your ask · Looked through files'],
     ],
     card({
       title: 'Send data to api.airtable.com?',
