@@ -214,19 +214,35 @@ const TOKEN_PREFIXES: &[&str] = &[
     "ya29.",
 ];
 
-/// A credential prefix followed by 16 or more letters and digits, at any
-/// position in `text`. Decoded base64 has arbitrary bytes before the token,
-/// so `token_shaped`'s start-of-run rule would miss it (MOG-17).
+/// Prefixes short enough to sit inside ordinary words (`task-`, `risk-`,
+/// `pnpm_`). They count only at the start of a run or after a character that
+/// is not a letter or digit (MOG-17: prose and markup carded otherwise).
+const SHORT_TOKEN_PREFIXES: &[&str] = &["sk-", "hf_", "npm_"];
+
+/// A credential prefix followed by a token body, anywhere in decoded text.
+/// The AWS key prefixes need exactly 16 more upper-case letters or digits
+/// after them, so `ASIAPACIFIC...` in prose does not match.
 fn token_inside(text: &str) -> bool {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')))
         .any(|run| {
             TOKEN_PREFIXES.iter().any(|p| {
                 run.match_indices(p).any(|(i, _)| {
-                    run[i + p.len()..]
-                        .chars()
-                        .filter(|c| c.is_ascii_alphanumeric())
-                        .count()
-                        >= 16
+                    let rest = &run[i + p.len()..];
+                    let at_word_start =
+                        i == 0 || !run[..i].ends_with(|c: char| c.is_ascii_alphanumeric());
+                    if SHORT_TOKEN_PREFIXES.contains(p) && !at_word_start {
+                        return false;
+                    }
+                    if matches!(*p, "AKIA" | "ASIA") {
+                        let mut chars = rest.chars();
+                        let body: String = chars.by_ref().take(16).collect();
+                        return body.chars().count() == 16
+                            && body
+                                .chars()
+                                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+                            && chars.next().map_or(true, |c| !c.is_ascii_alphanumeric());
+                    }
+                    rest.chars().filter(|c| c.is_ascii_alphanumeric()).count() >= 16
                 })
             })
         })
@@ -351,7 +367,8 @@ mod tests {
         use base64::engine::general_purpose::{STANDARD, URL_SAFE};
         use base64::Engine as _;
         let token = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123";
-        for prefix in ["", "a", "ab", "abc"] {
+        // Prefixes are spaces, so the token stays a word of its own (no glued prefixes).
+        for prefix in ["", " ", "  ", "   "] {
             let saved = STANDARD.encode(format!("{prefix}x {KNOWN} y"));
             let pat = URL_SAFE.encode(format!("{prefix}{token}"));
             assert!(
@@ -373,6 +390,30 @@ mod tests {
                 holds_secret(&format!("{{\"blob\":\"{pat}\"}}"), &known()),
                 "json body, prefix {prefix:?}"
             );
+        }
+    }
+
+    /// MOG-17: prose and markup that hold short prefixes inside words (`task-`,
+    /// `risk-`, `pnpm_`, `ASIA` in a name) are not credentials, at every
+    /// alignment. Fails before the word-boundary rule.
+    #[test]
+    fn base64_prose_and_markup_do_not_card() {
+        use base64::engine::general_purpose::STANDARD;
+        use base64::Engine as _;
+        let prose = "see task-managementdashboardv2 and pnpm_storepathforthisproject";
+        let markup = r#"<li class="task-list-item-checkbox"><style>.x{-webkit-mask-image-linear-gradient-top:1px}</style><p>risk-assessment-and-mitigation-plan ASIAPACIFICREGION</p></li>"#;
+        for text in [prose, markup] {
+            for prefix in ["", "x", "xy", "xyz"] {
+                let body = STANDARD.encode(format!("{prefix}{text}"));
+                assert!(
+                    !holds_secret(&format!("data={body}"), &known()),
+                    "{prefix:?} {text}"
+                );
+                assert!(
+                    !holds_secret(&format!("data:text/html;base64,{body}"), &known()),
+                    "{prefix:?} {text}"
+                );
+            }
         }
     }
 
