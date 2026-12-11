@@ -418,7 +418,14 @@ export const agentsRequestsScenarios: Scenario[] = [
       agents_overview: overview(
         TEAM.map((a) => (a.id === 'leadgen' ? { ...a, pendingApprovals: 1 } : a))
       ),
-      agents_messages: (args: Record<string, unknown>) => SMALL_CHATS[String(args.agentId)] ?? [],
+      // The Chief's words match what waits: Lead Gen only.
+      agents_messages: (args: Record<string, unknown>) =>
+        args.agentId === 'chief'
+          ? [
+              msg('user', 'Morning. What’s on fire?', 6),
+              msg('agent', 'Nothing’s on fire. Lead Gen is waiting on one answer.', 5),
+            ]
+          : (SMALL_CHATS[String(args.agentId)] ?? []),
     },
   },
   {
@@ -436,3 +443,21 @@ export const agentsRequestsScenarios: Scenario[] = [
     },
   },
 ];
+
+// The Chief's live review slot at 800 too (designs/needs-you-one/spec.md):
+// the same three states in a narrow window, nothing clipped.
+for (const id of [
+  'agents-requests-two',
+  'agents-requests-chief-inline',
+  'agents-requests-import',
+]) {
+  const wide = agentsRequestsScenarios.find((s) => s.id === id);
+  if (wide) {
+    agentsRequestsScenarios.push({
+      ...wide,
+      id: `${id}-w800`,
+      title: `${wide.title}, at 800`,
+      viewport: { width: 800, height: 900 },
+    });
+  }
+}

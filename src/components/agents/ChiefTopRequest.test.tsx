@@ -114,6 +114,50 @@ describe('the Chief’s live review slot', () => {
     expect(top.answer.mock.calls[0].slice(0, 3)).toEqual(['Lead Gen', 'r-m1', true]);
   });
 
+  it('after an answer here, the next request takes the slot and its source line takes focus', async () => {
+    top.value = { waitingOn: agent('Lead Gen'), topCard: card('m1') };
+    top.team = 2;
+    const view = shown();
+    await new Promise((r) => setTimeout(r, 700));
+    fireEvent.click(screen.getByRole('button', { name: /^Allow/ }), { detail: 1 });
+    await waitFor(() => expect(top.answer).toHaveBeenCalled());
+    // The store moves on: Lead Gen's card is answered, Mail's is first now.
+    top.value = { waitingOn: agent('Mail'), topCard: card('m5', { title: 'Reply to Dana' }) };
+    top.team = 1;
+    view.rerender(
+      <ChiefTopRequest
+        agent={chief}
+        shownRequestIds={new Set()}
+        onOpenMessage={vi.fn()}
+        onOpenCatchUp={vi.fn()}
+        fallback={<div data-testid="bar">bar</div>}
+      />
+    );
+    expect(screen.getByText('Mail asks')).toBeInTheDocument();
+    expect(screen.queryByText('Lead Gen asks')).toBeNull();
+    expect(document.activeElement).toHaveClass('agent-top-request__source');
+  });
+
+  it('when the request changes elsewhere, focus stays where it was', () => {
+    top.value = { waitingOn: agent('Lead Gen'), topCard: card('m1') };
+    top.team = 1;
+    const view = shown();
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    outside.focus();
+    top.value = { waitingOn: agent('Mail'), topCard: card('m5') };
+    view.rerender(
+      <ChiefTopRequest
+        agent={chief}
+        shownRequestIds={new Set()}
+        fallback={<div data-testid="bar">bar</div>}
+      />
+    );
+    expect(screen.getByText('Mail asks')).toBeInTheDocument();
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+  });
+
   it('offers Open, not answers, for a secret', () => {
     top.value = {
       waitingOn: agent('Slack Watch'),
