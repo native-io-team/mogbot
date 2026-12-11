@@ -1,11 +1,13 @@
 /**
  * The Chief's live review slot on the phone (designs/needs-you-one/spec.md,
- * "Phone"): the one request first in line, from Catch up's own list and
- * order, shown at the newest end of the Chief's chat; the rest counted as
- * "N more in Catch up". The desk's `ChiefTopRequest` is the same idea.
+ * "Phone"): the one request first in line, picked in the desk's order so
+ * both name the same one, shown at the newest end of the Chief's chat; the
+ * rest counted as "N more in Catch up". The desk's `ChiefTopRequest` is the
+ * same idea.
  */
 
 import type { Agent, AgentMessage, Approval } from '@shipstudio/companion-protocol';
+import { needsYou, sortAgents } from './agents';
 import { waitingCount, type FeedItem } from './needsYou';
 
 export interface TopRequest {
@@ -21,9 +23,12 @@ export interface TopRequest {
 type Chats = Record<string, { messages: AgentMessage[] } | undefined>;
 
 /**
- * The first ask in Catch up's list that belongs to another agent and is
- * still open; null when there's none (the Chief's own cards are in its
- * chat already, and so is any card copied into it).
+ * The request first in line, picked as the desk picks it (`useTopRequest`):
+ * the first agent in list order (pinned, then most recently active) that is
+ * waiting on you and has a row in Catch up (hidden agents and the logins a
+ * team setup holds have none), then its oldest open card. Null when that
+ * agent is the Chief (its own cards are in its chat), when its card is
+ * already copied into the Chief's chat, or when nobody waits.
  */
 export function topRequest(
   items: readonly FeedItem[],
@@ -31,28 +36,25 @@ export function topRequest(
   chats: Chats,
   chiefId: string
 ): TopRequest | null {
-  const copied = new Set(
-    (chats[chiefId]?.messages ?? []).flatMap((m) => [
-      ...(m.approval ? [m.approval.requestId] : []),
-      ...(m.decide ?? []).map((d) => d.approval.requestId),
-    ])
+  const asking = new Set(items.filter((i) => i.kind === 'ask' && !i.offer).map((i) => i.agentId));
+  const first = sortAgents([...agents]).find((a) => !a.hidden && needsYou(a) && asking.has(a.id));
+  if (!first || first.id === chiefId) return null;
+  const message = chats[first.id]?.messages.find((m) => m.approval?.status === 'pending');
+  const approval = message?.approval;
+  if (!message || !approval) return null;
+  const copied = (chats[chiefId]?.messages ?? []).some(
+    (m) =>
+      m.approval?.requestId === approval.requestId ||
+      (m.decide ?? []).some((d) => d.approval.requestId === approval.requestId)
   );
-  for (const item of items) {
-    if (item.kind !== 'ask' || item.offer || !item.messageId || item.agentId === chiefId) continue;
-    const agent = agents.find((a) => a.id === item.agentId);
-    const message = chats[item.agentId]?.messages.find((m) => m.id === item.messageId);
-    const approval = message?.approval;
-    if (!agent || !message || !approval || approval.status !== 'pending') continue;
-    if (copied.has(approval.requestId)) continue;
-    return {
-      agent,
-      message,
-      approval,
-      ownScreen: Boolean(approval.secret || approval.login || approval.connector),
-      more: Math.max(0, waitingCount(items) - 1),
-    };
-  }
-  return null;
+  if (copied) return null;
+  return {
+    agent: first,
+    message,
+    approval,
+    ownScreen: Boolean(approval.secret || approval.login || approval.connector),
+    more: Math.max(0, waitingCount(items) - 1),
+  };
 }
 
 /** "1 more in Catch up" / "3 more in Catch up". */

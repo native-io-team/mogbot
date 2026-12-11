@@ -59,6 +59,30 @@ describe('the Chief’s live review slot on the phone', () => {
     expect(moreLine(top!.more)).toBe('1 more in Catch up');
   });
 
+  it('picks as the desk does: pinned first, then most recently active, then its oldest card', () => {
+    const pinned = a('pinned', {
+      pinned: true,
+      lastActivityAt: 1,
+      pendingApprovals: 2,
+      status: { state: 'waiting' } as Agent['status'],
+    });
+    const recent = a('recent', {
+      lastActivityAt: 99,
+      pendingApprovals: 1,
+      status: { state: 'waiting' } as Agent['status'],
+    });
+    const chats = {
+      chief: { messages: [] },
+      // Catch up lists the newest first; the desk takes the pinned agent's oldest.
+      recent: { messages: [ask('r1', 'recent', 90)] },
+      pinned: { messages: [ask('p1', 'pinned', 2), ask('p2', 'pinned', 3)] },
+    };
+    const top = slot(chats, [chief, recent, pinned]);
+    expect(top?.agent.id).toBe('pinned');
+    expect(top?.message.id).toBe('p1');
+    expect(top?.more).toBe(2);
+  });
+
   it('offers Open for a secret, and nothing when only the Chief or nobody waits', () => {
     const secret = slot(
       {
