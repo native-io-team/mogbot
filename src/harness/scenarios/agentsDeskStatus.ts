@@ -150,7 +150,7 @@ export const agentsDeskStatusScenarios: Scenario[] = [
     clipSelector: '.workspace-sidebar',
     commands: {
       ...base,
-      agents_overview: overview(waitingAgents(100)),
+      agents_overview: overview(waitingAgents(101)),
       agents_desk_status: DESK_AUTO,
     },
   },
