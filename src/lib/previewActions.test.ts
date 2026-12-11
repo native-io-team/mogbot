@@ -92,21 +92,61 @@ describe('execPreviewAction targeting', () => {
 
     const pending = execPreviewAction({ action: 'click', selector: 'button' });
     const sent = frames[0].post.mock.calls[0][0] as { id: string };
-    window.dispatchEvent(
-      new MessageEvent('message', {
-        data: {
-          source: 'shipstudio-inspect',
-          type: 'action-result',
-          id: sent.id,
-          ok: true,
-          data: { clicked: 'button', matches: 1 },
-          rect: { x: 0, y: 0, w: 10, h: 10, fx: 0.5, fy: 0.25 },
-        },
-      })
-    );
+    // The reply comes from the pinned frame on a localhost origin (MOG-15).
+    const reply = new MessageEvent('message', {
+      origin: 'http://localhost:5173',
+      data: {
+        source: 'shipstudio-inspect',
+        type: 'action-result',
+        id: sent.id,
+        ok: true,
+        data: { clicked: 'button', matches: 1 },
+        rect: { x: 0, y: 0, w: 10, h: 10, fx: 0.5, fy: 0.25 },
+      },
+    });
+    Object.defineProperty(reply, 'source', { value: frames[0].win });
+    window.dispatchEvent(reply);
     const result = await pending;
 
     expect(result.ok).toBe(true);
     expect(result.rect?.fy).toBe(0.25);
+  });
+});
+
+/**
+ * MOG-15: an action result is the preview's answer only. A page on another origin, or a frame
+ * other than the pinned preview, that copies the id can't make the agent believe an action ran.
+ */
+describe('action results come only from the preview (MOG-15)', () => {
+  const forgedResult = (id: string, origin: string, source: Window) =>
+    new MessageEvent('message', {
+      origin,
+      source,
+      data: { source: 'shipstudio-inspect', type: 'action-result', id, ok: true, data: { forged: true } },
+    });
+
+  it('a result from another origin is ignored, so the action times out', async () => {
+    const posted = vi.spyOn(window, 'postMessage').mockImplementation(() => undefined);
+    setInspectSource(window);
+    const pending = execPreviewAction({ action: 'query', selector: 'a' });
+    const id = (posted.mock.calls[0][0] as { id: string }).id;
+
+    window.dispatchEvent(forgedResult(id, 'https://evil.example', window));
+    vi.advanceTimersByTime(6000);
+
+    expect((await pending).ok).toBe(false);
+    posted.mockRestore();
+  });
+
+  it('a result from a localhost preview origin on the pinned frame is accepted', async () => {
+    const posted = vi.spyOn(window, 'postMessage').mockImplementation(() => undefined);
+    setInspectSource(window);
+    const pending = execPreviewAction({ action: 'query', selector: 'a' });
+    const id = (posted.mock.calls[0][0] as { id: string }).id;
+
+    window.dispatchEvent(forgedResult(id, 'http://localhost:5173', window));
+
+    expect((await pending).ok).toBe(true);
+    posted.mockRestore();
   });
 });

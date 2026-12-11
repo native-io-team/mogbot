@@ -17,6 +17,7 @@
  */
 
 import { getInspectSource } from './inspectStore';
+import { isPreviewMessage } from './previewMessage';
 
 const HOST_CHANNEL = 'shipstudio-inspect-host';
 const SHIM_CHANNEL = 'shipstudio-inspect';
@@ -72,6 +73,8 @@ export function execPreviewAction(
     };
 
     const onMessage = (event: MessageEvent) => {
+      // Only the preview answers an action (MOG-15): not another origin, nor another frame.
+      if (!isPreviewMessage(event)) return;
       const d = event.data as {
         source?: string;
         type?: string;
