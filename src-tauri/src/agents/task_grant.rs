@@ -69,7 +69,7 @@ pub fn runs_unread_code(tool: &str, input: &Value) -> bool {
             | "brew" | "gem" | "bundle" | "composer" | "dotnet" | "xcodebuild" => true,
             // A database client given no SQL on the line runs what it reads
             // from a file, a pipe or a here-document (CTO, 10 Dec).
-            p if DB_CLIENTS.contains(&p) => !inline_sql(args),
+            p if DB_CLIENTS.contains(&p) => !inline_sql(p, args),
             // Settings that run code: `git -c core.sshCommand=…`, `alias.x=!…`.
             "git" => args
                 .windows(2)
@@ -152,12 +152,7 @@ fn expanded(command: &str) -> Vec<Vec<String>> {
                     i += 1;
                 }
             } else if super::go_hard::base(prog) == "xargs" {
-                let inner: Vec<String> = args
-                    .iter()
-                    .skip_while(|a| a.starts_with('-'))
-                    .map(|a| a.to_string())
-                    .collect();
-                if !inner.is_empty() {
+                if let Some(inner) = xargs_runs(args) {
                     out.push(inner);
                 }
             }
@@ -165,6 +160,98 @@ fn expanded(command: &str) -> Vec<Vec<String>> {
         out.push(words);
     }
     out
+}
+
+/// What `xargs` runs, with what it reads standing in as `$XARGS` (a path
+/// no rule can read, so `whole_tree` fails closed): its options and their
+/// values skipped (`-n 1`, `-n1`, `--max-args=1`, `-I {}`), the `-I`/`-i`
+/// replace-string swapped for it, else `$XARGS` last (CTO, 10 Dec).
+fn xargs_runs(args: &[&str]) -> Option<Vec<String>> {
+    const TAKES: &str = "nILPsdEa";
+    const LONG: &[&str] = &[
+        "--max-args",
+        "--replace",
+        "--max-lines",
+        "--max-procs",
+        "--max-chars",
+        "--delimiter",
+        "--eof",
+        "--arg-file",
+        "--process-slot-var",
+    ];
+    let mut replace: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if a == "--" {
+            i += 1;
+            break;
+        }
+        if let Some(long) = a.strip_prefix("--") {
+            let (name, value) = match long.split_once('=') {
+                Some((n, v)) => (n, Some(v.to_string())),
+                None => (long, None),
+            };
+            let takes = LONG.contains(&format!("--{name}").as_str());
+            let value = if takes && value.is_none() {
+                i += 1;
+                args.get(i).map(|v| v.to_string())
+            } else {
+                value
+            };
+            if name == "replace" {
+                replace = Some(value.unwrap_or_else(|| "{}".to_string()));
+            }
+            i += 1;
+            continue;
+        }
+        if a.len() < 2 || !a.starts_with('-') {
+            break;
+        }
+        // A cluster of short options: the first that takes a value takes
+        // the rest of the word, or the next word.
+        let flags: Vec<char> = a[1..].chars().collect();
+        for (k, &c) in flags.iter().enumerate() {
+            let joined: String = flags[k + 1..].iter().collect();
+            if TAKES.contains(c) {
+                let value = if joined.is_empty() {
+                    i += 1;
+                    args.get(i).map(|v| v.to_string())
+                } else {
+                    Some(joined)
+                };
+                if c == 'I' {
+                    replace = value;
+                }
+                break;
+            }
+            // GNU's `-i[str]`, `-e[eof]`, `-l[n]`: the value only joined.
+            if matches!(c, 'i' | 'e' | 'l') {
+                if c == 'i' {
+                    replace = Some(if joined.is_empty() {
+                        "{}".to_string()
+                    } else {
+                        joined
+                    });
+                }
+                break;
+            }
+        }
+        i += 1;
+    }
+    let inner = &args[i.min(args.len())..];
+    if inner.is_empty() {
+        return None;
+    }
+    const READ: &str = "$XARGS";
+    let mut cmd: Vec<String> = match replace.as_deref().filter(|r| !r.is_empty()) {
+        Some(r) => inner.iter().map(|w| w.replace(r, READ)).collect(),
+        None => inner.iter().map(|w| w.to_string()).collect(),
+    };
+    if replace.is_none() || !cmd.iter().any(|w| w.contains(READ)) {
+        cmd.push(READ.to_string());
+    }
+    Some(cmd)
 }
 
 /// What outside text adds to the floor: network writes anywhere off this
@@ -218,19 +305,55 @@ const DB_CLIENTS: &[&str] = &[
     "sqlite3", "psql", "mysql", "mongosh", "mongo", "turso", "duckdb",
 ];
 
-/// SQL written on the line itself (not read from `-f`, a pipe or a file).
-fn inline_sql(args: &[&str]) -> bool {
+/// SQL written on the line itself (not read from `-f`, a pipe or a file):
+/// an argument that starts with a statement or a client's own command
+/// (`.tables`, `\\dt`, mongo's `db.`), or the value of `-c`/`--command`/
+/// `-e`/`--eval`. A file name holding a keyword (`updates.db`) is not SQL
+/// (CTO, 10 Dec).
+fn inline_sql(prog: &str, args: &[&str]) -> bool {
     const SQL: &[&str] = &[
         "SELECT", "INSERT", "UPDATE", "DELETE", "DROP", "CREATE", "ALTER", "TRUNCATE", "PRAGMA",
-        ".TABLES", ".SCHEMA", "\\DT", "\\D", "DB.",
+        "WITH", "EXPLAIN",
     ];
-    !args
+    if args
         .iter()
-        .any(|a| matches!(*a, "-f" | "--file" | "-init" | ".read"))
-        && args.iter().any(|a| {
-            let u = a.to_ascii_uppercase();
-            SQL.iter().any(|k| u.contains(k))
-        })
+        .any(|a| matches!(*a, "-f" | "--file" | "-init" | ".read") || a.starts_with("--file="))
+    {
+        return false;
+    }
+    let mongo = matches!(prog, "mongosh" | "mongo");
+    let starts = |a: &str| {
+        let t = a.trim().trim_matches(['"', '\'']).trim_start();
+        let u = t.to_ascii_uppercase();
+        let keyword = SQL.iter().any(|k| {
+            u.strip_prefix(k).is_some_and(|rest| {
+                rest.chars()
+                    .next()
+                    .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '(' | '*'))
+            })
+        });
+        // A client command: `.tables`, `.schema users`, `\\dt`, `\\d+ t`.
+        let meta = |lead: char| {
+            t.strip_prefix(lead).is_some_and(|rest| {
+                let name: String = rest.chars().take_while(|c| !c.is_whitespace()).collect();
+                !name.is_empty()
+                    && name
+                        .chars()
+                        .all(|c| c.is_ascii_alphabetic() || matches!(c, '+' | '?'))
+            })
+        };
+        keyword || meta('.') || meta('\\') || (mongo && u.starts_with("DB."))
+    };
+    let mut prev: Option<&str> = None;
+    for a in args {
+        let flagged = matches!(prev, Some("-c" | "--command" | "-e" | "--eval"))
+            || ["--command=", "--eval="].iter().any(|f| a.starts_with(f));
+        if flagged || (!a.starts_with('-') && starts(a)) {
+            return true;
+        }
+        prev = Some(a);
+    }
+    false
 }
 
 /// Whether `text` holds `word` followed by whitespace (`DROP\s`).

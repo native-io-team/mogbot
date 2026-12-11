@@ -856,14 +856,54 @@ fn target_ok_whole(target: &str, places: &[String]) -> bool {
 
 /// `texts`: when the user OKs exact text (`outward`), what the call sends;
 /// the action must carry text holding all of it, word for word.
-fn matches(a: &PlanAction, call: &Call, texts: Option<&super::outward::Texts>) -> bool {
+///
+/// `words`: the command part that makes the call, when a shell line does.
+/// A step listed with its exact `command` covers only that command run as
+/// listed (CTO, 10 Dec): the card said "Runs: git push origin main", so
+/// `git push --force origin main` asks again.
+fn matches(
+    a: &PlanAction,
+    call: &Call,
+    words: Option<&[String]>,
+    texts: Option<&super::outward::Texts>,
+) -> bool {
     kind_ok(a.kind, call.kind)
         && target_ok(&a.target, &call.places)
+        && a.command
+            .as_deref()
+            .is_none_or(|listed| words.is_some_and(|run| same_command(listed, run)))
         && texts.is_none_or(|t| {
             a.text
                 .as_deref()
                 .is_some_and(|x| super::outward::approved_covers(x, t))
         })
+}
+
+/// Whether the command part `run` is one of the parts of the `listed`
+/// line, word for word: spacing and quoting aside, a leading `cd …` dropped,
+/// and git's `-C <dir>` set aside (where it runs is the target's check).
+fn same_command(listed: &str, run: &[String]) -> bool {
+    fn plain(words: &[String]) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        let git = words
+            .first()
+            .is_some_and(|w| super::go_hard::base(w) == "git");
+        let mut i = 0;
+        while i < words.len() {
+            if git && out.len() == 1 && words[i] == "-C" {
+                i += 2;
+                continue;
+            }
+            out.push(words[i].as_str());
+            i += 1;
+        }
+        out
+    }
+    let run = plain(run);
+    super::go_hard::commands(listed)
+        .iter()
+        .filter(|w| w.first().map(String::as_str) != Some("cd"))
+        .any(|w| plain(w) == run)
 }
 
 /// The slot covering `call` in a grant `holder` holds: one not used yet,
@@ -873,6 +913,7 @@ fn find(
     grants: &[Grant],
     holder: &str,
     call: &Call,
+    words: Option<&[String]>,
     made: &(String, Value),
     taken: &[(usize, usize)],
     now: i64,
@@ -884,7 +925,7 @@ fn find(
             if !s.used
                 && s.usable_by(holder, Some(made))
                 && !taken.contains(&(gi, si))
-                && matches(&s.action, call, texts)
+                && matches(&s.action, call, words, texts)
             {
                 return Some((gi, si));
             }
@@ -897,7 +938,7 @@ fn find(
         let redeploy = call.kind == Kind::Deploy;
         if redeploy || g.made.contains(made) {
             if let Some(si) = g.slots.iter().position(|s| {
-                s.used && s.usable_by(holder, Some(made)) && matches(&s.action, call, texts)
+                s.used && s.usable_by(holder, Some(made)) && matches(&s.action, call, words, texts)
             }) {
                 return Some((gi, si));
             }
@@ -1050,7 +1091,16 @@ fn cover_in(
                 Part::Cd => {}
                 Part::Outward(call) => {
                     let need = if sends { texts.as_ref() } else { None };
-                    match find(grants, turn.holder, call, &made, &picked, turn.now, need) {
+                    match find(
+                        grants,
+                        turn.holder,
+                        call,
+                        Some(words),
+                        &made,
+                        &picked,
+                        turn.now,
+                        need,
+                    ) {
                         Some(slot) => {
                             picked.push(slot);
                             covered.push(words.clone());
@@ -1108,6 +1158,7 @@ fn cover_in(
         grants,
         turn.holder,
         &call,
+        None,
         &made,
         &[],
         turn.now,
@@ -1133,13 +1184,13 @@ pub enum NotCovered {
 
 /// The outward calls a step makes: a command's outward parts, or the one a
 /// browser step or connector tool makes. Nothing for local work.
-fn calls_of(tool: &str, input: &Value, turn: &Turn) -> Vec<Call> {
+fn calls_of(tool: &str, input: &Value, turn: &Turn) -> Vec<(Call, Option<Vec<String>>)> {
     if tool == "Bash" {
         let command = input.get("command").and_then(Value::as_str).unwrap_or("");
         return bash_parts(command, turn.ctx)
             .into_iter()
-            .filter_map(|(_, p)| match p {
-                Part::Outward(c) => Some(c),
+            .filter_map(|(w, p)| match p {
+                Part::Outward(c) => Some((c, Some(w))),
                 _ => None,
             })
             .collect();
@@ -1149,15 +1200,23 @@ fn calls_of(tool: &str, input: &Value, turn: &Turn) -> Vec<Call> {
             return Vec::new();
         };
         return browser_kind(verb)
-            .map(|kind| Call {
-                kind,
-                places: vec![host],
+            .map(|kind| {
+                (
+                    Call {
+                        kind,
+                        places: vec![host],
+                    },
+                    None,
+                )
             })
             .into_iter()
             .collect();
     }
     if tool.starts_with("mcp__") {
-        return connector_call(tool, input).into_iter().collect();
+        return connector_call(tool, input)
+            .map(|c| (c, None))
+            .into_iter()
+            .collect();
     }
     Vec::new()
 }
@@ -1185,19 +1244,18 @@ pub(super) fn why_not(tool: &str, input: &Value, turn: &Turn) -> Option<NotCover
             .collect();
         // How a grant stands for a call: not listed, listed but spent, or
         // listed with a slot still to use.
-        let stand =
-            |g: &Grant, c: &Call| {
-                let mut spent = false;
-                for s in g.slots.iter().filter(|s| {
-                    s.usable_by(turn.holder, Some(&made)) && matches(&s.action, c, None)
-                }) {
-                    if !s.used {
-                        return Some(false);
-                    }
-                    spent = true;
+        let stand = |g: &Grant, (c, w): &(Call, Option<Vec<String>>)| {
+            let mut spent = false;
+            for s in g.slots.iter().filter(|s| {
+                s.usable_by(turn.holder, Some(&made)) && matches(&s.action, c, w.as_deref(), None)
+            }) {
+                if !s.used {
+                    return Some(false);
                 }
-                spent.then_some(true)
-            };
+                spent = true;
+            }
+            spent.then_some(true)
+        };
         if let Some(newest) = live.last() {
             // A grant that lists every part of the step: nothing outside it.
             let mut spent_in: Option<&Grant> = None;
@@ -1271,11 +1329,13 @@ pub(super) fn widen_one(
             return Err("That agent holds no allowance.");
         }
         let mut added = 0;
-        for c in calls {
+        for (c, w) in calls {
             // Waiting for it in any grant it holds: nothing to add.
             let waiting = grants.iter().filter(|g| mine(g)).any(|g| {
                 g.slots.iter().any(|s| {
-                    !s.used && s.usable_by(turn.holder, Some(&made)) && matches(&s.action, &c, None)
+                    !s.used
+                        && s.usable_by(turn.holder, Some(&made))
+                        && matches(&s.action, &c, w.as_deref(), None)
                 })
             });
             if waiting {

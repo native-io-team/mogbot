@@ -1447,3 +1447,62 @@ fn a_push_deploy_or_release_step_names_its_command() {
     assert!(detail.contains("Runs: git push origin main"), "{detail}");
     assert!(detail.contains("Exactly: “Live now.”"), "{detail}");
 }
+
+/// A step listed with its exact command covers only that command (CTO,
+/// 10 Dec): the card said "Runs: git push origin main", so a forced push or
+/// another remote to the same target asks again. Spacing, quoting, a leading
+/// `cd` and git's `-C` aside.
+#[test]
+fn a_listed_command_covers_only_that_command() {
+    let m = mac();
+    let repo = m.ctx.cwd.display().to_string();
+    let listed = |id: &str, command: &str| {
+        let mut push = action(Kind::Push, "julian-fictional/shippy", "Push main");
+        push.command = Some(command.into());
+        grant(
+            id,
+            &Plan {
+                actions: vec![push],
+                why: None,
+            },
+            NOW,
+        );
+    };
+    for (n, other) in [
+        "git push --force origin main",
+        "git push -f origin main",
+        "git push origin main --no-verify",
+        "git push origin HEAD:main",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = format!("plan-test-bound-{n}");
+        listed(&id, "git push origin main");
+        assert!(!covers(&id, Level::FullSend, &m, other), "{other}");
+    }
+    for (n, same) in [
+        "git push origin main".to_string(),
+        "git  push   origin 'main'".to_string(),
+        format!("cd {repo} && git push origin main"),
+        format!("git -C {repo} push origin main"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = format!("plan-test-bound-same-{n}");
+        listed(&id, &format!("cd {repo} && git push origin main"));
+        assert!(covers(&id, Level::FullSend, &m, same), "{same}");
+    }
+    // No command listed: matched by kind and target, as before.
+    let id = "plan-test-unbound";
+    grant(
+        id,
+        &Plan {
+            actions: vec![action(Kind::Push, "julian-fictional/shippy", "Push main")],
+            why: None,
+        },
+        NOW,
+    );
+    assert!(covers(id, Level::FullSend, &m, "git push origin HEAD:main"));
+}

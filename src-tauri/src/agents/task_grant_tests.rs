@@ -228,3 +228,66 @@ fn round_two_unread_code_keeps_its_card_at_steady() {
     let inline = json!({ "command": "sqlite3 app.db 'SELECT count(*) FROM users'" });
     assert!(!runs_unread_code("Bash", &inline));
 }
+
+/// CTO round 3 (10 Dec): what `xargs` runs, past its options and their
+/// values, on what it reads (`$XARGS`, a path no rule can read).
+#[test]
+fn xargs_hands_its_input_on() {
+    for asks in [
+        "ls ~/ShipStudio | xargs rm -rf",
+        "ls | xargs -n 1 rm -rf",
+        "ls | xargs -n1 rm -rf",
+        "ls | xargs --max-args=1 rm -rf",
+        "ls | xargs --max-args 1 -P 4 rm -rf",
+        "ls | xargs -0 -I {} rm -rf {}",
+        "ls | xargs -I{} rm -rf ./{}",
+        "ls | xargs -i rm -rf {}",
+        "ls | xargs -- rm -rf",
+        "git branch | xargs -n1 git branch -D",
+    ] {
+        assert!(bash(asks), "{asks}");
+    }
+    for unread in [
+        "ls | xargs -n 1 bash x.sh",
+        "ls | xargs -P4 -n1 bash x.sh",
+        "ls | xargs -I{} sh -c 'cat {}'",
+        "ls | xargs -L 1 python3 run.py",
+    ] {
+        let call = json!({ "command": unread });
+        assert!(runs_unread_code("Bash", &call), "{unread}");
+    }
+    let read = json!({ "command": "ls | xargs -n 1 grep -l TODO" });
+    assert!(!runs_unread_code("Bash", &read));
+    assert!(!bash("ls | xargs -n 1 grep -l TODO"));
+}
+
+/// CTO round 3 (10 Dec): a file name holding a keyword isn't SQL on the
+/// line; a statement, a client command or `-c`/`--eval` is.
+#[test]
+fn only_sql_on_the_line_is_read() {
+    for unread in [
+        "sqlite3 updates.db < wipe.sql",
+        "sqlite3 my.db.bak < x.sql",
+        "sqlite3 select.db < x.sql",
+        "sqlite3 db.sqlite < x.sql",
+        "psql -d C:\\Data\\x",
+        "psql -d deletes_db",
+        "sqlite3 .data.db < x.sql",
+    ] {
+        let call = json!({ "command": unread });
+        assert!(runs_unread_code("Bash", &call), "{unread}");
+    }
+    for read in [
+        "sqlite3 app.db 'SELECT count(*) FROM users'",
+        "sqlite3 app.db .tables",
+        "sqlite3 app.db '.schema users'",
+        "psql -d app -c '\\dt'",
+        "psql -d app -c 'WITH x AS (SELECT 1) SELECT * FROM x'",
+        "psql --command='select 1'",
+        "mongosh app --eval 'printjson(db.users.countDocuments())'",
+        "mongosh app 'db.users.find()'",
+    ] {
+        let call = json!({ "command": read });
+        assert!(!runs_unread_code("Bash", &call), "{read}");
+    }
+}
