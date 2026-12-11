@@ -84,7 +84,7 @@ const notify = () => {
  * port. Requiring that origin keeps the privileged app frame (origin
  * `tauri://…`) — and anything running in it, e.g. plugins — from spoofing
  * inspector telemetry. */
-const isPreviewOrigin = (origin: string) =>
+export const isPreviewOrigin = (origin: string) =>
   /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 
 /** When set, this is the ONE preview frame the host talks to: only its

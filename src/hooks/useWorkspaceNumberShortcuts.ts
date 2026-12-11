@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { menuNumber, menuOwnsShortcuts, onMenuAction } from '../lib/nativeMenu';
+import { isPreviewMessage } from '../lib/previewMessage';
 import type { Account } from '../lib/accounts';
 
 function digitFromEvent(event: KeyboardEvent): number | null {
@@ -77,6 +78,8 @@ export function useWorkspaceNumberShortcuts({
     };
 
     const handlePreviewMessage = (event: MessageEvent) => {
+      // Only the preview frame may switch the workspace (MOG-14).
+      if (!isPreviewMessage(event)) return;
       const data: unknown = event.data;
       if (
         !data ||

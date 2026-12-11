@@ -87,6 +87,8 @@ describe('useWorkspaceNumberShortcuts', () => {
   it('handles workspace shortcuts forwarded from the focused preview iframe', () => {
     const accounts = [account('default', 'Default'), account('client', 'Client')];
     const handleSelectWorkspace = vi.fn();
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
     renderHook(() =>
       useWorkspaceNumberShortcuts({
         accounts,
@@ -97,6 +99,8 @@ describe('useWorkspaceNumberShortcuts', () => {
 
     window.dispatchEvent(
       new MessageEvent('message', {
+        origin: 'http://localhost:5173',
+        source: frame.contentWindow,
         data: {
           source: 'shipstudio-inspect',
           type: 'ss:workspaceShortcut',
@@ -106,5 +110,40 @@ describe('useWorkspaceNumberShortcuts', () => {
     );
 
     expect(handleSelectWorkspace).toHaveBeenCalledWith(accounts[1]);
+    frame.remove();
+  });
+
+  // MOG-14: a page that is not the preview (another origin, or a frame nested in it) can't switch
+  // the workspace.
+  it('ignores workspace shortcuts from a page that is not the preview', () => {
+    const accounts = [account('default', 'Default'), account('client', 'Client')];
+    const handleSelectWorkspace = vi.fn();
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    renderHook(() =>
+      useWorkspaceNumberShortcuts({
+        accounts,
+        activeAccountId: 'default',
+        handleSelectWorkspace,
+      })
+    );
+
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: 'https://evil.example',
+        source: frame.contentWindow,
+        data: { source: 'shipstudio-inspect', type: 'ss:workspaceShortcut', index: 1 },
+      })
+    );
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: 'http://localhost:5173',
+        source: window,
+        data: { source: 'shipstudio-inspect', type: 'ss:workspaceShortcut', index: 1 },
+      })
+    );
+
+    expect(handleSelectWorkspace).not.toHaveBeenCalled();
+    frame.remove();
   });
 });
