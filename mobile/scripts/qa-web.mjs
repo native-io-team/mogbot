@@ -3260,16 +3260,24 @@ async function chiefSlotShots(page) {
     const shot = (name, check) =>
       capture(page, `${name}-${theme}`, { route: '/chat/chief', check, theme });
 
-    // One request in the whole team: every card but the last answered on the desk.
-    await startMock();
+    // One request in the whole team: every card but one answered on the desk.
+    await startMock('--no-copies');
     log('chief own', await desk(20, 'chief'));
-    log('desk', await fetch(`${MOCK}/dev/answer?all=1&leave=1`).then((r) => r.text()));
+    // Acme Site's first card stays (one the slot shows); every other card is answered.
+    log('desk', await fetch(`${MOCK}/dev/answer?all=1&leave=0&except=site`).then((r) => r.text()));
+    log('desk', await fetch(`${MOCK}/dev/answer?all=1&leave=1&agent=site`).then((r) => r.text()));
     await fresh();
     await sleep(5000);
     await toSlot();
     await shot(
       'chief-slot-one',
       'One request waiting: “<Agent> asks”, its card, and no “more in Catch up” line'
+    );
+    await page.goto(`${WEB}/catch-up`);
+    await sleep(4000);
+    await shot(
+      'chief-slot-one-catchup',
+      'Catch up (where “more” opens) in the same state: the one card only'
     );
 
     await startMock('--solo');

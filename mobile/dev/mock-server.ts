@@ -231,6 +231,8 @@ export interface MockOptions {
   solo?: boolean;
   /** `--catchup-single`: the same with Acme Site's copy kept, so exactly one thing waits. */
   catchUpSingle?: boolean;
+  /** `--no-copies`: no agent has a copy waiting to be kept (qa:web's one-request slot). */
+  noCopies?: boolean;
   /** Catch up with exactly one decision (Ops' push) and one thing that happened (Acme Site). */
   catchUpOne?: boolean;
   /** The Designer's chat ends on replies: to its words, to a picture, and to a message that's gone. */
@@ -2626,6 +2628,7 @@ export function createMockServer(opts: MockOptions = {}) {
     const s = agents.find((a) => a.id === 'site');
     if (s) s.copy = undefined;
   }
+  if (opts.noCopies) for (const a of agents) a.copy = undefined;
   if (opts.bigFile) {
     const list = messages.get('design') ?? [];
     const t = Date.now();
@@ -6298,11 +6301,13 @@ export function createMockServer(opts: MockOptions = {}) {
       const n = Number(q.get('n') ?? 1);
       // `agent=<id>`: only that agent's cards (qa:web clears the Chief's own first).
       const only = q.get('agent');
+      // `except=<id>`: every agent's cards but that one's.
+      const except = q.get('except');
       // `all=1` takes logins and secrets too; `leave=<k>` answers all but the last k.
       const all = q.get('all') === '1';
       const leave = q.get('leave');
       const picked = [...messages].flatMap(([agentId, list]) =>
-        only && agentId !== only
+        (only && agentId !== only) || agentId === except
           ? []
           : list
               .filter(

@@ -100,6 +100,7 @@ function selfSigned(dir: string) {
     solo: args.includes('--solo'),
     catchUpOne: args.includes('--catchup-one') || args.includes('--catchup-single'),
     catchUpSingle: args.includes('--catchup-single'),
+    noCopies: args.includes('--no-copies'),
     replies: args.includes('--replies'),
     slowTidy: args.includes('--slow-tidy'),
     loseAnswerReply: args.includes('--lose-answer-reply'),
