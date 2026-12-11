@@ -558,24 +558,11 @@ fn sends_as_user(tool: &str, input: &Value, ctx: &Ctx) -> bool {
 }
 
 /// The step an ask covered, in plain words for "What it did" (Julian, 10
-/// Dec: "commands that mean nothing to me"). The agent's own description of
-/// the call when it gave one (Claude Code's `description`), else what the
-/// command is for ("Ran the tests", "Took screenshots"), else "Ran a step".
+/// Dec: "commands that mean nothing to me"): what the command is for ("Ran
+/// the tests", "Took screenshots"); where that's only "ran something", the
+/// agent's own description of the call when it gave one; else "Ran a step".
 /// The command itself stays one click away, behind the step's chevron.
 pub fn plain_step(tool: &str, input: &Value) -> String {
-    let described = input
-        .get("description")
-        .and_then(Value::as_str)
-        .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|d| !d.is_empty());
-    if let Some(d) = described {
-        let d: String = d.chars().take(80).collect();
-        let mut chars = d.chars();
-        return match chars.next() {
-            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-            None => d,
-        };
-    }
     let command = match input.get("command") {
         Some(Value::String(c)) => c.clone(),
         Some(Value::Array(parts)) => parts
@@ -597,16 +584,54 @@ pub fn plain_step(tool: &str, input: &Value) -> String {
     // The last part of the line that names a kind of step says what it was
     // for (`cd x && pnpm build`); the shell reader also yields quoted text as
     // words of its own (a commit message), which name nothing and are passed.
-    expanded(&command)
+    let shown = expanded(&command)
         .iter()
         .rev()
         .map(|words| {
             let w: Vec<&str> = words.iter().map(String::as_str).collect();
             plain_for(&w)
         })
-        .find(|p| *p != "Ran a step")
-        .unwrap_or("Ran a step")
-        .to_string()
+        .find(|p| *p != GENERIC)
+        .unwrap_or(GENERIC);
+    // What the command shows wins: the agent's own description is its claim,
+    // not a record (CTO, 11 Dec: an agent that read outside text could call
+    // anything "Ran the tests"). It names the step only where the command
+    // says nothing more specific than running something.
+    if VAGUE.contains(&shown) {
+        if let Some(d) = described(input) {
+            return d;
+        }
+    }
+    shown.to_string()
+}
+
+/// The "What it did" line for a covered step and the call kept behind its
+/// chevron: what `mcp::decide` writes (`work::on_step_exact`). `fallback`: the
+/// call in one line, for a tool with no command of its own.
+pub fn step_line(tool: &str, input: &Value, fallback: impl FnOnce() -> String) -> (String, String) {
+    let label = format!("{LINE} · {}", plain_step(tool, input));
+    let exact = super::work::detail::exact_of(tool, Some(input)).unwrap_or_else(fallback);
+    (label, exact)
+}
+
+/// What `plain_for` says when it can't tell what a command was for.
+const GENERIC: &str = "Ran a step";
+
+/// Labels that say only that something ran: the agent's description may name it.
+const VAGUE: &[&str] = &[GENERIC, "Ran a project task", "Ran a script"];
+
+/// The agent's own description of the call (Claude Code's `description`),
+/// on one line, at most 80 characters, capitalised.
+fn described(input: &Value) -> Option<String> {
+    let d = input
+        .get("description")
+        .and_then(Value::as_str)
+        .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|d| !d.is_empty())?;
+    let d: String = d.chars().take(80).collect();
+    let mut chars = d.chars();
+    let first = chars.next()?;
+    Some(first.to_uppercase().collect::<String>() + chars.as_str())
 }
 
 fn plain_for(w: &[&str]) -> &'static str {

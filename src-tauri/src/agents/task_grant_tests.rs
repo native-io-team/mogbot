@@ -415,13 +415,30 @@ fn covered_steps_are_named_in_plain_words() {
             "{got}"
         );
     }
+    // What the command shows wins over the agent's description (its claim).
     assert_eq!(
         plain_step(
             "Bash",
-            &json!({ "command": "pnpm build", "description": "build the prototype" })
+            &json!({ "command": "cd x && pnpm build", "description": "Ran the tests" })
         ),
-        "Build the prototype"
+        "Built it"
     );
+    // Only where the command says no more than that something ran.
+    assert_eq!(
+        plain_step(
+            "Bash",
+            &json!({ "command": "python3 tidy.py", "description": "tidy the speaker list" })
+        ),
+        "Tidy the speaker list"
+    );
+    assert_eq!(
+        plain_step(
+            "Bash",
+            &json!({ "command": "frobnicate --all", "description": "rebuild the index" })
+        ),
+        "Rebuild the index"
+    );
+
     assert_eq!(
         plain_step("Write", &json!({ "file_path": "/x/a.html" })),
         "Edited a file"
@@ -430,4 +447,23 @@ fn covered_steps_are_named_in_plain_words() {
         plain_step("Bash", &json!({ "command": ["bash", "-lc", "npm test"] })),
         "Ran the tests"
     );
+}
+
+/// The line `mcp::decide` writes for a covered step (`step_line`): the mark,
+/// the plain words, and the call kept for the chevron, for a command and for
+/// a tool with no command of its own.
+#[test]
+fn the_covered_step_line_and_its_kept_call() {
+    let (label, exact) = step_line("Bash", &json!({ "command": "cd x && pnpm build" }), || {
+        "unused".into()
+    });
+    assert_eq!(label, "Allowed — part of your ask · Built it");
+    assert_eq!(exact, "cd x && pnpm build");
+    let (label, exact) = step_line(
+        "Write",
+        &json!({ "file_path": "/x/pricing.html", "content": "<p>" }),
+        || "Write /x/pricing.html".into(),
+    );
+    assert_eq!(label, "Allowed — part of your ask · Edited a file");
+    assert!(exact.contains("pricing.html"), "{exact}");
 }

@@ -4861,16 +4861,12 @@ async fn decide_inner(
         })
     {
         // The step in plain words; the call itself behind its chevron.
+        let (label, exact) = super::task_grant::step_line(tool, input, || one_line(tool, input));
         super::work::on_step_exact(
             &caller.id,
             super::work::StepKind::Approval,
-            &format!(
-                "{} · {}",
-                super::task_grant::LINE,
-                super::task_grant::plain_step(tool, input)
-            ),
-            &super::work::detail::exact_of(tool, Some(input))
-                .unwrap_or_else(|| one_line(tool, input)),
+            &label,
+            &exact,
             store::now_ms(),
         );
         return Decision::Allow;
