@@ -6292,18 +6292,33 @@ export function createMockServer(opts: MockOptions = {}) {
       res.writeHead(200, { 'Content-Type': 'text/plain' }).end(pairingLink());
       return;
     }
-    // Answers the first `n` cards waiting, on the desk (qa:web's Catch up mid-run).
+    // Answers the first `n` cards waiting (`agent=` limits it to one agent's), on the desk (qa:web's Catch up mid-run).
     if (req.method === 'GET' && req.url?.startsWith('/dev/answer?')) {
-      const n = Number(new URL(req.url, 'http://x').searchParams.get('n') ?? 1);
+      const q = new URL(req.url, 'http://x').searchParams;
+      const n = Number(q.get('n') ?? 1);
+      // `agent=<id>`: only that agent's cards (qa:web clears the Chief's own first).
+      const only = q.get('agent');
+      // `all=1` takes logins and secrets too; `leave=<k>` answers all but the last k.
+      const all = q.get('all') === '1';
+      const leave = q.get('leave');
+      const picked = [...messages].flatMap(([agentId, list]) =>
+        only && agentId !== only
+          ? []
+          : list
+              .filter(
+                (m) =>
+                  m.approval?.status === 'pending' &&
+                  (all || (!m.approval.login && !m.approval.secret))
+              )
+              .map((m) => ({ agentId, m }))
+      );
+      const take = leave !== null ? Math.max(0, picked.length - Number(leave)) : n;
       let done = 0;
-      for (const [agentId, list] of messages) {
-        for (const m of list) {
-          if (done >= n) break;
-          if (m.approval?.status !== 'pending' || m.approval.login || m.approval.secret) continue;
-          putMessage({ ...m, approval: { ...m.approval, status: 'denied' } });
-          settle(agentId);
-          done += 1;
-        }
+      for (const { agentId, m } of picked.slice(0, take)) {
+        if (!m.approval) continue;
+        putMessage({ ...m, approval: { ...m.approval, status: 'denied' } });
+        settle(agentId);
+        done += 1;
       }
       res.writeHead(200, {
         'Content-Type': 'text/plain',

@@ -34,6 +34,7 @@
  *   pnpm qa:web --phases cards-tonight   # copy, risk, folded and answered cards
  *   pnpm qa:web --phases tasks           # the task line, the ⋯ menu's Tasks row, the list sheet
  *   pnpm qa:web --phases dictation-words # Settings → Dictation words: the list, and Remove (not in the default run)
+ *   pnpm qa:web --phases chief-slot      # the Chief's live slot: one, none, answered on the desk, Open, held, reply lost (not in the default run)
  *   pnpm qa:web --phases quiet-drops     # a short drop shows nothing; a 4-minute one shows the bar (not in the default run)
  *   pnpm qa:web --phases link-down       # the connection bar: away, back, the Mac's app stuck or closing (not in the default run)
  *   pnpm qa:web --out /tmp/shots
@@ -3220,6 +3221,107 @@ const RECONNECTING = [
  * page's clock is moved on 4 minutes (the drop's start was taken in real time)
  * and the bar says so.
  */
+/**
+ * The Chief's live slot's other states (`--phases chief-slot`, designs/needs-you-one/spec.md,
+ * "Phone"): one request (no "more" line), none (no slot), answered on the desk (the next
+ * one takes its place, the count drops), a login on top (Open), an answer the Mac holds,
+ * and an answer whose reply is lost. Not in the default run.
+ */
+async function chiefSlotShots(page) {
+  const slot = 'chief-top-request';
+  const toSlot = async () => {
+    await page
+      .waitFor(`!!document.querySelector('[data-testid="${slot}"]')`, 20_000, 'the slot')
+      .catch((e) => page.errors.push(`no slot: ${e.message}`));
+    await page.eval(
+      `document.querySelector('[data-testid="${slot}"]')?.scrollIntoView({ block: 'center' })`
+    );
+    await sleep(800);
+  };
+  const desk = (n, agent) =>
+    fetch(`${MOCK}/dev/answer?n=${n}${agent ? `&agent=${agent}` : ''}`).then((r) => r.text());
+  // The Chief's own cards sit in its chat already, so the slot waits behind them: answer them.
+  // Each state is a fresh Mac: drop the phone's saved copy of the last one before the app runs.
+  const fresh = async () => {
+    const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `Object.keys(localStorage).filter((k) => /cache-.*\\.json$/.test(k)).forEach((k) => localStorage.removeItem(k))`,
+    });
+    await page.goto(`${WEB}/chat/chief`);
+    await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  };
+  const open = async () => {
+    log('chief own', await desk(20, 'chief'));
+    await fresh();
+    await sleep(4000);
+    await toSlot();
+  };
+  for (const theme of THEMES) {
+    await setTheme(page, theme);
+    const shot = (name, check) =>
+      capture(page, `${name}-${theme}`, { route: '/chat/chief', check, theme });
+
+    // One request in the whole team: every card but the last answered on the desk.
+    await startMock();
+    log('chief own', await desk(20, 'chief'));
+    log('desk', await fetch(`${MOCK}/dev/answer?all=1&leave=1`).then((r) => r.text()));
+    await fresh();
+    await sleep(5000);
+    await toSlot();
+    await shot(
+      'chief-slot-one',
+      'One request waiting: “<Agent> asks”, its card, and no “more in Catch up” line'
+    );
+
+    await startMock('--solo');
+    await fresh();
+    await sleep(5000);
+    await shot(
+      'chief-slot-zero',
+      'Nothing waiting: no slot, the Chief’s chat ends on its own last line'
+    );
+
+    await startMock();
+    await open();
+    await shot(
+      'chief-slot-before-desk',
+      'Before: the first request in line and “N more in Catch up”'
+    );
+    log('desk', await desk(1));
+    await sleep(3500);
+    await toSlot();
+    await shot(
+      'chief-slot-answered-elsewhere',
+      'Answered on the desk: the next request takes the slot, the count one lower, nothing copied into the chat'
+    );
+    log('desk', await desk(60));
+    await sleep(3500);
+    await toSlot();
+    await shot(
+      'chief-slot-open',
+      'Only logins or secrets left: the top one as a lock card with Open, no answers inline'
+    );
+
+    await startMock('--hold-answer');
+    await open();
+    await clickIn(page, slot, 'Deny').catch((e) => page.errors.push(e.message));
+    await sleep(9000);
+    await shot(
+      'chief-slot-waiting',
+      'Deny taken, the Mac silent 9 s: “Still waiting for your Mac…” under the slot’s buttons'
+    );
+
+    await startMock('--lose-answer-reply');
+    await open();
+    await clickIn(page, slot, 'Deny').catch((e) => page.errors.push(e.message));
+    await sleep(6000);
+    await toSlot();
+    await shot(
+      'chief-slot-reply-lost',
+      'The reply to Deny lost with the link: after the reconnect the slot moved on to the next request (the answer landed), no stale card'
+    );
+  }
+}
+
 async function quietDropShots(page) {
   for (const theme of THEMES) {
     await setTheme(page, theme);
@@ -6433,6 +6535,7 @@ async function main() {
   }
 
   if (phase('reconnecting')) await reconnectingShots(page);
+  if (phase('chief-slot')) await chiefSlotShots(page);
   if (phase('quiet-drops')) await quietDropShots(page);
   if (phase('link-down')) await linkDownShots(page);
 
