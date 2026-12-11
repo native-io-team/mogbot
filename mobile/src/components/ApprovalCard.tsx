@@ -509,9 +509,9 @@ export function ApprovalCard({
           ? `From ${approval.connector.source} · over Remote access`
           : gate
             ? `${gate.routine} · step ${gate.done} of ${gate.total} done`
-            : approval.askFor
-              ? // The ask it serves, in the user's own words; none when it asks on its own.
-                `For: “${approval.askFor}”`
+            : approval.action
+              ? // Who asks: a card can land in another agent's chat (the Chief's).
+                `${agent.name} asks`
               : undefined
       }
       // The pin above the chat shows the question while this can't fit whole.
@@ -1138,12 +1138,18 @@ function Summarized({
   }
   return (
     <View style={{ gap: space.xs }}>
+      {asked && !!approval.askFor && (
+        // The ask it serves, in the user's own words; none when it asks on its own.
+        <T variant="small" color={colors.textSecondary}>
+          For: “{approval.askFor}”
+        </T>
+      )}
       {!!summary && <T color={colors.textBody}>{summary}</T>}
       {!!approval.detail && (
         // On the summary's own edge, and the same quiet text action as a
         // login's "Other ways": a 12pt caption here was the card's smallest
-        // tap and read as a footnote.
-        <View style={cardStyles.detailsToggle}>
+        // tap and read as a footnote. A task card's is one full-width row.
+        <View style={asked ? cardStyles.detailsRow : cardStyles.detailsToggle}>
           <TextAction
             label={open ? 'Hide details' : 'Details'}
             muted
@@ -1272,6 +1278,8 @@ export const useCardStyles = makeStyles((colors) => ({
   showAll: { paddingHorizontal: space.md, paddingBottom: space.sm },
   /** "Details" under a summary: on the text's edge, not a field's inset. */
   detailsToggle: { alignSelf: 'flex-start' as const },
+  /** A task card's Details: the whole width, a 44pt target. */
+  detailsRow: { alignSelf: 'stretch' as const, minHeight: 44, justifyContent: 'center' as const },
   /**
    * ⋯ · Deny · Allow: one row, the affirmative last. The card's whole width:
    * sized to its content, three answers a row each (Wait · Just this time ·

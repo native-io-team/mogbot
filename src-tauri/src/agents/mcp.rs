@@ -3685,8 +3685,12 @@ async fn ask_inner(
             approval.action = Some(std::mem::replace(&mut approval.title, q));
         }
     }
+    // Shown only when it names something the card acts on: what it would
+    // quote otherwise ("Send it again") misleads more than it tells.
     if call.is_some() || plan.is_some() {
-        approval.ask_for = super::task_card::ask_for(&caller.id);
+        let subject = format!("{} {}", approval.title, approval.detail);
+        approval.ask_for = super::task_card::ask_for(&caller.id)
+            .filter(|w| super::task_card::relevant(w, &subject));
     }
     approval.risk = risk_of(caller, call, plan.is_some() || raw);
     approval.send_from = plan.as_ref().and_then(super::plan_grant::send_from);
@@ -4847,7 +4851,9 @@ async fn decide_inner(
             super::task_grant::covers(
                 super::policy::chosen_level(caller),
                 runner::users_message_alone(&caller.id) || runner::user_typed_in_turn(&caller.id),
-                outside || super::exposure::read_outside(&caller.id),
+                outside
+                    || super::exposure::read_outside(&caller.id)
+                    || runner::agent_in_turn(&caller.id),
                 tool,
                 input,
                 &ctx,

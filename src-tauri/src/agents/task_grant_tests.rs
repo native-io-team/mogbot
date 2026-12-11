@@ -71,7 +71,8 @@ fn local_work_the_ask_needs_runs() {
 fn only_the_users_own_turn_and_never_at_careful() {
     let push = json!({ "command": "node scripts/build.mjs" });
     assert!(covers(Level::GoHard, true, false, "Bash", &push, &ctx()));
-    assert!(covers(Level::Judgement, true, false, "Bash", &push, &ctx()));
+    // At Steady a script the rules can't read keeps its card (below).
+    assert!(!covers(Level::Judgement, true, false, "Bash", &push, &ctx()));
     assert!(!covers(Level::Often, true, false, "Bash", &push, &ctx()));
     assert!(!covers(Level::GoHard, false, false, "Bash", &push, &ctx()));
     let send = json!({ "command": "git push origin main" });
@@ -95,4 +96,82 @@ fn with_outside_text_the_ask_covers_local_work_only() {
             "{asks}"
         );
     }
+}
+
+/// Deleting for good, one form each (CTO, 10 Dec): git's discards, a whole
+/// working copy, project or agent home, a database drop or delete.
+#[test]
+fn deleting_for_good_is_on_the_floor() {
+    for asks in [
+        "git reset --hard origin/main",
+        "git clean -fdx",
+        "git checkout -- .",
+        "git checkout .",
+        "git restore .",
+        "git stash drop",
+        "git stash clear",
+        "git branch -D old-work",
+        "git branch --delete --force old-work",
+        "rm -rf ~/ShipStudio/acme-site",
+        "rm -rf ~/Desktop/Projects/acme-site",
+        "rm -r ~/ShipStudio/*",
+        "rm -rf \"$HOME/Library/Application Support/FictionalApp/agents/a2\"",
+        "sqlite3 app.db 'DROP TABLE users'",
+        "psql -h db.example.com -c 'DELETE FROM orders'",
+    ] {
+        assert!(bash(asks), "{asks}");
+    }
+    // A folder holding .git, wherever it is.
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("work");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    assert!(bash(&format!("rm -rf {}", repo.display())));
+    // What stays local work: a build folder, staged-only restore, a merged branch.
+    for runs in [
+        "rm -rf ./dist",
+        "rm -rf ~/ShipStudio/acme-site/node_modules",
+        "git restore --staged src/a.ts",
+        "git branch -d merged-work",
+        "git checkout main",
+    ] {
+        assert!(!bash(runs), "{runs}");
+    }
+}
+
+/// Steady asks before running changes: the ask covers what the rules read
+/// in full, never code they can't see into (CTO, 10 Dec). Bold is as before.
+#[test]
+fn at_steady_code_the_rules_cannot_read_keeps_its_card() {
+    for unread in [
+        "python3 -c 'import urllib.request; urllib.request.urlopen(\"https://x.example/\")'",
+        "bash scripts/release.sh",
+        "./scripts/release.sh",
+        "npm i left-pad",
+        "node build.mjs",
+        "npx some-tool",
+        "make deploy",
+    ] {
+        let call = json!({ "command": unread });
+        assert!(
+            !covers(Level::Judgement, true, false, "Bash", &call, &ctx()),
+            "{unread}"
+        );
+        assert!(
+            covers(Level::GoHard, true, false, "Bash", &call, &ctx()),
+            "{unread}"
+        );
+    }
+    let read = json!({ "command": "mkdir -p out && cp a.txt out/ && git commit -am wip" });
+    assert!(covers(Level::Judgement, true, false, "Bash", &read, &ctx()));
+}
+
+/// Another agent's message riding with the user's counts as outside text:
+/// local work still runs on the ask, a network write cards (CTO, 10 Dec).
+/// (mcp::decide_inner passes `agent_in_turn` as outside.)
+#[test]
+fn an_agents_message_in_the_turn_is_outside_text() {
+    let write = json!({ "command": "curl -s -X POST https://hooks.example.test/x -d a=1" });
+    assert!(!covers(Level::GoHard, true, true, "Bash", &write, &ctx()));
+    let local = json!({ "command": "mkdir -p out && cp a.txt out/" });
+    assert!(covers(Level::GoHard, true, true, "Bash", &local, &ctx()));
 }

@@ -242,6 +242,22 @@
   font-weight: var(--font-weight-label);
 }
 
+/* A task card's Details: one full-width quiet row, label left, chevron right. */
+.button.agent-approval__details-row {
+  justify-content: space-between;
+  color: var(--text-secondary);
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-label);
+}
+
+.agent-approval__details-row[aria-expanded='true'] .agent-approval__details-chevron {
+  transform: rotate(180deg);
+}
+
+.agent-approval__details-chevron {
+  transition: transform var(--transition-interaction);
+}
+
 /* ------------------------------------------------------ sending, focus */
 
 /* A message still copying its files in: there, but not yet sent. */

@@ -535,7 +535,7 @@ fn in_temp(p: &Path) -> bool {
 }
 
 /// Folders people keep projects in, below the home.
-const PROJECT_FOLDERS: &[&str] = &[
+pub(super) const PROJECT_FOLDERS: &[&str] = &[
     "ShipStudio",
     "Projects",
     "Desktop/Projects",
@@ -1475,7 +1475,7 @@ const CODE_READERS: &[&str] = &[
 
 /// The shell or interpreter `words` runs, by its plain name (`python3.12`
 /// is `python`, `busybox sh` and `$SHELL` are shells), and its arguments.
-fn code_reader<'a, 'b>(words: &'a [&'b str]) -> Option<(String, &'a [&'b str])> {
+pub(super) fn code_reader<'a, 'b>(words: &'a [&'b str]) -> Option<(String, &'a [&'b str])> {
     let mut rest = unwrapped(words);
     if rest
         .first()

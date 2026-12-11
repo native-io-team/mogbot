@@ -25,6 +25,7 @@ import { TypingDots } from '../primitives/TypingDots';
 import { agentIn, useAgentsSelector } from '../../lib/agentsStore';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
+  ChevronIcon,
   ChevronRightIcon,
   CommentIcon,
   CopyIcon,
@@ -1572,8 +1573,8 @@ const ApprovalCardBody = memo(function ApprovalCard({
           )
         }
         title={shownTitle}
-        // The ask it serves, in the user's own words; none when it asks on its own.
-        source={approval.askFor ? `For: “${approval.askFor}”` : undefined}
+        // Who asks: a card can land in another agent's chat (the Chief's).
+        source={approval.action ? `${agentName} asks` : undefined}
         meta={
           gate
             ? `${gate.routine} · step ${gate.done} of ${gate.total} done`
@@ -1702,19 +1703,38 @@ const ApprovalCardBody = memo(function ApprovalCard({
           <AgentPlanList plan={plan} />
         ) : plainCommand ? (
           <>
+            {/* The ask it serves, in the user's own words; none when it asks on its own. */}
+            {approval.askFor && (
+              <p className="agent-card__source agent-approval__for">For: “{approval.askFor}”</p>
+            )}
             {approval.summary && (
               <p className="agent-approval__detail agent-approval__detail--prose">
                 {approval.summary}
               </p>
             )}
-            <TextButton
-              tabIndex={0}
-              className="agent-approval__show-all"
-              aria-expanded={details}
-              onClick={() => setDetails((v) => !v)}
-            >
-              {details ? 'Hide details' : 'Details'}
-            </TextButton>
+            {approval.action ? (
+              // A task card's Details: one full-width quiet row (designs/task-cards/spec.md).
+              <Button
+                tabIndex={0}
+                variant="ghost"
+                width="fill"
+                className="agent-approval__details-row"
+                aria-expanded={details}
+                onClick={() => setDetails((v) => !v)}
+              >
+                Details
+                <ChevronIcon size={14} className="agent-approval__details-chevron" />
+              </Button>
+            ) : (
+              <TextButton
+                tabIndex={0}
+                className="agent-approval__show-all"
+                aria-expanded={details}
+                onClick={() => setDetails((v) => !v)}
+              >
+                {details ? 'Hide details' : 'Details'}
+              </TextButton>
+            )}
             {details && (
               <>
                 {approval.action && (

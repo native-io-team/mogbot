@@ -7353,7 +7353,7 @@ function seedMessages(
                 requestId: 'req_pair_push',
                 title: 'Push branch aeo/with-netlify?',
                 action: 'Run a command',
-                askFor: 'plz add to your list, and keep going thx',
+
                 detail:
                   'cd "/Users/juliangalluzzo/Library/Application Support/Mogbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/scratchpad/wt-netlify" && git log --oneline -1 && git push origin HEAD:refs/heads/aeo/with-netlify 2>&1 | tail -1 && cat > /private/tmp/claude-501/pr-netlify.md <<\'EOF\'\nA new page for Netlify-hosted sites. It shows how to add sign-up, login, Stripe plans and members-only pages with Memberstack\'s script and data attributes. Netlify facts come from its docs, read December 9, 2026: deploying a folder or repo, environment variables, Snippet Injection, and `*.netlify.app` domains. The Memberstack script and attributes are Memberstack\'s documented custom-HTML path.\n\nNot tested on a live Netlify site yet. Typecheck, lint and the production build pass.\n\nReviewer: Magnaem-a\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\ncd /Users/juliangalluzzo/Desktop/Projects/memberstack-marketing && gh pr create -R Memberstack/memberstack-marketing --base main --head aeo/with-netlify --title "Add /with/netlify: Memberstack on a Netlify site" --body-file /private/tmp/claude-501/pr-netlify.md 2>&1 | tail -1',
                 risk: 'high',
@@ -7389,28 +7389,28 @@ function seedMessages(
                 title:
                   'Open pull request \u201cComparison pages: real tables, sources and a new alternative\u2026\u201d in Memberstack/memberstack-marketing?',
                 action: 'Run a command',
-                askFor: 'Send it again',
+
                 detail:
-                  'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Dashbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Dashbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
+                  'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Mogbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Mogbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
                 risk: 'high',
                 status: 'pending',
                 tool: 'Bash',
                 input: {
                   command:
-                    'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Dashbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Dashbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
+                    'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Mogbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Mogbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
                 },
               }
             : {
                 requestId: 'req_pair_pr',
                 title: 'Run a command',
                 detail:
-                  'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Dashbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Dashbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
+                  'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Mogbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Mogbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
                 risk: 'high',
                 status: 'pending',
                 tool: 'Bash',
                 input: {
                   command:
-                    'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Dashbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Dashbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
+                    'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Mogbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Mogbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
                 },
               },
       });

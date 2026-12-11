@@ -33,6 +33,54 @@ pub fn covers(
         && level != Level::Often
         && !floor(tool, input, ctx)
         && !(outside && outside_floor(tool, input, ctx))
+        // Steady asks before running changes: the ask covers only what the
+        // rules read in full, never code they can't see into (CTO, 10 Dec).
+        && !(level == Level::Judgement && runs_unread_code(tool, input))
+}
+
+/// Code the rules don't read: an interpreter or shell given a script or
+/// inline code, a script by path, an unreadable program, a package manager
+/// or build tool (lifecycle and project scripts), `npx` and friends.
+pub fn runs_unread_code(tool: &str, input: &Value) -> bool {
+    use super::go_hard;
+    match tool {
+        "Bash" | "Monitor" => {}
+        "PowerShell" => return true,
+        _ => return false,
+    }
+    let command = input.get("command").and_then(Value::as_str).unwrap_or("");
+    go_hard::commands(command).iter().any(|words| {
+        let w: Vec<&str> = words.iter().map(String::as_str).collect();
+        let rest = go_hard::unwrapped(&w);
+        let Some((&prog, args)) = rest.split_first() else {
+            return false;
+        };
+        if go_hard::code_reader(rest).is_some()
+            || prog.contains('/')
+            || prog.contains('$')
+            || prog.contains('`')
+        {
+            return true;
+        }
+        let first = args.iter().find(|a| !a.starts_with('-')).copied();
+        match go_hard::base(prog) {
+            "npx" | "pnpx" | "bunx" | "make" | "gradle" | "mvn" | "rake" | "just" => true,
+            "npm" | "pnpm" | "yarn" | "bun" => {
+                !matches!(
+                    first,
+                    Some("ls" | "list" | "view" | "info" | "outdated" | "why" | "audit")
+                ) && !args.iter().any(|a| matches!(*a, "--version" | "-v"))
+            }
+            "pip" | "pip3" | "uv" | "poetry" | "pipx" => {
+                matches!(first, Some("install" | "run" | "add" | "sync" | "exec"))
+            }
+            "cargo" | "go" | "swift" | "deno" => !matches!(
+                first,
+                Some("fmt" | "version" | "--version" | "metadata" | "tree")
+            ),
+            _ => false,
+        }
+    })
 }
 
 /// What outside text adds to the floor: network writes anywhere off this
@@ -71,6 +119,7 @@ pub fn floor(tool: &str, input: &Value, ctx: &Ctx) -> bool {
             go_hard::sends_off_mac(command, ctx)
                 || sends_as_user(tool, input, ctx)
                 || backend_write(command)
+                || discards(command, ctx)
         }
         // PowerShell reads differently: Bold's whole list stays.
         "PowerShell" => go_hard::asks(tool, input, ctx, false),
@@ -78,6 +127,105 @@ pub fn floor(tool: &str, input: &Value, ctx: &Ctx) -> bool {
         t if t.starts_with("mcp__") => go_hard::asks(tool, input, ctx, false),
         _ => false,
     }
+}
+
+/// Deleting for good what can't come back from anywhere (CTO, 10 Dec):
+/// git's discards (uncommitted work, untracked files, a branch, a stash),
+/// `rm -r` of a whole working copy, project or agent home (unpushed commits
+/// go with it), and a database statement that drops or deletes rows.
+fn discards(command: &str, ctx: &Ctx) -> bool {
+    use super::go_hard;
+    go_hard::commands(command).iter().any(|words| {
+        let w: Vec<&str> = words.iter().map(String::as_str).collect();
+        let rest = go_hard::unwrapped(&w);
+        let Some((&prog, args)) = rest.split_first() else {
+            return false;
+        };
+        match go_hard::base(prog) {
+            "git" => git_discards(args),
+            "rm" | "trash" | "rmdir" => {
+                let recursive = go_hard::base(prog) != "rm"
+                    || args.iter().any(|a| {
+                        *a == "--recursive"
+                            || (a.starts_with('-')
+                                && !a.starts_with("--")
+                                && (a.contains('r') || a.contains('R')))
+                    });
+                recursive
+                    && args
+                        .iter()
+                        .filter(|a| !a.starts_with('-'))
+                        .any(|t| whole_tree(t, ctx))
+            }
+            "sqlite3" | "psql" | "mysql" | "mongosh" | "turso" => args.iter().any(|a| {
+                let u = a.to_ascii_uppercase();
+                [
+                    "DROP ",
+                    "DELETE ",
+                    "TRUNCATE ",
+                    "DELETEMANY",
+                    "DROPDATABASE",
+                ]
+                .iter()
+                .any(|k| u.contains(k))
+            }),
+            _ => false,
+        }
+    })
+}
+
+/// A git subcommand that throws work away.
+fn git_discards(args: &[&str]) -> bool {
+    let mut i = 0;
+    while i < args.len() && args[i].starts_with('-') {
+        i += if matches!(args[i], "-C" | "-c" | "--git-dir" | "--work-tree") {
+            2
+        } else {
+            1
+        };
+    }
+    let Some(&sub) = args.get(i) else {
+        return false;
+    };
+    let rest = &args[i + 1..];
+    let has = |f: &str| rest.contains(&f);
+    let short = |c: char| {
+        rest.iter()
+            .any(|a| a.starts_with('-') && !a.starts_with("--") && a.contains(c))
+    };
+    match sub {
+        "reset" => has("--hard") || has("--merge") || has("--keep"),
+        "clean" => has("--force") || short('f'),
+        "checkout" => has("--") || has(".") || has("-f") || has("--force"),
+        "restore" => !(has("--staged") && !has("--worktree") && !short('W')),
+        "stash" => rest.first().is_some_and(|s| matches!(*s, "drop" | "clear")),
+        "branch" => has("-D") || ((has("-d") || has("--delete")) && (has("-f") || has("--force"))),
+        "worktree" => rest.first() == Some(&"remove") && (has("--force") || has("-f")),
+        _ => false,
+    }
+}
+
+/// A path that is a whole working copy (holds `.git`), a whole project in a
+/// projects folder, an agent's home, or one that can't be read (`$X`, a glob).
+fn whole_tree(raw: &str, ctx: &Ctx) -> bool {
+    if raw.contains(['*', '?', '$', '`']) {
+        return true;
+    }
+    let Some(p) = super::go_hard::resolve(raw, ctx) else {
+        return true;
+    };
+    if p.join(".git").exists() || p == ctx.home || p == ctx.own_home {
+        return true;
+    }
+    let parent = p.parent();
+    let in_projects = super::go_hard::PROJECT_FOLDERS
+        .iter()
+        .any(|f| parent == Some(ctx.home.join(f).as_path()));
+    let in_agents = ctx
+        .app_data
+        .iter()
+        .any(|d| parent == Some(d.join("agents").as_path()));
+    in_projects || in_agents
 }
 
 /// Backend CLIs that act on a hosted deployment (`npx convex run … --prod`,

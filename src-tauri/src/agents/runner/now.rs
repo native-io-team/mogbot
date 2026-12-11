@@ -185,6 +185,16 @@ pub fn user_typed_in_turn(agent_id: &str) -> bool {
         .is_some_and(|r| r.running && r.user_asked)
 }
 
+/// Another agent's message rides in the turn in progress: its words aren't
+/// the user's ask, and may carry outside text (`task_grant`, CTO 10 Dec).
+pub fn agent_in_turn(agent_id: &str) -> bool {
+    RUNTIMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .is_some_and(|r| r.running && r.agent_in)
+}
+
 /// The Chief (or an admin) passing on the user's own request, "try again":
 /// as good as the user writing to `target` themselves, so a card that
 /// expired there may be raised again (`expiry::new_task`). Returns whether
