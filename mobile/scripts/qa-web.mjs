@@ -4850,7 +4850,7 @@ async function main() {
         ready: 'Usage',
         act: scrollToText('Conversation length'),
         check:
-          'The sheet\'s foot: “Conversation length”, Acme Site’s conversation 90% full, its figure and its bar in ink, never amber (H-09: usage is neutral at every level)',
+          "The sheet's foot: “Conversation length”, Acme Site’s conversation 90% full, its figure and its bar in ink, never amber (H-09: usage is neutral at every level)",
       },
     ]);
     for (const variant of ['two-claude', 'one-read', 'stale']) {
@@ -5772,7 +5772,8 @@ async function main() {
         `reply pill ${n}`
       );
     // Case-blind: a caption style may uppercase its words, and innerText returns them uppercased.
-    const shows = (t) => `document.body.innerText.toLowerCase().includes(${JSON.stringify(t.toLowerCase())})`;
+    const shows = (t) =>
+      `document.body.innerText.toLowerCase().includes(${JSON.stringify(t.toLowerCase())})`;
     for (const theme of THEMES) {
       await setTheme(page, theme);
       await startMock('--agent-traffic');
@@ -6223,6 +6224,36 @@ async function main() {
     }
   }
 
+  if (phase('task-pairs')) {
+    // Real cards before and after task cards: opt-in, `--phases task-pairs`.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      for (const mode of ['before', 'after']) {
+        await startMock(`--task-pairs-${mode}`);
+        await dropCaches(page);
+        await page.goto(`${WEB}/chat/design`);
+        await sleep(7000);
+        for (const [name, before, after] of [
+          ['push', 'aeo/with-netlify', 'Push branch aeo/with-netlify?'],
+          ['pr', 'gh pr create', 'Open pull request'],
+          ['commit', 'Take WorkSpan off the site', null],
+        ]) {
+          const text = mode === 'before' ? before : after;
+          if (!text) continue;
+          await scrollToIncludes(text)(page).catch(() => {});
+          await sleep(1200);
+          await screen(page, theme, {
+            name: `pair-${name}-${mode}`,
+            check:
+              mode === 'before'
+                ? 'Today’s card: Run a command and the raw command'
+                : 'The question, For in the user’s words, the command behind Details',
+          });
+        }
+      }
+    }
+  }
+
   if (phase('nested-list')) {
     for (const theme of THEMES) {
       await setTheme(page, theme);
@@ -6257,7 +6288,8 @@ async function main() {
       await sleep(28000);
       await screen(page, theme, {
         name: 'deny-116-freed',
-        check: 'At 37 s: Deny and Allow tappable again, “Still waiting for your Mac…” still under them',
+        check:
+          'At 37 s: Deny and Allow tappable again, “Still waiting for your Mac…” still under them',
       });
     }
   }

@@ -266,6 +266,8 @@ export interface MockOptions {
   tasksSlow?: boolean;
   /** The design chat ends on two task cards: a push for a typed ask, and a delete the agent asks on its own. */
   taskCard?: boolean;
+  /** The design chat ends on three real cards (a push, a pull request, a local commit), as before or after task cards. */
+  taskPairs?: 'before' | 'after';
   /** The task list answers once, then fails (the sheet's stale line). */
   tasksFlaky?: boolean;
   /** Something happened while away, with no ask: the queue ends on "While you were away". */
@@ -643,10 +645,7 @@ function twoClaudeUsage(
 }
 
 /** `out`: the two-Claude cast with this Mac's account at its weekly limit too. */
-function outUsage(
-  plan: typeof real.agentsUsagePlan,
-  now: number
-): typeof real.agentsUsagePlan {
+function outUsage(plan: typeof real.agentsUsagePlan, now: number): typeof real.agentsUsagePlan {
   const p = plan as unknown as UsageInventory;
   const outUntil = now + 52 * 3_600_000;
   const mac = p.accounts.find((a) => a.engine === 'claude' && a.id === 'default');
@@ -849,7 +848,9 @@ export function createMockServer(opts: MockOptions = {}) {
       chief.status = { state: 'idle', activity: null, since: null };
     }
   }
-  const messages = new Map<string, AgentMessage[]>(agents.map((a) => [a.id, seedMessages(a, now, !!opts.taskCard)]));
+  const messages = new Map<string, AgentMessage[]>(
+    agents.map((a) => [a.id, seedMessages(a, now, !!opts.taskCard, opts.taskPairs)])
+  );
   if (opts.importing) {
     const chief = agents.find((a) => a.id === 'chief');
     if (chief) {
@@ -1760,32 +1761,68 @@ export function createMockServer(opts: MockOptions = {}) {
         text,
         ...extra,
       });
-      const pics = ['A · Pricing at Wide (#89)', 'B · Footer links (#94)', 'C · Hero crop (#101)'].map(
-        (caption, i) => ({
-          caption,
-          file: attach('chief', 'chief_dec_2', `fix-${i + 1}.png`, 'image/png', cafePage(i as 0 | 1 | 2, true)),
-        })
-      );
+      const pics = [
+        'A · Pricing at Wide (#89)',
+        'B · Footer links (#94)',
+        'C · Hero crop (#101)',
+      ].map((caption, i) => ({
+        caption,
+        file: attach(
+          'chief',
+          'chief_dec_2',
+          `fix-${i + 1}.png`,
+          'image/png',
+          cafePage(i as 0 | 1 | 2, true)
+        ),
+      }));
       log.push(
         step(0, '1 of 3'),
-        decision('chief_dec_1', 100, 'Where should the staging site live? Vercel is the simplest for Native App. It already runs there, and each push gives you a preview link you can open from your phone.', [
-          {
-            kind: 'choices',
-            summary: 'Where should the staging site live?',
-            question: 'Where should the staging site live?',
-            ...owner('native', 'Native App'),
-            decision: 'd1',
-            options: [
-              { label: 'Vercel', reply: 'Vercel', description: 'Example: each push gives you a preview link on your phone.', why: 'Native App already runs there.', recommended: true },
-              { label: 'Netlify', reply: 'Netlify', description: 'Example: works, but needs a second login and setup.' },
-            ],
-          },
-        ]),
-        { id: 'chief_dec_u1', agentId: 'chief', ts: t0 + 200, kind: 'user', text: 'Vercel', answers: 'chief_dec_1' },
+        decision(
+          'chief_dec_1',
+          100,
+          'Where should the staging site live? Vercel is the simplest for Native App. It already runs there, and each push gives you a preview link you can open from your phone.',
+          [
+            {
+              kind: 'choices',
+              summary: 'Where should the staging site live?',
+              question: 'Where should the staging site live?',
+              ...owner('native', 'Native App'),
+              decision: 'd1',
+              options: [
+                {
+                  label: 'Vercel',
+                  reply: 'Vercel',
+                  description: 'Example: each push gives you a preview link on your phone.',
+                  why: 'Native App already runs there.',
+                  recommended: true,
+                },
+                {
+                  label: 'Netlify',
+                  reply: 'Netlify',
+                  description: 'Example: works, but needs a second login and setup.',
+                },
+              ],
+            },
+          ]
+        ),
+        {
+          id: 'chief_dec_u1',
+          agentId: 'chief',
+          ts: t0 + 200,
+          kind: 'user',
+          text: 'Vercel',
+          answers: 'chief_dec_1',
+        },
         step(300, 'Sent to Native App: “Vercel”', { peer: { id: 'native', name: 'Native App' } }),
         // The user's next message, then a repeat the Mac refused (`agents/answered.rs`):
         // one quiet line, no new card, right under the Vercel answer it points at.
-        { id: 'chief_dec_u1b', agentId: 'chief', ts: t0 + 330, kind: 'user', text: 'What is open for Native App?' },
+        {
+          id: 'chief_dec_u1b',
+          agentId: 'chief',
+          ts: t0 + 330,
+          kind: 'user',
+          text: 'What is open for Native App?',
+        },
         step(360, 'Already answered: Vercel (2 days ago, in Chief of Staff)'),
         step(400, '2 of 3'),
         decision(
@@ -1793,7 +1830,12 @@ export function createMockServer(opts: MockOptions = {}) {
           500,
           'Three fixes from tonight, each with what it looks like now. Which first?',
           [
-            ...pics.map((p) => ({ kind: 'image' as const, summary: p.caption, caption: p.caption, file: p.file })),
+            ...pics.map((p) => ({
+              kind: 'image' as const,
+              summary: p.caption,
+              caption: p.caption,
+              file: p.file,
+            })),
             {
               kind: 'choices',
               summary: 'Which fix first?',
@@ -1801,31 +1843,69 @@ export function createMockServer(opts: MockOptions = {}) {
               ...owner('acme', 'Acme Site'),
               decision: 'd2',
               options: [
-                { label: 'A · Pricing at Wide', reply: 'Start with the pricing cards at Wide.', description: 'Example: the three plans sit side by side again.', why: 'It is the page clients open first.', recommended: true },
-                { label: 'B · Footer links', reply: 'Start with the footer links.', description: 'Example: the two dead links go to the new pages.' },
-                { label: 'C · Hero crop', reply: 'Start with the hero crop.', description: 'Example: the photo keeps its faces at phone width.' },
+                {
+                  label: 'A · Pricing at Wide',
+                  reply: 'Start with the pricing cards at Wide.',
+                  description: 'Example: the three plans sit side by side again.',
+                  why: 'It is the page clients open first.',
+                  recommended: true,
+                },
+                {
+                  label: 'B · Footer links',
+                  reply: 'Start with the footer links.',
+                  description: 'Example: the two dead links go to the new pages.',
+                },
+                {
+                  label: 'C · Hero crop',
+                  reply: 'Start with the hero crop.',
+                  description: 'Example: the photo keeps its faces at phone width.',
+                },
               ],
             },
           ],
           pics.map((p) => p.file)
         ),
         step(600, '3 of 3'),
-        decision('chief_dec_3', 700, 'What should Lead Gen say in the follow-up? You can tap one, or type your own. Your own words go to Lead Gen exactly as you wrote them.', [
-          {
-            kind: 'choices',
-            summary: 'What should the follow-up say?',
-            question: 'What should the follow-up say?',
-            ...owner('lead', 'Lead Gen'),
-            decision: 'd3',
-            options: [
-              { label: 'Keep it short', reply: 'Keep it short.', description: 'Example: two lines, one question at the end.', why: 'Their last two replies were one line.', recommended: true },
-              { label: 'Mention a case study', reply: 'Mention a case study.', description: 'Example: one line about a client they already know.' },
-            ],
-          },
-        ]),
+        decision(
+          'chief_dec_3',
+          700,
+          'What should Lead Gen say in the follow-up? You can tap one, or type your own. Your own words go to Lead Gen exactly as you wrote them.',
+          [
+            {
+              kind: 'choices',
+              summary: 'What should the follow-up say?',
+              question: 'What should the follow-up say?',
+              ...owner('lead', 'Lead Gen'),
+              decision: 'd3',
+              options: [
+                {
+                  label: 'Keep it short',
+                  reply: 'Keep it short.',
+                  description: 'Example: two lines, one question at the end.',
+                  why: 'Their last two replies were one line.',
+                  recommended: true,
+                },
+                {
+                  label: 'Mention a case study',
+                  reply: 'Mention a case study.',
+                  description: 'Example: one line about a client they already know.',
+                },
+              ],
+            },
+          ]
+        ),
         // Typed (or dictated) on the card: the user's own words, sent on to Lead Gen.
-        { id: 'chief_dec_u3', agentId: 'chief', ts: t0 + 800, kind: 'user', text: 'Lead with Globex, mention their June launch', answers: 'chief_dec_3' },
-        step(900, 'Sent to Lead Gen: “Lead with Globex, mention their June launch”', { peer: { id: 'lead', name: 'Lead Gen' } })
+        {
+          id: 'chief_dec_u3',
+          agentId: 'chief',
+          ts: t0 + 800,
+          kind: 'user',
+          text: 'Lead with Globex, mention their June launch',
+          answers: 'chief_dec_3',
+        },
+        step(900, 'Sent to Lead Gen: “Lead with Globex, mention their June launch”', {
+          peer: { id: 'lead', name: 'Lead Gen' },
+        })
       );
       log.sort((a, b) => a.ts - b.ts);
     }
@@ -2261,7 +2341,10 @@ export function createMockServer(opts: MockOptions = {}) {
         label: 'Use more usage (~30% of this week’s limit)',
         act: { kind: 'use_more', amount: '~30% of this week’s limit' },
       },
-      { label: 'Cut to the 12 main screens', act: { kind: 'cut', scope: 'the 12 main screens', total: 12 } },
+      {
+        label: 'Cut to the 12 main screens',
+        act: { kind: 'cut', scope: 'the 12 main screens', total: 12 },
+      },
       { label: `Move to today ${clock(LANDS)}`, act: { kind: 'move', at: LANDS } },
       { label: 'Hold off', act: { kind: 'hold' } },
     ];
@@ -2276,10 +2359,21 @@ export function createMockServer(opts: MockOptions = {}) {
           status,
           risk: 'low',
           ...more,
-          deadline: { owner: { id: 'design', name: 'Maverick Layout Dev' }, taskId: 't1', title: TITLE, text, options },
+          deadline: {
+            owner: { id: 'design', name: 'Maverick Layout Dev' },
+            taskId: 't1',
+            title: TITLE,
+            text,
+            options,
+          },
         },
       });
-    const asked = line('dl_u', D - 240 * MIN, 'user', `Get Maverick matching the prototype by ${clock(D)}.`);
+    const asked = line(
+      'dl_u',
+      D - 240 * MIN,
+      'user',
+      `Get Maverick matching the prototype by ${clock(D)}.`
+    );
     const check = line(
       'dl_c',
       D - 179 * MIN,
@@ -2597,8 +2691,20 @@ export function createMockServer(opts: MockOptions = {}) {
         kind: 'agent',
         text: 'Here they are again: the card, the list and the empty state, attached in the next message.',
       });
-      list.push({ id: 'dc_thanks', agentId: 'design', ts: t - 60_000, kind: 'user', text: 'thanks!' });
-      list.push({ id: 'dc_welcome', agentId: 'design', ts: t - 50_000, kind: 'agent', text: 'Anytime.' });
+      list.push({
+        id: 'dc_thanks',
+        agentId: 'design',
+        ts: t - 60_000,
+        kind: 'user',
+        text: 'thanks!',
+      });
+      list.push({
+        id: 'dc_welcome',
+        agentId: 'design',
+        ts: t - 50_000,
+        kind: 'agent',
+        text: 'Anytime.',
+      });
     }
     messages.set('design', list);
   }
@@ -6885,7 +6991,12 @@ pnpm build && pnpm run deploy --prod
 
 > Three of four checks are green. The last one is yours.`;
 
-function seedMessages(a: Agent, now: number, taskCard = false): AgentMessage[] {
+function seedMessages(
+  a: Agent,
+  now: number,
+  taskCard = false,
+  taskPairs?: 'before' | 'after'
+): AgentMessage[] {
   const out: AgentMessage[] = [];
   const add = (m: Omit<AgentMessage, 'id' | 'agentId'>) =>
     out.push({ id: `${a.id}_${String(out.length).padStart(4, '0')}`, agentId: a.id, ...m });
@@ -7229,6 +7340,99 @@ function seedMessages(a: Agent, now: number, taskCard = false): AgentMessage[] {
           input: { command: 'rm -rf ~/ShipStudio/acme/old-exports' },
         },
       });
+    }
+    // Real cards (7-10 Dec replay), before or after task cards.
+    if (taskPairs) {
+      add({
+        ts: now - 300,
+        kind: 'approval',
+        text: '',
+        approval:
+          taskPairs === 'after'
+            ? {
+                requestId: 'req_pair_push',
+                title: 'Push branch aeo/with-netlify?',
+                action: 'Run a command',
+                askFor: 'plz add to your list, and keep going thx',
+                detail:
+                  'cd "/Users/juliangalluzzo/Library/Application Support/Mogbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/scratchpad/wt-netlify" && git log --oneline -1 && git push origin HEAD:refs/heads/aeo/with-netlify 2>&1 | tail -1 && cat > /private/tmp/claude-501/pr-netlify.md <<\'EOF\'\nA new page for Netlify-hosted sites. It shows how to add sign-up, login, Stripe plans and members-only pages with Memberstack\'s script and data attributes. Netlify facts come from its docs, read December 9, 2026: deploying a folder or repo, environment variables, Snippet Injection, and `*.netlify.app` domains. The Memberstack script and attributes are Memberstack\'s documented custom-HTML path.\n\nNot tested on a live Netlify site yet. Typecheck, lint and the production build pass.\n\nReviewer: Magnaem-a\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\ncd /Users/juliangalluzzo/Desktop/Projects/memberstack-marketing && gh pr create -R Memberstack/memberstack-marketing --base main --head aeo/with-netlify --title "Add /with/netlify: Memberstack on a Netlify site" --body-file /private/tmp/claude-501/pr-netlify.md 2>&1 | tail -1',
+                risk: 'high',
+                status: 'pending',
+                tool: 'Bash',
+                input: {
+                  command:
+                    'cd "/Users/juliangalluzzo/Library/Application Support/Mogbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/scratchpad/wt-netlify" && git log --oneline -1 && git push origin HEAD:refs/heads/aeo/with-netlify 2>&1 | tail -1 && cat > /private/tmp/claude-501/pr-netlify.md <<\'EOF\'\nA new page for Netlify-hosted sites. It shows how to add sign-up, login, Stripe plans and members-only pages with Memberstack\'s script and data attributes. Netlify facts come from its docs, read December 9, 2026: deploying a folder or repo, environment variables, Snippet Injection, and `*.netlify.app` domains. The Memberstack script and attributes are Memberstack\'s documented custom-HTML path.\n\nNot tested on a live Netlify site yet. Typecheck, lint and the production build pass.\n\nReviewer: Magnaem-a\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\ncd /Users/juliangalluzzo/Desktop/Projects/memberstack-marketing && gh pr create -R Memberstack/memberstack-marketing --base main --head aeo/with-netlify --title "Add /with/netlify: Memberstack on a Netlify site" --body-file /private/tmp/claude-501/pr-netlify.md 2>&1 | tail -1',
+                },
+              }
+            : {
+                requestId: 'req_pair_push',
+                title: 'Run a command',
+                detail:
+                  'cd "/Users/juliangalluzzo/Library/Application Support/Mogbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/scratchpad/wt-netlify" && git log --oneline -1 && git push origin HEAD:refs/heads/aeo/with-netlify 2>&1 | tail -1 && cat > /private/tmp/claude-501/pr-netlify.md <<\'EOF\'\nA new page for Netlify-hosted sites. It shows how to add sign-up, login, Stripe plans and members-only pages with Memberstack\'s script and data attributes. Netlify facts come from its docs, read December 9, 2026: deploying a folder or repo, environment variables, Snippet Injection, and `*.netlify.app` domains. The Memberstack script and attributes are Memberstack\'s documented custom-HTML path.\n\nNot tested on a live Netlify site yet. Typecheck, lint and the production build pass.\n\nReviewer: Magnaem-a\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\ncd /Users/juliangalluzzo/Desktop/Projects/memberstack-marketing && gh pr create -R Memberstack/memberstack-marketing --base main --head aeo/with-netlify --title "Add /with/netlify: Memberstack on a Netlify site" --body-file /private/tmp/claude-501/pr-netlify.md 2>&1 | tail -1',
+                risk: 'high',
+                status: 'pending',
+                tool: 'Bash',
+                input: {
+                  command:
+                    'cd "/Users/juliangalluzzo/Library/Application Support/Mogbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/scratchpad/wt-netlify" && git log --oneline -1 && git push origin HEAD:refs/heads/aeo/with-netlify 2>&1 | tail -1 && cat > /private/tmp/claude-501/pr-netlify.md <<\'EOF\'\nA new page for Netlify-hosted sites. It shows how to add sign-up, login, Stripe plans and members-only pages with Memberstack\'s script and data attributes. Netlify facts come from its docs, read December 9, 2026: deploying a folder or repo, environment variables, Snippet Injection, and `*.netlify.app` domains. The Memberstack script and attributes are Memberstack\'s documented custom-HTML path.\n\nNot tested on a live Netlify site yet. Typecheck, lint and the production build pass.\n\nReviewer: Magnaem-a\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\ncd /Users/juliangalluzzo/Desktop/Projects/memberstack-marketing && gh pr create -R Memberstack/memberstack-marketing --base main --head aeo/with-netlify --title "Add /with/netlify: Memberstack on a Netlify site" --body-file /private/tmp/claude-501/pr-netlify.md 2>&1 | tail -1',
+                },
+              },
+      });
+      add({
+        ts: now - 200,
+        kind: 'approval',
+        text: '',
+        approval:
+          taskPairs === 'after'
+            ? {
+                requestId: 'req_pair_pr',
+                title:
+                  'Open pull request \u201cComparison pages: real tables, sources and a new alternative\u2026\u201d in Memberstack/memberstack-marketing?',
+                action: 'Run a command',
+                askFor: 'Send it again',
+                detail:
+                  'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Dashbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Dashbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
+                risk: 'high',
+                status: 'pending',
+                tool: 'Bash',
+                input: {
+                  command:
+                    'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Dashbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Dashbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
+                },
+              }
+            : {
+                requestId: 'req_pair_pr',
+                title: 'Run a command',
+                detail:
+                  'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Dashbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Dashbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
+                risk: 'high',
+                status: 'pending',
+                tool: 'Bash',
+                input: {
+                  command:
+                    'cd /private/tmp/claude-501/-Users-juliangalluzzo-Library-Application-Support-Dashbot-agents-cb02a1c61c4442c48dc9d52ea5683e3e/92cd1335-7d0a-4529-bed7-5fba0c5f39fa/scratchpad/wtaeo && gh pr create -R Memberstack/memberstack-marketing --base seo/aeo --head seo/comparisons --title "Comparison pages: real tables, sources and a new alternatives hub" --body-file "/Users/juliangalluzzo/Library/Application Support/Dashbot/agents/cb02a1c61c4442c48dc9d52ea5683e3e/pr-drafts/aeo-comparisons-body.md" --reviewer Magnaem-a',
+                },
+              },
+      });
+      if (taskPairs === 'before')
+        add({
+          ts: now - 100,
+          kind: 'approval',
+          text: '',
+          approval: {
+            requestId: 'req_pair_commit',
+            title: 'Run a command',
+            detail:
+              'cd ~/ShipStudio/na-ws-off && git add -A src api public vercel.json && git status --short | grep -v "^[MRA] " ; git commit -q -m "Take WorkSpan off the site until Chase approves it in writing\n\nJulian, 2026-12-09. The case study page no longer routes (kept as\nsrc/pages/work/_workspan.astro) and /work/workspan redirects to /work.\nThe entry stays in src/data/work.ts with hidden: true, so the /work\nlisting, homepage, marquee, /process and prev/next ring all drop it.\nAlso off: the homepage featured card, the technical-team and\nwebflow-migration proof sections and hero links, the migrations page\ncase card and FAQ lines, the ask-bot answer, the migration checker\'s\ncomparison (now an unnamed 400-page client site), llms.txt and the\ngenerated facts and knowledge.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" && git log --oneline -1 && git fetch -q origin && git merge-base --is-ancestor origin/main HEAD && echo ff-ok',
+            risk: 'high',
+            status: 'pending',
+            tool: 'Bash',
+            input: {
+              command:
+                'cd ~/ShipStudio/na-ws-off && git add -A src api public vercel.json && git status --short | grep -v "^[MRA] " ; git commit -q -m "Take WorkSpan off the site until Chase approves it in writing\n\nJulian, 2026-12-09. The case study page no longer routes (kept as\nsrc/pages/work/_workspan.astro) and /work/workspan redirects to /work.\nThe entry stays in src/data/work.ts with hidden: true, so the /work\nlisting, homepage, marquee, /process and prev/next ring all drop it.\nAlso off: the homepage featured card, the technical-team and\nwebflow-migration proof sections and hero links, the migrations page\ncase card and FAQ lines, the ask-bot answer, the migration checker\'s\ncomparison (now an unnamed 400-page client site), llms.txt and the\ngenerated facts and knowledge.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" && git log --oneline -1 && git fetch -q origin && git merge-base --is-ancestor origin/main HEAD && echo ff-ok',
+            },
+          },
+        });
     }
     // Folded cards: where each answer came from.
     for (const [i, [from, status]] of (
