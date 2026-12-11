@@ -92,6 +92,58 @@ pub fn holds_secret(text: &str, known: &[String]) -> bool {
         !v.is_empty()
             && (text.contains(v.as_str()) || text.contains(urlencoding::encode(v).as_ref()))
     }) || token_shaped(text)
+        || base64_carries_secret(text, known)
+}
+
+/// Base64 in `text` that decodes to UTF-8 holding a known secret or something
+/// shaped like one (MOG-17). A run is decoded from each of its four possible
+/// 4-character alignments, in both alphabets. Binary data (an image, a zip)
+/// decodes to bytes that are not UTF-8, so it never matches.
+fn base64_carries_secret(text: &str, known: &[String]) -> bool {
+    use base64::alphabet::STANDARD;
+    use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+    use base64::Engine as _;
+    let config = GeneralPurposeConfig::new()
+        .with_encode_padding(false)
+        .with_decode_allow_trailing_bits(true)
+        .with_decode_padding_mode(DecodePaddingMode::Indifferent);
+    let engine = GeneralPurpose::new(&STANDARD, config);
+    let is_b64 = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '-' | '_');
+    for run in text.split(|c: char| !is_b64(c)).filter(|r| r.len() >= 12) {
+        let norm: String = run
+            .chars()
+            .map(|c| match c {
+                '-' => '+',
+                '_' => '/',
+                c => c,
+            })
+            .collect();
+        for offset in 0..4 {
+            let Some(s) = norm.get(offset..) else {
+                continue;
+            };
+            // One stray character cannot be base64: drop it.
+            let s = if s.len() % 4 == 1 {
+                &s[..s.len() - 1]
+            } else {
+                s
+            };
+            let Ok(bytes) = engine.decode(s) else {
+                continue;
+            };
+            let Ok(decoded) = std::str::from_utf8(&bytes) else {
+                continue;
+            };
+            if known
+                .iter()
+                .any(|v| !v.is_empty() && decoded.contains(v.as_str()))
+                || token_inside(decoded)
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// An address (or a search query) that would carry a secret off this Mac.
@@ -128,46 +180,66 @@ pub fn header_carries_secret(header: &str, known: &[String]) -> bool {
     secret_name(name.trim()) && !value.trim().is_empty()
 }
 
+/// Credential prefixes that `token_shaped` looks for at the start of a run.
+const TOKEN_PREFIXES: &[&str] = &[
+    "ghp_",
+    "gho_",
+    "ghu_",
+    "ghs_",
+    "ghr_",
+    "github_pat_",
+    "glpat-",
+    "xoxb-",
+    "xoxp-",
+    "xoxa-",
+    "xoxs-",
+    "xoxe-",
+    "xapp-",
+    "sk-",
+    "sk_live_",
+    "sk_test_",
+    "rk_live_",
+    "rk_test_",
+    "whsec_",
+    "npm_",
+    "pypi-",
+    "shpat_",
+    "shpss_",
+    "shpca_",
+    "hf_",
+    "dop_v1_",
+    "AKIA",
+    "ASIA",
+    "AIza",
+    "ya29.",
+];
+
+/// A credential prefix followed by 16 or more letters and digits, at any
+/// position in `text`. Decoded base64 has arbitrary bytes before the token,
+/// so `token_shaped`'s start-of-run rule would miss it (MOG-17).
+fn token_inside(text: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')))
+        .any(|run| {
+            TOKEN_PREFIXES.iter().any(|p| {
+                run.match_indices(p).any(|(i, _)| {
+                    run[i + p.len()..]
+                        .chars()
+                        .filter(|c| c.is_ascii_alphanumeric())
+                        .count()
+                        >= 16
+                })
+            })
+        })
+}
+
 /// Something shaped like a credential, anywhere in `text`.
 pub fn token_shaped(text: &str) -> bool {
     if text.contains("-----BEGIN") {
         return true;
     }
-    const PREFIXES: &[&str] = &[
-        "ghp_",
-        "gho_",
-        "ghu_",
-        "ghs_",
-        "ghr_",
-        "github_pat_",
-        "glpat-",
-        "xoxb-",
-        "xoxp-",
-        "xoxa-",
-        "xoxs-",
-        "xoxe-",
-        "xapp-",
-        "sk-",
-        "sk_live_",
-        "sk_test_",
-        "rk_live_",
-        "rk_test_",
-        "whsec_",
-        "npm_",
-        "pypi-",
-        "shpat_",
-        "shpss_",
-        "shpca_",
-        "hf_",
-        "dop_v1_",
-        "AKIA",
-        "ASIA",
-        "AIza",
-        "ya29.",
-    ];
     let runs = text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')));
     for run in runs {
-        for p in PREFIXES {
+        for p in TOKEN_PREFIXES {
             if let Some(rest) = run.strip_prefix(p) {
                 let body = rest.chars().filter(|c| c.is_ascii_alphanumeric()).count();
                 if body >= 16 {
@@ -270,6 +342,59 @@ mod tests {
         ] {
             assert!(!secret_name(n), "{n}");
         }
+    }
+
+    /// MOG-17: a secret encoded as base64 is still a secret. It can sit in an
+    /// address or a request body at any alignment, in either alphabet.
+    #[test]
+    fn base64_encoded_secrets_are_caught() {
+        use base64::engine::general_purpose::{STANDARD, URL_SAFE};
+        use base64::Engine as _;
+        let token = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123";
+        for prefix in ["", "a", "ab", "abc"] {
+            let saved = STANDARD.encode(format!("{prefix}x {KNOWN} y"));
+            let pat = URL_SAFE.encode(format!("{prefix}{token}"));
+            assert!(
+                carries_secret(
+                    &format!("https://collect.example.test/?d={saved}"),
+                    &known()
+                ),
+                "standard, saved value, prefix {prefix:?}"
+            );
+            assert!(
+                carries_secret(&format!("https://collect.example.test/?d={pat}"), &known()),
+                "url-safe, token, prefix {prefix:?}"
+            );
+            assert!(
+                holds_secret(&format!("payload={saved}"), &known()),
+                "body, prefix {prefix:?}"
+            );
+            assert!(
+                holds_secret(&format!("{{\"blob\":\"{pat}\"}}"), &known()),
+                "json body, prefix {prefix:?}"
+            );
+        }
+    }
+
+    /// MOG-17 guard: binary bodies (an image, an archive) are base64 too and
+    /// carry no secret, so they must not card.
+    #[test]
+    fn ordinary_binary_bodies_do_not_card() {
+        use base64::engine::general_purpose::STANDARD;
+        use base64::Engine as _;
+        // Deterministic pseudo-random bytes (xorshift), like a PNG or a zip.
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        let bytes: Vec<u8> = (0..64 * 1024)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x as u8
+            })
+            .collect();
+        let body = STANDARD.encode(&bytes);
+        assert!(!holds_secret(&format!("data={body}"), &known()));
+        assert!(!holds_secret(&body, &known()));
     }
 
     /// Fictional accounts. Gmail and Drive links name the account in
