@@ -653,7 +653,16 @@ pub async fn stop_all_proxies() {
 async fn handle_connection(stream: TcpStream, addr: SocketAddr, target_port: u16) {
     let io = TokioIo::new(stream);
 
-    let service = service_fn(move |req: Request<Incoming>| handle_request(req, target_port));
+    // Every response carries the frame policy: the upstream's own frame rules
+    // are dropped above, so without this any site could frame the preview (MOG-13).
+    let service = service_fn(move |req: Request<Incoming>| async move {
+        let mut resp = handle_request(req, target_port).await?;
+        resp.headers_mut().append(
+            hyper::header::CONTENT_SECURITY_POLICY,
+            hyper::header::HeaderValue::from_static(PREVIEW_FRAME_POLICY),
+        );
+        Ok::<_, hyper::Error>(resp)
+    });
 
     if let Err(e) = http1::Builder::new()
         .preserve_header_case(true)
@@ -666,6 +675,11 @@ async fn handle_connection(stream: TcpStream, addr: SocketAddr, target_port: u16
         tracing::debug!("[Proxy] Connection error from {}: {}", addr, e);
     }
 }
+
+/// What may frame a preview page: the app's own webviews (the Tauri protocol
+/// on macOS and Linux, `https://tauri.localhost` on Windows, and the dev server
+/// `devUrl` in tauri.conf.json) and nothing else (MOG-13).
+pub(crate) const PREVIEW_FRAME_POLICY: &str = "frame-ancestors tauri://localhost https://tauri.localhost http://tauri.localhost http://127.0.0.1:1420";
 
 /// Handle a single HTTP request by proxying it to the target dev server.
 async fn handle_request(
@@ -2210,6 +2224,43 @@ mod e2e_tests {
             }
         }
         String::from_utf8_lossy(&resp).to_string()
+    }
+
+    /// MOG-13: a preview page may be framed by the app and nothing else. The
+    /// upstream's own frame rules are removed (the page has to render in the
+    /// preview), so the proxy must send its own in their place.
+    #[tokio::test]
+    async fn preview_pages_can_only_be_framed_by_the_app() {
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let body = "<html><body>hi</body></html>";
+        let upstream = spawn_upstream(
+            Box::leak(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nX-Frame-Options: ALLOWALL\r\nContent-Security-Policy: frame-ancestors *\r\n\r\n{body}",
+                    body.len()
+                )
+                .into_boxed_str(),
+            ),
+            captured.clone(),
+        )
+        .await;
+        let proxy_port = start_preview_proxy("e2e-frame".into(), "/tmp/e2e-frame".into(), upstream)
+            .await
+            .unwrap();
+        let resp = roundtrip(
+            proxy_port,
+            format!("GET / HTTP/1.1\r\nHost: localhost:{proxy_port}\r\nConnection: close\r\n\r\n"),
+        )
+        .await;
+        stop_preview_proxy("e2e-frame", "/tmp/e2e-frame").await;
+
+        let lower = resp.to_lowercase();
+        assert!(
+            lower.contains("content-security-policy: frame-ancestors tauri://localhost"),
+            "{resp}"
+        );
+        assert!(!lower.contains("frame-ancestors *"), "{resp}");
+        assert!(!lower.contains("x-frame-options"), "{resp}");
     }
 
     #[tokio::test]
