@@ -2622,6 +2622,22 @@ export function agentKeyState(
 }
 
 /**
+ * The state its key shows in the agent list: as [`agentKeyState`] but never
+ * the amber Needs-your-OK glow. On open, every waiting agent glowing at once
+ * read as the whole team on fire; the list says it once instead, with the
+ * "Needs you · N" row at the top and a quiet amber dot on each waiting row.
+ * The chat header and the board keep the amber key (one agent, in focus).
+ */
+export function agentListKeyState(agent: Agent): KeyState {
+  return keyStateOf({
+    needsOk: false,
+    paused: usageLimited(agent),
+    working: agent.status.state === 'working' && !agent.takeover,
+    live: Boolean(agent.takeover),
+  });
+}
+
+/**
  * The header's hint dot (spec-header-dropdown.md), one at a time by priority:
  * something waits on you (a request or a task), the last turn didn't finish,
  * working; nothing while idle or paused.

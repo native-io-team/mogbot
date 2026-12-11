@@ -168,7 +168,7 @@ export const agentsKeysScenarios: Scenario[] = [
     id: 'agents-keys-sidebar',
     title: 'Agents — small keys in the sidebar, the Chief’s chat open',
     looksRightWhen:
-      'Twelve sidebar rows, each led by a 30px key in its colourway with one legend: the app’s mark (the filled “M”) on Graphite for the Chief, money for Finance, people for Hiring, megaphone for Social Posts, shield for Security & DevOps, an inbox for Inbox. Working rows are pressed and warm-lit; Lead Gen’s key sits proud with an amber legend and spill (the loudest); Native App’s key is drained grey and sunk; Hiring’s row says “Live” in green. Every key still reads as a key at this size. The chat header shows the Chief’s 44px key.',
+      'Twelve sidebar rows, each led by a 30px key in its colourway with one legend: the app’s mark (the filled “M”) on Graphite for the Chief, money for Finance, people for Hiring, megaphone for Social Posts, shield for Security & DevOps, an inbox for Inbox. Working rows are pressed and warm-lit; Lead Gen’s key is plain (no amber glow in the list) and its row carries the amber Needs your OK tag; Native App’s key is drained grey and sunk; Hiring’s row says “Live” in green. Every key still reads as a key at this size. The chat header shows the Chief’s 44px key.',
     openSelector: AGENTS_TAB,
     requires: '.agents-list__row .agent-key[data-icon="mogbot"]',
     commands,
@@ -177,7 +177,7 @@ export const agentsKeysScenarios: Scenario[] = [
     id: 'agents-keys-chief-glow',
     title: 'Agents — Chief needs your OK in the sidebar and chat header',
     looksRightWhen:
-      'The Chief keeps the amber needs-your-OK meaning in both its 30px sidebar key and 44px chat-header key, with only a tight edge glow around each cap.',
+      'The Chief’s 30px sidebar key is plain (the list never glows amber; its row says Needs your OK), while its 44px chat-header key keeps the amber needs-your-OK meaning with a tight edge glow around the cap.',
     openSelector: AGENTS_TAB,
     requires: '.agent-chat__header .agent-key[data-state="needsOk"]',
     viewport: { width: 1440, height: 900 },

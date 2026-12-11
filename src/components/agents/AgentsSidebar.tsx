@@ -88,7 +88,7 @@ import { useFlipReorder, useNewKeys } from './useAgentMotion';
 import { useSteadyList } from './useAttentionOrder';
 import { useLiveAgent } from '../../lib/agentsStore';
 import {
-  agentKeyState,
+  agentListKeyState,
   failedTurn,
   failureLine,
   failurePill,
@@ -750,7 +750,7 @@ const AgentRow = memo(function AgentRow({
             id={agent.id}
             name={agent.name}
             color={agent.color}
-            state={agentKeyState(agent)}
+            state={agentListKeyState(agent)}
             size="md"
           />
           <span className="agents-list__text">
