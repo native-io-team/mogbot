@@ -44,7 +44,9 @@ function isLabel(raw: string, plain: string): boolean {
 
 /** A rule, a table's separator row, or nothing at all. */
 function isEmpty(raw: string): boolean {
-  return /^\s*(?:[-*_]\s*){3,}$/.test(raw) || /^\s*\|?[\s:|-]+\|?\s*$/.test(raw) || !raw.trim();
+  // A table separator is only spaces, colons, pipes and dashes. (The old `\s*\|?[\s:|-]+\|?\s*`
+  // says the same thing and backtracked quadratically on spaces: MOG-16.)
+  return /^\s*(?:[-*_]\s*){3,}$/.test(raw) || /^[\s:|-]+$/.test(raw) || !raw.trim();
 }
 
 /** Up to the end of its first sentence, when another follows it. */

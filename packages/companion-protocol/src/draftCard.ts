@@ -58,8 +58,18 @@ export function joinHeaders(d: Pick<Draft, 'subject' | 'cc' | 'body'>): string {
 
 /** `Name <address>` (or just an address) split into its name and address. */
 export function splitRecipient(target: string): { name: string; address: string } {
-  const m = /^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/.exec(target);
-  return m ? { name: m[1].trim(), address: m[2].trim() } : { name: '', address: target.trim() };
+  // Split on the first `<`, not with one regex: a lazy name next to `\s*` backtracked
+  // quadratically on a run of spaces (MOG-16). Same result: one optional quote at each end of
+  // the name, and an address with no `>` in it.
+  const t = target.trim();
+  const lt = t.indexOf('<');
+  if (lt < 0 || !t.endsWith('>')) return { name: '', address: t };
+  const address = t.slice(lt + 1, -1);
+  let head = t.slice(0, lt).trim();
+  if (head.startsWith('"')) head = head.slice(1);
+  if (head.endsWith('"')) head = head.slice(0, -1);
+  if (!address || address.includes('>') || head.includes('"')) return { name: '', address: t };
+  return { name: head.trim(), address: address.trim() };
 }
 
 /** The draft a card holds, or none when it isn't one message with its exact words. */

@@ -13,8 +13,10 @@
  */
 
 /** A figure, whole cell: sign, currency, digits with separators, a unit or percent. */
-const FIGURE =
-  /^[([]?\s*[-+−±~≈]?\s*[$€£¥₹]?\s*\d[\d,.  ' ]*(?:[%‰×x]|[kKmMbB]|bn|pp|pts?)?\s*[)\]]?$/;
+// Each optional sign or currency carries its own trailing spaces, so no two `\s*` runs sit side
+// by side (MOG-16: the old form backtracked quadratically on a run of spaces).
+export const FIGURE =
+  /^[([]?\s*(?:[-+−±~≈]\s*)?(?:[$€£¥₹]\s*)?\d[\d,.  ' ]*(?:[%‰×x]|[kKmMbB]|bn|pp|pts?)?\s*[)\]]?$/;
 /** Cells that say "nothing here": they don't make a column words. */
 const BLANK = /^(?:|[-–—]|n\/a|N\/A|–|…)$/;
 
