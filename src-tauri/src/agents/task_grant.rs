@@ -590,7 +590,8 @@ pub fn plain_step(tool: &str, input: &Value) -> String {
         .rev()
         .map(|words| {
             let w: Vec<&str> = words.iter().map(String::as_str).collect();
-            plain_for(&w)
+            // Past `FOO=1`, `env`, `nohup` and the like to what runs.
+            plain_for(super::go_hard::unwrapped(&w))
         })
         .find(|p| *p != GENERIC)
         .unwrap_or(GENERIC);
