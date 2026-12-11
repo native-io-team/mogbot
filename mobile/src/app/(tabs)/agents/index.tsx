@@ -10,6 +10,7 @@
  */
 
 import { useLinkLive } from '../../../lib/linkLive';
+import { useWaitingChats } from '../../../lib/waitingChats';
 import { shareStructure } from '../../../lib/structure';
 import { type Agent, type RoomView } from '@shipstudio/companion-protocol';
 import { Stack, useRouter } from 'expo-router';
@@ -51,7 +52,7 @@ import { ConnectionBar, LinkProblem, useNow } from '../../../components/Connecti
 import { DemoCard } from '../../../components/DemoCard';
 import { Button, Icon, IconButton, StatusPill, useRipple, T, tap } from '../../../components/ui';
 import { toggleFor, type AgentAction } from '../../../lib/actions';
-import { formatAgo, needsYou, pendingApproval } from '../../../lib/agents';
+import { formatAgo, needsYou } from '../../../lib/agents';
 import { buildHome, homeSections } from '../../../lib/home';
 import { haptic } from '../../../lib/haptics';
 import {
@@ -174,26 +175,8 @@ export default function Agents() {
     (s) =>
       s.link.kind === 'refused' && (s.link.reason === 'revoked' || s.link.reason === 'unauthorized')
   );
-  // A row that needs you says what for ("Needs your OK · Wants to edit
-  // Hero.tsx"), which only the chat knows: its newest page is read for any
-  // agent waiting on you whose saved chat doesn't hold the request yet. One
-  // read since connecting is enough: events keep a read chat current, so a
-  // reconnect doesn't read them all again.
-  const unsaid = useApp(
-    useShallow((s) =>
-      live
-        ? (s.overview?.agents ?? [])
-            .filter(
-              (a) =>
-                needsYou(a) && !s.chats[a.id]?.loaded && !pendingApproval(s.chats[a.id]?.messages)
-            )
-            .map((a) => `${a.id}:${a.pendingApprovals}`)
-        : []
-    )
-  );
-  useEffect(() => {
-    for (const key of unsaid) loadLatest(key.slice(0, key.lastIndexOf(':')), AHEAD).catch(() => {});
-  }, [unsaid]);
+  // A row that needs you says what for, which only the chat knows (`lib/waitingChats`).
+  useWaitingChats();
   const caps = useApp(
     useShallow((s) => ({
       update: canCall('agents.update', s.welcome),

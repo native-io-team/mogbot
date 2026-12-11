@@ -14,6 +14,7 @@ import { canCall } from '../lib/session';
 import { useApp } from '../lib/store';
 import { feedItems } from '../lib/needsYou';
 import { moreLine, topRequest } from '../lib/topRequest';
+import { useWaitingChats } from '../lib/waitingChats';
 import { keySize, space } from '../lib/theme';
 import { AgentKey } from './AgentKey';
 import { ApprovalCard } from './ApprovalCard';
@@ -33,6 +34,8 @@ export function ChiefTopRequest({
   const chats = useApp((s) => s.chats);
   const setup = useApp((s) => s.teamSetup);
   const welcome = useApp((s) => s.welcome);
+  // A cold launch opens here without Agents: read the waiting chats this needs.
+  useWaitingChats();
   if (!agents) return null;
   const items = feedItems(agents, chats, setup, canCall('agents.import.review', welcome));
   const top = topRequest(items, agents, chats, chiefId);
