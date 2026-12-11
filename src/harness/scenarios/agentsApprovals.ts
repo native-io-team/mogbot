@@ -452,6 +452,30 @@ export const agentsApprovalScenarios: Scenario[] = [
     }),
     'I have the 42 speakers in a list here. Adding them to your Airtable is the one thing that needs you.'
   ),
+  // e (CTO nits, 11 Dec): a step named only by the agent's description is
+  // marked as its words; a line that ran several steps counts the rest.
+  // Labels as `task_grant::plain_step` writes them (task_grant_tests.rs).
+  taskTurn(
+    'agents-approval-task-e',
+    'e: the agent’s words are marked, a line of several steps counts the rest',
+    'Julian’s ask, then “Worked 4 min · 3 steps” open: “Allowed — part of your ask · Tidy the speaker list (agent’s words)” (a script the command alone can’t name), “· Built it, and 1 more step” (pnpm build && rm -rf dist), “· Saved it locally”, each with its chevron and no command on the line; then the push card as in b.',
+    'tidy the speaker page, build it and push it to a branch',
+    [
+      ['approval', 'Allowed — part of your ask · Tidy the speaker list (agent\'s words)'],
+      ['approval', 'Allowed — part of your ask · Built it, and 1 more step'],
+      ['approval', 'Allowed — part of your ask · Saved it locally'],
+    ],
+    card({
+      title: 'Push branch speakers-tidy?',
+      action: 'Push to GitHub',
+      askFor: 'tidy the speaker page, build it and push it to a branch',
+      tool: 'Bash',
+      detail: 'git push origin speakers-tidy',
+      input: { command: 'git push origin speakers-tidy' },
+      risk: 'high',
+    }),
+    'The speaker list is tidied, built and committed locally. Pushing it is the one thing that needs you.'
+  ),
   // Real cards from 7-10 Dec (replay), before and after task cards.
   scenario(
     'agents-approval-real-push-before',
