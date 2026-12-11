@@ -318,6 +318,11 @@ fn the_switch_starts_off_and_an_old_browser_choice_keeps_it_on() {
         // Chosen on a login card in an older build, before the switch existed.
         let a = new_agent("Social");
         give_site(&a.id, "x.com").unwrap();
+        // The upgrade decision itself, not `team_enabled()`: the first read
+        // saves its answer, and in a parallel run another test's leftover
+        // work can read (and save "off") before this line.
+        assert!(upgraded().enabled);
+        save(&upgraded()).unwrap();
         assert!(team_enabled());
         change(|s| s.enabled = false).unwrap();
         assert!(!team_enabled(), "a kept choice wins over the upgrade");
