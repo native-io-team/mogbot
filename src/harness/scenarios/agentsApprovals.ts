@@ -408,10 +408,11 @@ export const agentsApprovalScenarios: Scenario[] = [
   taskTurn(
     'agents-approval-task-b',
     'b: his ask covers the local steps, the push still asks',
-    'Julian’s ask, then “Worked 4 min · 4 steps” open: three steps read “Allowed — part of your ask · Built it”, “· Took screenshots”, “· Saved it locally”, each with a small chevron and no command on the line with no card for any of them; then one card: “Push branch pricing-prototype?” with “For: “make a web based prototype of the pricing page and push it to a branch”” under it, no raw command until Details. Allow neutral strong.',
+    'Julian’s ask, then “Worked 4 min · 4 steps” open: four steps read “Allowed — part of your ask · Edited a file” (a file write, no command at all), “· Built it”, “· Took screenshots”, “· Saved it locally”, each with a small chevron and no command on the line with no card for any of them; then one card: “Push branch pricing-prototype?” with “For: “make a web based prototype of the pricing page and push it to a branch”” under it, no raw command until Details. Allow neutral strong.',
     'make a web based prototype of the pricing page and push it to a branch',
     [
-      ['edit', 'Edited prototype/pricing.html'],
+      // A covered step with no command (a file write): plain words, the call behind its chevron.
+      ['approval', 'Allowed — part of your ask · Edited a file'],
       ['approval', 'Allowed — part of your ask · Built it'],
       ['approval', 'Allowed — part of your ask · Took screenshots'],
       ['approval', 'Allowed — part of your ask · Saved it locally'],
