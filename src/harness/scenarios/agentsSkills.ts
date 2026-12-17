@@ -3,7 +3,8 @@
  * "Save “…” as a skill?" card in its chat (pending, saved, and one from a
  * conversation that read outside content), and Edit agent's "Save what it
  * learns" with "Skills". Shapes copied from the Rust serde
- * output (`fixtures.gen.ts` has `agentsSkills`).
+ * output (`fixtures.gen.ts` has `agentsSkills`). And the message box's "/"
+ * menu, which offers them by name (`AgentSlashMenu`).
  */
 
 import type { Scenario } from '../types';
@@ -124,6 +125,33 @@ export const agentsSkillsScenarios: Scenario[] = [
       agents_messages: messagesFor,
       agents_instructions: 'Keeps the books.',
       agents_skills: { agentId: 'finance', setting: 'ask', skills: [SKILL] },
+    },
+  },
+  {
+    id: 'agents-slash-menu',
+    title: 'Agents — “/” in the message box offers skills and actions',
+    looksRightWhen:
+      'Finance’s chat with “/” typed at the start of the message box: the app’s menu surface opens upward from the composer’s left edge, the field keeps focus. A muted “Skills” heading, then “Reconcile Stripe payouts” and “Month-end close checklist”, each with a graduation cap and when to use it muted and cut off at the right; the first row is highlighted. Then a muted “Actions” heading and this chat’s ⌘K actions with their palette icons and words: New conversation with Finance, Attach files for Finance…, Schedule a routine for Finance…, Start work for Finance when something happens…, Edit what Finance remembers…, Finance’s skills…, Edit Finance…, Files shared with Finance, Show usage (Go back and Rename only when the chat has them). The list scrolls inside the menu; nothing is accent-coloured.',
+    openSelector: AGENTS_TAB,
+    steps: [{ click: '[data-agent-id="finance"]' }, { fill: '.agent-composer__input', value: '/' }],
+    requires: '.agent-slash-menu [role="option"]',
+    commands: {
+      agents_overview: overview(TEAM),
+      agents_messages: messagesFor,
+      agents_skills: {
+        agentId: 'finance',
+        setting: 'ask',
+        skills: [
+          SKILL,
+          {
+            slug: 'month-end-close-checklist',
+            name: 'Month-end close checklist',
+            when: 'When the user asks to close the books for the month',
+            steps:
+              '1. Reconcile the bank accounts.\n2. Post accruals.\n3. Share the trial balance.',
+          },
+        ],
+      },
     },
   },
 ];

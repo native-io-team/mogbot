@@ -29,6 +29,10 @@ Paste, drop or attach a picture (PNG, JPG, GIF, WebP or SVG) and it goes into yo
 
 Send something while it is working and it waits its turn. Under your message you see **Next**, and **Send now** if you'd rather it stop and read yours straight away. The agent's one working line sits below; that is all the chat says about it.
 
+## Type / for skills and actions
+
+Type **/** at the very start of a message and a menu opens above the box. **Skills** lists what this agent saved how to do; picking one writes "Use your “…” skill:" so you only add the details. **Actions** are this chat's own: a new conversation, go back to an earlier message, attach files, a routine, what it remembers, its settings, and the rest of what ⌘K offers here. Keep typing to narrow it, ↑ and ↓ to move, Return or Tab to pick, Esc to put it away. A "/" later in a sentence never opens it, and a message that really starts with "/" still sends: press Esc, then Return (or it simply sends when nothing matches). On your phone there is no / menu yet.
+
 ## A page above the chat
 
 An agent can keep a page for a conversation, like a tracker or a status board. It only sits above the chat if you asked for that. Otherwise it is kept, and the **Page** button in the chat header pins it.
