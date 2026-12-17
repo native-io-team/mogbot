@@ -154,6 +154,61 @@ test('an agent reaches only the tabs it opened', async () => {
   assert.equal((await handle({ kind: 'tabs_list' }, parts)).length, 0);
 });
 
+test('agents never switch the tab the user is looking at', async () => {
+  const { chrome, tabs: all } = fakeChrome();
+  const tabs = new Tabs(chrome);
+  const parts = { tabs, cdp: new Cdp(chrome, tabs) };
+  // The user is working in their own window when an agent starts.
+  const mine = chrome.windows.add({ focused: true });
+  // Chrome on this Mac raises a new window even when asked not to.
+  chrome.windows.raisesUnfocused = true;
+  const a = await handle(
+    { kind: 'tabs_open', agent: 'ana', label: 'Ana', url: 'https://example.com/' },
+    parts
+  );
+  assert.notEqual(a.window_id, mine.windowId, 'agents get a window of their own');
+  assert.ok((await chrome.windows.get(mine.windowId)).focused, 'the user keeps their window');
+  assert.ok(all.get(mine.tabId).active, 'and their page');
+  chrome.windows.raisesUnfocused = false;
+
+  // Out of the user's sight, a tab comes to the front of its window as before.
+  const b = await handle(
+    { kind: 'tabs_open', agent: 'bo', label: 'Bo', url: 'https://example.org/' },
+    parts
+  );
+  assert.equal(b.window_id, a.window_id);
+  const fa = await handle({ kind: 'tab_focus', agent: 'ana', tab_id: a.tab_id }, parts);
+  assert.equal(fa.window_id, a.window_id);
+  assert.ok(fa.active);
+
+  // The user clicks into the agents' window and reads Ana's page there. Bo's
+  // next click doesn't swap it under them: Bo's tab moves to a new agents'
+  // window behind, and is shown there.
+  chrome.windows.focusOn(a.window_id);
+  const fb = await handle({ kind: 'tab_focus', agent: 'bo', tab_id: b.tab_id }, parts);
+  assert.notEqual(fb.window_id, a.window_id);
+  assert.ok(fb.active);
+  assert.ok(all.get(a.tab_id).active, 'Ana’s page is still what the user sees');
+  assert.ok((await chrome.windows.get(a.window_id)).focused);
+
+  // The tab the user is already looking at stays put.
+  const again = await handle({ kind: 'tab_focus', agent: 'ana', tab_id: a.tab_id }, parts);
+  assert.equal(again.window_id, a.window_id);
+
+  // That window is the user's now: a new tab opens in the agents' window behind.
+  const c = await handle(
+    { kind: 'tabs_open', agent: 'ana', label: 'Ana', url: 'https://example.net/' },
+    parts
+  );
+  assert.equal(c.window_id, fb.window_id);
+  assert.ok(all.get(a.tab_id).active);
+
+  // With Chrome in the background (another app in front), tabs switch freely.
+  chrome.windows.focusOn(null);
+  const fc = await handle({ kind: 'tab_focus', agent: 'bo', tab_id: b.tab_id }, parts);
+  assert.equal(fc.window_id, fb.window_id);
+});
+
 test('a page Chrome protects, or the user’s Cancel, stops driving', async () => {
   const { chrome } = fakeChrome();
   const tabs = new Tabs(chrome);

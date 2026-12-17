@@ -120,21 +120,60 @@ export class Tabs {
     return out;
   }
 
-  /** The agents' own window, made when there isn't one. */
+  /** The user is in this window: Chrome is the app in front and this is its
+   * focused window. What it shows is theirs to choose. */
+  async userIn(windowId) {
+    try {
+      return !!(await this.chrome.windows.get(windowId)).focused;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The window the user is in right now, if they're in Chrome at all. */
+  async userWindow() {
+    try {
+      const w = await this.chrome.windows.getLastFocused();
+      return w && w.focused ? w.id : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** A new agents' window, behind the one the user is in. `from` is a URL
+   * to open or an existing tab to move there. */
+  async newWindow(from) {
+    const user = await this.userWindow();
+    // Unfocused, so it doesn't take the user's typing; normal, so Chrome
+    // paints it (a minimised window can't be read or pictured).
+    const w = await this.chrome.windows.create({ ...from, focused: false, type: 'normal' });
+    this.state.windowId = w.id;
+    // Where Chrome raised it anyway, give the user their window back.
+    if (user != null && (await this.userIn(w.id))) {
+      try {
+        await this.chrome.windows.update(user, { focused: true });
+      } catch {
+        // Their window closed meanwhile.
+      }
+    }
+    return w;
+  }
+
+  /** The agents' own window, made when there isn't one, or when the user is
+   * working in it now: then it's theirs, and the agents get a new one. */
   async window(url) {
     if (this.state.windowId != null) {
       try {
         await this.chrome.windows.get(this.state.windowId);
-        return { windowId: this.state.windowId, tab: null };
+        if (!(await this.userIn(this.state.windowId))) {
+          return { windowId: this.state.windowId, tab: null };
+        }
       } catch {
-        this.state.windowId = null;
         this.state.groups = {};
       }
+      this.state.windowId = null;
     }
-    // Unfocused, so it doesn't take the user's typing; normal, so Chrome
-    // paints it (a minimised window can't be read or pictured).
-    const w = await this.chrome.windows.create({ url, focused: false, type: 'normal' });
-    this.state.windowId = w.id;
+    const w = await this.newWindow({ url });
     return { windowId: w.id, tab: w.tabs && w.tabs[0] };
   }
 
@@ -169,7 +208,11 @@ export class Tabs {
     if (typeof agent !== 'string' || !agent) throw new ExtError(CODES.badRequest, 'no agent');
     if (!isWebUrl(url)) throw new ExtError(CODES.badRequest, 'only http and https pages open');
     const tab = await this.opening(() => this.create(url));
-    this.state.tabs[tab.id] = { agent, label: String(label || '').slice(0, 40) };
+    this.state.tabs[tab.id] = {
+      agent,
+      label: String(label || '').slice(0, 40),
+      color: COLORS.includes(color) ? color : 'grey',
+    };
     await this.save();
     await this.group(agent, label, tab.id, tab.windowId, color);
     // The first load runs with nothing attached; driving starts after it.
@@ -229,11 +272,44 @@ export class Tabs {
     return null;
   }
 
-  /** Make the tab the shown one of its window: Chrome paints only that. */
+  /** Make the tab the shown one of its window: Chrome paints only that.
+   * Never in the window the user is in, unless it's already what they see:
+   * switching there would pull their page away mid-work (Eldar, Dec 17:
+   * "it's constantly switching the view to those pages"). The tab moves to
+   * the agents' window behind theirs instead. */
   async focus(agent, tabId) {
-    await this.owned(agent, tabId);
-    const tab = await this.chrome.tabs.update(tabId, { active: true });
-    return this.info(tab, agent);
+    const tab = await this.owned(agent, tabId);
+    if (tab.active) return this.info(tab, agent);
+    if (await this.userIn(tab.windowId)) {
+      return this.info(await this.opening(() => this.moveOut(agent, tabId, tab.windowId)), agent);
+    }
+    return this.info(await this.chrome.tabs.update(tabId, { active: true }), agent);
+  }
+
+  /** Move an agent's tab out of the user's window into the agents' window
+   * (a new one behind theirs when there's none to use), shown there. */
+  async moveOut(agent, tabId, from) {
+    let target = this.state.windowId;
+    if (target != null && (target === from || (await this.userIn(target)))) target = null;
+    if (target != null) {
+      try {
+        await this.chrome.windows.get(target);
+      } catch {
+        target = null;
+      }
+    }
+    if (target == null) {
+      target = (await this.newWindow({ tabId })).id;
+    } else {
+      await this.chrome.tabs.move(tabId, { windowId: target, index: -1 });
+      await this.chrome.tabs.update(tabId, { active: true });
+    }
+    await this.save();
+    const owned = this.state.tabs[tabId] || {};
+    // A tab moved between windows leaves its group: it joins the agent's
+    // group there.
+    await this.group(agent, owned.label, tabId, target, owned.color);
+    return this.chrome.tabs.get(tabId);
   }
 
   /** Close every tab `agent` opened. */

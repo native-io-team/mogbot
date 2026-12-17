@@ -26,6 +26,13 @@ When it isn't installed or isn't connected and an agent reaches for Chrome, a ca
 Chrome, where each step ticks Done by itself. **Not now** puts the card away until you next open
 the app. It shows only after an agent's turn tried to use your Chrome, never after a plain reply or draft.
 
+Agents' pages open in a Chrome window of their own, behind yours, each agent in its own tab
+group. They never switch the tab you're looking at: if you're working in the window an agent's
+tab is in (say you clicked into the agents' window to read something), that tab moves to an
+agents' window behind yours before the agent clicks or takes a picture, and new pages open
+there too. This needs the Mogbot for Chrome release after 0.1.3; with an older one, an agent's
+click can still bring its tab to the front of the window it's in.
+
 It stays connected when you close Chrome's last window, as long as Chrome itself is still
 running; quitting Chrome (⌘Q) ends the link until you open it again.
 
