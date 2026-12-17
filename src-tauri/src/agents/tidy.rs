@@ -2,10 +2,16 @@
 //! tuned for every turn, and the app's tidy between turns.
 //!
 //! **Every turn.** Claude Code gets `autoCompactEnabled: true` through
-//! `--settings` (command-line settings outrank the user's own files), its
-//! threshold lowered to [`ENGINE_PERCENT`] of the window with
-//! `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (which can only lower it), and neither
+//! `--settings` (command-line settings outrank the user's own files), an
+//! auto-compact window of [`ENGINE_WINDOW`] tokens with
+//! `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (which outranks `--autocompact` and the
+//! `autoCompactWindow` setting), its threshold at [`ENGINE_PERCENT`] of that
+//! window with `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, and neither
 //! `DISABLE_AUTO_COMPACT` nor `DISABLE_COMPACT` from this app's environment.
+//! The percentage is of the auto-compact window, not of the model's context:
+//! on its own, on a native 1M model, it makes that window 1M (Claude Code's
+//! env-vars docs), so 85% meant compacting near 850k tokens, every request
+//! re-reading that much. The window pins it to 200k on every model.
 //! Codex gets `compact_prompt` (what its summary keeps) and, once a reading
 //! has told us the model's window, `model_auto_compact_token_limit` at the
 //! same share of it. These are the safety net mid-turn.
@@ -40,6 +46,11 @@ pub const TIDY_TOKENS: u64 = 200_000;
 /// The share at which the engine compacts on its own, mid-turn: the safety
 /// net under the app's tidy.
 pub const ENGINE_PERCENT: u64 = 85;
+
+/// The auto-compact window Claude Code's [`ENGINE_PERCENT`] is a share of,
+/// whatever the model's context: 200k, so a 1M model compacts near 170k
+/// rather than near 850k. Claude Code caps it at the model's own window.
+pub const ENGINE_WINDOW: u64 = TIDY_TOKENS;
 
 /// The chat's line for a tidy.
 pub const LINE: &str = "Tidied this conversation's memory — nothing lost";
@@ -141,12 +152,16 @@ pub fn claude_settings() -> String {
 /// Variables of this app's environment that would turn compaction off.
 pub const CLAUDE_ENV_OFF: [&str; 2] = ["DISABLE_AUTO_COMPACT", "DISABLE_COMPACT"];
 
-/// The variables a Claude Code turn gets.
-pub fn claude_env() -> [(&'static str, String); 1] {
-    [(
-        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
-        ENGINE_PERCENT.to_string(),
-    )]
+/// The variables a Claude Code turn gets: the window first, since the
+/// percentage alone would apply to a 1M window on a 1M model.
+pub fn claude_env() -> [(&'static str, String); 2] {
+    [
+        ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", ENGINE_WINDOW.to_string()),
+        (
+            "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+            ENGINE_PERCENT.to_string(),
+        ),
+    ]
 }
 
 /// The `-c` overrides a Codex turn gets. `window`: the model's context
@@ -330,12 +345,34 @@ mod tests {
     #[test]
     fn engines_are_told_to_compact_whatever_the_users_config_says() {
         assert_eq!(claude_settings(), r#"{"autoCompactEnabled":true}"#);
-        assert_eq!(claude_env()[0].1, "85");
+        assert_eq!(
+            claude_env(),
+            [
+                ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "200000".to_string()),
+                ("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "85".to_string()),
+            ]
+        );
         let codex = codex_config(Some(200_000));
         assert!(codex[0].starts_with("compact_prompt=\"You are compacting"));
         assert_eq!(codex[1], "model_auto_compact_token_limit=170000");
         // No reading yet: Codex's own threshold, with our instructions.
         assert_eq!(codex_config(None).len(), 1);
+    }
+
+    /// On a 1M model the percentage alone is a share of a 1M window (about
+    /// 850k); with the window set it is a share of 200k. Claude Code reads a
+    /// number with no suffix as tokens and ignores one under 100k.
+    #[test]
+    fn claude_compacts_near_170k_whatever_the_models_window() {
+        let env: HashMap<_, _> = claude_env().into_iter().collect();
+        let window: u64 = env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"].parse().unwrap();
+        let percent: u64 = env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"].parse().unwrap();
+        assert!(window >= 100_000);
+        assert_eq!(window * percent / 100, 170_000);
+        assert!(
+            window <= TIDY_TOKENS,
+            "the engine's net sits under the app's tidy size"
+        );
     }
 
     /// The `compact_boundary` a real `/compact` in `--print` printed on

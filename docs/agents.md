@@ -702,8 +702,12 @@ grown past 70% of its window or 200k tokens, whichever comes first, at a
 moment nothing else needs the agent.
 
 *Every turn.* Claude Code gets `--settings '{"autoCompactEnabled":true}'`
-(command-line settings outrank the user's files), `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85`
-(it can only lower the threshold), and this app's own `DISABLE_AUTO_COMPACT`
+(command-line settings outrank the user's files), `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000`
+(outranks `--autocompact` and `autoCompactWindow`; capped at the model's window) and
+`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85`, a share of that window, so it compacts near 170k on
+every model. The percentage alone is a share of the *auto-compact window*, which it makes
+1M on a native 1M model: it once meant compacting near 850k, with requests of 833k tokens
+seen in real usage. This app's own `DISABLE_AUTO_COMPACT`
 / `DISABLE_COMPACT` are removed from the turn's environment. Codex gets
 `-c compact_prompt=…` (our summary instructions) and, once a reading has
 named the model's window, `-c model_auto_compact_token_limit=<85% of it>`;
@@ -779,8 +783,8 @@ Codex 0.166 on this Mac):
 - Documented ([context-window](https://code.claude.com/docs/en/context-window.md),
   [memory](https://code.claude.com/docs/en/memory.md)): after compaction the
   system prompt still applies and the project-root CLAUDE.md is re-read from
-  disk (an unbound agent's home is its cwd). `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`,
-  `DISABLE_AUTO_COMPACT`, `DISABLE_COMPACT`
+  disk (an unbound agent's home is its cwd). `CLAUDE_CODE_AUTO_COMPACT_WINDOW`,
+  `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, `DISABLE_AUTO_COMPACT`, `DISABLE_COMPACT`
   ([env-vars](https://code.claude.com/docs/en/env-vars.md));
   `autoCompactEnabled` is a settings.json key
   ([settings-reference](https://code.claude.com/docs/en/settings-reference.md));
