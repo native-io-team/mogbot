@@ -72,11 +72,15 @@ else (tests hold `cdp.js` to both lists).
 | `tabs.js` | Which tab is whose (`storage.session`, so a restarted worker still knows), the agents' window (unfocused, normal), a tab group per agent with its name, waiting for the first load before anything attaches, events (`tab_closed`, `tab_updated`). |
 | `cdp.js` | `chrome.debugger` with the allow-list; `Runtime.evaluate` narrowed to the app's expressions and `returnByValue`; `Page.navigate` to http(s) only; protected pages refused; the user's Cancel on Chrome's debugging bar pauses all driving for five minutes. On attach the extension itself enables `Page`, `DOM`, `Accessibility`, `Runtime` and `Network`; the app can send none of those domains' commands. |
 | `logs.js` | A tab's console and requests for `tab_logs` (`read_console`, `read_network`), from `chrome.debugger.onEvent`: `Runtime.consoleAPICalled` and `Runtime.exceptionThrown` (as errors); `Network.requestWillBeSent` merged by request with `responseReceived` (status) and `loadingFailed` (the error), a redirect closing the hop before it. Recorded from when the extension first drives the tab (a tab only opened is attached on the first read, which says so), at most 200 of each per tab, text cut at 1,000 characters and addresses at 2,000, in the service worker's memory only: dropped when the tab closes or its agent is let go, and empty after Chrome restarts the worker. No bodies, headers or cookies. |
+| `fallback.js` | A tab Chrome won't attach to because another extension's frame is in it ("Cannot access a chrome-extension:// URL of different extension"): names that extension (`debugger.getTargets` frames in the tab, the page's own `chrome-extension://` frames, `management.get` for the name) in a `foreign_frame` error, and answers reading without the debugger through `chrome.scripting`, in the extension's isolated world: the text, load state and visibility expressions, a tree shaped like `Accessibility.getFullAXTree` (DOM roles and names, hidden things out, password values never read, marked `withoutDebugger`), page and in-box scrolling, and `Page.navigate` as `tabs.update`. Nodes it names carry negative ids, which Chrome never gives, and are never sent to Chrome. Clicks, keys, typing, screenshots and attaching a picture stay debugger-only. |
 | `ops.js`, `service_worker.js` | Op dispatch; top-level listeners; the badge. |
 | `popup.*` | One line of state, the profile's name (shown to agents by `browsers`), Try again. |
 
-Permissions: `nativeMessaging debugger tabs tabGroups storage alarms background`.
-No host permissions, no content scripts. `background` is what keeps the link up
+Permissions: `nativeMessaging debugger tabs tabGroups storage alarms background
+scripting management`, and `http://*/*` `https://*/*` as hosts: `scripting` and
+the hosts to read a tab the debugger can't attach to (`fallback.js`),
+`management` only to name the extension in the way. No content scripts.
+`background` is what keeps the link up
 with no windows open: on macOS Chrome keeps running after its last window
 closes but unloads the profile, which stops the service worker and its native
 port, and an unloaded profile fires no alarm and no `onStartup`, so nothing
@@ -84,7 +88,17 @@ came back until a window opened. With `background` the profile stays loaded
 (Chrome's background mode: `background_mode.enabled`, on by default, with no
 toggle in macOS settings; with it off, `background` alone does not keep the
 profile loaded). Checked in Chrome for Testing 159 with a throwaway profile.
-Adding it shows users no new permission warning.
+Adding it shows users no new permission warning; the hosts and `management` do
+(the Web Store listing asks again on update).
+
+**One extension, one link per profile.** The host manifest's `allowed_origins`
+and the host's own check name exactly one id (`auth::extension_ids`): a release
+build the Web Store listing's, a debug build the unpacked dev id (and a brand
+with no listing, the dev id), so an unpacked copy beside the store one never
+links to the installed app. A second link from a Chrome profile that's already
+linked takes over only if the old one doesn't answer a ping within 2 s (a
+reloaded extension, a restarted worker); otherwise the newcomer gets
+`bye: duplicate` and its popup says another copy is linked.
 
 ## Trust
 
