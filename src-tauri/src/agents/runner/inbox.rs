@@ -443,8 +443,19 @@ pub fn enqueue_reply_from(
 }
 
 /// How an answer owed to an agent that asked reaches it, sent on behalf of
-/// a turn at `hop`: as a turn one hop further, or, past [`MAX_HOPS`], shown
-/// in its chat without a turn (with a line saying why).
+/// a turn at `hop`: as a turn at that same hop (never 0: an answer is never
+/// a fresh chain), or, for a hop past [`MAX_HOPS`] that no request can
+/// reach, shown in its chat without a turn (with a line saying why).
+///
+/// The answer used to travel one hop further, so a round trip cost two of
+/// the six: an agent that asked three teammates one after another (a
+/// routine checking a lead with three others) spent the chain on the third
+/// answer, which was shown but never run, and the routine stopped with the
+/// work done and nobody carrying it on. Eldar's logs had eight of those a
+/// day. An answer needs no hop of its own to stay bounded: it only pays a
+/// debt a request made, every request still costs one, and an answer starts
+/// nothing but the answer back up to whoever the asker owes (`onward_for`),
+/// which a request also made. So a ping-pong still stops at six requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum AnswerWay {
     Turn(u8),
@@ -452,7 +463,11 @@ pub(super) enum AnswerWay {
 }
 
 pub(super) fn answer_way(hop: u8) -> AnswerWay {
-    reply_hop(hop).map_or(AnswerWay::ShowOnly, AnswerWay::Turn)
+    if hop <= MAX_HOPS {
+        AnswerWay::Turn(hop.max(1))
+    } else {
+        AnswerWay::ShowOnly
+    }
 }
 
 /// The line under an answer that came too far down a chain to start a turn.
@@ -462,12 +477,10 @@ pub(super) fn chain_end_line(asker: &str, sender: &str) -> String {
     )
 }
 
-/// Give an agent that asked the answer it is owed. Within the hop cap it is
-/// queued as a turn, as ever. Past it, the answer used to be dropped
-/// without a word: the deepest agent in a 6-hop chain did the work and the
-/// one that asked never heard. It is now shown in the asker's chat with a
-/// line saying the chain stopped there, still without a turn (an answer can
-/// start a further answer, and a chain of them could otherwise loop).
+/// Give an agent that asked the answer it is owed: shown in its chat and
+/// queued as a turn at the answering turn's hop ([`answer_way`]). Any hop a
+/// request can reach starts that turn; only a hop past [`MAX_HOPS`] (none
+/// should be) is shown with a line saying the chain stopped there.
 pub(super) fn give_answer(
     app: &AppHandle,
     to: &AgentRef,

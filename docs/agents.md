@@ -1211,8 +1211,15 @@ Social Posts' own chat.)
 
 **Loops.** Agents messaging agents can ping-pong. A user message starts a chain
 at hop 0; each `message_agent` from a turn at hop *n* delivers at *n+1*, and
-`message_agent` refuses past hop 6. The prompts also tell agents not to send
-acknowledgements to each other.
+`message_agent` refuses past hop 6. An answer coming back costs no hop: it runs
+the asker's turn at the hop of the turn that answered (at least 1;
+`runner::answer_way`). It only pays a debt a request made, and starts nothing
+but the answer back up to whoever the asker owes, so a ping-pong still stops at
+six requests. (Until Dec 2026 an answer travelled one hop further, so a round
+trip cost two: a routine asking three teammates in turn spent the chain on the
+third answer, which was shown with "came at the end of a long chain" and never
+run. Eldar's logs had about eight a day.) The prompts also tell agents not to
+send acknowledgements to each other.
 
 ### Knowing what the team did (`src-tauri/src/agents/team_record.rs`)
 

@@ -18,6 +18,11 @@ An assigned line stays open until the assignee marks it done or hands it back. H
 comes with a reason ("Globex isn't a client of ours"), and the reason goes to whoever assigned it as
 a message. It never just disappears. Lines you add yourself have no one to hand back to.
 
+When an agent asks a teammate something directly, the answer always comes back and the agent that
+asked carries on with it. Agents can ask each other up to six times in a row from one message of
+yours or one routine run; past that, the agent is told it can't ask again and tells you where
+things stand instead.
+
 ## Your own list
 
 You can add to an agent's list yourself. On the desk, open its tasks panel and press **Add a task** at
