@@ -30,6 +30,7 @@ import { ComposerRevising } from './AgentResult';
 import { ComposerEditing } from './AgentGoBack';
 import { AgentSecretHint } from './AgentSecretHint';
 import { useMentionPicker } from './AgentMentions';
+import { useSlashMenu } from './AgentSlashMenu';
 import type { DraftAttachment } from './useComposerAttachments';
 import { sortAgents, type Agent, type ResultRef } from '../../lib/agents';
 import { getAgentsSnapshot } from '../../lib/agentsStore';
@@ -205,6 +206,8 @@ export const AgentComposer = memo(function AgentComposer({
     return [...mentionSet].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
   }, [mentionSet, draft]); // eslint-disable-line react-hooks/exhaustive-deps -- `draft`: re-read the order as you type
   const mentionPicker = useMentionPicker(mentionable, inputRef, setDraft);
+  // "/" at the start: its skills and this chat's actions (lib/slashMenu).
+  const slashMenu = useSlashMenu(agentId, inputRef, setDraft);
 
   // While it works and you've typed: ↵ queues, ⌘↵ interrupts. Said in a
   // quiet caption under the box until you've used both a few times
@@ -287,7 +290,7 @@ export const AgentComposer = memo(function AgentComposer({
         else sendFromHere(false);
       }}
     >
-      {mentionPicker.menu}
+      {slashMenu.showing ? slashMenu.menu : mentionPicker.menu}
       <ComposerEditing text={editing} onCancel={() => onCancelEditing?.()} />
       <ComposerRevising revising={revising} onRemove={onClearRevising} />
       <ComposerQuotes quotes={quotes} onRemove={onRemoveQuote} />
@@ -301,12 +304,17 @@ export const AgentComposer = memo(function AgentComposer({
         readOnly={dictating}
         onChange={(e) => {
           setDraft(e.target.value);
+          slashMenu.sync();
           mentionPicker.sync();
         }}
-        onSelect={mentionPicker.sync}
+        onSelect={() => {
+          slashMenu.sync();
+          mentionPicker.sync();
+        }}
         onPaste={onPaste}
         onKeyDown={(e) => {
           if (dictation.onComposerKeyDown(e, () => !blank && sendFromHere(e.metaKey))) return;
+          if (slashMenu.onKeyDown(e)) return;
           if (mentionPicker.onKeyDown(e)) return;
           if (
             e.key === 'ArrowUp' &&
