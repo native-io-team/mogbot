@@ -4265,6 +4265,22 @@ export const agentsScenarios: Scenario[] = [
     },
   },
   {
+    id: 'agents-conversation-length',
+    title: 'Agents — the conversation’s size chip, its 400k / full 1M choice open',
+    looksRightWhen:
+      'Acme Site’s composer: beside the mic, a small mono chip with a ring, “312k of 400k”. Above it the popover: “This conversation · 312k of 400k”, a meter about three quarters full, “Summarise at 400k” (selected, a dark Recommended tag) and “Use the full 1M” with the 2.5× line, then “For all agents · also in Settings” and Start fresh.',
+    openSelector: AGENTS_TAB,
+    requires: '.conversation-length__option',
+    steps: [{ click: '[data-agent-id="acme"]' }, { click: '.conversation-length__chip' }],
+    commands: {
+      agents_overview: acmeWith({
+        status: status('idle'),
+        context: { used: 312_000, window: 1_000_000, at: now - 4 * MIN },
+      }),
+      agents_messages: messagesFor,
+    },
+  },
+  {
     id: 'agents-fresh-menu',
     title: 'Agents — New conversation in the agent’s … menu',
     looksRightWhen:

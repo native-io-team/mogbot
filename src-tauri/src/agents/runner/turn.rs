@@ -552,11 +552,13 @@ pub(super) async fn run_turn(
     let _memory_seal = outside.then(|| MemorySeal::hold(app, agent_id, &home));
     strip_session_env(&mut cmd);
     if engine == Engine::Claude {
-        // Compaction on and tuned, whatever this app's environment says (`tidy`).
+        // Compaction on, at the app's conversation length, whatever this
+        // app's environment or the user's Claude Code settings say (`tidy`).
         for key in super::tidy::CLAUDE_ENV_OFF {
             cmd.env_remove(key);
         }
-        cmd.envs(super::tidy::claude_env());
+        let (key, window) = super::tidy::claude_env(super::length::get());
+        cmd.env(key, window);
         // claude.ai artifact links read directly (`claude::ENV`).
         cmd.envs(super::claude::ENV);
     }

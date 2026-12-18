@@ -57,6 +57,7 @@ import {
 import { CHIEF_CHIPS, ideaRepeats, type ChiefIdea } from '../../lib/chiefIdeas';
 import { KeepAwakeLink } from './AgentsStayOn';
 import { AgentSchedulePopover } from './AgentSchedulePopover';
+import { ConversationLengthChip } from './ConversationLength';
 import { AgentUsageRing } from './AgentUsageRing';
 import { AgentFilesModal } from './AgentFilesModal';
 import { RememberModal } from './AgentRemember';
@@ -2593,6 +2594,12 @@ export const AgentChat = memo(function AgentChat({
                         onPickFiles={pickFiles}
                         unfilled={unfilled}
                         lastSent={lastSent}
+                        lengthChip={
+                          <ConversationLengthChip
+                            agent={agent}
+                            onStartFresh={() => actions.onStartFresh(agent)}
+                          />
+                        }
                       />
                     ) : (
                       <div className="agent-composer agent-composer--blocked" role="status">

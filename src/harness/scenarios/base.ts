@@ -162,6 +162,9 @@ export const baseCommands: CommandMap = {
   // Quiet hours on, 22:00–07:00, so Settings shows the times.
   agents_quiet_hours: { start: 22 * 60, end: 7 * 60 },
   agents_set_quiet_hours: null,
+  // Conversations summarised near 400k, the default.
+  agents_conversation_length: 'standard',
+  agents_set_conversation_length: (args: Record<string, unknown>) => args.length,
   // The morning brief as it starts: on, 08:00, nothing on a quiet day.
   agents_morning_brief: { on: true, at: 8 * 60, always: false },
   agents_end_of_day: { on: true, at: 18 * 60 },

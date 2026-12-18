@@ -20,7 +20,7 @@ pub(super) async fn maybe_tidy(app: &AppHandle, agent_id: &str, finished: bool) 
     let Ok(agent) = store::get(agent_id) else {
         return;
     };
-    if !super::tidy::due(agent.context.as_ref()) {
+    if !super::tidy::due(agent.context.as_ref(), super::length::get()) {
         return;
     }
     let moment = super::tidy::Moment {

@@ -54,6 +54,7 @@ import { RemoteAccessSettingsPanel } from '../remote/RemoteAccessModal';
 import { useStayOn } from '../../hooks/useStayOn';
 import { useAgentsSelector } from '../../lib/agentsStore';
 import type { EngineInfo } from '../../lib/agents';
+import { ConversationLengthSetting } from './ConversationLength';
 import { COMPUTER, THIS_COMPUTER } from '../../lib/computer';
 
 const selectEngines = (s: { engines: EngineInfo[] }) => s.engines;
@@ -141,6 +142,9 @@ export function AgentsPage({ onImport }: { onImport: () => void }) {
           </div>
         )}
         <div className="settings-section">
+          <SectionBoundary name="conversation-length">
+            <ConversationLengthSetting />
+          </SectionBoundary>
           <SectionBoundary name="preview-fix">
             <AgentPreviewFixSetting />
           </SectionBoundary>

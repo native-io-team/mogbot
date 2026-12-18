@@ -3464,6 +3464,27 @@ pub(crate) fn set_quiet_hours(
     Ok(window)
 }
 
+/// How long a conversation may grow before it's summarised, for every agent:
+/// the size chip by the composer and Settings → Agents (`agents::length`).
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_conversation_length() -> Result<agents::length::Length, CommandError> {
+    blocking(|| Ok(agents::length::get())).await
+}
+
+/// The user's choice of conversation length, applied from the next turn.
+#[tauri::command]
+#[tracing::instrument(skip(app))]
+pub async fn agents_set_conversation_length(
+    app: AppHandle,
+    length: agents::length::Length,
+) -> Result<agents::length::Length, CommandError> {
+    let length = blocking(move || agents::length::set(length)).await?;
+    tracing::info!(?length, "[Agents] conversation length set");
+    let _ = app.emit(agents::length::EVENT, ());
+    Ok(length)
+}
+
 /// Settings → Notifications, "Morning brief": on or off, its
 /// time, whether it posts on days with nothing to say, and the user's own
 /// read-only checks (`agents::brief`).

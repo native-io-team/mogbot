@@ -779,6 +779,8 @@ pub fn run() {
             commands::agents::agents_disk_free_up,
             commands::agents::agents_quiet_hours,
             commands::agents::agents_set_quiet_hours,
+            commands::agents::agents_conversation_length,
+            commands::agents::agents_set_conversation_length,
             commands::agents::agents_morning_brief,
             commands::agents::agents_set_morning_brief,
             commands::agents::agents_login_reopen,

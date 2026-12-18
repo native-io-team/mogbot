@@ -2,16 +2,24 @@
 //! tuned for every turn, and the app's tidy between turns.
 //!
 //! **Every turn.** Claude Code gets `autoCompactEnabled: true` through
-//! `--settings` (command-line settings outrank the user's own files), its
-//! threshold lowered to [`ENGINE_PERCENT`] of the window with
-//! `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (which can only lower it), and neither
-//! `DISABLE_AUTO_COMPACT` nor `DISABLE_COMPACT` from this app's environment.
+//! `--settings` (command-line settings outrank the user's own files),
+//! neither `DISABLE_AUTO_COMPACT` nor `DISABLE_COMPACT` from this app's
+//! environment, and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` from the app's
+//! conversation length ([`super::length`]): 400k by default (compaction
+//! near 367k), or the model's whole window when the user picks it. The
+//! variable outranks a 1M the user kept from Claude Code's own prompt, and
+//! a resumed session that ran past 400k, so the app's choice is the one that
+//! holds on every `--resume`. It replaces `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`
+//! at 85, which 53441fb5b (2026-11-05) set when 1M models compacted near
+//! 967k by default; once Claude Code moved that default near 400k, the
+//! percentage (which on a 1M model makes the window 1M) pinned compaction
+//! at 850k instead. A percentage left in this app's environment is removed.
 //! Codex gets `compact_prompt` (what its summary keeps) and, once a reading
 //! has told us the model's window, `model_auto_compact_token_limit` at the
 //! same share of it. These are the safety net mid-turn.
 //!
 //! **Between turns.** Once a turn has finished with nothing else queued and
-//! the agent's reading (`context`) is at [`TIDY_PERCENT`] or more, the app
+//! the agent's reading (`context`) is due ([`due`]), the app
 //! runs two quiet turns of its own in the same conversation: first the agent
 //! is asked to update its `## Memory` ([`memory_prompt`]), then the engine
 //! compacts with [`KEEP`] as its instructions (`/compact …` on Claude Code,
@@ -29,16 +37,18 @@ use std::sync::{LazyLock, Mutex};
 
 use super::context::ContextFill;
 use super::driver::Driver;
+use super::length::Length;
 
 /// The share of the window at which the app tidies, between turns.
 pub const TIDY_PERCENT: u64 = 70;
 
-/// However large the window, the size at which the app tidies: a 1M window
-/// at 70% would re-read ~700k tokens on every resume.
+/// On the 400K length, however large the window, the size at which the app
+/// tidies: a 1M window at 70% would re-read ~700k tokens on every resume.
+/// The full length lifts it: then only [`TIDY_PERCENT`] counts.
 pub const TIDY_TOKENS: u64 = 200_000;
 
-/// The share at which the engine compacts on its own, mid-turn: the safety
-/// net under the app's tidy.
+/// The share of the window at which Codex compacts on its own, mid-turn:
+/// the safety net under the app's tidy. (Claude Code keeps its own default.)
 pub const ENGINE_PERCENT: u64 = 85;
 
 /// The chat's line for a tidy.
@@ -61,11 +71,11 @@ smaller context. Write a hand-off summary for yourself, in plain prose and short
 lets you carry on without asking again.";
 
 /// Whether the reading says the conversation is due a tidy: at
-/// [`TIDY_PERCENT`] of its window, or [`TIDY_TOKENS`] used, whichever comes
-/// first.
-pub fn due(fill: Option<&ContextFill>) -> bool {
+/// [`TIDY_PERCENT`] of its window or, on the 400K length, [`TIDY_TOKENS`]
+/// used, whichever comes first.
+pub fn due(fill: Option<&ContextFill>, length: Length) -> bool {
     fill.is_some_and(|f| {
-        f.used >= TIDY_TOKENS
+        (length == Length::Standard && f.used >= TIDY_TOKENS)
             || (f.window > 0 && f.used.saturating_mul(100) >= f.window * TIDY_PERCENT)
     })
 }
@@ -138,15 +148,21 @@ pub fn claude_settings() -> String {
     serde_json::json!({ "autoCompactEnabled": true }).to_string()
 }
 
-/// Variables of this app's environment that would turn compaction off.
-pub const CLAUDE_ENV_OFF: [&str; 2] = ["DISABLE_AUTO_COMPACT", "DISABLE_COMPACT"];
+/// Variables of this app's environment that would turn compaction off, or
+/// move it from the window the app sets.
+pub const CLAUDE_ENV_OFF: [&str; 3] = [
+    "DISABLE_AUTO_COMPACT",
+    "DISABLE_COMPACT",
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+];
 
-/// The variables a Claude Code turn gets.
-pub fn claude_env() -> [(&'static str, String); 1] {
-    [(
-        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
-        ENGINE_PERCENT.to_string(),
-    )]
+/// The window a Claude Code turn compacts as: the conversation length, as a
+/// bare token count (Claude Code caps it at the model's own window).
+pub fn claude_env(length: Length) -> (&'static str, String) {
+    (
+        "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+        length.claude_window().to_string(),
+    )
 }
 
 /// The `-c` overrides a Codex turn gets. `window`: the model's context
@@ -239,25 +255,25 @@ mod tests {
 
     #[test]
     fn a_tidy_is_due_from_seventy_percent_of_the_engines_own_reading() {
-        assert!(!due(None));
-        assert!(!due(Some(&fill(139_999, 200_000))));
-        assert!(due(Some(&fill(140_000, 200_000))));
-        assert!(due(Some(&fill(990_000, 1_000_000))));
+        assert!(!due(None, Length::Standard));
+        assert!(!due(Some(&fill(139_999, 200_000)), Length::Standard));
+        assert!(due(Some(&fill(140_000, 200_000)), Length::Standard));
+        assert!(due(Some(&fill(990_000, 1_000_000)), Length::Standard));
         // A reading with no window says nothing.
-        assert!(!due(Some(&fill(10, 0))));
+        assert!(!due(Some(&fill(10, 0)), Length::Standard));
     }
 
     #[test]
     fn a_tidy_is_due_at_two_hundred_thousand_tokens_whatever_the_window() {
         // A 1M window: 70% would be 700k; the cap comes first.
-        assert!(!due(Some(&fill(199_999, 1_000_000))));
-        assert!(due(Some(&fill(200_000, 1_000_000))));
-        assert!(due(Some(&fill(450_000, 1_000_000))));
+        assert!(!due(Some(&fill(199_999, 1_000_000)), Length::Standard));
+        assert!(due(Some(&fill(200_000, 1_000_000)), Length::Standard));
+        assert!(due(Some(&fill(450_000, 1_000_000)), Length::Standard));
         // A small window still tidies at its 70%.
-        assert!(due(Some(&fill(90_000, 128_000))));
-        assert!(!due(Some(&fill(80_000, 128_000))));
+        assert!(due(Some(&fill(90_000, 128_000)), Length::Standard));
+        assert!(!due(Some(&fill(80_000, 128_000)), Length::Standard));
         // Used tokens alone are a reading, even without a window.
-        assert!(due(Some(&fill(200_000, 0))));
+        assert!(due(Some(&fill(200_000, 0)), Length::Standard));
     }
 
     #[test]
@@ -330,12 +346,49 @@ mod tests {
     #[test]
     fn engines_are_told_to_compact_whatever_the_users_config_says() {
         assert_eq!(claude_settings(), r#"{"autoCompactEnabled":true}"#);
-        assert_eq!(claude_env()[0].1, "85");
         let codex = codex_config(Some(200_000));
         assert!(codex[0].starts_with("compact_prompt=\"You are compacting"));
         assert_eq!(codex[1], "model_auto_compact_token_limit=170000");
         // No reading yet: Codex's own threshold, with our instructions.
         assert_eq!(codex_config(None).len(), 1);
+    }
+
+    /// Claude Code turns compact at the app's conversation length: a bare
+    /// token count (a bare number is tokens; `400` would be 400 tokens), no
+    /// percentage (on a 1M model it makes the window 1M; 53441fb5b's 85
+    /// pinned compaction at 850k). Compaction stays on: the settings, and
+    /// this app's variables that would turn it off removed. Codex keeps 85%.
+    #[test]
+    fn claude_turns_compact_at_the_apps_conversation_length() {
+        assert_eq!(
+            claude_env(Length::Standard),
+            ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "400000".to_string())
+        );
+        assert_eq!(claude_env(Length::Full).1, "1000000");
+        let turn = include_str!("runner/turn.rs");
+        assert!(turn.contains("super::tidy::claude_env(super::length::get())"));
+        assert!(turn.contains("super::tidy::CLAUDE_ENV_OFF"));
+        assert!(!claude_settings().contains("autoCompactWindow"));
+        assert!(CLAUDE_ENV_OFF.contains(&"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"));
+        assert!(CLAUDE_ENV_OFF.contains(&"DISABLE_AUTO_COMPACT"));
+        assert!(CLAUDE_ENV_OFF.contains(&"DISABLE_COMPACT"));
+        assert_eq!(ENGINE_PERCENT, 85);
+    }
+
+    /// 400K tidies from 200k on any window; the full length waits for 70% of
+    /// the window (700k on 1M), and on a 200k model both are the same.
+    #[test]
+    fn the_full_length_lifts_the_tidy_to_its_share_of_the_window() {
+        let fill = |used, window| Some(fill(used, window));
+        assert!(due(fill(200_000, 1_000_000).as_ref(), Length::Standard));
+        assert!(!due(fill(199_999, 1_000_000).as_ref(), Length::Standard));
+        assert!(!due(fill(500_000, 1_000_000).as_ref(), Length::Full));
+        assert!(due(fill(700_000, 1_000_000).as_ref(), Length::Full));
+        for length in [Length::Standard, Length::Full] {
+            assert!(due(fill(140_000, 200_000).as_ref(), length));
+            assert!(!due(fill(139_999, 200_000).as_ref(), length));
+            assert!(!due(None, length));
+        }
     }
 
     /// The `compact_boundary` a real `/compact` in `--print` printed on

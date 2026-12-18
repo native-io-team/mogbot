@@ -19,6 +19,7 @@ import {
   useState,
   type ClipboardEvent,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import { ArrowUpIcon, MicrophoneIcon, PlusIcon } from '@/components/icons';
@@ -104,6 +105,8 @@ interface AgentComposerProps {
   unfilled?: string | null;
   /** The last message you sent in this chat, for ↑ in an empty composer. */
   lastSent?: () => string | null;
+  /** The conversation's size chip, beside the mic (`ConversationLengthChip`). */
+  lengthChip?: ReactNode;
 }
 
 /**
@@ -201,6 +204,7 @@ export const AgentComposer = memo(function AgentComposer({
   onPickFiles,
   unfilled,
   lastSent,
+  lengthChip,
 }: AgentComposerProps) {
   const draft = useComposerDraft(agentId);
   const setDraft = useMemo(() => (text: string) => setComposerDraft(agentId, text), [agentId]);
@@ -447,6 +451,7 @@ export const AgentComposer = memo(function AgentComposer({
           </p>
         )}
         <div className="agent-composer__actions">
+          {!dictating && lengthChip}
           {/* The mic stays in the box, typed into or not (composer "C"):
               dictating adds to what's there. */}
           <IconButton

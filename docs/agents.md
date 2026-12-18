@@ -695,16 +695,33 @@ or a model change clears it.
 
 ### Keeping context healthy (`src-tauri/src/agents/tidy.rs`)
 
-Two layers. **Every turn** has the engine's own compaction on
-and tuned, so nothing in the user's config can leave an agent to run into
-the wall mid-task. **Between turns** the app tidies a conversation that has
-grown past 70% of its window or 200k tokens, whichever comes first, at a
-moment nothing else needs the agent.
+Two layers, both set by one choice for the whole app, the **conversation length**
+(`agents/length.rs`): **400k** by default, or **the full window**. It's shown by every
+composer as a size chip ("120k of 400k", from the engine's own reading only), whose
+popover has the two choices and Start fresh; and in Settings → Agents. **Every turn** has the
+engine's own compaction on and tuned, so nothing in the user's config can leave an
+agent to run into the wall mid-task. **Between turns** the app tidies a conversation
+that has grown past 70% of its window or (on 400k) 200k tokens, whichever comes first,
+at a moment nothing else needs the agent.
+
+*Why 400k.* Every request re-reads the whole conversation, so on a 1M model a long chat
+costs each message up to 2.5x more at 1M than at 400k, and a week's limits go in days.
+The full window is for the user who wants it, chosen in plain sight.
 
 *Every turn.* Claude Code gets `--settings '{"autoCompactEnabled":true}'`
-(command-line settings outrank the user's files), `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85`
-(it can only lower the threshold), and this app's own `DISABLE_AUTO_COMPACT`
-/ `DISABLE_COMPACT` are removed from the turn's environment. Codex gets
+(command-line settings outrank the user's files), this app's own `DISABLE_AUTO_COMPACT`
+/ `DISABLE_COMPACT` / `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` are removed from the turn's
+environment, and it gets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000` (compaction near 367k)
+or `=1000000` for the full window (Claude Code caps it at the model's own, so a 200k
+model is unchanged either way). A bare number is tokens. The variable outranks the
+`--autocompact` flag, `/autocompact`, the user's `autoCompactWindow` and a 1M kept from
+Claude Code's one-time prompt, and is read on every `--resume`, so a resumed session
+that had run past 400k (which Claude Code would otherwise let run to 1M) follows the
+app's choice too. History: 53441fb5b (2026-11-05) set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85`
+when Claude Code's docs said native-1M models auto-compact at about 967k by default, so
+85% (850k) was earlier. Claude Code later made `auto` (near 400k) the 1M default, and since
+the percentage makes the window 1M on a 1M model, it pinned compaction at 850k, more than
+twice as late (requests of 833k tokens were seen in real usage). Codex gets
 `-c compact_prompt=…` (our summary instructions) and, once a reading has
 named the model's window, `-c model_auto_compact_token_limit=<85% of it>`;
 on its first turn, Codex's own default threshold. These also reach a
@@ -713,8 +730,9 @@ take-over (its command line is the turn's).
 *Between turns* (`runner::maybe_tidy`). After a turn that **finished**, with
 nothing queued, no card waiting on the user, not taken over and not a turn
 answering outside text (it can't write its memory), when the
-reading is ≥ 70% of the window or ≥ 200k tokens (`tidy::TIDY_PERCENT`,
-`tidy::TIDY_TOKENS`): two quiet turns in the same conversation, whose words never
+reading is ≥ 70% of the window or, on the 400k length, ≥ 200k tokens
+(`tidy::TIDY_PERCENT`, `tidy::TIDY_TOKENS`; the full length lifts the 200k, so a 1M
+window tidies near 700k): two quiet turns in the same conversation, whose words never
 reach the chat (`tidy::QuietTurn`; no drafts, no bubbles, no vanished-session
 retry, no "Interrupted" note). A bound agent with no copy open tidies in its
 own home, its project left out and only read (`project::layout`), never in
@@ -779,12 +797,13 @@ Codex 0.166 on this Mac):
 - Documented ([context-window](https://code.claude.com/docs/en/context-window.md),
   [memory](https://code.claude.com/docs/en/memory.md)): after compaction the
   system prompt still applies and the project-root CLAUDE.md is re-read from
-  disk (an unbound agent's home is its cwd). `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`,
-  `DISABLE_AUTO_COMPACT`, `DISABLE_COMPACT`
+  disk (an unbound agent's home is its cwd). `DISABLE_AUTO_COMPACT`,
+  `DISABLE_COMPACT`
   ([env-vars](https://code.claude.com/docs/en/env-vars.md));
   `autoCompactEnabled` is a settings.json key
   ([settings-reference](https://code.claude.com/docs/en/settings-reference.md));
-  native-1M models auto-compact at about 967K by default
+  native-1M models compact "near 400K tokens by default" on `auto`, "at about
+  367K tokens" (as of 2026-12; it read about 967K when 53441fb5b was written)
   ([model-config](https://code.claude.com/docs/en/model-config.md)); a
   PreCompact hook can block but not add instructions, and SessionStart
   `compact` re-injects context ([hooks](https://code.claude.com/docs/en/hooks.md)).
