@@ -272,6 +272,8 @@ export interface Agent {
   tasks?: TaskCounts;
   /** No OS notifications; unread and the Dock badge still count it. */
   muted: boolean;
+  /** Muted until this time (ms since epoch), from "for 8 hours" or "for 24 hours"; past it notifications come back. */
+  mutedUntil?: number;
   /** Paused from its ⋯ menu (`agents_agent_pause`): routines off, work stopped; messages still reach it. */
   paused?: boolean;
   /** "Save new skills" (`agents/skills_learn.rs`); absent is `ask`. */
@@ -1099,7 +1101,11 @@ export interface NewAgentInput {
   plain?: boolean;
 }
 
+export type MuteFor = '8h' | '24h' | 'always' | 'off';
+
 export interface UpdateAgentInput {
+  /** The ⋯ menu's mute: timed (8h, 24h), until unmuted (always), or off. */
+  muteFor?: MuteFor;
   name?: string;
   shape?: number;
   color?: string;

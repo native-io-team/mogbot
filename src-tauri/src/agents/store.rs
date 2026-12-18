@@ -127,6 +127,11 @@ pub struct Agent {
     /// No OS notifications for this agent. Unread and the Dock badge still count it.
     #[serde(default)]
     pub muted: bool,
+    /// Muted until this moment (unix ms), from the ⋯ menu's "for 8 hours" or
+    /// "for 24 hours". Past it the agent notifies again on its own; `muted`
+    /// is the open-ended mute. See [`Agent::is_muted_at`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted_until: Option<i64>,
     /// Paused: its routines are off (those this switched off are marked, so
     /// Resume starts only them) and what it was doing was stopped; what
     /// waited in its queue is held for Resume, and later messages follow
@@ -231,12 +236,56 @@ impl AgentReach {
     }
 }
 
+/// How long a mute from the ⋯ menu lasts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MuteFor {
+    Hours(i64),
+    /// Until the user unmutes it.
+    Always,
+    Off,
+}
+
+impl MuteFor {
+    /// The menu's word: `8h`, `24h`, `always` or `off`.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "8h" => Some(Self::Hours(8)),
+            "24h" => Some(Self::Hours(24)),
+            "always" => Some(Self::Always),
+            "off" => Some(Self::Off),
+            _ => None,
+        }
+    }
+}
+
 impl Agent {
     /// Not one of the team as other agents see it: hidden. (Until 16 Dec
     /// 2026 a "plain" agent was off the team too; every agent works that way
     /// now, and an old `extra.plain` flag is carried on disk and ignored.)
     pub fn off_team(&self) -> bool {
         self.hidden
+    }
+
+    /// Whether its notifications are off at `now_ms`: muted until unmuted,
+    /// or inside a timed mute.
+    pub fn is_muted_at(&self, now_ms: i64) -> bool {
+        self.muted || self.muted_until.is_some_and(|until| now_ms < until)
+    }
+
+    /// Apply a mute from the ⋯ menu. A timed mute sets `muted_until` and
+    /// leaves the open-ended flag alone; "always" sets the flag; "off"
+    /// clears both.
+    pub fn set_mute(&mut self, mute: MuteFor, now_ms: i64) {
+        match mute {
+            MuteFor::Hours(h) => {
+                self.muted_until = Some(now_ms + h * 3_600_000);
+            }
+            MuteFor::Always => self.muted = true,
+            MuteFor::Off => {
+                self.muted = false;
+                self.muted_until = None;
+            }
+        }
     }
 
     /// Move it to another engine from its next turn. A session can't cross
@@ -1445,6 +1494,7 @@ fn register_new(id: String, name: String, new: NewAgent) -> Result<Agent, Comman
         reach: Default::default(),
         conversations: Default::default(),
         muted: false,
+        muted_until: None,
         paused: false,
         check_ins: Vec::new(),
         usage: Default::default(),

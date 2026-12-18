@@ -20,7 +20,7 @@ const agent = {
 const actions: AgentActions = {
   onTogglePin: vi.fn(),
   onToggleHidden: vi.fn(),
-  onToggleMuted: vi.fn(),
+  onMute: vi.fn(),
   onMarkUnread: vi.fn(),
   onEdit: vi.fn(),
   onDelete: vi.fn(),
@@ -75,5 +75,39 @@ describe('the agent … menu', () => {
     );
     const items = screen.getAllByRole('menuitem').map((el) => el.textContent ?? '');
     expect(items).not.toContain('Go back to an earlier message…');
+  });
+});
+
+describe('the mute entries', () => {
+  const renderMenu = (a: Agent) => {
+    const onMute = vi.fn();
+    render(
+      <Dropdown open trigger={(p) => <button {...p}>…</button>}>
+        <AgentActionItems agent={a} kind="dropdown" {...actions} onMute={onMute} />
+      </Dropdown>
+    );
+    return onMute;
+  };
+
+  it('offers 8 hours, 24 hours and until I unmute while it is on', () => {
+    const onMute = renderMenu(agent);
+    const items = screen.getAllByRole('menuitem');
+    const labels = items.map((el) => el.textContent ?? '');
+    expect(labels).toEqual(
+      expect.arrayContaining(['Mute for 8 hours', 'Mute for 24 hours', 'Mute until I unmute'])
+    );
+    items[labels.indexOf('Mute for 8 hours')].click();
+    expect(onMute).toHaveBeenCalledWith(agent, '8h');
+  });
+
+  it('offers one unmute while a timed mute runs, naming when it ends', () => {
+    const until = Date.now() + 3_600_000;
+    const onMute = renderMenu({ ...agent, mutedUntil: until } as Agent);
+    const items = screen.getAllByRole('menuitem');
+    const unmute = items.find((el) => el.textContent?.startsWith('Unmute notifications'));
+    expect(unmute?.textContent).toContain(' · until ');
+    expect(items.some((el) => el.textContent === 'Mute for 8 hours')).toBe(false);
+    unmute?.click();
+    expect(onMute).toHaveBeenCalledWith(expect.anything(), 'off');
   });
 });
