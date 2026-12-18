@@ -1069,6 +1069,10 @@ pub struct UpdateAgentInput {
     pub pinned: Option<bool>,
     pub hidden: Option<bool>,
     pub muted: Option<bool>,
+    /// The share of its context window at which its engine compacts on its
+    /// own, 20 to 95 (`tidy`). 0 goes back to the engine's own default.
+    #[serde(default)]
+    pub context_limit_percent: Option<u8>,
     /// `claude` or `codex`: from its next turn, in a new session handed the
     /// recent conversation. The model goes back to the engine's default
     /// unless one is given with it.
@@ -1221,6 +1225,12 @@ pub async fn agents_update(
         }
         if let Some(m) = input.muted {
             a.muted = m;
+        }
+        if let Some(p) = input.context_limit_percent {
+            a.context_limit_percent = match p {
+                0 => None,
+                p => Some(agents::tidy::percent_for(Some(p)) as u8),
+            };
         }
         if let Some(l) = input.learn_skills {
             a.learn_skills = l;
@@ -1518,6 +1528,19 @@ pub async fn agents_stop(app: AppHandle, agent_id: String) -> Result<bool, Comma
         Ok(stopped || import)
     })
     .await
+}
+
+/// "Compact now": the engine compacts this conversation in a turn of its
+/// own (`runner::compact_now`). Refused while the agent is working.
+#[tauri::command]
+#[tracing::instrument(skip(app))]
+pub async fn agents_compact_now(app: AppHandle, agent_id: String) -> Result<(), CommandError> {
+    let id = agent_id.clone();
+    let app_for_turn = app.clone();
+    blocking(move || runner::compact_now(&app_for_turn, &id)).await?;
+    let _ = app.emit(runner::EVENT_CONVERSATIONS, &agent_id);
+    emit_registry(&app);
+    Ok(())
 }
 
 /// Start the agent's next message in a new conversation: its instructions
