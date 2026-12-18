@@ -71,6 +71,7 @@ import {
   NEEDS_YOU_ID,
   updateAgent,
   type Agent,
+  type MuteFor,
   type AgentEngine,
   type SearchHit,
 } from '../../lib/agents';
@@ -144,6 +145,7 @@ import { kbd } from '../../lib/shortcuts';
 import { agentsNeedingYou } from '../../../packages/companion-protocol/src/attention';
 import { useResumableTeamSetup, useTeamSetup, withoutHeldLogins } from '../../lib/teamSetup';
 import { THIS_COMPUTER } from '../../lib/computer';
+import { isMutedNow } from './AgentActions';
 
 const SELECTED_KEY = 'shipstudio.agents.selected';
 /** How long a chat still reading its lines is waited on before it shows with its loading rows. */
@@ -642,7 +644,7 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
     () => ({
       onTogglePin: (a: Agent) => void run(() => updateAgent(a.id, { pinned: !a.pinned })),
       onToggleHidden: (a: Agent) => void run(() => updateAgent(a.id, { hidden: !a.hidden })),
-      onToggleMuted: (a: Agent) => void run(() => updateAgent(a.id, { muted: !a.muted })),
+      onMute: (a: Agent, muteFor: MuteFor) => void run(() => updateAgent(a.id, { muteFor })),
       onMarkUnread: (a: Agent) => {
         const { order, selected } = keys.current;
         if (a.id === selected?.id) {
@@ -855,11 +857,13 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
             },
             {
               id: 'agents.mute',
-              title: `${selected.muted ? 'Unmute' : 'Mute'} ${selected.name}`,
-              icon: selected.muted ? <BellIcon size={14} /> : <BellOffIcon size={14} />,
+              title: isMutedNow(selected)
+                ? `Unmute ${selected.name}`
+                : `Mute ${selected.name} for 8 hours`,
+              icon: isMutedNow(selected) ? <BellIcon size={14} /> : <BellOffIcon size={14} />,
               category: 'action' as const,
               keywords: ['agents', 'notifications', 'quiet', 'silence'],
-              run: () => actions.onToggleMuted(selected),
+              run: () => actions.onMute(selected, isMutedNow(selected) ? 'off' : '8h'),
             },
             {
               id: 'agents.hide',
