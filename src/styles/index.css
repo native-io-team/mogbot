@@ -172,6 +172,7 @@
 @import './features/agents-preview.css';
 @import './features/agents-rooms.css';
 @import './features/agents-quota.css';
+@import './features/agents-corner-notice.css';
 @import './features/agents-usage-ring.css';
 @import './features/usage-view.css';
 @import './features/agents-usage.css';

@@ -6,6 +6,7 @@
 
 import type { AgentReachSettings, LoginRequest } from './agentLogins';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { setAgentOnScreen } from './agentOnScreen';
 import { formatClock as clockOf } from '../../packages/companion-protocol/src/clock';
 import type { FileDiff } from './git';
 import type { AgentSecret, SecretRequest } from './agentSecrets';
@@ -1659,7 +1660,10 @@ export const revokePermission = (agentId: string, ruleId: string) =>
 /** "Looks good" on a result: that version no longer waits on you (`agents/reviewed.rs`). */
 export const markResultReviewed = (agentId: string, resultId: string, version: number) =>
   invoke<void>('agents_result_reviewed', { agentId, resultId, version });
-export const focusAgent = (agentId: string | null) => invoke<void>('agents_focus', { agentId });
+export const focusAgent = (agentId: string | null) => {
+  setAgentOnScreen(agentId);
+  return invoke<void>('agents_focus', { agentId });
+};
 export const markAgentUnread = (agentId: string) => invoke<void>('agents_mark_unread', { agentId });
 /** Whether its next message would continue a conversation (one there is to leave). */
 export const canStartFresh = (agent: Pick<Agent, 'sessionId' | 'newEngine'>) =>

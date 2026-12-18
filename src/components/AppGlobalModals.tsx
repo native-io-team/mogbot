@@ -10,6 +10,7 @@ import { ProjectToolsModal } from './setup/ProjectToolsModal';
 import { useProjectToolsNeededListener } from '../lib/projectTools';
 import { useCompanionInstallReminder } from './phone/PhoneInstallEntry';
 import { ToastList } from './primitives/ToastList';
+import { AgentCornerNotice } from './agents/AgentCornerNotice';
 import { useModal } from '../contexts/ModalContext';
 import { usePaletteContext } from './CommandPalette/paletteContext';
 import { useToast } from '../contexts/ToastContext';
@@ -59,6 +60,7 @@ export function AppGlobalModals() {
       <IssueReportModals />
       <MigrationModals />
       <ToastList toasts={toasts} onDismiss={dismissToast} onHold={holdToast} />
+      <AgentCornerNotice />
     </>
   );
 }

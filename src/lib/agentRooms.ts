@@ -12,6 +12,7 @@
  */
 
 import { invoke } from '@tauri-apps/api/core';
+import { setAgentOnScreen } from './agentOnScreen';
 import type { Agent, AgentMessage, AgentRef, OutgoingAttachment, ResultRef } from './agents';
 import { mentionedAgents } from './agents';
 
@@ -123,7 +124,10 @@ export const sendRoomMessage = (
     everyone: everyone || undefined,
     attachments: attachments.length ? attachments : undefined,
   });
-export const focusRoom = (roomId: string | null) => invoke<void>('agents_room_focus', { roomId });
+export const focusRoom = (roomId: string | null) => {
+  setAgentOnScreen(roomId === null ? null : roomKey(roomId));
+  return invoke<void>('agents_room_focus', { roomId });
+};
 export const stopRoom = (roomId: string) => invoke<number>('agents_room_stop', { roomId });
 
 /** The members still on the team, in the room's order. */
