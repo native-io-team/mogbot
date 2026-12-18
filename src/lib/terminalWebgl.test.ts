@@ -28,14 +28,17 @@ vi.mock('@xterm/addon-webgl', () => ({
 
 import { attachWebglRenderer } from './terminalWebgl';
 
-/** Minimal ResizeObserver stub that lets tests fire the callback manually. */
-let fireResize: () => void = () => {};
+/** Minimal ResizeObserver stub that lets tests fire the callbacks manually. */
+let resizeCallbacks: Array<() => void> = [];
+const fireResize = () => {
+  for (const callback of [...resizeCallbacks]) callback();
+};
 const observeSpy = vi.fn();
 const disconnectSpy = vi.fn();
 
 class ResizeObserverStub {
   constructor(cb: ResizeObserverCallback) {
-    fireResize = () => cb([], this as unknown as ResizeObserver);
+    resizeCallbacks.push(() => cb([], this as unknown as ResizeObserver));
   }
   observe = observeSpy;
   disconnect = disconnectSpy;
@@ -55,7 +58,17 @@ function makeFixture(width: number, height: number) {
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   };
-  const term = { loadAddon: vi.fn() };
+  const originalRenderRows = vi.fn();
+  const renderService = {
+    _renderRows: originalRenderRows,
+    _handleIntersectionChange: vi.fn(),
+  };
+  const term = {
+    loadAddon: vi.fn(),
+    refresh: vi.fn(),
+    rows: 24,
+    _core: { _renderService: renderService },
+  };
   const dispose = attachWebglRenderer(
     term as unknown as Terminal,
     container as unknown as HTMLElement
@@ -67,12 +80,13 @@ function makeFixture(width: number, height: number) {
     );
     (call?.[1] as () => void)();
   };
-  return { container, term, dispose, fireContextLost };
+  return { container, term, dispose, fireContextLost, renderService, originalRenderRows };
 }
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', ResizeObserverStub);
   addonInstances.length = 0;
+  resizeCallbacks = [];
 });
 
 describe('attachWebglRenderer', () => {
@@ -141,6 +155,28 @@ describe('attachWebglRenderer', () => {
     container.offsetWidth = 1000;
     fireResize();
     expect(addonInstances).toHaveLength(1);
+  });
+
+  it('skips xterm render passes while the container is zero-size and resumes when layout returns', () => {
+    const { container, renderService, originalRenderRows } = makeFixture(0, 0);
+    expect(renderService._handleIntersectionChange).toHaveBeenCalledWith({
+      isIntersecting: false,
+      intersectionRatio: 0,
+    });
+
+    renderService._renderRows(0, 10);
+    expect(originalRenderRows).not.toHaveBeenCalled();
+
+    container.offsetWidth = 800;
+    container.offsetHeight = 600;
+    fireResize();
+    expect(renderService._handleIntersectionChange).toHaveBeenCalledWith({
+      isIntersecting: true,
+      intersectionRatio: 1,
+    });
+
+    renderService._renderRows(0, 10);
+    expect(originalRenderRows).toHaveBeenCalledTimes(1);
   });
 
   it('cleanup disconnects the observer and disposes the loaded addon', () => {
