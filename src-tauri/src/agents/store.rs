@@ -124,6 +124,10 @@ pub struct Agent {
     /// `None` when the engine doesn't say, or since a fresh start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<super::context::ContextFill>,
+    /// The share of its window at which its engine compacts on its own, mid-turn,
+    /// 20 to 95 (`tidy`). `None` (the default): the engine's own, `tidy::ENGINE_PERCENT`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_limit_percent: Option<u8>,
     /// No OS notifications for this agent. Unread and the Dock badge still count it.
     #[serde(default)]
     pub muted: bool,
@@ -1437,6 +1441,7 @@ fn register_new(id: String, name: String, new: NewAgent) -> Result<Agent, Comman
         new_engine: false,
         away: None,
         context: None,
+        context_limit_percent: None,
         routine_model: None,
         routine_cap: None,
         learn_skills: Default::default(),
@@ -2991,4 +2996,27 @@ pub struct SlackReply {
     pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_name: Option<String>,
+}
+
+#[cfg(test)]
+mod context_limit_tests {
+    use super::*;
+
+    #[test]
+    fn a_context_limit_is_absent_by_default_and_saved_when_set() {
+        let base = serde_json::json!({
+            "id": "a", "name": "A", "shape": 1, "color": "orange", "createdAt": 0
+        });
+        let mut agent: Agent = serde_json::from_value(base).unwrap();
+        assert_eq!(agent.context_limit_percent, None);
+        assert!(serde_json::to_value(&agent)
+            .unwrap()
+            .get("contextLimitPercent")
+            .is_none());
+        agent.context_limit_percent = Some(60);
+        let saved = serde_json::to_value(&agent).unwrap();
+        assert_eq!(saved["contextLimitPercent"], 60);
+        let back: Agent = serde_json::from_value(saved).unwrap();
+        assert_eq!(back.context_limit_percent, Some(60));
+    }
 }

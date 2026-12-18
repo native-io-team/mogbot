@@ -1877,6 +1877,8 @@ export interface UpdateAgentInput {
   pinned?: boolean;
   hidden?: boolean;
   muted?: boolean;
+  /** The share of its window it compacts at (20–95); 0 is the default. */
+  contextLimitPercent?: number;
   engine?: AgentEngine;
   model?: string;
   routineModel?: string;

@@ -661,6 +661,7 @@ impl Backend for DesktopBackend {
             pinned: toggles.pinned,
             hidden: toggles.hidden,
             muted: toggles.muted,
+            context_limit_percent: None,
             engine: toggles.engine,
             model: toggles.model,
             routine_model: None,

@@ -1112,6 +1112,8 @@ export interface UpdateAgentInput {
   pinned?: boolean;
   hidden?: boolean;
   muted?: boolean;
+  /** The share of its window it compacts at (20–95); 0 goes back to the default. */
+  contextLimitPercent?: number;
   /** Switches from its next turn; the model resets unless one is given too. */
   engine?: AgentEngine;
   /** One of its engine's models, or '' for that engine's default. */
@@ -1608,6 +1610,8 @@ export const draftAgent = (description: string) =>
   invoke<AgentDraft>('agents_draft', { description });
 export const updateAgent = (agentId: string, input: UpdateAgentInput) =>
   invoke<Omit<Agent, 'status' | 'home'>>('agents_update', { agentId, input });
+/** "Compact now": the engine compacts this conversation in a turn of its own (refused while it works). */
+export const compactNow = (agentId: string) => invoke<void>('agents_compact_now', { agentId });
 export const getAgentInstructions = (agentId: string) =>
   invoke<string>('agents_instructions', { agentId });
 /** One file of a change card, as this turn changed it. */
