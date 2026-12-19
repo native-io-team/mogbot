@@ -24,12 +24,76 @@ import type { Terminal } from '@xterm/xterm';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { logger } from './logger';
 
+interface RenderServiceLike {
+  _renderRows?: (start: number, end: number) => void;
+  _handleIntersectionChange?: (entry: {
+    isIntersecting: boolean;
+    intersectionRatio: number;
+  }) => void;
+}
+
+const renderGuards = new WeakMap<Terminal, () => void>();
+
+/**
+ * Keep xterm's own render passes from running while `container` has zero
+ * layout. The WebGL guard below only covers the WebGL addon; xterm's base
+ * canvas renderer has the same zero-sized glyph-cache path and throws
+ * `InvalidStateError` from `getImageData` when a pane is collapsed or hidden.
+ * Returns a dispose function; repeated calls for the same terminal reuse the
+ * existing guard.
+ */
+export function guardTerminalRender(term: Terminal, container: HTMLElement): () => void {
+  const existing = renderGuards.get(term);
+  if (existing) return existing;
+  const renderService = (term as unknown as { _core?: { _renderService?: RenderServiceLike } })
+    ._core?._renderService;
+  if (!renderService || typeof renderService._renderRows !== 'function') {
+    const noop = () => {};
+    renderGuards.set(term, noop);
+    return noop;
+  }
+  const originalRenderRows = renderService._renderRows.bind(renderService);
+  let disposed = false;
+  const hasLayout = () => container.offsetWidth > 0 && container.offsetHeight > 0;
+  const wrapper = (start: number, end: number) => {
+    if (disposed || !hasLayout()) return;
+    originalRenderRows(start, end);
+  };
+  renderService._renderRows = wrapper;
+  const sync = () => {
+    const layout = hasLayout();
+    if (renderService._handleIntersectionChange) {
+      renderService._handleIntersectionChange({
+        isIntersecting: layout,
+        intersectionRatio: layout ? 1 : 0,
+      });
+    } else if (layout) {
+      term.refresh?.(0, Math.max(term.rows - 1, 0));
+    }
+  };
+  const observer = new ResizeObserver(sync);
+  observer.observe(container);
+  sync();
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    observer.disconnect();
+    if (renderService._renderRows === wrapper) {
+      renderService._renderRows = originalRenderRows;
+    }
+    renderGuards.delete(term);
+  };
+  renderGuards.set(term, dispose);
+  return dispose;
+}
+
 /**
  * Keep a WebGL renderer attached to `term` only while `container` has
  * non-zero layout. Returns a dispose function — call it on teardown (before
  * or after `term.dispose()`, both are safe).
  */
 export function attachWebglRenderer(term: Terminal, container: HTMLElement): () => void {
+  const disposeRenderGuard = guardTerminalRender(term, container);
   let addon: WebglAddon | null = null;
   /** WebGL failed to initialize or lost its context — stop trying. */
   let unavailable = false;
@@ -110,5 +174,6 @@ export function attachWebglRenderer(term: Terminal, container: HTMLElement): () 
     container.removeEventListener('webglcontextlost', onContextLost, true);
     observer.disconnect();
     disposeAddon();
+    disposeRenderGuard();
   };
 }
