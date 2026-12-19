@@ -161,27 +161,93 @@ pub struct Spawn {
     pub env: Vec<(String, String)>,
 }
 
+/// What a project tab is told about browsing, so it uses the user's Chrome
+/// and not a project's own Playwright server (`.mcp.json`), which opens a
+/// Google Chrome on a blank profile that looks like the user's own profile
+/// went missing. Plain words with no quotes or shell characters: on Windows
+/// it passes through `cmd.exe /C`.
+pub const BROWSE_HINT: &str =
+    "Browsing: this app has connected the user's own Chrome to you as the \
+user_chrome MCP server (in Claude Code its tools are named mcp__user_chrome__*). Use it for \
+anything in a browser: opening a page, checking the dev server, clicking through a flow, \
+screenshots, reading a tab's console or network requests. Its tabs open in the user's own \
+Chrome, signed in as them, in a tab group for this project. Prefer it to any other browser \
+tool, including a Playwright MCP server or script the project sets up. Use Playwright only \
+as a fallback, when user_chrome is not answering or for automated tests, and then always \
+headless: never open a visible Chrome or Google Chrome window with a new profile, which looks \
+to the user as if their own profile is gone.";
+
 /// The arguments and environment that give a tab of `cli` ("claude-code",
 /// "codex"; any other: just the environment, for a launcher started inside
-/// it) the user's Chrome at `url` with `secret`. `config_path`: where the
-/// Claude Code config was written. Pure.
-pub fn spawn_for(cli: &str, url: &str, secret: &str, config_path: Option<&str>) -> Spawn {
+/// it) the user's Chrome at `url` with `secret`, and tell it to browse there
+/// ([`BROWSE_HINT`]). `config_path`: where the Claude Code config was
+/// written. `codex_own_instructions`: the user's Codex config sets its own
+/// `developer_instructions`, which a `-c` would replace, so the hint is left
+/// out. Pure.
+pub fn spawn_for(
+    cli: &str,
+    url: &str,
+    secret: &str,
+    config_path: Option<&str>,
+    codex_own_instructions: bool,
+) -> Spawn {
     let key = super::tools::SERVER_KEY;
     let env = vec![(TOKEN_ENV.to_string(), secret.to_string())];
     let args = match (cli, config_path) {
-        ("claude-code", Some(path)) => vec!["--mcp-config".into(), path.to_string()],
-        ("codex", _) => vec![
-            "-c".into(),
-            format!("mcp_servers.{key}.url={}", toml_string(url)),
-            "-c".into(),
-            format!(
-                "mcp_servers.{key}.bearer_token_env_var={}",
-                toml_string(TOKEN_ENV)
-            ),
+        // `=`: one argument, so it can never take the opening prompt.
+        ("claude-code", Some(path)) => vec![
+            "--mcp-config".into(),
+            path.to_string(),
+            format!("--append-system-prompt={BROWSE_HINT}"),
         ],
+        ("codex", _) => {
+            let mut a = vec![
+                "-c".into(),
+                format!("mcp_servers.{key}.url={}", toml_string(url)),
+                "-c".into(),
+                format!(
+                    "mcp_servers.{key}.bearer_token_env_var={}",
+                    toml_string(TOKEN_ENV)
+                ),
+            ];
+            if !codex_own_instructions {
+                a.push("-c".into());
+                a.push(format!(
+                    "developer_instructions={}",
+                    toml_string(BROWSE_HINT)
+                ));
+            }
+            a
+        }
         _ => Vec::new(),
     };
     Spawn { args, env }
+}
+
+/// Whether a Codex `config.toml` sets `developer_instructions` itself. A
+/// line scan, not a parse: a false positive only leaves the hint out.
+pub fn declares_instructions(toml: &str) -> bool {
+    toml.lines().any(|line| {
+        let line = line.split('#').next().unwrap_or("").trim_start();
+        line.strip_prefix("developer_instructions")
+            .is_some_and(|rest| rest.trim_start().starts_with('='))
+    })
+}
+
+/// [`declares_instructions`] for the Codex config a tab will read (its
+/// `CODEX_HOME`, else the default) and the project's own.
+fn codex_own_instructions(codex_home: Option<&Path>, project: Option<&Path>) -> bool {
+    let home = codex_home
+        .map(Path::to_path_buf)
+        .or_else(crate::agents::codex::codex_home);
+    [
+        home.map(|h| h.join("config.toml")),
+        project.map(|p| p.join(".codex").join("config.toml")),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|path| std::fs::read_to_string(path).ok())
+    .any(|t| declares_instructions(&t))
 }
 
 /// Put a tab's extra arguments into its argv. Claude Code's `--mcp-config`
@@ -237,6 +303,7 @@ pub async fn spawn_args(
     pty_id: &str,
     cli: Option<&str>,
     project_path: Option<&Path>,
+    codex_home: Option<&Path>,
 ) -> Spawn {
     if !super::SUPPORTED || !super::settings::enabled() {
         return Spawn::default();
@@ -266,7 +333,8 @@ pub async fn spawn_args(
             }
         }
     }
-    spawn_for(cli, &url, &secret, config_path.as_deref())
+    let own = cli == "codex" && codex_own_instructions(codex_home, project_path);
+    spawn_for(cli, &url, &secret, config_path.as_deref(), own)
 }
 
 /* --------------------------------------------------------- Terminal */

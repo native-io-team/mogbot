@@ -702,15 +702,22 @@ pub async fn open_session(
 
     // Your Chrome for a tab the user opens (`user_chrome::sessions`): its
     // own secret, in a 0600 config file (Claude Code) or the environment
-    // (Codex, and a launcher started inside any tab). Never a take-over,
+    // (Codex, and a launcher started inside any tab), and a line telling it
+    // to browse there before a project's own Playwright. Never a take-over,
     // which is an agent's.
     let mut env = env;
     if spec_account_env {
+        let codex_home = account_env
+            .get("CODEX_HOME")
+            .or_else(|| env.get("CODEX_HOME"))
+            .cloned()
+            .map(std::path::PathBuf::from);
         let chrome = crate::user_chrome::sessions::spawn_args(
             &app,
             &session_id,
             agent_id.as_deref(),
             project_path.as_deref().map(std::path::Path::new),
+            codex_home.as_deref(),
         )
         .await;
         crate::user_chrome::sessions::place(&mut args, agent_id.as_deref(), chrome.args);

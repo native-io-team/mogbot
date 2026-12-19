@@ -49,6 +49,11 @@ one the agent says which version to update to.
 Project tabs you open here (Claude Code or Codex) get the same Chrome tools while Mogbot for Chrome
 is on. Each tab's pages open in a tab group named after the project.
 
+Those tabs are told to browse in your Chrome first. If a project sets up its own Playwright (in its
+`.mcp.json`, say), the tab is told to use it only when your Chrome isn't answering or for automated
+tests, and then headless, so it doesn't open a blank Google Chrome window that looks like your
+profile went missing.
+
 A `claude` you run in your own Terminal can have them too, on any Claude account. Register it once:
 
 ```
