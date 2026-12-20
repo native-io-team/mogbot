@@ -266,6 +266,8 @@ describe('schedule helpers', () => {
       `Didn’t run · retrying today ${at(9, 7)}`
     );
     expect(describeRun({ ...run, outcome: 'failed', attempt: 8 })).toBe('Didn’t run after 8 tries');
+    expect(describeRun({ ...run, outcome: 'declined' })).toBe('Stopped');
+    expect(describeRun({ ...run, outcome: 'declined', step: 2 })).toBe('Stopped after step 2');
     expect(describeRun({ ...run, outcome: 'unknown' })).toBe('Unknown');
   });
 

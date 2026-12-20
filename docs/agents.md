@@ -949,7 +949,7 @@ that delegated the turn "{name} couldn't finish: …", and a Stop tells each
 agent whose request was still queued that it was stopped before it started.
 A scheduled run is settled by its ticket id (it rides on the queued wake and
 carries over an interrupt); stopped, or dropped by a Stop, it is recorded as
-failed ("Stopped"), never as a success or left "Running". The status says
+"Stopped" without a failure alert or retry. Timeouts still count as failures. The status says
 "Needs your OK" until every open card of the turn is answered (a count per
 agent, per turn). A chat's newest page (desk and phone) reaches back to the
 oldest card still waiting in that conversation (`store::oldest_open_card`),
