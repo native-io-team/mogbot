@@ -1069,6 +1069,10 @@ pub struct UpdateAgentInput {
     pub pinned: Option<bool>,
     pub hidden: Option<bool>,
     pub muted: Option<bool>,
+    /// A mute from the ⋯ menu: `8h`, `24h` (timed), `always` (until unmuted) or
+    /// `off`. Applied after `muted`.
+    #[serde(default)]
+    pub mute_for: Option<String>,
     /// `claude` or `codex`: from its next turn, in a new session handed the
     /// recent conversation. The model goes back to the engine's default
     /// unless one is given with it.
@@ -1221,6 +1225,11 @@ pub async fn agents_update(
         }
         if let Some(m) = input.muted {
             a.muted = m;
+        }
+        if let Some(word) = input.mute_for.as_deref() {
+            if let Some(mute) = crate::agents::store::MuteFor::parse(word) {
+                a.set_mute(mute, crate::agents::store::now_ms());
+            }
         }
         if let Some(l) = input.learn_skills {
             a.learn_skills = l;

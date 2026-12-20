@@ -5489,6 +5489,7 @@ mod tests {
             reach: Default::default(),
             conversations: Default::default(),
             muted: false,
+            muted_until: None,
             paused: false,
             check_ins: Vec::new(),
             usage: Default::default(),
