@@ -317,19 +317,32 @@ export function capped<T>(rows: readonly T[], cap: number, all: boolean) {
 }
 
 /**
+ * The heading over what waits. "Needs you" means what the sidebar's row and
+ * the bell mean by it: something holds work up (a card, a question, a turn
+ * that didn't finish). Results alone hold nobody up and the bell doesn't
+ * count them, so a list of only those is headed "To review": never "Needs
+ * you 2" beside a sidebar saying nothing does.
+ */
+export function needsLabel(items: readonly PanelItem[]): string {
+  return items.length > 0 && items.every((i) => i.kind === 'result') ? 'To review' : 'Needs you';
+}
+
+/**
  * What the number beside "Needs you" counts, when it could be read another
  * way. The bell and the sidebar count agents (`needsYouCount`); the panel
  * lists every item, so five items from three agents says "3 agents", from
- * that same count. Results nobody is held up by say "to review": the bell
- * doesn't count those. Empty when the number already says it.
+ * that same count. Results listed among them are named ("2 to review"): the
+ * bell doesn't count those. Empty when the heading already says it.
  */
 export function needsNote(items: readonly PanelItem[], agentsWaiting: number): string {
-  if (items.length === 0) return '';
-  if (items.every((i) => i.kind === 'result')) return 'to review';
+  const results = items.filter((i) => i.kind === 'result').length;
+  if (results === items.length) return '';
+  const notes: string[] = [];
   if (agentsWaiting > 0 && agentsWaiting !== items.length) {
-    return `${agentsWaiting} ${agentsWaiting === 1 ? 'agent' : 'agents'}`;
+    notes.push(`${agentsWaiting} ${agentsWaiting === 1 ? 'agent' : 'agents'}`);
   }
-  return '';
+  if (results > 0) notes.push(`${results} to review`);
+  return notes.join(' · ');
 }
 
 /**

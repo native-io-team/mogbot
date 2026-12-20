@@ -189,7 +189,7 @@ describe('the team, on the Chief’s chat', () => {
     // The header says who is working; what needs you is counted once, by its list.
     expect(within(panel).getByText('1 working')).toBeTruthy();
     // Two things wait, from one agent the bell counts (the other is a result to look at).
-    expect(headers()).toEqual(['Needs you21 agent', 'Now1', 'Done']);
+    expect(headers()).toEqual(['Needs you21 agent · 1 to review', 'Now1', 'Done']);
     // One open card, with the chat card's own answers; the rest are lines.
     const openCard = panel.querySelector('[data-open-card]')!;
     expect(openCard.textContent).toContain('Push branch site/footer-links');
@@ -232,7 +232,7 @@ describe('the team, on the Chief’s chat', () => {
     });
     const sent = calls.find((c) => c.cmd === 'agents_answer_approval');
     expect(sent?.args).toMatchObject({ agentId: 'sites', requestId: 'r-push', allow: true });
-    await waitFor(() => expect(headers()[0]).toBe('Needs you1to review'));
+    await waitFor(() => expect(headers()[0]).toBe('To review1'));
     // The next one is the open card now: a result, with no Allow or Deny.
     const next = document.querySelector('[data-open-card]')!;
     expect(next.getAttribute('data-kind')).toBe('result');

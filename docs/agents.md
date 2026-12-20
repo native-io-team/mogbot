@@ -1284,8 +1284,10 @@ steps has no line.
     (it also counts results and each request). The bell and the sidebar
     count agents (`needsYouCount`). So the header says which when they
     differ (`needsNote`): "Needs you 5 … 3 agents" with the bell's own
-    count from the same call, or "to review" when all that waits is
-    results, which the bell doesn't count. The Team line no longer
+    count from the same call, and "2 to review" for results among them,
+    which the bell doesn't count. When all that waits is results the
+    heading itself is **To review** (`needsLabel`), never "Needs you":
+    the sidebar's row says "Nothing right now" then, and both are true. The Team line no longer
     repeats a count.
   - **Now.** Team: one row per agent mid-turn, the Chief included, with
     what it is doing and a running timer, read from the registry (no fetch,
