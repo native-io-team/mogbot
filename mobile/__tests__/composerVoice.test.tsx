@@ -107,7 +107,9 @@ it('a new recording lets the held message go and listens for a new one', async (
       methods: ['agents.files', 'dictation.transcribe'],
       features: ['dictation.transcribe'],
     } as never,
-    composer: { ops: { text: 'first voice message', mentions: [], quotes: [], files: [] } } as never,
+    composer: {
+      ops: { text: 'first voice message', mentions: [], quotes: [], files: [] },
+    } as never,
   });
   // The first message's words are with the computer: Send holds it.
   dictationAt({ tidying: true });
