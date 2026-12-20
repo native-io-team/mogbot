@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { FADE_BACKSTOP_MS, fadeOnOpen } from '../../lib/chatMount';
-import { useOpenFade } from './useAgentMotion';
+import { useArrivals, useNewKeys, useOpenFade, usePresence } from './useAgentMotion';
 
 const fsModule = 'node:fs';
 const { readFileSync, readdirSync } = (await import(/* @vite-ignore */ fsModule)) as {
@@ -96,5 +96,47 @@ describe('the message area has no animation of its own without data-fade', () =>
       }
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('what arrives while nobody can see the window', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const seen = (focused: boolean) => vi.spyOn(document, 'hasFocus').mockReturnValue(focused);
+
+  it('a line that arrives unseen is simply there, and stays so once the window is back', () => {
+    seen(false);
+    const { result, rerender } = renderHook(({ ids }) => useArrivals(ids), {
+      initialProps: { ids: ['a'] },
+    });
+    rerender({ ids: ['a', 'b'] });
+    expect(result.current('b')).toBe(false);
+    seen(true);
+    rerender({ ids: ['a', 'b'] });
+    expect(result.current('b')).toBe(false);
+    rerender({ ids: ['a', 'b', 'c'] });
+    expect(result.current('c')).toBe(true);
+  });
+
+  it('a row that joins a list unseen does not wait on an entrance', () => {
+    seen(false);
+    const { result, rerender } = renderHook(({ keys }) => useNewKeys(keys), {
+      initialProps: { keys: ['a'] },
+    });
+    rerender({ keys: ['b', 'a'] });
+    expect(result.current('b')).toBe(false);
+    seen(true);
+    rerender({ keys: ['c', 'b', 'a'] });
+    expect(result.current('c')).toBe(true);
+  });
+
+  it('the live row appears without its entrance when unseen, with it when seen', () => {
+    seen(false);
+    const hidden = renderHook(({ on }) => usePresence(on), { initialProps: { on: false } });
+    hidden.rerender({ on: true });
+    expect(hidden.result.current).toMatchObject({ mounted: true, entering: false });
+    seen(true);
+    const shown = renderHook(({ on }) => usePresence(on), { initialProps: { on: false } });
+    shown.rerender({ on: true });
+    expect(shown.result.current).toMatchObject({ mounted: true, entering: true });
   });
 });
