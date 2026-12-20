@@ -92,7 +92,7 @@ import {
   skillOutcome,
 } from '../../../packages/companion-protocol/src/skills';
 import { readPlan } from '../../lib/cardShapes';
-import { AgentPlanList } from './AgentPlanList';
+import { AgentPlanList, planHeading } from './AgentPlanList';
 import { AgentGateBody } from './AgentRoutineSteps';
 import { AgentCard } from './AgentCard';
 import { ApprovalFallback } from './AgentApprovalFallback';
@@ -1416,7 +1416,10 @@ const ApprovalCardBody = memo(function ApprovalCard({
   const browserStep = isBrowserTool(approval.tool);
   // A command the app can name says what happens in the title; its raw text is
   // one click away behind Details.
-  const { title: shownTitle, plain: plainCommand } = plainApprovalTitle(approval);
+  const { title: macTitle, plain: plainCommand } = plainApprovalTitle(approval);
+  // A plan leads with where it goes, its own why, not "Do these under your name?".
+  const planTitle = planHeading(plan);
+  const shownTitle = planTitle ?? macTitle;
   const rawCommand =
     typeof (approval.input as { command?: unknown } | undefined)?.command === 'string'
       ? (approval.input as { command: string }).command
@@ -1612,7 +1615,7 @@ const ApprovalCardBody = memo(function ApprovalCard({
         ) : gate ? (
           <AgentGateBody gate={gate} produced={approval.detail} />
         ) : plan ? (
-          <AgentPlanList plan={plan} />
+          <AgentPlanList plan={plan} led={!!planTitle} />
         ) : plainCommand ? (
           <>
             {approval.summary && (

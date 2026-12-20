@@ -10,9 +10,27 @@
 
 import type { PlanCard } from '../../../packages/companion-protocol/src/model';
 
-export function AgentPlanList({ plan }: { plan: PlanCard }) {
+/**
+ * The heading a plan card leads with: the agent's own why ("The footer fix,
+ * live on northwind.studio"), so the destination is read before its steps
+ * (panel critique 4). Null with no why: the card keeps the Mac's title.
+ */
+export function planHeading(plan: Pick<PlanCard, 'why'> | null | undefined): string | null {
+  const why = typeof plan?.why === 'string' ? plan.why.trim().replace(/\.$/, '') : '';
+  return why || null;
+}
+
+/** "3 steps · one OK covers an hour": under a plan's heading. */
+export function planLead(count: number): string {
+  return `${count} ${count === 1 ? 'step' : 'steps'} · one OK covers an hour`;
+}
+
+export function AgentPlanList({ plan, led = false }: { plan: PlanCard; led?: boolean }) {
   return (
     <div className="agent-plan">
+      {led && plan.actions.length > 0 && (
+        <p className="agent-plan__lead">{planLead(plan.actions.length)}</p>
+      )}
       {plan.actions.length === 0 && (
         <p className="agent-plan__why">
           No steps came through on this card, so there’s nothing to allow.
@@ -28,7 +46,8 @@ export function AgentPlanList({ plan }: { plan: PlanCard }) {
           </li>
         ))}
       </ol>
-      {plan.why && <p className="agent-plan__why">Why: {plan.why}</p>}
+      {/* Led by its why, the card says it once, as its heading. */}
+      {plan.why && !led && <p className="agent-plan__why">Why: {plan.why}</p>}
     </div>
   );
 }
