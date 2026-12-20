@@ -750,11 +750,44 @@ describe('asCommandError fallback (issue #790)', () => {
     expect(formatCommandError(err)).not.toContain('[object Object]');
   });
 
-  it('falls back to String() for values JSON cannot serialize', () => {
-    const circular: Record<string, unknown> = {};
+  it('never says "[object Object]" for values JSON cannot walk (#87)', () => {
+    const circular: Record<string, unknown> = { code: 'EPIPE' };
     circular.self = circular;
-    expect(formatCommandError(asCommandError(circular))).toBe('[object Object]');
-    expect(asCommandError(undefined)).toEqual({ type: 'Other', message: 'undefined' });
+    expect(formatCommandError(asCommandError(circular))).toBe(
+      '{"code":"EPIPE","self":"[circular]"}'
+    );
+    expect(formatCommandError(asCommandError({ n: BigInt(5) }))).toBe('{"n":"5"}');
+    const throwing = {
+      get boom(): string {
+        throw new Error('nope');
+      },
+    };
+    expect(formatCommandError(asCommandError(throwing))).toBe('Unexpected error');
+    class PluginFailure {
+      get detail(): string {
+        throw new Error('nope');
+      }
+    }
+    expect(formatCommandError(asCommandError(new PluginFailure()))).toBe(
+      'Unexpected PluginFailure'
+    );
+    expect(asCommandError(undefined)).toEqual({ type: 'Other', message: 'Unexpected error' });
+    expect(asCommandError({})).toEqual({ type: 'Other', message: 'Unexpected error' });
+  });
+
+  it("uses a bag's own message, and an event's type is not a CommandError tag (#87)", () => {
+    expect(asCommandError({ message: 'Network down', request: {} }).type).toBe('Other');
+    expect(formatCommandError(asCommandError({ message: 'Network down' }))).toBe('Network down');
+    expect(formatCommandError(asCommandError({ error: 'denied by plugin' }))).toBe(
+      'denied by plugin'
+    );
+    const event = { type: 'error', message: 'Script error.' };
+    const err = asCommandError(event);
+    expect(err).toEqual({ type: 'Other', message: 'Script error.' });
+    expect(formatCommandError(err)).toBe('Script error.');
+    // A real tagged CommandError still passes through untouched.
+    const tagged = { type: 'Io', message: 'disk full' } as const;
+    expect(asCommandError(tagged)).toBe(tagged);
   });
 });
 

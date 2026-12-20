@@ -35,31 +35,77 @@ export type CommandError =
  * Error instance.
  */
 export function asCommandError(value: unknown): CommandError {
-  if (typeof value === 'object' && value !== null && 'type' in value) {
+  // Only a real variant counts as tagged: a DOM `ErrorEvent` or a plugin's
+  // `{ type: 'error', … }` also has `type`, and passed through as-is it
+  // formatted to nothing (#87).
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    COMMAND_ERROR_TYPES.has((value as { type?: unknown }).type as string)
+  ) {
     return value as CommandError;
   }
   if (typeof value === 'string') {
     return { type: 'Other', message: value };
   }
   if (value instanceof Error) {
-    return { type: 'Other', message: value.message };
+    return { type: 'Other', message: value.message || value.name || 'Error' };
   }
-  // Anything else that reaches here is a plain object with no `type` tag (a
-  // rejected non-CommandError payload, a DOM/plugin error bag, …). `String()`
-  // renders those as the literal "[object Object]", which defeats every call
-  // site that dutifully routes through this helper — the real cause becomes
-  // unrecoverable from telemetry (issue #790). Serialize instead, falling
-  // back to String() for values JSON can't represent (undefined, symbols,
-  // functions) or refuses to walk (circular refs, throwing getters).
-  try {
-    const serialized = JSON.stringify(value);
-    if (typeof serialized === 'string') {
-      return { type: 'Other', message: serialized };
+  return { type: 'Other', message: describeUnknown(value) };
+}
+
+const COMMAND_ERROR_TYPES = new Set<string>([
+  'Timeout',
+  'Process',
+  'Validation',
+  'NotAuthenticated',
+  'Io',
+  'MergeConflict',
+  'Other',
+]);
+
+/**
+ * Words for a rejection that is neither a CommandError, a string nor an
+ * Error: never the literal "[object Object]", which reached people and
+ * telemetry with nothing to go on (#790, then #87). Its own `message` or
+ * `error` string first, then JSON that survives circular references, throwing
+ * getters and BigInts, then its kind ("ErrorEvent").
+ */
+function describeUnknown(value: unknown): string {
+  if (typeof value === 'object' && value !== null) {
+    for (const key of ['message', 'error', 'reason'] as const) {
+      try {
+        const said = (value as Record<string, unknown>)[key];
+        if (typeof said === 'string' && said.trim()) return said;
+        if (said instanceof Error && said.message) return said.message;
+      } catch {
+        // a throwing getter: try the next
+      }
     }
-  } catch {
-    // fall through to String()
   }
-  return { type: 'Other', message: String(value) };
+  const seen = new WeakSet<object>();
+  try {
+    const serialized = JSON.stringify(value, (_key, v: unknown) => {
+      if (typeof v === 'bigint') return v.toString();
+      if (typeof v === 'object' && v !== null) {
+        if (seen.has(v)) return '[circular]';
+        seen.add(v);
+      }
+      return v;
+    });
+    if (typeof serialized === 'string' && serialized !== '{}') return serialized;
+  } catch {
+    // a getter that throws while walking: name the kind instead
+  }
+  if (typeof value === 'object' && value !== null) {
+    const kind = value.constructor?.name;
+    return kind && kind !== 'Object' ? `Unexpected ${kind}` : 'Unexpected error';
+  }
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value);
+  }
+  if (typeof value === 'symbol') return value.toString();
+  return 'Unexpected error';
 }
 
 /** Render a `CommandError` to a user-facing string. */
