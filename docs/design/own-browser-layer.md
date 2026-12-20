@@ -149,6 +149,16 @@ account signed in to Chrome):
   Codex; never argv. Its tabs belong to `session-<hash of the pty id>`, in a
   tab group named for the project folder. Take-overs are agents' and get
   nothing here.
+- **Browsing there first** (`sessions::BROWSE_HINT`): a project tab is told
+  to browse with `user_chrome` and to use a project's own Playwright (an
+  `.mcp.json` server or a script) only as a fallback, and headless.
+  Playwright's MCP server opens Google Chrome on a fresh profile by
+  default, which looks to the user as if their own profile is gone. Claude
+  Code gets it as `--append-system-prompt=<hint>` (one argument, so it never
+  takes the opening prompt); Codex as `-c developer_instructions=<hint>`,
+  left out when the user's Codex config sets its own, which a `-c` would
+  replace. It is an instruction, not a block: the project's Playwright
+  server still loads, for headless tests.
 - **Terminal**: `<binary> mcp user-chrome`, a stdio launcher (`launcher.rs`),
   registered once at user scope:
   `claude mcp add --scope user user_chrome -- <binary> mcp user-chrome`
