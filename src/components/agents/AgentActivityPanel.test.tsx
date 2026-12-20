@@ -313,7 +313,10 @@ describe('one agent, on its own chat', () => {
       // Settings changed since: the next turn's, not this one's.
       engine: 'claude',
       model: 'opus',
-      status: { ...live, work: { ...live.work, engine: 'Codex', model: 'custom-v2' } },
+      status: {
+        ...live,
+        work: { ...live.work, engine: 'Codex', account: 'work@acme.com', model: 'custom-v2' },
+      },
     });
     await open({ agents: [CHIEF, onCodex], lines: {} }, onCodex, {
       agentId: 'native',
@@ -322,8 +325,13 @@ describe('one agent, on its own chat', () => {
     });
     // In the body, above its steps: the header keeps to the state and the time.
     const ranOn = document.querySelector('.activity-ran-on')!;
+    // The account is on hover and focus, never on the line (panel critique 8).
     expect(ranOn.textContent).toBe('Ran on Codex · custom-v2');
-    expect(ranOn.getAttribute('title')).toBe('Ran on Codex · custom-v2');
+    expect(ranOn.getAttribute('title')).toBe('Ran on Codex · work@acme.com · custom-v2');
+    expect(ranOn.getAttribute('aria-label')).toBe(
+      'This turn ran on Codex · work@acme.com · custom-v2'
+    );
+    expect(ranOn.getAttribute('tabindex')).toBe('0');
     expect(document.querySelector('.agent-activity__title p')!.textContent).toMatch(/^Working · /);
   });
 
