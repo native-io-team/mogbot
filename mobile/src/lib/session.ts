@@ -308,9 +308,44 @@ async function refreshOverview() {
   if (fresh) setApp((s) => ({ overview: shareStructure(s.overview, fresh) }));
 }
 
+/** How often hearing of an agent the phone doesn't list may read the team again. */
+export const UNKNOWN_AGENT_READ_MS = 10_000;
+let unknownReadAt = -Infinity;
+
+const listed = (agentId: string) =>
+  getApp().overview?.agents?.some((a) => a?.id === agentId) ?? false;
+
+/**
+ * The Mac spoke of an agent this phone doesn't list (its status, a line in
+ * its chat): the phone missed the registry event that added it, and kept an
+ * old list across resumes and even a restart, so a live agent opened as
+ * "This agent was removed" and its cards had nowhere to show (issue 124). Read
+ * the team again, at most every `UNKNOWN_AGENT_READ_MS`.
+ */
+export function heardOfAgent(agentId: unknown, now = Date.now()) {
+  if (typeof agentId !== 'string' || !agentId || !getApp().overview || listed(agentId)) return;
+  if (now - unknownReadAt < UNKNOWN_AGENT_READ_MS) return;
+  unknownReadAt = now;
+  missed.overview = true;
+  if (caughtUp) readMissed();
+}
+
+/**
+ * Whether the Mac lists this agent now, read fresh: what a chat asks before
+ * saying an agent is gone, so a list that missed it never says "removed".
+ */
+export async function agentStillThere(agentId: string): Promise<boolean> {
+  await refreshOverview();
+  return listed(agentId);
+}
+
 /** What an event sets off once it's in the store. */
 function afterEvent(event: CompanionEvent) {
   switch (event.type) {
+    case 'agents.status':
+      return heardOfAgent(event.agentId);
+    case 'agents.message':
+      return heardOfAgent(event.message?.agentId);
     case 'alert':
       void notify(event.alert).catch(reportFault);
       return;

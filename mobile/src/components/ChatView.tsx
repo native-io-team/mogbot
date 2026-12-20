@@ -97,6 +97,7 @@ import {
   loadOlder,
   loadUntil,
   openConversation,
+  agentStillThere,
   send,
   setOpenChat,
 } from '../lib/session';
@@ -275,6 +276,7 @@ export function ChatView({
   const draft = elsewhere ? undefined : liveDraft;
   const pending = useApp((s) => s.pending[id] ?? NONE);
   const connected = useApp((s) => s.link.kind === 'connected');
+  const goneFor = useFreshGone(id, !agent && hasOverview && connected);
   // What the screen shows and enables: a short drop changes nothing here.
   const live = useLinkLive();
   const macName = useApp((s) => s.credentials?.name) ?? comp.your;
@@ -775,8 +777,9 @@ export function ChatView({
   useEffect(() => onJumpToFirstCard(id, reviewNeeds), [id, reviewNeeds]);
 
   if (!agent) {
-    // Only a live overview can say an agent is gone; a saved one may predate it.
-    if (hasOverview && connected) {
+    // Only the Mac, asked just now, can say an agent is gone: a saved list may
+    // predate it, and a live one may have missed the event that added it.
+    if (hasOverview && connected && goneFor === id) {
       return <Gone embedded={embedded} macName={macName} onBack={() => router.back()} />;
     }
     // Opened from an alert with nothing saved: say why it's empty, never a bare spinner.
@@ -1564,6 +1567,29 @@ function Header({ agent, buttons, onOpen }: { agent: Agent; buttons: number; onO
 }
 
 /** A chat for an agent the Mac no longer has (deleted, or a stale alert). */
+/**
+ * The id the Mac, read fresh, doesn't list: until then the chat waits on its
+ * "Loading" face, never "This agent was removed" for an agent the phone's
+ * list missed (issue 124). A failed read says nothing: it asks again next time.
+ */
+export function useFreshGone(id: string, missing: boolean): string | null {
+  const [gone, setGone] = useState<string | null>(null);
+  useEffect(() => {
+    if (!missing || gone === id) return;
+    let live = true;
+    agentStillThere(id).then(
+      (there) => {
+        if (live && !there) setGone(id);
+      },
+      () => {}
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, missing, gone]);
+  return gone;
+}
+
 function Gone({
   embedded,
   macName,
