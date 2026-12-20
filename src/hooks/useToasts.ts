@@ -10,6 +10,7 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { reportError } from '../lib/errorReporting';
+import { wasExpectedMessage } from '../lib/errors';
 
 /** Toast notification type */
 export type ToastType = 'success' | 'error' | 'info';
@@ -162,7 +163,11 @@ export function useToasts(): UseToastsReturn {
       // intended — report it to the admin agent (deduped + throttled; see
       // docs/error-reporting.md). Unless the caller says otherwise: a refusal
       // the app decided on is not a malfunction (see `ToastOptions.expected`).
-      if (type === 'error' && !options?.expected) {
+      // An Expected error's words, formatted moments ago, count as said so
+      // even when the call site didn't pass the flag (`wasExpectedMessage`);
+      // a caller's own `expected: false` still wins.
+      const expected = options?.expected ?? wasExpectedMessage(message);
+      if (type === 'error' && !expected) {
         reportError({ message, source: 'toast' });
       }
       const current = toastsRef.current;

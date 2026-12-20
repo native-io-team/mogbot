@@ -108,8 +108,54 @@ function describeUnknown(value: unknown): string {
   return 'Unexpected error';
 }
 
+/**
+ * The words of Expected errors formatted in the last `EXPECTED_FOR_MS`. A
+ * toast gets only words, never the error, so twenty call sites each had to
+ * pass `{ expected: true }` by hand, and the ones that forgot filed every
+ * by-design refusal as a bug ("That routine no longer exists.", "… is a
+ * folder", "That import has already ended.": #129 #110 #105 #99 #98 #97 #86
+ * #78). Formatting one remembers its words; `showToast` asks
+ * `wasExpectedMessage` before it reports an error toast.
+ */
+const recentExpected = new Map<string, number>();
+const EXPECTED_FOR_MS = 30_000;
+const EXPECTED_KEEP = 50;
+
+function rememberExpected(message: string, now = Date.now()) {
+  if (!message.trim()) return;
+  recentExpected.delete(message);
+  recentExpected.set(message, now);
+  while (recentExpected.size > EXPECTED_KEEP) {
+    const oldest = recentExpected.keys().next().value;
+    if (oldest === undefined) break;
+    recentExpected.delete(oldest);
+  }
+}
+
+/**
+ * True when `text` carries the words of an Expected error formatted in the
+ * last 30 s, whole or inside a call site's own framing ("Failed to remove
+ * project: <its words>").
+ */
+export function wasExpectedMessage(text: string, now = Date.now()): boolean {
+  for (const [message, at] of recentExpected) {
+    if (now - at > EXPECTED_FOR_MS) {
+      recentExpected.delete(message);
+      continue;
+    }
+    if (text.includes(message)) return true;
+  }
+  return false;
+}
+
+/** For tests: forget every remembered Expected message. */
+export function forgetExpectedMessages() {
+  recentExpected.clear();
+}
+
 /** Render a `CommandError` to a user-facing string. */
 export function formatCommandError(err: CommandError): string {
+  if (err.type === 'Other' && err.expected === true) rememberExpected(err.message);
   switch (err.type) {
     case 'Timeout':
       return `\`${err.cmd}\` timed out after ${err.secs}s`;
