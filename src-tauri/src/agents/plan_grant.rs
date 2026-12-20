@@ -641,6 +641,60 @@ pub fn action_for(agent: &store::Agent, tool: &str, input: &Value) -> Option<(Ki
     Some((call.kind, target))
 }
 
+/// What the engine is told when a deploy or publish names no folder
+/// ([`folder_unnamed`]). Not a refusal by the user, and not a card.
+pub const NAME_THE_FOLDER: &str = "Not run, and the user wasn't asked yet: this puts online whatever folder your shell happens to be in, which their card can't name and which won't be the same when the call is made again after their OK. Make the call again as one line that starts in the folder it publishes, `cd <that folder> && <the same command>`. Then their one OK names the folder and fits that exact line.";
+
+/// A deploy or publish that would go on a card without saying which folder
+/// goes online: the turn works in the agent's own home (no project), and the
+/// line neither starts with a `cd` nor names a folder. The app reads the
+/// command in the turn's folder, but the engine's shell may have moved since,
+/// and it starts over in the home on the next turn; so the card could only
+/// show the home, and an OK for that exact line didn't fit the line the
+/// agent then had to run. Seen 19 Dec 2026: `vercel deploy --scope … --yes`
+/// was allowed on a go-live card, the teammate handed the OK ran
+/// `cd …/02-jarak && vercel deploy …`, a different call, and the user got a
+/// second card. Asking the agent for the folder first costs it one retry
+/// and the user nothing; no grant covers anything more.
+pub fn folder_unnamed(agent: &store::Agent, tool: &str, input: &Value) -> bool {
+    if tool != "Bash" {
+        return false;
+    }
+    let Some(ctx) = Ctx::for_agent(agent) else {
+        return false;
+    };
+    input
+        .get("command")
+        .and_then(Value::as_str)
+        .is_some_and(|command| folder_unnamed_in(command, &ctx))
+}
+
+fn folder_unnamed_in(command: &str, ctx: &Ctx) -> bool {
+    if names_a_place(&ctx.cwd, ctx) {
+        return false;
+    }
+    for (words, part) in bash_parts(command, ctx) {
+        match part {
+            // It says where it goes (even a folder the app can't resolve).
+            Part::Cd => return false,
+            Part::Outward(call) if matches!(call.kind, Kind::Deploy | Kind::Publish) => {
+                let named = words.iter().skip(1).any(|w| {
+                    w.starts_with('/')
+                        || w.starts_with("~/")
+                        || w.contains("=/")
+                        || w.contains("=~/")
+                        || w.starts_with("--cwd")
+                });
+                if !named {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /* ------------------------------------------------------------ matching */
 
 /// What a call does, and the places it names.
@@ -1227,7 +1281,7 @@ fn command_call(words: &[String], ctx: &Ctx) -> Option<Call> {
                     if destroys {
                         return None;
                     }
-                    let mut places = repo_places(&dir);
+                    let mut places = repo_places(&dir, ctx);
                     places.extend(
                         rest.iter()
                             .filter(|a| a.contains("://") || a.contains('@'))
@@ -1245,7 +1299,7 @@ fn command_call(words: &[String], ctx: &Ctx) -> Option<Call> {
                 _ => None,
             }
         }
-        "gh" => gh_call(args, &cwd),
+        "gh" => gh_call(args, &cwd, ctx),
         "vercel" => {
             let pos = positionals(args);
             const NEVER: &[&str] = &[
@@ -1255,7 +1309,7 @@ fn command_call(words: &[String], ctx: &Ctx) -> Option<Call> {
             if pos.first().is_some_and(|s| NEVER.contains(s)) {
                 return None;
             }
-            let mut places = dir_places(&cwd);
+            let mut places = dir_places(&cwd, ctx);
             places.extend(flag_value(args, &["--scope", "--project"]).map(str::to_string));
             places.extend(pos.iter().filter_map(|p| host_or_word(p)));
             Some(Call {
@@ -1273,7 +1327,7 @@ fn command_call(words: &[String], ctx: &Ctx) -> Option<Call> {
             if !deploys || has(&["destroy", "delete", "remove", "rm", "secrets", "env"]) {
                 return None;
             }
-            let mut places = dir_places(&cwd);
+            let mut places = dir_places(&cwd, ctx);
             places.extend(
                 flag_value(
                     args,
@@ -1291,7 +1345,7 @@ fn command_call(words: &[String], ctx: &Ctx) -> Option<Call> {
             if !has(&["publish"]) || has(&["unpublish", "deprecate", "owner", "dist-tag"]) {
                 return None;
             }
-            let mut places = dir_places(&cwd);
+            let mut places = dir_places(&cwd, ctx);
             places.extend(package_name(&cwd));
             Some(Call {
                 kind: Kind::Publish,
@@ -1331,7 +1385,7 @@ fn command_call(words: &[String], ctx: &Ctx) -> Option<Call> {
     }
 }
 
-fn gh_call(args: &[&str], cwd: &Path) -> Option<Call> {
+fn gh_call(args: &[&str], cwd: &Path, ctx: &Ctx) -> Option<Call> {
     let pos = positionals(args);
     let (group, action) = (*pos.first()?, pos.get(1).copied().unwrap_or(""));
     let kind = match (group, action) {
@@ -1346,7 +1400,7 @@ fn gh_call(args: &[&str], cwd: &Path) -> Option<Call> {
     };
     let places = match flag_value(args, &["-R", "--repo"]) {
         Some(repo) => vec![repo.to_string()],
-        None => repo_places(cwd),
+        None => repo_places(cwd, ctx),
     };
     Some(Call { kind, places })
 }
@@ -1433,8 +1487,8 @@ fn remote_repo(url: &str) -> Option<String> {
 
 /// The folder's own name and its repo's (`owner/repo` from each remote, the
 /// main checkout's folder for a worktree), and a Vercel link's project name.
-fn repo_places(dir: &Path) -> Vec<String> {
-    let mut out = dir_places(dir);
+fn repo_places(dir: &Path, ctx: &Ctx) -> Vec<String> {
+    let mut out = dir_places(dir, ctx);
     for d in dir.ancestors() {
         let dot = d.join(".git");
         let config = if dot.is_dir() {
@@ -1480,8 +1534,24 @@ fn name_of(dir: &Path) -> Option<String> {
     dir.file_name().map(|n| n.to_string_lossy().to_string())
 }
 
-fn dir_places(dir: &Path) -> Vec<String> {
-    let mut out: Vec<String> = name_of(dir).into_iter().collect();
+/// Whether a folder's own name says where work goes. An agent's home never
+/// does: it is named by the agent's id, which is no project, no site and
+/// nothing a person can read. Seen 19 Dec 2026: a teammate's `vercel deploy`
+/// with no `cd` was read in its home, so the go-live card showed its id as
+/// the place ("Publishes a preview others can open. (3f9c…)").
+fn names_a_place(dir: &Path, ctx: &Ctx) -> bool {
+    dir != ctx.own_home
+        && !ctx
+            .app_data
+            .iter()
+            .any(|d| dir == d || dir.parent() == Some(d.as_path()))
+}
+
+fn dir_places(dir: &Path, ctx: &Ctx) -> Vec<String> {
+    let mut out: Vec<String> = name_of(dir)
+        .filter(|_| names_a_place(dir, ctx))
+        .into_iter()
+        .collect();
     if let Ok(text) = std::fs::read_to_string(dir.join(".vercel/project.json")) {
         if let Ok(v) = serde_json::from_str::<Value>(&text) {
             for k in ["projectName", "projectId"] {

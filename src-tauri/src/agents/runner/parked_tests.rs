@@ -113,6 +113,53 @@ fn a_parked_card_is_a_step_with_its_kind_target_and_exact_call() {
     });
 }
 
+/// The owner, 19 Dec 2026: a teammate's `vercel deploy` with no `cd` went on
+/// the go-live card with the teammate's own id as its place ("… (3f9c…)"):
+/// the command was read in its home, whose folder is its id. A card never
+/// shows an agent's id, and the step is still granted as the exact call.
+#[test]
+fn a_go_live_step_never_names_an_agents_id_as_its_place() {
+    with_root(|| {
+        let root = agent("3D Lab");
+        let b = agent("Chief of Staff");
+        let input = json!({ "command": "vercel deploy --scope acme-team --yes" });
+        let mut a = card("d1", "Bash", input.clone());
+        a.summary = Some("Publishes a preview others can open.".into());
+        let item = item_for(&b, &a).unwrap();
+        assert_eq!(item.kind, Kind::Deploy);
+        assert_ne!(item.target, b.id);
+        assert_eq!(item.target, "acme-team");
+        assert_eq!(item.input.as_ref(), Some(&input));
+        let plan = go_live_plan(&root.id, &[item]);
+        let shown = format!(
+            "{}\n{}",
+            plan_grant::card_detail(&plan),
+            plan_grant::plan_summary(&plan)
+        );
+        assert!(
+            !shown.contains(&b.id) && !shown.contains(&root.id),
+            "{shown}"
+        );
+        assert!(shown.contains("Chief of Staff: Publishes a preview others can open."));
+        // The broker sends this line back for its folder before any card.
+        assert!(plan_grant::folder_unnamed(&b, "Bash", &input));
+
+        // Named on the line, the folder is what the card shows.
+        let project = tempfile::tempdir().unwrap();
+        let dir = project.path().join("02-jarak");
+        std::fs::create_dir_all(&dir).unwrap();
+        let input = json!({
+            "command": format!("cd {} && vercel deploy --scope acme-team --yes", dir.display())
+        });
+        assert!(!plan_grant::folder_unnamed(&b, "Bash", &input));
+        let item = item_for(&b, &card("d2", "Bash", input)).unwrap();
+        assert_eq!(
+            (item.kind, item.target.as_str()),
+            (Kind::Deploy, "02-jarak")
+        );
+    });
+}
+
 /// The owner, 17 Dec 2026: the Chief handed the experts publish to the
 /// Memberstack agent, which parked it in its own chat. Now the hand-off ends
 /// on ONE go-live card in the Chief's chat, naming who does each step.

@@ -4343,6 +4343,12 @@ async fn decide_inner(
         );
         return Decision::Allow;
     }
+    // A deploy or publish about to go on a card without saying which folder
+    // goes online: the agent names it first, so the one OK fits the line it
+    // will run (`plan_grant::folder_unnamed`). No card, nothing run.
+    if super::plan_grant::folder_unnamed(caller, tool, input) {
+        return Decision::Deny(super::plan_grant::NAME_THE_FOLDER.to_string());
+    }
     let (title, mut detail) = describe_request(tool, input);
     let why = why.map(str::trim).filter(|w| !w.is_empty());
     if let Some(why) = why {
@@ -4706,7 +4712,7 @@ async fn approve(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args
         Decision::Deny(message) => {
             // The user said no: the call's step says so (an unanswered card
             // isn't a no, and its call comes back as an error instead).
-            if message != NOT_YET {
+            if message != NOT_YET && message != super::plan_grant::NAME_THE_FOLDER {
                 if let Some(call) = request_id {
                     super::work::on_declined(&caller.id, call);
                 }

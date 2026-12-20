@@ -175,6 +175,9 @@ covers exactly those steps for an hour, and a listed deploy covers redeploying t
 the hour lasts. It never covers money, credentials, deleting or force pushes.
 When one card collects steps from several agents, each step goes back to the agent that prepared
 it. Showing the card gives the Chief no extra permission to run a teammate's steps.
+The words in brackets after a step are the place it touches: the project folder, the site or the
+repository. Before a deploy reaches a card, the agent has to say which folder it puts online, so
+the card names it and your one Allow fits the step the agent then runs.
 
 Every action taken without a card leaves a line in **What it did**, under the agent's reply. At
 Unleashed, the turn also ends with one line listing what was sent or pushed without asking.

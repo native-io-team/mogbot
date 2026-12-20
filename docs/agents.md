@@ -2796,7 +2796,34 @@ steps merged in). A browser step's line is its card's title and its reason
 `browser_gate::step_line`), never the summary's first line alone. Its steps are kept beside the chat (`parked.jsonl`), so an
 answer days later still knows them; Allow grants each step exactly as it was
 asked (a plan, a call, or a card's ask) and hands it back to that agent as a
-hand-off, whose answer comes back to report (`runner::go_live`). **That
+hand-off, whose answer comes back to report (`runner::go_live`). A step
+that is one call is granted as that exact call, once (`mcp::grant_once`),
+not as a plan: the kind and place the card shows beside it are what the
+call was read as (`plan_grant::action_for`), for the user to read. **The
+place is never an agent's home** (`plan_grant::names_a_place`), and **a
+deploy or publish says which folder goes online before it is asked**
+(`plan_grant::folder_unnamed`). Observed 19 Dec 2026, the owner on his
+phone, three cards for one preview: 3D Lab handed the deploy to the Chief,
+whose `vercel deploy --scope … --yes` had no `cd`. The app reads a command
+in the turn's folder, for an agent with no project its home, whose folder
+name is its id: the go-live card read "Chief of Staff: Publishes a preview
+others can open. (<32 hex digits>)". He allowed it; the Chief, handed the
+OK in a new turn (a new engine process, its shell back in its home), ran
+`cd …/02-jarak && vercel deploy …`, a different call the OK didn't fit, and
+a second go-live card came up, this time "(02-jarak)". Now a folder inside
+the app's data never counts as a place, for a card or for matching a plan;
+and a deploy or publish CLI (Vercel, Netlify and the like, `npm publish`)
+that is about to go on a card from a turn working in the agent's home, on a
+line with no `cd` before it and no absolute path or `--cwd`, is answered
+with `plan_grant::NAME_THE_FOLDER` instead: no card, nothing run, "make the
+call again as one line that starts in the folder it publishes". The call
+that comes back names its folder, the card shows it, and the one Allow fits
+the line the agent runs after it. Nothing is granted by this and no grant
+covers more: what an Allow covers is unchanged, and a call the level or a
+plan already answers never gets here. What it doesn't reach: a turn in a
+project's copy whose shell moved elsewhere, and pushes or `gh` calls made
+from a folder the shell moved to (they fail in the new turn with no
+repository, and the retry with a `cd` is a new call and a new card). **That
 go-live card is the only card such a step gets.** The owner, 18 Dec 2026: "it
 keeps asking me"; of that day's 26 cards, 13 were a teammate's ask shown a
 second time (a card in the teammate's chat with "<name> is waiting on your OK
