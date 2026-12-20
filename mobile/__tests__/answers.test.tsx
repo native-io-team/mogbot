@@ -379,6 +379,30 @@ describe('useArmed', () => {
     await act(() => jest.advanceTimersByTime(1));
     expect(armed()).toBe('true');
   });
+
+  it('a layout flipping faster than the beat still arms, within two beats (#112)', async () => {
+    const view = await render(<Probe layout="full" />);
+    // The pin coming and going every 150 ms for 3 s: before, every flip
+    // restarted the beat, so Allow took no tap for as long as it flipped.
+    const seen: string[] = [];
+    for (let t = 0; t < 3000; t += 150) {
+      await view.rerender(<Probe layout={(t / 150) % 2 ? 'pinned' : 'full'} />);
+      await act(() => jest.advanceTimersByTime(150));
+      if (t >= 2 * ARM_MS) seen.push(armed());
+    }
+    expect(seen.every((a) => a === 'true')).toBe(true);
+  });
+
+  it('a layout already armed is live again at once; a new one still waits its beat', async () => {
+    const view = await render(<Probe layout="full" />);
+    await act(() => jest.advanceTimersByTime(ARM_MS));
+    await view.rerender(<Probe layout="compact" />);
+    await act(() => jest.advanceTimersByTime(ARM_MS));
+    await view.rerender(<Probe layout="full" />);
+    expect(armed()).toBe('true');
+    await view.rerender(<Probe layout="landscape" />);
+    expect(armed()).toBe('false');
+  });
 });
 
 describe('CopyCard: Keep / Discard on the phone', () => {

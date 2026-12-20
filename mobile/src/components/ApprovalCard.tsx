@@ -34,6 +34,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ComponentProps,
   type ReactNode,
@@ -89,15 +90,35 @@ const UNARMED = Symbol('unarmed');
  * under a thumb that was already moving.
  */
 export function useArmed(pending: boolean, layout: string | number | boolean = '') {
-  const [armedFor, setArmedFor] = useState<unknown>(UNARMED);
+  // Every layout that has had its beat. A layout that flips back and forth
+  // (the pin coming and going, a pane near SHORT_PANE) used to restart the
+  // beat on every flip, so the answers could stay inert for as long as it
+  // flipped: an Allow that took no tap (issue 112). Now each layout is armed once,
+  // the beat runs from the first change of a burst rather than the last, and
+  // a layout seen before is live again at once.
+  const [armed, setArmed] = useState<ReadonlySet<unknown>>(() => new Set([UNARMED]));
+  const latest = useRef(layout);
   useEffect(() => {
-    if (!pending) return;
-    const timer = setTimeout(() => setArmedFor(layout), ARM_MS);
-    return () => clearTimeout(timer);
-  }, [pending, layout]);
-  // Derived in the render that changes the layout: there's no frame where the
+    latest.current = layout;
+  }, [layout]);
+  const beat = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const known = armed.has(layout);
+  useEffect(() => {
+    if (!pending || known || beat.current) return;
+    beat.current = setTimeout(() => {
+      beat.current = null;
+      setArmed((s) => new Set(s).add(latest.current));
+    }, ARM_MS);
+  }, [pending, known]);
+  useEffect(
+    () => () => {
+      if (beat.current) clearTimeout(beat.current);
+    },
+    []
+  );
+  // Derived in the render that changes the layout: there's no frame where a
   // new layout is live before its beat has passed.
-  return pending && armedFor === layout;
+  return pending && known;
 }
 
 /**
