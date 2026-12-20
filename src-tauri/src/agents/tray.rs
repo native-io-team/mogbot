@@ -20,6 +20,7 @@
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::tray::TrayIconBuilder;
@@ -329,9 +330,25 @@ pub fn refresh_soon(app: &AppHandle) {
 }
 
 /// Add or remove the icon to match [`wanted`], then bring it up to date.
+/// Never waits on the main thread (see [`refresh`]).
 pub fn sync(app: &AppHandle) {
     let present = app.tray_by_id(TRAY_ID).is_some();
     match (wanted(), present) {
+        (true, true) => refresh(app),
+        (false, false) => {}
+        (want, _) => {
+            let handle = app.clone();
+            if let Err(e) = app.run_on_main_thread(move || place(&handle, want)) {
+                tracing::warn!("[Agents] menu bar icon: {e}");
+            }
+        }
+    }
+}
+
+/// Add or remove the icon. Main thread only: the builder waits on it.
+fn place(app: &AppHandle, want: bool) {
+    let present = app.tray_by_id(TRAY_ID).is_some();
+    match (want, present) {
         (true, false) => {
             let Some(image) = icon(false) else { return };
             let built = TrayIconBuilder::with_id(TRAY_ID)
@@ -350,8 +367,7 @@ pub fn sync(app: &AppHandle) {
         (false, true) => {
             app.remove_tray_by_id(TRAY_ID);
         }
-        (true, true) => refresh(app),
-        (false, false) => {}
+        _ => {}
     }
 }
 
@@ -363,21 +379,84 @@ fn icon(attention: bool) -> Option<tauri::image::Image<'static>> {
         .ok()
 }
 
+/// Everything one redraw shows, read on the caller's thread.
+struct Drawn {
+    model: TrayModel,
+    accounts: super::tray_accounts::Model,
+    stay: Option<crate::commands::remote_access::StayOn>,
+}
+
+/// The newest value waiting for the one main-thread task that will use it.
+/// A value put while one waits replaces it, so a slow main thread has one
+/// redraw queued, never a pile, and it draws the latest.
+struct Latest<T>(Mutex<Option<T>>);
+
+impl<T> Latest<T> {
+    const fn new() -> Self {
+        Latest(Mutex::new(None))
+    }
+
+    /// Leave `value` as the newest. True when nothing was waiting: the
+    /// caller queues the task that takes it.
+    fn put(&self, value: T) -> bool {
+        self.slot().replace(value).is_none()
+    }
+
+    fn take(&self) -> Option<T> {
+        self.slot().take()
+    }
+
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<T>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+static PENDING: Latest<Drawn> = Latest::new();
+
+/// Bring the menu, icon and tooltip up to date. Every menu item is built on
+/// the main thread and tauri waits for each one, so the whole redraw is
+/// handed there in one task and nothing here waits for it: called from an
+/// async worker, a busy main thread once stalled the runtime, and the phone
+/// server and agent bridge with it.
 fn refresh(app: &AppHandle) {
+    if app.tray_by_id(TRAY_ID).is_none() {
+        return;
+    }
+    let drawn = Drawn {
+        model: menu_model(&snapshot()),
+        accounts: super::tray_accounts::model(),
+        stay: crate::commands::remote_access::get_stay_on().ok(),
+    };
+    if !PENDING.put(drawn) {
+        return;
+    }
+    let handle = app.clone();
+    let queued = app.run_on_main_thread(move || {
+        if let Some(drawn) = PENDING.take() {
+            draw(&handle, &drawn);
+        }
+    });
+    if let Err(e) = queued {
+        PENDING.take();
+        tracing::warn!("[Agents] menu bar menu: {e}");
+    }
+}
+
+/// Main thread only (each call below would otherwise wait on it).
+fn draw(app: &AppHandle, drawn: &Drawn) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let model = menu_model(&snapshot());
-    match build_menu(app, &model) {
+    match build_menu(app, drawn) {
         Ok(menu) => {
             let _ = tray.set_menu(Some(menu));
         }
         Err(e) => tracing::warn!("[Agents] menu bar menu: {e}"),
     }
-    if let Some(image) = icon(model.attention()) {
+    if let Some(image) = icon(drawn.model.attention()) {
         let _ = tray.set_icon_with_as_template(Some(image), true);
     }
-    let _ = tray.set_tooltip(Some(model.tooltip()));
+    let _ = tray.set_tooltip(Some(drawn.model.tooltip()));
 }
 
 type Builder<'a> = MenuBuilder<'a, tauri::Wry, AppHandle>;
@@ -466,8 +545,8 @@ fn accounts_section<'a>(
     Ok(menu.separator())
 }
 
-fn build_menu(app: &AppHandle, model: &TrayModel) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    let stay = crate::commands::remote_access::get_stay_on().ok();
+fn build_menu(app: &AppHandle, drawn: &Drawn) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    let model = &drawn.model;
     let mut menu = MenuBuilder::new(app);
     menu = section(
         app,
@@ -477,12 +556,12 @@ fn build_menu(app: &AppHandle, model: &TrayModel) -> tauri::Result<tauri::menu::
         model.needs_you_more,
     )?;
     menu = section(app, menu, "Working", &model.working, model.working_more)?;
-    menu = accounts_section(app, menu, &super::tray_accounts::model())?;
+    menu = accounts_section(app, menu, &drawn.accounts)?;
     menu = menu
         .item(&MenuItemBuilder::with_id("open", format!("Open {}", crate::brand::NAME)).build(app)?)
         .item(&MenuItemBuilder::with_id("quick", "New message to Chief…").build(app)?)
         .separator();
-    if let Some(stay) = stay.filter(|s| s.supported) {
+    if let Some(stay) = drawn.stay.as_ref().filter(|s| s.supported) {
         if stay.keep_awake_available {
             menu = menu.item(
                 &CheckMenuItemBuilder::with_id(
@@ -795,6 +874,17 @@ mod tests {
         let mut queued = seen("acme", "idle", None);
         queued.running = true;
         assert_eq!(quit_check(&[queued]).working, ["ACME"]);
+    }
+
+    #[test]
+    fn redraws_waiting_on_the_main_thread_coalesce_to_the_newest() {
+        let pending = Latest::new();
+        assert!(pending.put(1), "the first one queues the task");
+        assert!(!pending.put(2), "a second while it waits queues nothing");
+        assert!(!pending.put(3));
+        assert_eq!(pending.take(), Some(3), "the task draws the newest");
+        assert_eq!(pending.take(), None);
+        assert!(pending.put(4), "once drawn, the next one queues again");
     }
 
     #[test]
