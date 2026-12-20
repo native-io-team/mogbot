@@ -163,6 +163,7 @@ import {
   newestPeerGroups,
   interruptAgent,
   isQueued,
+  sentIn,
   isHanded,
   isHeard,
   retryExtras,
@@ -420,6 +421,8 @@ interface Pending {
   failed: boolean;
   id?: string;
   mentions: AgentRef[];
+  /** The conversation it was sent in: it shows there and nowhere else. */
+  conversation?: string;
   /** Files still being copied in, shown as staged until the message lands. */
   files?: DraftAttachment[];
   /** A retry's files, already in the agent's home: sent again by path. */
@@ -587,8 +590,8 @@ export const AgentChat = memo(function AgentChat({
   // ↑ in an empty composer: the last thing you said here, back in the field
   // to change and send again (it goes as a new message; the old one stays).
   const lastSent = useStableEvent((): string | null => {
-    for (let i = pending.length - 1; i >= 0; i--)
-      if (pending[i].text.trim()) return pending[i].text;
+    const mine = sentIn(pending, viewing);
+    for (let i = mine.length - 1; i >= 0; i--) if (mine[i].text.trim()) return mine[i].text;
     const said = messages ?? [];
     for (let i = said.length - 1; i >= 0; i--) {
       if (said[i].kind === 'user' && said[i].text.trim()) return said[i].text;
@@ -967,7 +970,7 @@ export const AgentChat = memo(function AgentChat({
     const local: AgentMessage[] = [];
     const failed = new Set<string>();
     const sending = new Map<string, DraftAttachment[]>();
-    for (const p of pending) {
+    for (const p of sentIn(pending, viewing)) {
       const match =
         list.find((m) => m.id === p.id) ??
         list.find(
@@ -994,7 +997,7 @@ export const AgentChat = memo(function AgentChat({
     if (held !== null)
       local.push({ id: HELD_ID, agentId: agent.id, ts: Date.now(), kind: 'user', text: held });
     return { shown: [...list, ...local], aliases, failed, sending };
-  }, [messages, pending, agent.id, held]);
+  }, [messages, pending, agent.id, held, viewing]);
 
   // What the rows read from the agent. A status or activity change re-renders
   // the header and the indicator, never the history.
@@ -1691,7 +1694,7 @@ export const AgentChat = memo(function AgentChat({
         entry.resend,
         ids,
         entry.revises?.id,
-        viewing,
+        entry.conversation ?? viewing,
         undefined,
         entry.replyTo?.id
       );
@@ -1718,6 +1721,7 @@ export const AgentChat = memo(function AgentChat({
     const asked = revising;
     const replied = replying;
     const entry = newPending(text, mentionsIn(typed), {
+      conversation: viewing,
       files,
       ...(asked ? { revises: asked } : {}),
       ...(replied ? { replyTo: replied } : {}),
@@ -1755,7 +1759,10 @@ export const AgentChat = memo(function AgentChat({
   /** Words alone (or a retry's files, already here): on screen at once, and in the row. */
   const sendText = (text: string, now = false, extra: Partial<Pending> = {}) => {
     atBottomRef.current = true;
-    const entry = newPending(text, extra.mentions ?? mentionsIn(text), extra);
+    const entry = newPending(text, extra.mentions ?? mentionsIn(text), {
+      conversation: viewing,
+      ...extra,
+    });
     setPending((list) => [...list, entry]);
     markSent(agent.id, text);
     void deliver(entry, now);

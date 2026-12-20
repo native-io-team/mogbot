@@ -2474,6 +2474,20 @@ export interface AgentTurn {
   heard?: readonly string[];
 }
 
+/**
+ * What you sent from the chat that belongs on the conversation on screen.
+ * The chat keeps its sends across conversations of the same agent, so one
+ * sent in another conversation would otherwise show at the bottom of this
+ * one, as if just sent and never read. One sent before any conversation was
+ * known shows wherever you are.
+ */
+export function sentIn<T extends { conversation?: string }>(
+  sent: readonly T[],
+  viewing: string | null | undefined
+): T[] {
+  return sent.filter((s) => !s.conversation || !viewing || s.conversation === viewing);
+}
+
 export function isQueued(message: AgentMessage, agent: AgentTurn): boolean {
   if (message.kind !== 'user') return false;
   // Read mid-turn: part of the turn in progress, not waiting for the next.
