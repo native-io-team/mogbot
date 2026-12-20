@@ -9,6 +9,7 @@ import { useCallback, useEffect } from 'react';
 import type { CSSProperties, MutableRefObject, ReactNode } from 'react';
 import { SearchIcon } from '@/components/icons';
 import { useCommands } from '../../commands/useCommands';
+import { useFitLevel } from '../../hooks/useFitLevel';
 import { lastMenuView, menuOwnsShortcuts, onMenuAction } from '../../lib/nativeMenu';
 import { getAgentById, type AgentConfig } from '../../lib/agent';
 import { sessionRegistry } from '../../lib/sessionRegistry';
@@ -128,6 +129,10 @@ export interface WorkspaceTerminalPaneProps {
 const AGENT_PANEL_FLOATING_SIZE = { width: 560, height: 680 };
 
 /** Renders and coordinates the workspace agent terminal pane. */
+/** The terminal footer's tightest layout: 1 drops the button labels, 2 the
+ * shortcut hints and the account pill's extras, 3 the account's name. */
+const FOOTER_FIT_MAX = 3;
+
 export function WorkspaceTerminalPane(props: WorkspaceTerminalPaneProps) {
   const {
     currentProject,
@@ -194,6 +199,11 @@ export function WorkspaceTerminalPane(props: WorkspaceTerminalPaneProps) {
   // The rail: which slot this panel's placeholder belongs in, and where to
   // report a drag of the header below.
   const dock = usePanelDockBinding('agent');
+
+  // The footer drops its labels step by step until its controls fit, so
+  // they never draw over one another (terminal-pane.css, "data-fit"). The
+  // labels go before the account's name is cut short.
+  const fitFooter = useFitLevel<HTMLDivElement>(FOOTER_FIT_MAX, '.tab-account-chip__name');
 
   // Find in the showing terminal's scrollback: ⌘F (Edit → Find in Terminal…
   // on the Mac, where the menu owns the key; a key handler on the terminal
@@ -441,6 +451,7 @@ export function WorkspaceTerminalPane(props: WorkspaceTerminalPaneProps) {
 
         {!chatting && (
           <div
+            ref={fitFooter}
             className={`terminal-pane-footer${isPreviewHidden ? ' terminal-pane-footer--focus' : ''}`}
           >
             <div className="terminal-pane-footer-left">
@@ -540,7 +551,7 @@ export function WorkspaceTerminalPane(props: WorkspaceTerminalPaneProps) {
                   aria-label="Toggle side-by-side view"
                 >
                   <SplitViewIcon aria-hidden="true" />
-                  <span>Split</span>
+                  <span className="terminal-split-label">Split</span>
                   <span
                     className={`toggle-pill-switch ${isSplitActive ? 'is-on' : ''}`}
                     aria-hidden
