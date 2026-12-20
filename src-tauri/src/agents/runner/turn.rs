@@ -604,6 +604,7 @@ async fn run_attempt(
         protected: protected.as_deref(),
         access: Some(&access),
         window: agent.context.as_ref().map(|c| c.window),
+        context_limit: agent.context_limit_percent,
     }));
     // A new session that starts as `session` did at entry `at`: Claude
     // Code's own fork, leaving that transcript as it was.
@@ -629,7 +630,7 @@ async fn run_attempt(
         for key in super::tidy::CLAUDE_ENV_OFF {
             cmd.env_remove(key);
         }
-        cmd.envs(super::tidy::claude_env());
+        cmd.envs(super::tidy::claude_env(agent.context_limit_percent));
         // claude.ai artifact links read directly (`claude::ENV`).
         cmd.envs(super::claude::ENV);
     }
@@ -796,7 +797,9 @@ async fn run_attempt(
                 }
                 _ => conversation,
             };
-            let conversation = if super::tidy::is_compacting(agent_id) {
+            let conversation = if super::tidy::take_compaction_request(agent_id)
+                || super::tidy::is_compacting(agent_id)
+            {
                 conversation.compacting()
             } else {
                 let key = super::briefing::key_of(&system_prompt, None);

@@ -19,6 +19,7 @@
  * @module components/agents/AgentsView
  */
 
+import { compactNow } from '../../lib/agents';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { HomeSidebar } from '../workspace/HomeSidebar';
@@ -663,6 +664,9 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
         setSelectedId(a.id);
         void run(() => startConversation(a.id));
       },
+      onCompactNow: (a: Agent) => void run(() => compactNow(a.id)),
+      onSetContextLimit: (a: Agent, percent: number) =>
+        void run(() => updateAgent(a.id, { contextLimitPercent: percent })),
       onOnItsOwn: (a: Agent) => setOnItsOwnFor(a.id),
       onWhatItWasTold: (a: Agent) => setBriefingFor(a),
     }),

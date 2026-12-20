@@ -277,6 +277,17 @@ const TOOLS: &[Tool] = &[
         }),
     },
     Tool {
+        name: "compact_conversation",
+        description: "Compact a conversation now: the engine shortens its own record of it, keeping the task in progress, decisions, open asks and paths (\"compact Research now\", \"make the conversation shorter\"). `agent` names another agent: only the Chief of Staff compacts another's; left out, it is the agent's own. It runs as a turn of its own, after the current one, so it is refused while the agent is working: say it can be done once that's finished. The chat shows a line for it.",
+        main_only: false,
+        schema: || json!({
+            "type": "object",
+            "properties": {
+                "agent": { "type": "string", "description": "The agent's name. Left out: the agent itself." }
+            }
+        }),
+    },
+    Tool {
         name: "update_agent",
         description: "Change an agent's name, role, instructions, project, engine, model, effort, routines' model, routines cap, notifications or look. Instructions replace the old ones; its memory is kept. `project` takes a name or path from project_list, or \"none\" to unbind it. `engine` (`claude`, `codex` or `opencode`) switches what it runs on from its next turn: a new session, handed the recent conversation; its model goes back to the engine's default unless `model` comes with it. `model` (Claude Code: opus, sonnet, haiku, which the app calls Smartest, Balanced and Fastest and which you may pass by those words; Codex or OpenCode: one it lists), `effort` (low, medium, high, xhigh as \"Extra high\", max; Codex takes max as its highest) and `routine_model` (\"auto\", \"same\" as its chats, or a model) take \"default\" for the engine's own and apply from its next message with no card: \"put Research on the smartest model\", \"have Finance think harder\". Tell the user in the app's words, the model's name second: \"Research now uses Smartest (Opus)\", never just \"opus\"; \"model\" alone means little to most people, so say \"the AI it thinks with\" when they seem unsure. `muted: true` stops its notifications (\"stop pinging me about Social\"); unread and the badge still count it. `learn_skills` (\"automatically\", \"ask me\" or \"off\") is whether it saves how it did a hard task as a skill. `routine_cap` (\"pause Research's routines once it has used 2M tokens this week\") is in tokens as its engine reports them, over today and the six days before, never a percent of a limit or a dollar figure (no engine reports either per agent; if asked for a percent, say so and offer tokens, using usage_overview's figures to suggest a number); past it, its scheduled and \"When…\" routines don't start, while the user's messages, Run now and one-time reminders still run, and it lifts as older days leave the week. \"off\" clears it. Setting or lowering it applies at once; raising or clearing it asks the user unless their own message asked. `account` is its Runs on: one of its engine's accounts by the name usage_overview lists (\"run Finance only on Work\"), or \"any\" to run on whichever has room; no card. Its key: `colorway`, `icon` (the legend) and `key` (the keyboard key, one letter or digit, that jumps to it; unique on the team) change how it looks (\"make Hiring teal with the people icon\", \"put Finance on F\"); give only what changes. A look applies at once, with no card: it isn't a setting. What an agent may do (apps, projects, browser, independence) is propose_settings_change.",
         main_only: true,
@@ -295,6 +306,7 @@ const TOOLS: &[Tool] = &[
                 "muted": { "type": "boolean" },
                 "learn_skills": { "type": "string", "enum": ["automatically", "ask me", "off"] },
                 "routine_cap": { "type": ["string", "integer"], "description": "Tokens this week at which its routines stop starting (\"2M\", \"500k\", 2000000), or \"off\"." },
+                "context_limit": { "type": ["integer", "string"], "description": "The share of its context window (20 to 95, e.g. 60) at which its engine compacts its conversation on its own (85 unless set); \"default\" for the engine's own. Applies from its next turn with no card." },
                 "account": { "type": "string", "description": "Runs on: an account's name or id, or \"any\"." },
                 "colorway": { "type": "string", "enum": super::keys::colorways() },
                 "icon": { "type": "string", "description": super::keys::icon_hint() },
@@ -897,6 +909,7 @@ async fn call(
         super::page::TOOL => page(app, caller, turn, args).await,
         "create_agent" => create_agent(app, caller, args).await,
         "update_agent" => update_agent(app, caller, args).await,
+        "compact_conversation" => compact_conversation(app, caller, args),
         "file_agent" => file_agent(app, args).await,
         "delete_agent" => delete_agent(app, caller, args).await,
         "schedule_check_in" | "list_check_ins" | "cancel_check_in" | "watch_for" => {
@@ -975,7 +988,12 @@ async fn call(
 pub fn needs_card_in_routine_turn(tool: &str) -> bool {
     matches!(
         tool,
-        "create_agent" | "update_agent" | "delete_agent" | "watch_for" | "schedule_check_in"
+        "create_agent"
+            | "update_agent"
+            | "delete_agent"
+            | "watch_for"
+            | "schedule_check_in"
+            | "compact_conversation"
     )
 }
 
@@ -991,6 +1009,7 @@ fn outside_card(tool: &str, args: &Value, why: &str) -> (String, String) {
     let title = match tool {
         "create_agent" => format!("Create {who}"),
         "update_agent" => format!("Change {who}"),
+        "compact_conversation" => format!("Compact {who}’s conversation"),
         "schedule_check_in" => format!(
             "Set up a routine: {}",
             short_line(arg(args, "when").unwrap_or("at a time"))
@@ -2358,6 +2377,32 @@ async fn file_agent(app: &AppHandle, args: &Value) -> Value {
     }
 }
 
+/// `compact_conversation`: the caller's own conversation, or another agent's
+/// for the Chief of Staff (`runner::compact_now` refuses while it works).
+fn compact_conversation(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
+    let target = match arg(args, "agent") {
+        Some(name) if !name.eq_ignore_ascii_case(&caller.name) => {
+            if !caller.is_main {
+                return error(
+                    "Only the Chief of Staff can compact another agent's conversation. Ask it with message_agent.",
+                );
+            }
+            match store::find(name) {
+                Ok(Some(a)) => a,
+                _ => return error(format!("There's no agent called {name}.")),
+            }
+        }
+        _ => caller.clone(),
+    };
+    match runner::compact_now(app, &target.id) {
+        Ok(()) => text(format!(
+            "Compacting {}'s conversation now. It shows in the chat when it's done.",
+            target.name
+        )),
+        Err(e) => error(e.to_string()),
+    }
+}
+
 async fn update_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
     let Some(target) = arg(args, "agent") else {
         return error("`agent` is required.");
@@ -2680,6 +2725,32 @@ pub(super) struct RunSettings {
     /// clearing it gives its routines more room, so it asks unless the
     /// user's own message asked (`update_agent`'s widens).
     pub routine_cap: Option<Option<u64>>,
+    /// The share of its window at which it compacts on its own
+    /// (`context_limit_percent`); `Some(None)` goes back to the engine's own.
+    pub context_limit: Option<Option<u8>>,
+}
+
+/// `context_limit` as given: a percent of its window from 20 to 95, or
+/// "default" for the engine's own.
+fn context_limit_arg(value: Option<&Value>) -> Result<Option<Option<u8>>, String> {
+    const WORDS: &str =
+        "`context_limit` is a percent of its context window from 20 to 95, or \"default\".";
+    let in_range = |p: u64| (20..=95).contains(&p).then_some(Some(p as u8));
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n.as_u64().and_then(in_range).map(Some).ok_or(WORDS.into()),
+        Some(Value::String(s)) if is_default_word(s) => Ok(Some(None)),
+        Some(Value::String(s)) => s
+            .trim()
+            .trim_end_matches('%')
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .and_then(in_range)
+            .map(Some)
+            .ok_or(WORDS.into()),
+        Some(_) => Err(WORDS.into()),
+    }
 }
 
 /// `routine_cap` as given: a number of tokens, or words ("2M", "off").
@@ -2761,6 +2832,7 @@ pub(super) fn run_settings(engine: Engine, args: &Value) -> Result<RunSettings, 
             .map(super::skills_learn::Learning::parse)
             .transpose()?,
         routine_cap: cap_arg(args.get("routine_cap"))?,
+        context_limit: context_limit_arg(args.get("context_limit"))?,
     })
 }
 
@@ -2797,6 +2869,12 @@ impl RunSettings {
             .is_some_and(|c| c != agent.routine_cap.as_ref().map(|r| r.tokens))
         {
             out.push("routines cap");
+        }
+        if self
+            .context_limit
+            .is_some_and(|c| c != agent.context_limit_percent)
+        {
+            out.push("context limit");
         }
         out
     }
@@ -2836,12 +2914,21 @@ impl RunSettings {
         if let Some(cap) = self.routine_cap {
             super::routine_cap::set(a, cap);
         }
+        if let Some(limit) = self.context_limit {
+            a.context_limit_percent = limit;
+        }
     }
 
     /// The tool's words for what changed beyond the model and effort (the
     /// chat's "Now on …" line says those).
     pub fn said(&self, before: &store::Agent, after: &store::Agent) -> Vec<String> {
         let mut out = Vec::new();
+        if after.context_limit_percent != before.context_limit_percent {
+            out.push(match after.context_limit_percent {
+                Some(p) => format!("it compacts its conversation at {p}% of its window"),
+                None => "it compacts at the engine's own limit again".to_string(),
+            });
+        }
         if after.muted != before.muted {
             out.push(
                 if after.muted {
@@ -5481,6 +5568,7 @@ mod tests {
             new_engine: false,
             away: None,
             context: None,
+            context_limit_percent: None,
             routine_model: None,
             routine_cap: None,
             learn_skills: Default::default(),

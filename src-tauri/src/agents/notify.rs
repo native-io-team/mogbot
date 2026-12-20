@@ -691,6 +691,7 @@ mod tests {
             new_engine: false,
             away: None,
             context: None,
+            context_limit_percent: None,
             routine_model: None,
             routine_cap: None,
             learn_skills: Default::default(),

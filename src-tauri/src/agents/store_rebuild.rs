@@ -86,6 +86,7 @@ pub(super) fn from_homes(root: &Path) -> Registry {
             new_engine: false,
             away: None,
             context: None,
+            context_limit_percent: None,
             routine_model: None,
             routine_cap: None,
             learn_skills: Default::default(),

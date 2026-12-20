@@ -794,6 +794,7 @@ pub fn run() {
             commands::agents::agents_focus,
             commands::agents::agents_mark_unread,
             commands::agents::agents_start_fresh,
+            commands::agents::agents_compact_now,
             commands::agents::agents_conversations,
             commands::agents::agents_conversation_new,
             commands::agents::agents_conversation_select,

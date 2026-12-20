@@ -77,3 +77,40 @@ describe('the agent … menu', () => {
     expect(items).not.toContain('Go back to an earlier message…');
   });
 });
+
+describe('the context entries', () => {
+  it('offers Compact now and the limits, and calls the handlers with the agent', () => {
+    const compact = vi.fn();
+    const limit = vi.fn();
+    render(
+      <Dropdown open trigger={(p) => <button {...p}>…</button>}>
+        <AgentActionItems
+          agent={agent}
+          kind="dropdown"
+          onCompactNow={compact}
+          onSetContextLimit={limit}
+          {...actions}
+        />
+      </Dropdown>
+    );
+    const items = screen.getAllByRole('menuitem');
+    const texts = items.map((el) => el.textContent ?? '');
+    expect(texts).toEqual(
+      expect.arrayContaining(['Compact now', 'Compact at 60%', 'Compact at 75%'])
+    );
+    items[texts.indexOf('Compact now')].click();
+    expect(compact).toHaveBeenCalledWith(agent);
+    items[texts.indexOf('Compact at 75%')].click();
+    expect(limit).toHaveBeenCalledWith(agent, 75);
+  });
+
+  it('offers none of them where the handlers are not wired', () => {
+    render(
+      <Dropdown open trigger={(p) => <button {...p}>…</button>}>
+        <AgentActionItems agent={agent} kind="dropdown" {...actions} />
+      </Dropdown>
+    );
+    const texts = screen.getAllByRole('menuitem').map((el) => el.textContent ?? '');
+    expect(texts.some((t) => t.startsWith('Compact'))).toBe(false);
+  });
+});
