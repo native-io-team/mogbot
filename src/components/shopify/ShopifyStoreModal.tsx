@@ -13,7 +13,7 @@ import { useModal } from '../../contexts/ModalContext';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { getShopifyStore, setShopifyStore, normalizeStoreDomain } from '../../lib/shopify';
 import { logger } from '../../lib/logger';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, errorText } from '../../lib/errors';
 
 interface ShopifyStoreModalProps {
   projectPath: string;
@@ -59,7 +59,7 @@ export function ShopifyStoreModal({ projectPath, onStoreSaved }: ShopifyStoreMod
       close();
       onStoreSaved();
     } catch (err) {
-      logger.error('[ShopifyStoreModal] Failed to save store', { error: String(err) });
+      logger.error('[ShopifyStoreModal] Failed to save store', { error: errorText(err) });
       setError(formatCommandError(asCommandError(err)));
     } finally {
       setIsSaving(false);

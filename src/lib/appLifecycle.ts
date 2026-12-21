@@ -18,6 +18,7 @@ import { endProjectSession } from './session';
 import { logger } from './logger';
 import { getQuitCheck, requestQuit } from './agentsDesktop';
 import { closeSecondaryWindow } from './window';
+import { errorText } from './errors';
 
 /**
  * Window we hold the close open for so the analytics IPC + Rust HTTP
@@ -77,7 +78,7 @@ export function installAppLifecycleTracking(): () => void {
         try {
           await exit(0);
         } catch (err) {
-          logger.warn('[appLifecycle] exit failed', { error: String(err) });
+          logger.warn('[appLifecycle] exit failed', { error: errorText(err) });
         }
       })();
     })
@@ -90,7 +91,7 @@ export function installAppLifecycleTracking(): () => void {
       unlistenClose = fn;
     })
     .catch((err) =>
-      logger.warn('[appLifecycle] onCloseRequested listener failed', { error: String(err) })
+      logger.warn('[appLifecycle] onCloseRequested listener failed', { error: errorText(err) })
     );
 
   return () => {
@@ -115,7 +116,7 @@ async function closeToBackground(): Promise<boolean> {
   try {
     return await invoke<boolean>('close_to_background');
   } catch (err) {
-    logger.warn('[appLifecycle] close_to_background failed; quitting', { error: String(err) });
+    logger.warn('[appLifecycle] close_to_background failed; quitting', { error: errorText(err) });
     return false;
   }
 }

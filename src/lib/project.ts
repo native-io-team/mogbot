@@ -20,6 +20,7 @@ import {
   formatCommandError,
   isExpectedCommandError,
   isProjectFolderGoneError,
+  errorText,
 } from './errors';
 import { trackError } from './analytics';
 import { isWindows } from './setup';
@@ -365,7 +366,7 @@ async function runPendingInstallScripts(
   } catch (e) {
     logger.warn('[DevServer] Skipped install scripts did not run', {
       root,
-      error: e instanceof Error ? e.message : String(e),
+      error: errorText(e),
     });
     onOutput?.(
       '\r\nThe skipped install scripts failed; starting anyway. Run an install to retry.\r\n'
@@ -426,7 +427,7 @@ export async function startDevServer(
   } catch (e) {
     logger.warn('[DevServer] detectPackageManager failed; assuming npm', {
       projectPath,
-      error: e instanceof Error ? e.message : String(e),
+      error: errorText(e),
     });
   }
 
@@ -727,7 +728,7 @@ export async function startDevServer(
         registerPty(pid);
       })
       .catch((e) => {
-        logger.warn('[DevServer] _init rejected', { ptyId, error: String(e) });
+        logger.warn('[DevServer] _init rejected', { ptyId, error: errorText(e) });
       });
   }
 

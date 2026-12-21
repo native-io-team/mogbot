@@ -25,7 +25,7 @@ import { useOptionalToast } from '../../contexts/ToastContext';
 import { Button } from '../primitives/Button';
 import { ResetIcon } from '@/components/icons';
 import { logger } from '../../lib/logger';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, errorText } from '../../lib/errors';
 
 type GateStep = 'checking' | 'cli-missing' | 'store-missing';
 
@@ -72,7 +72,7 @@ export function ShopifySetup({
           setStep('store-missing');
         }
       } catch (err) {
-        logger.error('[ShopifySetup] Status check failed', { error: String(err) });
+        logger.error('[ShopifySetup] Status check failed', { error: errorText(err) });
         if (!cancelled) setStep('cli-missing');
       }
     })();
@@ -102,7 +102,7 @@ export function ShopifySetup({
       showToast(`Connected to ${store}`, 'success');
       onConnected();
     } catch (err) {
-      logger.error('[ShopifySetup] Failed to save store', { error: String(err) });
+      logger.error('[ShopifySetup] Failed to save store', { error: errorText(err) });
       setInputError(formatCommandError(asCommandError(err)));
     } finally {
       setIsSaving(false);

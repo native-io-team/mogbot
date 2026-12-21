@@ -24,6 +24,7 @@ import {
   formatCommandError,
   isProjectFolderGoneError,
   isExpectedCommandError,
+  errorText,
 } from './errors';
 import { isResourcePressureError } from './errorReporting';
 import {
@@ -246,7 +247,7 @@ export async function registerSharedPreviewMcpServers(): Promise<void> {
   try {
     url = await invoke<string>('get_agent_bridge_active_url');
   } catch (err) {
-    logger.warn('[AgentBridge] Could not get active bridge URL', { error: String(err) });
+    logger.warn('[AgentBridge] Could not get active bridge URL', { error: errorText(err) });
     return;
   }
   const cache = readRegistrationCache();
@@ -271,7 +272,7 @@ export async function registerSharedPreviewMcpServers(): Promise<void> {
       // Agent not installed, or the entry already exists — both fine.
       logger.info('[AgentBridge] Skipped MCP registration', {
         agent: agentId,
-        reason: String(err),
+        reason: errorText(err),
       });
     }
   }
@@ -285,7 +286,7 @@ export async function registerSharedPreviewMcpServers(): Promise<void> {
         logger.info('[AgentBridge] Registered preview MCP server', { agent: 'cursor' });
       }
     } catch (err) {
-      logger.warn('[AgentBridge] Cursor MCP registration failed', { error: String(err) });
+      logger.warn('[AgentBridge] Cursor MCP registration failed', { error: errorText(err) });
     }
   }
 }

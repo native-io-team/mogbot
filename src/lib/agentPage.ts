@@ -18,6 +18,7 @@ import {
   type PageVersion,
 } from '../../packages/companion-protocol/src/page';
 import { logger } from './logger';
+import { errorText } from './errors';
 
 export {
   pageAgo,
@@ -78,7 +79,7 @@ export function refreshPage(agentId: string, conversation: string): Promise<void
       logger.warn('[AgentPage] Could not read the page', {
         agentId,
         conversation,
-        error: String(e),
+        error: errorText(e),
       });
     }
   })().finally(() => reading.delete(k));

@@ -22,6 +22,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { logger } from './logger';
 import type { PtyChunk } from './terminalDiagnostics';
+import { errorText } from './errors';
 
 /** Options for {@link spawnOnboardingPty}. */
 export interface OnboardingPtyOptions {
@@ -108,7 +109,7 @@ export async function spawnOnboardingPty(
       try {
         listener({ exitCode });
       } catch (err) {
-        logger.warn('[onboardingPty] onExit listener threw', { error: String(err) });
+        logger.warn('[onboardingPty] onExit listener threw', { error: errorText(err) });
       }
     }
   };
@@ -149,7 +150,7 @@ export async function spawnOnboardingPty(
         } catch (err) {
           // A listener throw must NEVER kill the read loop (the v0.13.2
           // frozen-terminal bug was exactly this, inside tauri-pty).
-          logger.warn('[onboardingPty] onData listener threw', { error: String(err) });
+          logger.warn('[onboardingPty] onData listener threw', { error: errorText(err) });
         }
       }
     }
@@ -166,7 +167,7 @@ export async function spawnOnboardingPty(
       if (!killed) {
         logger.warn('[onboardingPty] exitstatus failed — reporting generic failure', {
           pid,
-          error: String(err),
+          error: errorText(err),
         });
       }
       fireExit(1);
@@ -182,12 +183,12 @@ export async function spawnOnboardingPty(
     onStreamError: (listener) => addListener(streamErrorListeners, listener),
     write: (data: string) => {
       invoke('plugin:pty|write', { pid, data }).catch((err: unknown) => {
-        logger.warn('[onboardingPty] write failed', { pid, error: String(err) });
+        logger.warn('[onboardingPty] write failed', { pid, error: errorText(err) });
       });
     },
     resize: (cols: number, rows: number) => {
       invoke('plugin:pty|resize', { pid, cols, rows }).catch((err: unknown) => {
-        logger.warn('[onboardingPty] resize failed', { pid, error: String(err) });
+        logger.warn('[onboardingPty] resize failed', { pid, error: errorText(err) });
       });
     },
     kill: () => {

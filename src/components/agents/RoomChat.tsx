@@ -119,7 +119,7 @@ import {
   useAgentsList,
   useAgentsSelector,
 } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, errorText } from '../../lib/errors';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { composerDraft, setComposerDraft, useComposerDraft } from '../../lib/composerDraft';
 import { accentScopeProps, useAccentScope } from '../../lib/accent';
@@ -213,7 +213,7 @@ export function RoomChat({
   );
   const { pick } = attachments;
   const pickFiles = useCallback(() => {
-    pick().catch((error: unknown) => toastError(String(error)));
+    pick().catch((error: unknown) => toastError(errorText(error)));
   }, [pick, toastError]);
   const getDraft = useCallback(() => composerDraft(draftKey), [draftKey]);
   const getVocabulary = useCallback(

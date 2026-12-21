@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   asCommandError,
+  errorText,
   describeAccountsLoadError,
   describeProcessError,
   formatCommandError,
@@ -1140,5 +1141,13 @@ describe('isRecognizedGitFailure — trusts the backend flag and switch_branch w
     expect(isRecognizedGitFailure('error: you need to resolve your current index first')).toBe(
       true
     );
+  });
+});
+
+describe('errorText (#63)', () => {
+  it('says the cause of a rejected command, an Error and a string', () => {
+    expect(errorText({ type: 'Io', message: 'disk full' })).toBe('I/O error: disk full');
+    expect(errorText(new Error('boom'))).toBe('boom');
+    expect(errorText('plain')).toBe('plain');
   });
 });

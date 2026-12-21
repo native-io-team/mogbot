@@ -36,6 +36,7 @@ import {
   type BackgroundResult,
   type BackgroundTabs,
 } from '../lib/backgroundSessions';
+import { errorText } from '../lib/errors';
 
 /** Matches the Rust side's own wait, so neither outlives the other. */
 const GIVE_UP_MS = 60_000;
@@ -113,7 +114,7 @@ function report(kind: 'start' | 'close', projectPath: string, run: Promise<Backg
       logger.warn('[Remote] A background tab request failed', {
         projectPath,
         kind,
-        error: String(err),
+        error: errorText(err),
       });
     });
 }
@@ -190,7 +191,7 @@ export function useRemoteAgentControl(
     ).catch((err: unknown) => {
       logger.warn('[Remote] Could not open the project for a remote request', {
         projectPath: pendingPath,
-        error: String(err),
+        error: errorText(err),
       });
       finish(request);
     });

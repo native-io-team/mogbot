@@ -153,6 +153,15 @@ export function forgetExpectedMessages() {
   recentExpected.clear();
 }
 
+/**
+ * Any caught value in words, for a log line or a toast. Never `String(error)`:
+ * a rejected Tauri command is a plain object, and that wrote
+ * "[object Object]" in place of the cause (#63, #87).
+ */
+export function errorText(value: unknown): string {
+  return formatCommandError(asCommandError(value));
+}
+
 /** Render a `CommandError` to a user-facing string. */
 export function formatCommandError(err: CommandError): string {
   if (err.type === 'Other' && err.expected === true) rememberExpected(err.message);

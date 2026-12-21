@@ -75,6 +75,7 @@ import {
 import { openingFor, saveOpen } from '../../lib/projectOpens';
 import { ProjectAgentPicker } from './ProjectAgentPicker';
 import { requestAgentsIntent } from '../../commands/useAgentsCommands';
+import { errorText } from '../../lib/errors';
 
 /**
  * The workspace, with a rail around it.
@@ -452,7 +453,7 @@ const WorkspaceViewInner = memo(function WorkspaceViewInner({
         active_tab_index: activeIdx,
       }).catch((err) => {
         logger.warn('[RenameTab] Failed to persist custom title', {
-          error: String(err),
+          error: errorText(err),
           tabId,
         });
       });

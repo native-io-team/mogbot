@@ -24,6 +24,7 @@ import {
 } from '../lib/agentsDesktop';
 import { quitAppWithTracking } from '../lib/appLifecycle';
 import { logger } from '../lib/logger';
+import { errorText } from '../lib/errors';
 
 export function useQuitGuard() {
   /** Open with what a quit would interrupt (null when that couldn't be asked). */
@@ -33,7 +34,7 @@ export function useQuitGuard() {
     let alive = true;
     const ask = async (fromMenuBar: boolean) => {
       const check = await getQuitCheck().catch((error: unknown) => {
-        logger.warn('[quit] agents_quit_check failed', { error: String(error) });
+        logger.warn('[quit] agents_quit_check failed', { error: errorText(error) });
         return null;
       });
       if (!alive) return;
@@ -61,7 +62,7 @@ export function useQuitGuard() {
   const keepRunning = useCallback(() => {
     setAsking(null);
     keepRunningInBackground().catch((error: unknown) =>
-      logger.warn('[quit] keep running in background failed', { error: String(error) })
+      logger.warn('[quit] keep running in background failed', { error: errorText(error) })
     );
   }, []);
 

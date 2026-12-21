@@ -25,6 +25,7 @@ import {
   DEFAULT_ACCOUNT_ID,
 } from '../../lib/accounts';
 import type { HostingProvider } from '../../lib/hosting';
+import { errorText } from '../../lib/errors';
 
 interface Props {
   projectPath: string;
@@ -87,7 +88,7 @@ export function HostingSection({ projectPath, open, pushedAt }: Props) {
     (url?: string | null) => {
       if (!url) return;
       void openUrl(url).catch((err) => {
-        logger.warn('hosting: failed to open url', { error: String(err) });
+        logger.warn('hosting: failed to open url', { error: errorText(err) });
         showToast("Couldn't open that link", 'error');
       });
     },

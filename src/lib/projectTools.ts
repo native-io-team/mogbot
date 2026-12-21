@@ -25,6 +25,7 @@ import { getMissingOptionalTools, getMissingRequiredTools } from './agentOnboard
 import { useOpenModal } from '../contexts/ModalContext';
 import { logger } from './logger';
 import { BRAND } from './brand';
+import { errorText } from './errors';
 
 /** Which way a project was being started, for the spinner on that button. */
 export type ProjectStart = 'create' | 'import' | 'local';
@@ -171,7 +172,7 @@ export function useProjectToolsGate() {
             return;
           }
         } catch (err) {
-          logger.warn('Project tools check failed; carrying on', { error: String(err) });
+          logger.warn('Project tools check failed; carrying on', { error: errorText(err) });
           action();
           return;
         } finally {
@@ -208,7 +209,7 @@ export function useProjectToolsNeededListener() {
         else unlisten = fn;
       })
       .catch((err: unknown) =>
-        logger.warn('Could not listen for project tools requests', { error: String(err) })
+        logger.warn('Could not listen for project tools requests', { error: errorText(err) })
       );
     return () => {
       gone = true;

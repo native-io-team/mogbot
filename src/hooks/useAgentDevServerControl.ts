@@ -17,6 +17,7 @@ import {
 import { logger } from '../lib/logger';
 import { onDevServerExit } from '../lib/devServerExits';
 import { paneAgentFor, reportDevServerExited } from '../lib/agentPreviewFix';
+import { errorText } from '../lib/errors';
 
 export function useAgentDevServerControl(owner: DevServerOwner): void {
   // Requests outlive the render that received them: read the latest owner.
@@ -33,7 +34,7 @@ export function useAgentDevServerControl(owner: DevServerOwner): void {
       void handleDevServerRequest(ownerRef.current, payload)
         .then((result) => answerDevServerRequest(payload.requestId, result))
         .catch((err: unknown) =>
-          logger.warn('[Agents] Could not answer a dev server request', { error: String(err) })
+          logger.warn('[Agents] Could not answer a dev server request', { error: errorText(err) })
         );
     });
     return () => {
@@ -47,7 +48,7 @@ export function useAgentDevServerControl(owner: DevServerOwner): void {
       onDevServerExit(({ projectPath, exitCode, output }) => {
         void reportDevServerExited(projectPath, exitCode, output, paneAgentFor(projectPath)).catch(
           (err: unknown) =>
-            logger.warn('[Agents] Could not report a stopped dev server', { error: String(err) })
+            logger.warn('[Agents] Could not report a stopped dev server', { error: errorText(err) })
         );
       }),
     []
