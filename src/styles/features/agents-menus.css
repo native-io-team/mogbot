@@ -295,6 +295,41 @@
   text-overflow: ellipsis;
 }
 
+/* The "/" menu: the mention menu's surface and rows, in two labelled
+   sections (Skills, Actions), a little wider for the actions' titles. */
+.ss-dropdown__menu.agent-slash-menu {
+  min-width: 280px;
+  max-width: 360px;
+}
+
+/* On the items' text edge, as the model menu's headings are. */
+.agent-slash-menu__heading {
+  margin: 0;
+  padding: var(--spacing-xs) var(--spacing-md);
+  font-size: var(--font-size-body-sm);
+  color: var(--text-muted);
+}
+
+.agent-slash-menu__icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+}
+
+/* The name keeps its room; a skill's "when" takes what is left and is cut
+   off first. An action's long title is cut off only on its own. */
+.agent-slash-menu .agent-slash-menu__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.agent-slash-menu .agent-mention-menu__role {
+  flex: 1 1 0;
+}
+
 /* An @name in your bubble: the agent's colour, at text weight, no pill. */
 .agent-mention {
   font-weight: var(--font-weight-label);

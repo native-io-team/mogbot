@@ -80,6 +80,11 @@ export function usePaletteContext(): PaletteContextValue {
   return api.value;
 }
 
+/** The palette's context, or null outside its provider (a component tested alone). */
+export function useOptionalPaletteContext(): PaletteContextValue | null {
+  return useContext(Ctx)?.value ?? null;
+}
+
 export function useSetPaletteContext() {
   const api = useContext(Ctx);
   if (!api) throw new Error('useSetPaletteContext must be used inside PaletteContextProvider');

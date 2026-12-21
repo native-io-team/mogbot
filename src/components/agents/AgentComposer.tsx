@@ -31,6 +31,7 @@ import { ReplyLine } from './ReplyChip';
 import type { ReplyRef } from '../../lib/replyTo';
 import { AgentSecretHint } from './AgentSecretHint';
 import { useMentionPicker } from './AgentMentions';
+import { useSlashMenu } from './AgentSlashMenu';
 import type { DraftAttachment } from './useComposerAttachments';
 import { useInlineImages } from './useInlineImages';
 import { sortAgents, type Agent, type ResultRef } from '../../lib/agents';
@@ -223,6 +224,8 @@ export const AgentComposer = memo(function AgentComposer({
     setDraft,
     remove: onRemoveStaged,
   });
+  // "/" at the start: its skills and this chat's actions (lib/slashMenu).
+  const slashMenu = useSlashMenu(agentId, inputRef, setDraft);
 
   // While it works and you've typed: ↵ queues, ⌘↵ interrupts. Said in a
   // quiet caption under the box until you've used both a few times
@@ -339,7 +342,7 @@ export const AgentComposer = memo(function AgentComposer({
         else sendFromHere(false);
       }}
     >
-      {mentionPicker.menu}
+      {slashMenu.showing ? slashMenu.menu : mentionPicker.menu}
       <ReplyLine replying={replying} onCancel={() => onCancelReplying?.()} />
       <ComposerEditing text={editing} code={editingCode} onCancel={() => onCancelEditing?.()} />
       <ComposerRevising revising={revising} onRemove={onClearRevising} />
@@ -354,12 +357,17 @@ export const AgentComposer = memo(function AgentComposer({
         readOnly={dictating}
         onChange={(e) => {
           inline.onChange(e.target.value, e.target.selectionStart);
+          slashMenu.sync();
           mentionPicker.sync();
         }}
-        onSelect={mentionPicker.sync}
+        onSelect={() => {
+          slashMenu.sync();
+          mentionPicker.sync();
+        }}
         onPaste={onPaste}
         onKeyDown={(e) => {
           if (dictation.onComposerKeyDown(e, () => !blank && sendFromHere(e.metaKey))) return;
+          if (slashMenu.onKeyDown(e)) return;
           if (mentionPicker.onKeyDown(e)) return;
           if (inline.onKeyDown(e)) return;
           if (
