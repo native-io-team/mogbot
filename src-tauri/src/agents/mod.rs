@@ -353,11 +353,15 @@ pub fn ensure_main() -> Result<store::Agent, CommandError> {
             greet(&agent.id);
             Ok(agent)
         }
-        // Two callers raced; the other one made it.
-        Err(_) => store::list()?
-            .into_iter()
-            .find(|a| a.is_main)
-            .ok_or_else(|| err_other("Couldn't create the Chief of Staff.")),
+        // Two callers raced and the other one made it; or it really failed,
+        // and then the reason is the error, not a line that hides it (#62).
+        Err(e) => match store::list()?.into_iter().find(|a| a.is_main) {
+            Some(main) => Ok(main),
+            None => {
+                tracing::error!("[Agents] Couldn't create the Chief of Staff: {e}");
+                Err(e)
+            }
+        },
     }
 }
 

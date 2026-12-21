@@ -188,13 +188,26 @@ fn failure_details(output: &std::process::Output) -> String {
     }
 }
 
+/// It dials every configured server, so one slow or unreachable server runs
+/// out the clock: the network's doing, not a fault of ours to report (#115).
+fn list_timeout_expected(e: CommandError) -> CommandError {
+    match e {
+        CommandError::Timeout { .. } => CommandError::expected(
+            "Checking your Claude Code apps took too long. One of them may be slow or \
+             unreachable. Try again in a moment.",
+        ),
+        other => other,
+    }
+}
+
 pub async fn list() -> Result<Apps, CommandError> {
     let output = run_with_timeout(
         claude(&["mcp", "list"])?,
         "claude mcp list",
         LIST_TIMEOUT_SECS,
     )
-    .await?;
+    .await
+    .map_err(list_timeout_expected)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     if !output.status.success() {
         let details = failure_details(&output);
@@ -218,7 +231,9 @@ pub async fn list_as(
     for (k, v) in env {
         cmd.env(k, v);
     }
-    let output = run_with_timeout(cmd, "claude mcp list", LIST_TIMEOUT_SECS).await?;
+    let output = run_with_timeout(cmd, "claude mcp list", LIST_TIMEOUT_SECS)
+        .await
+        .map_err(list_timeout_expected)?;
     let names = std::fs::read_to_string(config)
         .map(|text| user_scope_names(&text))
         .unwrap_or_default();
@@ -247,6 +262,19 @@ pub async fn remove(name: &str) -> Result<(), CommandError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_server_running_out_the_clock_is_not_a_fault_of_ours() {
+        let slow = list_timeout_expected(CommandError::Timeout {
+            cmd: "claude mcp list".into(),
+            secs: LIST_TIMEOUT_SECS,
+        });
+        assert!(matches!(slow, CommandError::Expected { .. }), "{slow:?}");
+        let broken = list_timeout_expected(CommandError::Io {
+            message: "boom".into(),
+        });
+        assert!(matches!(broken, CommandError::Io { .. }), "{broken:?}");
+    }
 
     #[test]
     fn an_app_is_named_the_way_people_say_it() {
