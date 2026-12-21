@@ -1981,7 +1981,7 @@ fn start_keeper(c: Arc<Companion>) {
     tauri::async_runtime::spawn(async move {
         let mut checked = std::time::Instant::now();
         loop {
-            let before = std::time::SystemTime::now();
+            let (before, started) = (std::time::SystemTime::now(), std::time::Instant::now());
             tokio::time::sleep(KEEP_TICK).await;
             let wall = std::time::SystemTime::now()
                 .duration_since(before)
@@ -1989,10 +1989,16 @@ fn start_keeper(c: Arc<Companion>) {
             if !keep_due(checked.elapsed(), wall) {
                 continue;
             }
-            if wall >= KEEP_TICK + WOKE_AFTER {
+            let ran = started.elapsed();
+            if super::relay::client::slept(KEEP_TICK, wall, ran) {
                 tracing::info!(
-                    slept_s = wall.as_secs(),
+                    slept_s = wall.saturating_sub(ran).as_secs(),
                     "[Companion] Mac woke; checking the phone route now"
+                );
+            } else if wall >= KEEP_TICK + WOKE_AFTER {
+                tracing::info!(
+                    held_s = wall.as_secs(),
+                    "[Companion] held up, not asleep; checking the phone route now"
                 );
             }
             checked = std::time::Instant::now();
