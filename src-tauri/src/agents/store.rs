@@ -921,6 +921,18 @@ fn rebuild_registry(path: &Path, why: &str) -> Result<Registry, CommandError> {
 mod rebuild;
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CommandError> {
+    write_whole(path, bytes, true)
+}
+
+/// How many flushes to disk this thread asked for.
+#[cfg(test)]
+thread_local! {
+    static FLUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// [`write_atomic`], and `flush` false for a copy of what is already safely
+/// on disk: whole or absent to any reader, without waiting on the drive.
+fn write_whole(path: &Path, bytes: &[u8], flush: bool) -> Result<(), CommandError> {
     if let Some(dir) = path.parent() {
         ensure_private_dir(dir).map_err(|e| super::err_io(e.to_string()))?;
     }
@@ -938,6 +950,11 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CommandError
     // Mark Thurman, 2026-11-16).
     let written = write_private(&tmp, bytes)
         .and_then(|()| {
+            if !flush {
+                return Ok(());
+            }
+            #[cfg(test)]
+            FLUSHES.with(|f| f.set(f.get() + 1));
             std::fs::OpenOptions::new()
                 .write(true)
                 .open(&tmp)?
@@ -1049,7 +1066,10 @@ fn write_registry(registry: &Registry) -> Result<(), CommandError> {
                 Some((path.clone(), stamp, written));
         }
     }
-    if let Err(e) = write_atomic(&path.with_extension("json.bak"), &json) {
+    // Not flushed: these bytes are already on disk as the file itself, and a
+    // second flush doubled how long every other writer waits here. A busy
+    // drive takes seconds over each one ("Your agents list is busy", #100).
+    if let Err(e) = write_whole(&path.with_extension("json.bak"), &json, false) {
         tracing::warn!("[Agents] registry backup not written: {e}");
     }
     // What the user took away, beside each agent, for a rebuild to restore.
