@@ -44,8 +44,6 @@ pub const WINDOW: (u32, u32) = (1280, 860);
 pub const MAX_TABS: usize = 6;
 /// A CDP call's wait.
 const T: Duration = Duration::from_secs(20);
-/// For what mustn't hold up a start or a close.
-const QUICK: Duration = Duration::from_secs(3);
 
 pub use super::page::{Focus, PageCdp, FOCUSED_FIELD_JS};
 
@@ -814,7 +812,6 @@ pub fn ensure() -> Result<Arc<Service>, String> {
         ", so agents have no browser of their own. Install it from google.com/chrome."
     ))?;
     let svc = launch_at(&chrome, &profile_dir(), &profile_root())?;
-    super::session_cookies::put_back(|m, p| svc.browser.call(m, p, None, QUICK));
     *g = Some(svc.clone());
     spawn_reaper();
     tracing::info!(pid = svc.browser.pid(), "[AgentBrowser] started");
@@ -855,7 +852,6 @@ pub fn install_for_tests(svc: Arc<Service>) {
 pub fn shutdown() {
     let svc = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(s) = svc {
-        super::session_cookies::keep(|m, p| s.browser.call(m, p, None, QUICK));
         s.browser.shutdown();
         tracing::info!("[AgentBrowser] closed");
     }

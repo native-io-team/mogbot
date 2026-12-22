@@ -3768,11 +3768,6 @@ their own, and the person signs in to it from the phone.
   `click`, `type`, `press`, `scroll`, `wait_for`, `close_tab`. No script,
   upload or download tool; `type` refuses password and one-time-code
   fields; an agent sees its own tabs only.
-- **Sign-ins last.** The agents' Chrome closes after 15 idle minutes, and
-  Chrome forgets cookies without an end date as it exits, which for many sites
-  is the sign-in. They are read before it closes and given back to the next one
-  (`agent_browser/session_cookies.rs`), in memory only: quitting the app or
-  switching the agents' browser off ends them.
 - **Seeing it work.** Every step in "What it did" reads "Used its own
   browser · example.com" ("Using its own browser · …" while it runs), the
   site from the call or the page it's on, never the path; the user's Chrome
