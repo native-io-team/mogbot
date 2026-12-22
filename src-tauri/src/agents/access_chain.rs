@@ -476,6 +476,13 @@ pub async fn request(
     };
     let team = seen();
     let step = decide(agent, &r, tried, &here, &team);
+    // A sign-in page with no address named: the address first, so the card
+    // is a sign-in and never a key.
+    if matches!(step, Step::Ask) {
+        if let Some(said) = logins::chrome_signin::name_the_site(&r, tried.signed_out) {
+            return Ok(said);
+        }
+    }
     // The user asked for it again: say so, once, where they are.
     let lifted = here.user_named
         && matches!(

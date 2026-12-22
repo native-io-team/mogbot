@@ -3209,6 +3209,11 @@ raises it in the Chief's chat (`onBehalf`) and waits on it there; other
 login cards from a delegated teammate leave a pointer line in the Chief's
 chat.
 
+A page that asked for a sign-in always has an address, so when an agent says
+it was signed out of something unknown here and names no site ("Instagram",
+its tab since closed), no card goes up: it's told to ask again with the
+page's address (`name_the_site`). A key is never offered in its place.
+
 ### Connecting before anyone asks: "Apps your agents can use" (`agents/app_connect.rs`)
 
 The apps dialog (agent editor, a chat's "Connect an app…", ⌘K → "Connect an
