@@ -27,6 +27,8 @@ On the desk the box is a softly rounded rectangle whose corners match its button
 
 Paste, drop or attach a picture (PNG, JPG, GIF, WebP or SVG) and it goes into your words as **[Image 1]** where the caret is, the way a terminal does it; the next is **[Image 2]**, and you can add up to ten files. Each picture's chip above the box carries the same number. Delete the marker (Backspace takes all of it) and the picture goes with it; remove the chip and its marker goes too, and the others are numbered again so they stay 1, 2, 3. If you haven't clicked into the box yet, a dropped picture goes after your words. Once sent, each picture sits inside your message at the place you put it, and the agent is told which file is which image. Other files (a PDF, a spreadsheet) still sit above your message. This works in a chat, a room and Quick entry. On the phone your pictures still sit above the message for now.
 
+On the phone, **+** then **Photo Library** offers videos too, such as a screen recording. A file can be up to 25 MB; a video that is longer than fits is named, with its size, and the rest are added.
+
 Send something while it is working and it waits its turn. Under your message you see **Next**, and **Send now** if you'd rather it stop and read yours straight away. On the desk, **Send now** is for that message: it and anything you sent before it in this chat go first, in order, ahead of what waits in other chats. A short notice says whether it stopped to read it, or that there was nothing to stop (it may already be reading it). Clicking never sends a second copy. The agent's one working line sits below; that is all the chat says about it.
 
 ## A page above the chat

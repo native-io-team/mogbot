@@ -104,7 +104,10 @@ export async function takePhoto(): Promise<PickedFile[]> {
 }
 
 /**
- * Photos, at most `limit` of them: the picker itself stops at the limit
+ * Photos and videos, at most `limit` of them. A video is made 720p H.264 on
+ * the way: a screen recording stays readable, any tool on the Mac opens it,
+ * and more of it fits under `MAX_ATTACHMENT_BYTES` (one that doesn't is
+ * refused by name and size, like any file). The picker itself stops at the limit
  * (`selectionLimit`). Never opened with no room: a `selectionLimit` of 0
  * means "no limit" to the picker, so that would let you pick any number
  * and then add none.
@@ -113,7 +116,8 @@ export async function pickPhotos(limit: number): Promise<PickedFile[]> {
   const room = Math.floor(limit);
   if (!(room >= 1)) throw new Error(full());
   const r = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ['images'],
+    mediaTypes: ['images', 'videos'],
+    videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720,
     allowsMultipleSelection: room > 1,
     selectionLimit: room,
     quality: 0.9,

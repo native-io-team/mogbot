@@ -10,6 +10,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { admit, full, pickPhotos, type PickedFile } from '../src/lib/files';
 
 jest.mock('expo-image-picker', () => ({
+  VideoExportPreset: { H264_1280x720: 6 },
   launchImageLibraryAsync: jest.fn(async () => ({ canceled: true, assets: null })),
 }));
 
