@@ -7,7 +7,9 @@
  *   second), its site and a "Live" mark. Pressing it opens the pane.
  * - **The pane** (`AgentBrowserPane`): the same page, larger, beside the
  *   chat in the preview's place, with its address. View only; "Open in
- *   Chrome" brings the real window forward for anyone who wants to step in.
+ *   Chrome" brings the real window forward for anyone who wants to step in,
+ *   and stays after the turn: an agent often stops at a page's sign-in, and
+ *   its tab is still open there.
  * - **The still** (`BrowserStill`): once the turn ends, its reply's "What it
  *   did" keeps the last picture it showed (this session only; pictures of
  *   pages aren't written down).
@@ -171,6 +173,8 @@ export function AgentBrowserPane({ agent, turnStartedAt, onClose }: PaneProps) {
   const frame = liveFrame ?? lastFrameOf(agent.id, turnStartedAt);
   const [opening, setOpening] = useState(false);
   const site = siteName(frame, sameTurn ? work : undefined);
+  // Its tabs outlive the turn; one closed since says so when pressed.
+  const canOpen = live || Boolean(frame);
   const secure = frame?.url.startsWith('https://') ?? false;
 
   const openInChrome = useCallback(async () => {
@@ -194,7 +198,7 @@ export function AgentBrowserPane({ agent, turnStartedAt, onClose }: PaneProps) {
         keywords: ['browser', 'live', 'watch', 'pane'],
         run: onClose,
       },
-      ...(live
+      ...(canOpen
         ? [
             {
               id: 'agents.browser.openInChrome',
@@ -207,7 +211,7 @@ export function AgentBrowserPane({ agent, turnStartedAt, onClose }: PaneProps) {
           ]
         : []),
     ],
-    [onClose, live, agent.name, openInChrome]
+    [onClose, canOpen, agent.name, openInChrome]
   );
 
   return (
@@ -223,9 +227,9 @@ export function AgentBrowserPane({ agent, turnStartedAt, onClose }: PaneProps) {
           <span className="agent-preview__where">{agent.name}’s browser</span>
         </div>
         <div className="agent-preview__header-actions">
-          {live && (
+          {canOpen && (
             <Button
-              variant="ghost"
+              variant={live ? 'ghost' : 'secondary'}
               size="compact"
               leftIcon={<ExternalLinkIcon size={12} />}
               disabled={opening}
@@ -257,7 +261,7 @@ export function AgentBrowserPane({ agent, turnStartedAt, onClose }: PaneProps) {
           {live
             ? `View only: ${agent.name} won’t see clicks here.`
             : frame
-              ? `${agent.name} is done with this page. This is the last of it.`
+              ? `The last page ${agent.name} showed. If it needs you to sign in, open it in Chrome, then tell ${agent.name} you’re in.`
               : `${agent.name} has no page open now.`}
         </p>
       </div>

@@ -31,6 +31,7 @@ pub mod page;
 pub mod plain;
 pub mod refusal;
 pub mod service;
+mod session_cookies;
 pub mod settings;
 pub mod signin;
 pub mod tools;
@@ -128,6 +129,7 @@ pub fn set_enabled(on: bool) -> Result<Status, crate::errors::CommandError> {
     settings::set_enabled(on)?;
     if !on {
         service::shutdown();
+        session_cookies::forget();
     }
     Ok(status())
 }
