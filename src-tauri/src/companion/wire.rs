@@ -638,6 +638,21 @@ pub enum ServerFrame {
         event: Event,
     },
     Pong,
+    /// The Mac is about to go quiet, and why. A frame, not only a close code:
+    /// over the relay a close reaches the phone as the relay's, without ours.
+    Bye {
+        why: ByeWhy,
+    },
+}
+
+/// Why the Mac is about to go quiet (`ByeFrame` in frames.ts).
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ByeWhy {
+    /// The app is closing: a quit, or an update's restart.
+    Closing,
+    /// The Mac is going to sleep.
+    Sleep,
 }
 
 impl ServerFrame {

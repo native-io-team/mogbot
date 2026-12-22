@@ -33,6 +33,7 @@
  *   pnpm qa:web --phases tasks           # the task line, the ⋯ menu's Tasks row, the list sheet
  *   pnpm qa:web --phases dictation-words # Settings → Dictation words: the list, and Remove (not in the default run)
  *   pnpm qa:web --phases quiet-drops     # a short drop shows nothing; a 4-minute one shows the bar (not in the default run)
+ *   pnpm qa:web --phases mac-asleep      # the Mac said it was going to sleep: the bar (not in the default run)
  *   pnpm qa:web --phases link-down       # the connection bar: away, back, the Mac's app stuck or closing (not in the default run)
  *   pnpm qa:web --out /tmp/shots
  *   pnpm qa:web --font-scale 3.1         # Dynamic Type stand-in (AX5 ≈ 3.1): every T at min(scale, its clamp)
@@ -2921,6 +2922,29 @@ async function quietDropShots(page) {
   }
 }
 
+/** The Mac said it was going to sleep, then went (`--phases mac-asleep`): the bar once it's due. */
+async function macAsleepShots(page) {
+  for (const theme of THEMES) {
+    await setTheme(page, theme);
+    await startMock();
+    await page.goto(WEB + '/chat/chief');
+    await sleep(5000);
+    await fetch(`http://127.0.0.1:${MOCK_PORT}/dev/sleep`);
+    await sleep(300);
+    await killMock();
+    await sleep(1000);
+    await page.eval(
+      `(() => { window.__realNow = Date.now.bind(Date); Date.now = () => window.__realNow() + 4 * 60000; })()`
+    );
+    await sleep(9000);
+    await screen(page, theme, {
+      name: 'mac-asleep-chat',
+      check: 'The bar: “Your Mac went to sleep” and when it was last heard; no guess, no Tailscale',
+    });
+    await page.eval(`(() => { Date.now = window.__realNow; })()`);
+  }
+}
+
 async function reconnectingShots(page) {
   for (const theme of THEMES) {
     await setTheme(page, theme);
@@ -5606,6 +5630,7 @@ async function main() {
 
   if (phase('reconnecting')) await reconnectingShots(page);
   if (phase('quiet-drops')) await quietDropShots(page);
+  if (phase('mac-asleep')) await macAsleepShots(page);
   if (phase('link-down')) await linkDownShots(page);
 
   if (phase('perf')) {

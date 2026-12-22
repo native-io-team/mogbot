@@ -35,6 +35,8 @@ pub mod push;
 pub mod relay;
 pub mod router;
 pub mod server;
+#[cfg(target_os = "macos")]
+mod sleep_watch;
 #[cfg(test)]
 pub(crate) mod testkit;
 pub mod watch;

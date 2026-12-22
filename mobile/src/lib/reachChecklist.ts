@@ -60,6 +60,8 @@ export interface ReachInputs {
   lastSeenAt?: number;
   /** From the Mac's last status: on battery with keep-awake off, so likely asleep. */
   likelyAsleep?: boolean;
+  /** The Mac said it was going to sleep, and hasn't been heard since. */
+  saidAsleep?: boolean;
   now?: number;
 }
 
@@ -92,16 +94,21 @@ function onlineCheck({ phoneOnline }: ReachInputs): ReachCheck {
   };
 }
 
-function macCheck({ mac, lastSeenAt, likelyAsleep }: ReachInputs, now: number): ReachCheck {
+function macCheck(
+  { mac, lastSeenAt, likelyAsleep, saidAsleep }: ReachInputs,
+  now: number
+): ReachCheck {
   const comp = pairedComputer();
   const seen = lastSeenAt ? `Last heard from ${formatAgo(lastSeenAt, now)}. ` : '';
   return {
     id: 'mac',
     title: `${mac} is awake, with the app open`,
-    tone: 'unknown',
-    status: likelyAsleep
-      ? `${seen}It was on battery and allowed to sleep, so it probably is.`
-      : `${seen}Can’t tell from here: asleep and closed look the same.`,
+    tone: saidAsleep ? 'problem' : 'unknown',
+    status: saidAsleep
+      ? `${seen}It said it was going to sleep.`
+      : likelyAsleep
+        ? `${seen}It was on battery and allowed to sleep, so it probably is.`
+        : `${seen}Can’t tell from here: asleep and closed look the same.`,
     fix: `Wake ${comp.the} and open the app on it. “Keep ${comp.this} awake” in its Settings → Agents stops it sleeping.`,
     action: null,
   };

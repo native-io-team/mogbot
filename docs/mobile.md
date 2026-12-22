@@ -135,7 +135,12 @@ tried again by itself, and the bar says what it said (`LinkState.macSaid`)
 instead of "can't reach"; `other_account` waits at least 15 s between tries. As
 its app exits (a quit or an update's restart) the Mac closes every socket
 with 1001 "going away" (`CLOSE_MAC_CLOSING`, `HubItem::AppClosing`), and the
-phone says "Waiting for the app on your Mac" for up to 2 minutes. A socket
+phone says "Waiting for the app on your Mac" for up to 2 minutes. A close over
+the relay arrives without the Mac's own code, so the Mac also says it in a frame
+first (`bye`, `why: closing`). Going to sleep is the same frame (`why: sleep`,
+macOS only, `companion/sleep_watch.rs`): the connection is kept, and if nothing
+more is heard within 20 s the phone says "Your Mac went to sleep"
+(`LinkState.macAsleep`) until it hears from it again. A socket
 that opens and then says nothing, or a request that times out while the
 heartbeat still comes, marks the app as stuck rather than the Mac as away
 (see "The connection bar").
@@ -1572,7 +1577,8 @@ the person (not paired any more, "This isn't your Mac") has its own card at once
 The words below are what the bar says once that time is up.
 
 What it says, in order: this phone offline; the Mac's app said it was closing
-("Waiting for the app on your Mac", up to 2 minutes); the first 15 s of
+("Waiting for the app on your Mac", up to 2 minutes); the Mac said it was
+going to sleep ("Your Mac went to sleep"); the first 15 s of
 trying (counted again from when the app comes forward), and a reconnect
 under 2 minutes old, read "Reconnecting to your Mac…" (`CALM_MS`), held back
 until `QUIET_MS`; past that, **"The app on your Mac isn't responding"** when

@@ -148,6 +148,10 @@ export function pill(s: Inputs, now = Date.now()): Pill {
       : { tone: 'ok', label: 'Connected' };
   }
   if (s.phoneOnline === false) return { tone: 'problem', label: `Can’t reach ${c.your}` };
+  // The Mac said it was going to sleep, and nothing has come since.
+  if (link.kind === 'reconnecting' && link.macAsleep) {
+    return { tone: 'problem', label: `${capNoun(c)} asleep` };
+  }
   // The Mac answered and said why: that, at once, whatever the calm.
   if (link.macSaid && !(link.kind === 'reconnecting' && link.macClosing)) {
     return { tone: 'problem', label: macSaid(c)[link.macSaid].pill };
@@ -244,7 +248,15 @@ export interface LinkBar {
   detail: string;
   /** "What to check": the likely causes, most likely first, each with its fix. */
   checks: string[];
-  kind: 'offline' | 'connecting' | 'closing' | 'stuck' | 'unreachable' | RelaySaid | MacSaid;
+  kind:
+    | 'offline'
+    | 'connecting'
+    | 'closing'
+    | 'asleep'
+    | 'stuck'
+    | 'unreachable'
+    | RelaySaid
+    | MacSaid;
 }
 
 /** "Last heard from it 2 min ago", or that nothing has been heard yet. */
@@ -342,6 +354,18 @@ export function linkBar(s: Inputs, now = Date.now()): LinkBar | null {
       title: `Waiting for the app on ${c.your}`,
       detail: `It said it was closing, for an update or a restart · ${heard(lastSeen, now).toLowerCase()}`,
       checks: [`If it isn’t back in a minute or two, open the app on ${c.your}.`],
+    };
+  }
+  if (link.kind === 'reconnecting' && link.macAsleep) {
+    return {
+      kind: 'asleep',
+      tone: 'problem',
+      title: `${c.yourCap} went to sleep`,
+      detail: since,
+      checks: [
+        `Wake ${c.your}. This phone connects again by itself.`,
+        `“Keep this ${c.noun} awake” in its Settings → Agents stops it sleeping.`,
+      ],
     };
   }
   if (link.macSaid && p.tone === 'problem') {
@@ -483,8 +507,10 @@ export function layers(
   } else {
     const seen = seenAt ? `Last seen ${formatAgo(seenAt, now)}` : 'Not seen yet';
     // We can't know why from here; list the likely causes from the last status we had.
-    const causes =
-      'relaySaid' in s.link && s.link.relaySaid === 'sign_in_needed'
+    const asleep = s.link.kind === 'reconnecting' && s.link.macAsleep;
+    const causes = asleep
+      ? [`${c.yourCap} said it was going to sleep`]
+      : 'relaySaid' in s.link && s.link.relaySaid === 'sign_in_needed'
         ? [`${c.yourCap} isn’t signed in, so the relay can’t reach it`]
         : 'relaySaid' in s.link && s.link.relaySaid === 'mac_offline'
           ? [
@@ -493,7 +519,7 @@ export function layers(
           : s.credentials && !s.credentials.routes.some((r) => r.kind === 'tailscale')
             ? ['It may be asleep, or this phone offline']
             : [`Tailscale may be off on this phone or on ${c.the}`];
-    if (mac && !mac.power.keepAwake && mac.power.onBattery === 'yes') {
+    if (!asleep && mac && !mac.power.keepAwake && mac.power.onBattery === 'yes') {
       const pct = mac.power.batteryPercent != null ? ` at ${mac.power.batteryPercent}%` : '';
       causes.unshift(`It was on battery${pct} with keep-awake off: it may be asleep`);
     }

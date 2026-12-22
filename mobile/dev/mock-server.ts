@@ -5334,6 +5334,12 @@ export function createMockServer(opts: MockOptions = {}) {
       res.writeHead(200, { 'Content-Type': 'text/plain' }).end('unrewound');
       return;
     }
+    // The Mac going to sleep: every phone is told, and its socket is left open.
+    if (req.method === 'GET' && req.url === '/dev/sleep') {
+      conns.forEach((c) => c.ws.send(JSON.stringify({ t: 'bye', why: 'sleep' })));
+      res.writeHead(200).end();
+      return;
+    }
     if (req.method === 'GET' && req.url === '/dev/link') {
       res.writeHead(200, { 'Content-Type': 'text/plain' }).end(pairingLink());
       return;

@@ -346,6 +346,8 @@ export class DirectTransport implements Transport {
   private troubleSince = 0;
   /** The Mac's app said goodbye as it closed; cleared on the next welcome. */
   private macClosing = false;
+  /** The Mac said it was going to sleep; cleared by the next thing heard from it. */
+  private macAsleep = false;
   private pingSentAt = 0;
   private eventListeners = new Set<(e: CompanionEvent, c?: Cursor) => void>();
   private stateListeners = new Set<(s: LinkState) => void>();
@@ -781,6 +783,8 @@ export class DirectTransport implements Transport {
       } catch {
         return;
       }
+      // Any word after "going to sleep" but its own proof on a new socket: it's awake.
+      if (this.ready) this.macAsleep = false;
       // Not a frame at all (`null`, a number, a list): nothing to do with it.
       if (!frame || typeof frame !== 'object' || typeof frame.t !== 'string') return;
       try {
@@ -904,6 +908,7 @@ export class DirectTransport implements Transport {
         this.attempt = 0;
         this.troubleSince = 0;
         this.macClosing = false;
+        this.macAsleep = false;
         this.appStuck = false;
         this.stuckSince = 0;
         this.macSaid = undefined;
@@ -959,6 +964,19 @@ export class DirectTransport implements Transport {
         each(this.eventListeners, event, cursor);
         return;
       }
+      case 'bye':
+        if (!this.ready) return;
+        if (frame.why === 'closing') {
+          // The close that follows says it too, except over the relay.
+          this.macClosing = true;
+          this.lost('bye-closing');
+        } else if (frame.why === 'sleep') {
+          // The connection stays: a sleep called off, or a short one, is heard
+          // on it again. One missed heartbeat is enough to know it went.
+          this.macAsleep = true;
+          this.armDeadTimer(HEARTBEAT_MS + 5000);
+        }
+        return;
       case 'pong':
         // The Mac also sends pongs unprompted, as its heartbeat; only an
         // answer to our own ping says anything about latency.
@@ -1000,6 +1018,7 @@ export class DirectTransport implements Transport {
             nextTryAt: Date.now() + delay,
             since: this.troubleSince,
             ...(this.macClosing ? { macClosing: true } : {}),
+            ...(this.macAsleep && !this.macClosing ? { macAsleep: true } : {}),
             ...(this.appStuck && !this.macClosing ? { appStuck: true } : {}),
             ...(this.macSaid ? { macSaid: this.macSaid } : {}),
             ...(this.relaySaid ? { relaySaid: this.relaySaid } : {}),
@@ -1081,9 +1100,9 @@ export class DirectTransport implements Transport {
     }, HEARTBEAT_MS);
   }
 
-  private armDeadTimer() {
+  private armDeadTimer(ms = DEAD_AFTER_MS) {
     if (this.deadTimer) clearTimeout(this.deadTimer);
-    this.deadTimer = setTimeout(() => this.lost('silent'), DEAD_AFTER_MS);
+    this.deadTimer = setTimeout(() => this.lost(ms === DEAD_AFTER_MS ? 'silent' : 'asleep'), ms);
   }
 
   private send(frame: ClientFrame) {

@@ -46,6 +46,18 @@ pub fn say_goodbye_sync() {
     std::thread::sleep(std::time::Duration::from_millis(200));
 }
 
+/// This Mac is going to sleep: tell every connected phone, so it says so
+/// instead of guessing. False when there was nobody to tell.
+#[cfg(target_os = "macos")]
+pub(super) fn say_going_to_sleep() -> bool {
+    let Some(c) = get().filter(|c| c.hub.listeners() > 0) else {
+        return false;
+    };
+    tracing::info!("[Companion] Mac going to sleep; telling the phones");
+    c.hub.signal(super::hub::HubItem::GoingToSleep);
+    true
+}
+
 /// Create the companion (once) and subscribe it to the agents' events. The
 /// journal starts here, so its epoch is this run's.
 pub fn ensure(app: &AppHandle) -> Arc<Companion> {
@@ -1879,6 +1891,8 @@ pub async fn bring_up(app: &AppHandle) -> Result<(), CommandError> {
     c.backend.changed();
     hold_awake_for_phone(&c);
     start_keeper(c);
+    #[cfg(target_os = "macos")]
+    super::sleep_watch::start();
     Ok(())
 }
 

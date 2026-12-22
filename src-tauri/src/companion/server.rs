@@ -1456,9 +1456,14 @@ where
             return Some(Ended::Shutdown);
         }
         HubItem::AppClosing => {
+            let why = wire::ByeWhy::Closing;
+            send(ws, &ServerFrame::Bye { why }).await;
             let _ = ws.send(app_closing_frame()).await;
             return Some(Ended::Shutdown);
         }
+        HubItem::GoingToSleep => ServerFrame::Bye {
+            why: wire::ByeWhy::Sleep,
+        },
     };
     (!send(ws, &frame).await).then_some(Ended::SendFailed)
 }

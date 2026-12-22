@@ -488,22 +488,58 @@ async fn closing_the_app_tells_each_phone_it_is_going_away() {
     let (mut ws, ..) = open(port, &token, None).await;
     assert!(c.hub.listeners() > 0);
     c.hub.signal(crate::companion::hub::HubItem::AppClosing);
+    // In a frame of its own too: over the relay the close code is lost.
+    let mut said = false;
     let close = loop {
         let msg = tokio::time::timeout(Duration::from_secs(5), ws.next())
             .await
             .expect("a close within 5 s");
         match msg {
             Some(Ok(Message::Close(frame))) => break frame,
+            Some(Ok(Message::Text(t))) => said |= t == r#"{"t":"bye","why":"closing"}"#,
             Some(Ok(_)) => continue,
             other => panic!("expected a close frame, got {other:?}"),
         }
     };
+    assert!(said, "why, in a frame, before the close");
     let frame = close.expect("a close code, not a bare close");
     assert_eq!(
         u16::from(frame.code),
         crate::companion::hub::CLOSE_APP_CLOSING
     );
     assert_eq!(u16::from(frame.code), 1001, "frames.ts CLOSE_MAC_CLOSING");
+}
+
+#[tokio::test]
+async fn a_mac_going_to_sleep_says_so_and_keeps_the_connection() {
+    let (c, _) = Stub::companion();
+    let port = start(c.clone()).await;
+    let (_, token, _) = c
+        .registry
+        .add(&phone(), String::new(), 1, &[], None)
+        .unwrap();
+    let (mut ws, ..) = open(port, &token, None).await;
+    c.hub.signal(crate::companion::hub::HubItem::GoingToSleep);
+    c.hub.signal(crate::companion::hub::HubItem::AppClosing);
+    let mut heard = Vec::new();
+    while heard.len() < 2 {
+        let msg = tokio::time::timeout(Duration::from_secs(5), ws.next())
+            .await
+            .expect("both within 5 s");
+        match msg {
+            Some(Ok(Message::Text(t))) if t.contains(r#""t":"bye""#) => heard.push(t.to_string()),
+            Some(Ok(Message::Close(_))) | None => panic!("closed before both, after {heard:?}"),
+            _ => {}
+        }
+    }
+    // The second arrived on the same socket: sleeping didn't end it.
+    assert_eq!(
+        heard,
+        [
+            r#"{"t":"bye","why":"sleep"}"#,
+            r#"{"t":"bye","why":"closing"}"#
+        ]
+    );
 }
 
 #[tokio::test]
