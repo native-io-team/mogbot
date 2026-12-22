@@ -124,6 +124,8 @@ import { RoomChat } from './RoomChat';
 import { RoomEditorModal } from './RoomEditorModal';
 import { AgentPreviewPane } from './AgentPreviewPane';
 import { AgentBrowserPane } from './AgentBrowserLive';
+import { DeleteAgentBody } from './DeleteAgentBody';
+import { requestSettingsTabOnOpen } from '../../lib/settings';
 import {
   AgentPreviewProvider,
   useAgentPreview,
@@ -1437,7 +1439,16 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
           <AccentScope color={deleting.color}>
             <ProjectActionConfirmModal
               title={`Delete ${deleting.name}?`}
-              body={<p>Its memory and its whole conversation are deleted with it.</p>}
+              body={
+                <DeleteAgentBody
+                  onOpenChromeSettings={() => {
+                    setDeleting(null);
+                    setEditor({ open: false, agent: null });
+                    requestSettingsTabOnOpen('chrome');
+                    openModal('settings');
+                  }}
+                />
+              }
               hint="This can't be undone."
               loading={deleteBusy}
               confirmLabel="Delete"

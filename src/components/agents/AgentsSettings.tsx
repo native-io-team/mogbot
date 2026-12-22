@@ -43,6 +43,7 @@ import { SectionBoundary } from './AgentsErrorBoundary';
 import { AgentTeamPolicySettings } from './AgentTeamPolicySettings';
 import { OnItsOwnTeamSettings } from './AgentOnItsOwn';
 import { AgentsUserChromeSettings } from './AgentsUserChromeSettings';
+import { SharedBrowserSettings } from './SharedBrowserSettings';
 import { AgentPreviewFixSetting } from './AgentPreviewFixSetting';
 import { AgentLowPowerSetting } from './AgentLowPowerSetting';
 import { AgentQuietHoursSetting } from './AgentQuietHoursSetting';
@@ -306,6 +307,9 @@ export function ChromePage() {
     <div className="agents-settings">
       <SectionBoundary name="user-chrome">
         <AgentsUserChromeSettings />
+      </SectionBoundary>
+      <SectionBoundary name="shared-browser">
+        <SharedBrowserSettings />
       </SectionBoundary>
     </div>
   );

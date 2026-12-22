@@ -1318,7 +1318,7 @@ async fn agents_browser_at_desk(run: Run, r: LoginRequest, site: &'static str, u
     };
     run.set(
         FlowState::Waiting,
-        Some(format!("Sign in to {site} in the window that opened on this Mac (the agents' own Chrome). This card finishes on its own once you're in.")),
+        Some(format!("Sign in to {site} in the window that opened on this Mac (a Chrome all your agents share, so each of them is signed in there). This card finishes on its own once you're in.")),
     );
     let probe = super::browser::probe_url(&r.service)
         .map(str::to_string)

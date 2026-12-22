@@ -3976,6 +3976,29 @@ pub async fn agents_agent_browser_status() -> Result<crate::agent_browser::Statu
         .map_err(agents::err_other)
 }
 
+/// Settings → Chrome: the browser all the agents shared, and the sites it may
+/// still be signed in to (`agent_browser::leftover`).
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_shared_browser(
+) -> Result<crate::agent_browser::leftover::Leftover, CommandError> {
+    tokio::task::spawn_blocking(crate::agent_browser::leftover::look)
+        .await
+        .map_err(agents::err_other)
+}
+
+/// Deletes it, sign-ins and all: the button on the confirm that listed `seen`.
+#[tauri::command]
+#[tracing::instrument(skip(seen))]
+pub async fn agents_shared_browser_clear(
+    seen: Option<Vec<String>>,
+) -> Result<crate::agent_browser::leftover::Leftover, CommandError> {
+    tokio::task::spawn_blocking(move || crate::agent_browser::leftover::clear(seen))
+        .await
+        .map_err(agents::err_other)?
+        .map_err(CommandError::expected)
+}
+
 /// Settings → Agents → "Your Chrome": the switch, the host, the extension
 /// and the connected profiles, read back from the Mac.
 #[tauri::command]

@@ -638,6 +638,8 @@ export const baseCommands: CommandMap = {
     running: false,
     permissions: { screenRecording: true, accessibility: false },
   },
+  agents_shared_browser: { exists: false, sites: null },
+  agents_shared_browser_clear: { exists: false, sites: null },
   // Rooms: none until someone makes one (`./agentsRooms`).
   agents_rooms: [],
   agents_room_focus: null,
