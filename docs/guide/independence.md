@@ -177,9 +177,9 @@ far back it is. When more than one waits in a chat, they don't stack: the chat s
 **One yes for a whole plan.** When an agent has several outward steps ahead (say, a redeploy, an
 issue and two comments), it can list them on one card, "Do these under your name?". When the
 agent says why, the card leads with that ("The footer fix, live on northwind.studio") and "3 steps ·
-one OK covers an hour" under it, then each step and where it happens. One Allow
-covers exactly those steps for an hour, and a listed deploy covers redeploying that project while
-the hour lasts. It never covers money, credentials, deleting or force pushes.
+one OK covers them for an hour after the last step, 8 hours at most" under it, then each step and
+where it happens. One Allow covers exactly those steps for an hour after the last step, 8 hours at most, and a listed
+deploy covers redeploying that project for as long. It never covers money, credentials, deleting or force pushes.
 When one card collects steps from several agents, each step goes back to the agent that prepared
 it. Showing the card gives the Chief no extra permission to run a teammate's steps.
 The words in brackets after a step are the place it touches: the project folder, the site or the

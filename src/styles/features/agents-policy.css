@@ -194,7 +194,7 @@
   white-space: pre-wrap;
 }
 
-/* "3 steps · one OK covers an hour", under a plan's why as its heading. */
+/* "3 steps · one OK covers them for an hour…", under a plan's why as its heading. */
 .agent-plan__lead,
 .agent-plan__why {
   margin: 0;

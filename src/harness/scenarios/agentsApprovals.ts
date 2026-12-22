@@ -88,7 +88,7 @@ export const agentsApprovalScenarios: Scenario[] = [
   scenario(
     'agents-approval-plan-all',
     'one Allow for a whole plan',
-    'A “Do these under your name?” card of three sends: the button says “Allow all 3”; under the list one muted line “This one OK covers: send. Each step runs without asking again for an hour.”',
+    'A “Do these under your name?” card of three sends: the button says “Allow all 3”; under the list one muted line “This one OK covers: send. Each step runs without asking again for an hour after the last step, 8 hours at most.”',
     card({
       requestId: 'plan1',
       title: 'Do these under your name?',

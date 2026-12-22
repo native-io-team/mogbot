@@ -2,13 +2,14 @@
  * The body of a "Do these under your name?" card (`ask_plan`,
  * `agents/plan_grant.rs`): every action the agent will take as the user,
  * numbered, each with where it happens, and why. The card around it is the
- * ordinary approval card: one Allow covers each listed action (for an hour,
+ * ordinary approval card: one Allow covers each listed action (for `PLAN_LASTS`,
  * and for any agent it hands the work to); Deny covers none of them.
  *
  * @module components/agents/AgentPlanList
  */
 
 import type { PlanCard } from '../../../packages/companion-protocol/src/model';
+import { PLAN_LASTS } from '../../lib/approvalTitle';
 
 /**
  * The heading a plan card leads with: the agent's own why ("The footer fix,
@@ -20,9 +21,9 @@ export function planHeading(plan: Pick<PlanCard, 'why'> | null | undefined): str
   return why || null;
 }
 
-/** "3 steps · one OK covers an hour": under a plan's heading. */
+/** "3 steps · one OK covers them for an hour after the last step, 8 hours at most": under a plan's heading. */
 export function planLead(count: number): string {
-  return `${count} ${count === 1 ? 'step' : 'steps'} · one OK covers an hour`;
+  return `${count} ${count === 1 ? 'step' : 'steps'} · one OK covers ${count === 1 ? 'it' : 'them'} ${PLAN_LASTS}`;
 }
 
 export function AgentPlanList({ plan, led = false }: { plan: PlanCard; led?: boolean }) {

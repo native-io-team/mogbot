@@ -792,6 +792,20 @@ fn a_plan_closing_issues_with_notes_covers_each_close() {
     )), "chained");
 }
 
+/// The words are the rule: what the agent and the user are told is how long a
+/// plan really lasts (the test after this one).
+#[test]
+fn the_agent_and_the_chat_are_told_how_long_a_plan_lasts() {
+    let words = "for an hour after the last step, 8 hours at most";
+    assert_eq!((LIFETIME_MS, LONGEST_MS), (3_600_000, 8 * 3_600_000));
+    let line = chat_yes_line(&owners_plan());
+    for said in [DESCRIPTION, GO, line.as_str()] {
+        assert_eq!(said.matches(words).count(), 1, "{said}");
+        assert_eq!(said.matches("hour").count(), 2, "one length only: {said}");
+        assert!(!said.contains("minutes"), "{said}");
+    }
+}
+
 #[test]
 fn a_plan_in_use_lasts_an_hour_past_its_last_action_and_never_past_eight() {
     let m = mac();

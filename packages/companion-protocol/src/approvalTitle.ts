@@ -122,15 +122,18 @@ const VERB: Record<string, string> = {
   github: 'do the GitHub step',
 };
 
+/** How long an allowed plan lasts, in the Mac's own words (`plan_grant.rs`, `lasts!`). */
+export const PLAN_LASTS = 'for an hour after the last step, 8 hours at most';
+
 /**
  * "This one OK covers: send, post." What Allow on a plan covers: exactly its
- * listed actions, by kind and target, for an hour (`agents/plan_grant.rs`).
+ * listed actions, by kind and target, for `PLAN_LASTS` (`agents/plan_grant.rs`).
  * Null for a plan with no readable action.
  */
 export function planScope(kinds: string[]): string | null {
   const verbs = [...new Set(kinds.map((k) => VERB[k] ?? k))];
   if (verbs.length === 0) return null;
-  return `This one OK covers: ${verbs.join(', ')}. Each step runs without asking again for an hour.`;
+  return `This one OK covers: ${verbs.join(', ')}. Each step runs without asking again ${PLAN_LASTS}.`;
 }
 
 /**

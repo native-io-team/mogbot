@@ -176,7 +176,7 @@ these without updating that doc.
   an `ask_plan` card (or the user's typed yes to a plan just listed) covers exactly the listed
   actions, by kind and target (in the user's Chrome, steps on the target's pages by a control that
   names the listed action or sends the words it lists; never a button with no words or a change of
-  access, nor, once outside text is read, an org's settings or members page), for an hour, for that agent
+  access, nor, once outside text is read, an org's settings or members page), for an hour after the last step, 8 hours at most, for that agent
   and those it delegates to; never the floor (money, credentials, `sudo`, deletes, force pushes,
   system persistence), the outward hold or a turn answering outside text
   (`agents/plan_grant.rs`; docs/agents.md, "One yes for the whole plan"). Secrets go

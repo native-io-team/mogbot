@@ -9,6 +9,7 @@ import { AgentDraftCard } from './AgentDraftCard';
 import {
   approvalFields,
   isBrowserTool,
+  PLAN_LASTS,
   planScope,
   plainApprovalTitle,
 } from '../../lib/approvalTitle';
@@ -1225,7 +1226,7 @@ function outcomeText(approval: Approval, agentName: string, compact: boolean): R
     return 'Changed · from each agent’s next message';
   }
   if (approval.plan && approval.status === 'allowed') {
-    return 'Allowed · each step runs without asking for an hour';
+    return `Allowed · each step runs without asking ${PLAN_LASTS}`;
   }
   if (approval.handoff && approval.status === 'allowed') {
     return `Saving to memory · ${agentName} is keeping it and briefing your agents`;

@@ -9,6 +9,7 @@ export {
   cardTitle,
   plainApprovalTitle,
   plainCommandTitle,
+  PLAN_LASTS,
   planScope,
 } from '../../packages/companion-protocol/src/approvalTitle';
 

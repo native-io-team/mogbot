@@ -2690,14 +2690,14 @@ above). When the user's own typed yes had no card to answer
 without a card if that turn answers the yes alone (no other agent's request or
 app note batched with it: `runner::users_message_alone`, else the card asks)
 and every action's target is named in that reply ("Your yes
-covers, for an hour after the last of them: …"). Allow makes a **plan grant** (in memory; a restart
+covers these, for an hour after the last step, 8 hours at most: …"). Allow makes a **plan grant** (in memory; a restart
 forgets it): each action matched on its kind (push, pull request, merge, issue,
 comment, release, deploy, publish, post, send, request, github) **and** its
 target (`owner/repo` from the checkout's remotes or `-R`, the folder or
 `.vercel/project.json` name, a deployment host named after the project, a
-connector's `owner`/`repo`/`channel`/`project`, a browser page's host), for an
-hour from the OK and again from each covered action, never past 8 hours
-(`LONGEST_MS`; a 12-post batch outlived a fixed hour), each listed action once (the same call again, a retry, still
+connector's `owner`/`repo`/`channel`/`project`, a browser page's host),
+for an hour after the last step, 8 hours at most: an hour from the OK
+and again from each covered action (`LONGEST_MS`; a 12-post batch outlived a fixed hour), each listed action once (the same call again, a retry, still
 passes). `message_agent` carries the grant to the agent it hands work to, and
 on down the chain (never from a turn answering outside text). Each covered
 call runs without a card and leaves "Under your OK · <summary>" in "What it

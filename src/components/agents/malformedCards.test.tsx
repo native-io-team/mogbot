@@ -168,7 +168,11 @@ describe('a request card with parts missing', () => {
     );
     expect(screen.getByText('The footer fix, live on northwind.studio')).toBeTruthy();
     expect(screen.queryByText('Do these under your name?')).toBeNull();
-    expect(screen.getByText('2 steps · one OK covers an hour')).toBeTruthy();
+    expect(
+      screen.getByText(
+        '2 steps · one OK covers them for an hour after the last step, 8 hours at most'
+      )
+    ).toBeTruthy();
     expect(screen.queryByText(/^Why:/)).toBeNull();
     // Where each happens, the exact scope and both answers stay.
     expect(screen.getByText('northwind/site')).toBeTruthy();
@@ -188,7 +192,7 @@ describe('a request card with parts missing', () => {
       />
     );
     expect(screen.getByText('Do these under your name?')).toBeTruthy();
-    expect(screen.queryByText(/one OK covers an hour/)).toBeNull();
+    expect(screen.queryByText(/ · one OK covers/)).toBeNull();
   });
 
   it('a secret keeps its readable fields and can be saved', () => {

@@ -247,7 +247,7 @@ export const agentsPolicyScenarios: Scenario[] = [
     id: 'agents-plan-card-allowed',
     title: 'Agents — a plan card once allowed',
     looksRightWhen:
-      'The same card folded to one quiet line: “Do these under your name? · Allowed · each step runs without asking for an hour”. No buttons.',
+      'The same card folded to one quiet line: “Do these under your name? · Allowed · each step runs without asking for an hour after the last step, 8 hours at most”. No buttons.',
     openSelector: AGENTS_TAB,
     requires: '.agent-chat__row--agent',
     commands: {

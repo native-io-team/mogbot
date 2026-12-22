@@ -24,7 +24,7 @@ describe('plainCommandTitle', () => {
 describe('planScope', () => {
   it('says what one OK covers, once per kind', () => {
     expect(planScope(['send', 'send', 'post'])).toBe(
-      'This one OK covers: send, post. Each step runs without asking again for an hour.'
+      'This one OK covers: send, post. Each step runs without asking again for an hour after the last step, 8 hours at most.'
     );
     expect(planScope([])).toBeNull();
   });

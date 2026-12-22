@@ -40,7 +40,16 @@ use super::store::{self, MessageKind};
 
 pub const TOOL: &str = "ask_plan";
 
-pub const DESCRIPTION: &str = "Before outward actions you already know you'll do (sending, posting, issues and comments, deploys including production, pushes, pull requests), list them all here once. The user answers one card \"Do these under your name?\" (or already said yes in chat to the plan you just listed). Once allowed, each listed action runs without another card for an hour from the OK or its last use (8 hours at most), for you and any agent you hand it to with message_agent. Never for paying, credentials, sudo or deleting.";
+/// How long an allowed plan lasts, in the words the agent, the card and the
+/// docs all use (`PLAN_LASTS` in approvalTitle.ts): [`LIFETIME_MS`] from the
+/// OK and again from each step, [`LONGEST_MS`] in all.
+macro_rules! lasts {
+    () => {
+        "for an hour after the last step, 8 hours at most"
+    };
+}
+
+pub const DESCRIPTION: &str = concat!("Before outward actions you already know you'll do (sending, posting, issues and comments, deploys including production, pushes, pull requests), list them all here once. The user answers one card \"Do these under your name?\" (or already said yes in chat to the plan you just listed). Once allowed, each listed action runs without another card ", lasts!(), ", for you and any agent you hand it to with message_agent. Never for paying, credentials, sudo or deleting.");
 
 /// How long a plan the user allowed stays good, from the OK and again from
 /// each action it covers: a batch of twelve posts outlasted one fixed hour
@@ -585,7 +594,15 @@ pub fn card_detail(plan: &Plan) -> String {
     }
 }
 
-const GO: &str = "Do them now. Each listed action runs without another card for the next 60 minutes, for you and any agent you hand it to with message_agent. Don't ask the user again, and never tell them a step may still show a card. Anything not on the list, and paying, credentials, sudo or deleting, still asks.";
+const GO: &str = concat!("Do them now. Each listed action runs without another card ", lasts!(), ", for you and any agent you hand it to with message_agent. Don't ask the user again, and never tell them a step may still show a card. Anything not on the list, and paying, credentials, sudo or deleting, still asks.");
+
+/// The line a typed yes leaves: what it covers, and for how long.
+fn chat_yes_line(plan: &Plan) -> String {
+    format!(
+        concat!("Your yes covers these, ", lasts!(), ":\n{}"),
+        numbered(plan)
+    )
+}
 
 /// `ask_plan`.
 pub async fn call(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
@@ -604,14 +621,7 @@ pub async fn call(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value
         grant(&caller.id, &plan, now);
         let _ = runner::record_in_turn(
             app,
-            runner::new_message(
-                &caller.id,
-                MessageKind::Note,
-                format!(
-                    "Your yes covers, for an hour after the last of them:\n{}",
-                    numbered(&plan)
-                ),
-            ),
+            runner::new_message(&caller.id, MessageKind::Note, chat_yes_line(&plan)),
         );
         return text(format!("The user already said yes to this in chat. {GO}"));
     }
