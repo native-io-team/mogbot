@@ -75,6 +75,11 @@ pub fn grant_once(agent_id: &str, tool: &str, input: &Value) {
 }
 
 fn grant_once_at(agent_id: &str, tool: &str, input: &Value, at: SystemTime) {
+    // A browser step on something the app couldn't read: nothing would hold
+    // the Allow to it later, so the step asks again.
+    if super::browser_step::unknown(tool, input) {
+        return;
+    }
     GRANTS.lock().unwrap_or_else(|e| e.into_inner()).push((
         agent_id.to_string(),
         tool.to_string(),
@@ -97,6 +102,7 @@ pub(super) fn what_runs(tool: &str, input: &Value) -> Value {
             fields.remove("description");
         }
     }
+    super::browser_step::compared(tool, &mut input);
     input
 }
 
@@ -3159,6 +3165,11 @@ async fn ask_inner(
     if existing.as_deref().is_some_and(is_waited_on) {
         return Answer::NotYet;
     }
+    // Nor does a step on something the app couldn't read wait on an earlier
+    // one's card: it may not be the same thing any more.
+    if existing.is_some() && call.is_some_and(|(t, i)| super::browser_step::unknown(t, i)) {
+        return Answer::NotYet;
+    }
     let request_id = existing.clone().unwrap_or_else(store::new_id);
     let (tx, rx) = oneshot::channel();
     PENDING_APPROVALS
@@ -3954,6 +3965,30 @@ fn always_allowed(caller: &store::Agent, tool: &str, input: &Value) -> bool {
     !super::hold::holds(caller, tool, input) && super::remember::covers(caller, tool, input)
 }
 
+/// A browser step's arguments as it is judged, with what the app read about
+/// the control it acts on (`browser_step`). `None`: not a browser step.
+async fn judged_step(caller: &store::Agent, tool: &str, input: &Value) -> Option<Value> {
+    use super::browser_gate::{AGENTS_SERVER, SERVER, USER_CHROME_SERVER};
+    if let Some(name) = tool.strip_prefix(SERVER) {
+        return Some(super::browser_gate::judged_in_chrome(
+            &caller.id, name, input,
+        ));
+    }
+    let (name, read): (&str, fn(&str, &str, &Value) -> (Value, Value)) =
+        if let Some(name) = tool.strip_prefix(USER_CHROME_SERVER) {
+            (name, crate::user_chrome::tools::judged)
+        } else {
+            let name = tool.strip_prefix(AGENTS_SERVER)?;
+            (name, crate::agent_browser::tools::judged)
+        };
+    let (agent, name, args) = (caller.id.clone(), name.to_string(), input.clone());
+    let read = tokio::task::spawn_blocking(move || read(&agent, &name, &args).1).await;
+    // It couldn't be read: held to this one call.
+    Some(
+        read.unwrap_or_else(|_| super::browser_step::with(input, Some(json!({ "unknown": true })))),
+    )
+}
+
 /// Decide a tool call the engine wants the user's OK for: a one-time grant
 /// from a late Allow, a standing "Always allow" rule, or else a card. Shared
 /// by Claude Code's permission prompt tool and Codex's approval requests.
@@ -3965,6 +4000,27 @@ pub(super) async fn decide(
     input: &Value,
     why: Option<&str>,
 ) -> Decision {
+    // A browser step is judged with the tab and the control it acts on.
+    let judged;
+    let input = match judged_step(caller, tool, input).await {
+        Some(step) => {
+            judged = step;
+            &judged
+        }
+        None => input,
+    };
+    let own = [
+        super::browser_gate::USER_CHROME_SERVER,
+        super::browser_gate::AGENTS_SERVER,
+    ];
+    if let Some(name) = own.iter().find_map(|s| tool.strip_prefix(s)) {
+        if let Some(why) = super::browser_step::unpressable(name, input) {
+            return Decision::Deny(why);
+        }
+        if super::browser_step::gone(name, input) {
+            return Decision::Deny(super::browser_step::CHANGED.to_string());
+        }
+    }
     let decision = decide_inner(app, caller, tool, input, why).await;
     // Where its browser is now, for the next card's "on <site>, as …".
     if decision == Decision::Allow {
@@ -4455,9 +4511,8 @@ async fn link_card(
     }
 }
 
-/// Whether a plan the user allowed (`plan_grant`) covers this call, outside
-/// text read or not, hold or not (their Allow on the listed actions is the
-/// authorization). Each covered action leaves a line in "What it did" and
+/// Whether a plan the user allowed (`plan_grant`) covers this call
+/// ([`plan_covers`]). Each covered action leaves a line in "What it did" and
 /// in the chat.
 fn under_plan(
     app: &AppHandle,
@@ -4466,17 +4521,44 @@ fn under_plan(
     input: &Value,
     outside: bool,
 ) -> bool {
-    let now = store::now_ms();
-    // The user's own Allow on the listed actions is the authorization:
-    // neither outside text read since nor the outward hold voids it (the
-    // hold stops what nobody approved). The floor still asks (`plan_step`,
-    // `plan_grant::cover`), and a command is held to exactly what was listed.
-    if !super::plan_grant::holds(&caller.id, now) {
-        return false;
-    }
-    let Some(ctx) = super::autoallow::Ctx::for_agent(caller) else {
+    let Some(lines) = plan_covers(caller, tool, input, outside) else {
         return false;
     };
+    let now = store::now_ms();
+    for line in lines {
+        let line = format!("{} · {line}", super::plan_grant::LINE);
+        super::work::on_step(&caller.id, super::work::StepKind::Approval, &line, now);
+        let _ = runner::record_in_turn(
+            app,
+            runner::new_message(&caller.id, MessageKind::Note, line),
+        );
+    }
+    true
+}
+
+/// What of the user's allowed plan covers this call, if any: everything
+/// [`under_plan`] decides, but the recording. Never for a turn
+/// answering outside text and never past the outward hold; once the
+/// conversation has read outside text, only a step that is itself listed.
+fn plan_covers(
+    caller: &store::Agent,
+    tool: &str,
+    input: &Value,
+    outside: bool,
+) -> Option<Vec<String>> {
+    let now = store::now_ms();
+    // Never in a turn answering outside text, and never past the outward
+    // hold: it stops Bold's ask list this run, plans included (`hold`).
+    // A browser step is held to a control that names a listed action or is
+    // a step of its send, and after outside text a command to exactly what
+    // was listed (`plan_grant::cover`); the floor always asks (`plan_step`).
+    if plan_blocked(caller, tool, input, outside) || !super::plan_grant::holds(&caller.id, now) {
+        return None;
+    }
+    if super::browser_gate::nameless(&caller.id, tool, input) {
+        return None;
+    }
+    let ctx = super::autoallow::Ctx::for_agent(caller)?;
     let browser = (tool.starts_with(super::browser_gate::SERVER)
         || super::browser_gate::is_own_browser(tool))
     .then(|| super::browser_gate::plan_step(caller, tool, input))
@@ -4489,40 +4571,41 @@ fn under_plan(
         holder: &caller.id,
         ctx: &ctx,
         level: super::policy::chosen_level(caller),
-        exposed: outside || super::exposure::read_outside(&caller.id),
-        browser,
+        exposed: super::exposure::read_outside(&caller.id),
+        browser: browser.clone(),
         now,
         exact,
         typed: super::browser_gate::typed_for(&caller.id, tool, input),
-    };
-    let lines = match super::plan_grant::cover(tool, input, &turn) {
-        Some(lines) => lines,
-        // Any step of a send whose exact words the plan lists, on its site:
-        // the clock, Confirm, an unlabelled button (one OK per post).
-        None => match &turn.browser {
-            Some((_, place))
-                if !turn.typed.is_empty()
-                    && super::plan_grant::covers_typed(
-                        &caller.id,
-                        place.split('/').next().unwrap_or_default(),
-                        &turn.typed,
-                        now,
-                    ) =>
-            {
-                vec!["a step of a post you approved".to_string()]
-            }
-            _ => return false,
+        here: super::browser_gate::typed_here(&caller.id, tool, input),
+        words_held: super::outward::required(caller),
+        control: if browser.is_some() {
+            super::browser_gate::plan_control(caller, tool, input)
+        } else {
+            String::new()
         },
     };
-    for line in lines {
-        let line = format!("{} · {line}", super::plan_grant::LINE);
-        super::work::on_step(&caller.id, super::work::StepKind::Approval, &line, now);
-        let _ = runner::record_in_turn(
-            app,
-            runner::new_message(&caller.id, MessageKind::Note, line),
-        );
+    if let Some(lines) = super::plan_grant::cover(tool, input, &turn) {
+        return Some(lines);
     }
-    true
+    // Any step of a send whose exact words the plan lists, on its site: the
+    // clock, Confirm, an unlabelled button (one OK per post).
+    let (_, place) = turn.browser.as_ref()?;
+    let step = super::plan_grant::TypedStep {
+        place,
+        control: &turn.control,
+        typed: &turn.typed,
+        here: turn.here,
+        batch: tool.ends_with("browser_batch"),
+        exposed: turn.exposed,
+    };
+    (!turn.typed.is_empty() && super::plan_grant::covers_typed(&caller.id, &step, now))
+        .then(|| vec!["a step of a post you approved".to_string()])
+}
+
+/// When plans don't apply: a turn answering outside text, and the outward
+/// hold (`hold`) for Bold's ask list.
+fn plan_blocked(caller: &store::Agent, tool: &str, input: &Value, outside: bool) -> bool {
+    outside || super::hold::holds(caller, tool, input)
 }
 
 /// The level that answers this call without a card, if the user's does.
@@ -4712,7 +4795,14 @@ async fn approve(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args
         Decision::Deny(message) => {
             // The user said no: the call's step says so (an unanswered card
             // isn't a no, and its call comes back as an error instead).
-            if message != NOT_YET && message != super::plan_grant::NAME_THE_FOLDER {
+            let unsaid = [
+                NOT_YET,
+                super::browser_step::CHANGED,
+                super::browser_gate::UNREAD,
+                super::browser_gate::NO_BOX,
+                super::plan_grant::NAME_THE_FOLDER,
+            ];
+            if !unsaid.contains(&message.as_str()) {
                 if let Some(call) = request_id {
                     super::work::on_declined(&caller.id, call);
                 }
@@ -5602,3 +5692,7 @@ mod tests {
 #[cfg(test)]
 #[path = "hold_tests.rs"]
 mod hold_tests;
+
+#[cfg(test)]
+#[path = "plan_typed_tests.rs"]
+mod plan_typed_tests;

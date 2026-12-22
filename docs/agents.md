@@ -2708,17 +2708,20 @@ naming keys, tokens, passwords), payments (Stripe, payment APIs, connector
 tools that pay, charge or refund), anything that deletes (`rm -r` outside the
 work folders, `gh … delete`, `vercel rm`, a connector `delete_…`), force
 pushes, branch deletes, mirrors and tag pushes, launch agents and shell
-profiles, and anything on the line the plan
+profiles, a turn answering outside text, and anything on the line the plan
 doesn't name: at "Careful" and "Steady" (and after
 outside content, or in a turn answering it) a covered command must be only
 listed steps and `cd`; at Go
 hard and Unleashed the rest of the line is judged by that level as usual
-(`go_hard::with_covered`). The user's own Allow on the listed actions is the
-authorization: outside content read since, a turn answering outside text and
-the outward hold (`MOGBOT_HOLD_OUTWARD`, `hold.rs`) don't void it; they stop
-what nobody approved. **In the user's Chrome**, every step on a page that
-belongs to a listed action's target runs under the plan (`plan_grant::
-page_in_target`): a site target (`memberstack.com/experts`, `acme.sanity.io`)
+(`go_hard::with_covered`). The outward hold (`MOGBOT_HOLD_OUTWARD`, `hold.rs`) and a turn answering
+outside text void it (`mcp::plan_blocked`). **In the user's Chrome**, a step
+on a page that belongs to a listed action's target runs under the plan
+(`plan_grant::page_in_target`) when its control names that action
+(`plan_grant::control_in_action`) or is a step of sending the words it lists
+(`plan_grant::covers_typed`; once the conversation has read outside content,
+on the page they were typed on, `browser_gate::typed_here`). From then on
+organisation settings and members pages always ask
+(`plan_grant::sensitive_page`). A site target (`memberstack.com/experts`, `acme.sanity.io`)
 holds its host, subdomains and the pages under its path; a bare `owner` or
 `owner/repo` holds those pages on GitHub, GitLab or Bitbucket, organisation
 settings included (`github.com/organizations/<owner>/…`). Observed 17 Dec
@@ -2842,7 +2845,9 @@ this gives up: the 20-second inline tap in the teammate's own chat, and a
 quit in the middle of that turn drops the step (its card is already closed;
 the agent was told "parked" and asks again when it next needs it). A turn
 with the user's own message in it keeps its card and grace, and so does a
-card the go-live card can't grant (`parked::item_for`). A step set aside
+card the go-live card can't grant (`parked::item_for`) and a browser step
+(`parked::on_a_page`: it is one tap on what the page shows now, so its card
+stays in the teammate's chat, with the pointer line). A step set aside
 early whose asker is gone by the turn's end gets its go-live card in the
 teammate's own chat. The parked
 path only ever follows a card: what the level answers locally never parks. A **late Allow** (`mcp::answer_late`,
@@ -3493,6 +3498,23 @@ place the independence level changes an approval, and only for the browser:
   message asks with its exact words. The same steps sent again reach the
   card. A search typed into a chat app's search box by position had raised
   "Goes out under your name" at Unleashed, expired, and stopped the check.
+- **A step is held to the control it was judged on** (`agents/browser_step.rs`,
+  both of the app's own browser servers): the page, the control and its words
+  are read when the step is judged and again right before it runs; if they
+  differ nothing is done and the agent reads the page again. Enter, Space and
+  a click by position are judged by the control that is there; when none can
+  be read, or it is a button with no words of its own, the step goes back to
+  the agent once, then asks on its own card, whatever was allowed before (at
+  Unleashed only on a page that spends money).
+  Delete and Backspace ask below Unleashed unless a text box has the
+  keyboard. An OK also names the words typed on the page: other words are
+  another ask. Typing that names no box goes back to the agent when the
+  keyboard is on something that takes no text. A plan covers a browser step
+  when the control names the listed action or is a step of sending the words
+  it lists (`plan_grant::steps_of`), and never a change of role or access.
+- **Changing a role, access or a membership asks** below Unleashed
+  (`agents/browser_access.rs`), whichever control makes the change, and so
+  does a short link that says it deletes, removes, invites, buys or sends.
 - **Always a card** below Bold: `javascript_tool`, `file_upload`,
   `upload_image`, `shortcuts_execute`, a GIF export and any tool this build
   doesn't know.
@@ -3504,7 +3526,8 @@ place the independence level changes an approval, and only for the browser:
   Bold and above. At Bold and above a click is judged by what it clicks
   (label and role), never by the page's address: an X-like scheduled-posts
   list lives under `/compose/…`, and every unlabelled click there asked. So a
-  click that can't be named (by coordinate, or a `ref` nothing labelled) asks
+  click that can't be named (in Claude in Chrome: by coordinate, or a `ref`
+  nothing labelled) asks
   at Bold only on a payment host or checkout / cart / billing page: **an
   accepted gap**, the same one "Steady" accepts for ordinary
   pages; a "Post" clicked by coordinate goes through. **At Unleashed** only money, closing an account or a

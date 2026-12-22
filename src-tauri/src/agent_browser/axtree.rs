@@ -172,6 +172,65 @@ pub fn worded(nodes: &[Value]) -> Vec<(i64, String)> {
         .collect()
 }
 
+/// `button "Send"`: how a control is named everywhere.
+fn label_of(role: &str, name: &str) -> String {
+    if name.is_empty() {
+        role.to_string()
+    } else {
+        format!("{role} \"{}\"", clip(name, 120))
+    }
+}
+
+/// A node as a [`RefTarget`], if it is a control a read would number.
+fn as_control(n: &Value) -> Option<RefTarget> {
+    let role = field(n, "role").unwrap_or("");
+    let ignored = n.get("ignored").and_then(Value::as_bool) == Some(true);
+    if ignored || !CONTROLS.contains(&role) {
+        return None;
+    }
+    Some(RefTarget {
+        backend_node_id: n.get("backendDOMNodeId").and_then(Value::as_i64)?,
+        label: label_of(role, field(n, "name").unwrap_or("").trim()),
+    })
+}
+
+/// Every control in the tree, in its order, however long the page. Pure.
+pub fn controls(nodes: &[Value]) -> Vec<RefTarget> {
+    nodes.iter().filter_map(as_control).collect()
+}
+
+/// The control Chrome gave this id, as it is named now. Pure.
+pub fn control(nodes: &[Value], backend_node_id: i64) -> Option<RefTarget> {
+    controls(nodes)
+        .into_iter()
+        .find(|c| c.backend_node_id == backend_node_id)
+}
+
+/// Things that are no control but can hold the keyboard and take no text: a
+/// message in a list.
+const HOLDERS: &[&str] = &["row", "listitem", "article"];
+
+/// The control, or the row, with the keyboard. `None` when it is the page
+/// itself, something edited in place, or inside another frame (only the main
+/// frame's tree is read). Pure.
+pub fn focused(nodes: &[Value]) -> Option<RefTarget> {
+    nodes
+        .iter()
+        .filter(|n| prop(n, "focused").and_then(|v| v.as_bool()) == Some(true))
+        .find_map(|n| {
+            as_control(n).or_else(|| {
+                let role = field(n, "role")?;
+                if !HOLDERS.contains(&role) || prop(n, "editable").is_some() {
+                    return None;
+                }
+                Some(RefTarget {
+                    backend_node_id: n.get("backendDOMNodeId").and_then(Value::as_i64)?,
+                    label: label_of(role, field(n, "name").unwrap_or("").trim()),
+                })
+            })
+        })
+}
+
 /// The label of the smallest box (a CDP quad: eight numbers) holding the
 /// point, among those `keep` lets through. A box with no area holds
 /// nothing. Pure.
@@ -181,10 +240,21 @@ pub fn under_point(
     y: f64,
     keep: impl Fn(&str) -> bool,
 ) -> Option<String> {
+    index_under(boxes, x, y, keep).map(|i| boxes[i].0.clone())
+}
+
+/// [`under_point`], as which of `boxes`. Pure.
+pub fn index_under(
+    boxes: &[(String, Vec<f64>)],
+    x: f64,
+    y: f64,
+    keep: impl Fn(&str) -> bool,
+) -> Option<usize> {
     boxes
         .iter()
-        .filter(|(label, q)| q.len() == 8 && keep(label))
-        .filter_map(|(label, q)| {
+        .enumerate()
+        .filter(|(_, (label, q))| q.len() == 8 && keep(label))
+        .filter_map(|(i, (_, q))| {
             let xs = [q[0], q[2], q[4], q[6]];
             let ys = [q[1], q[3], q[5], q[7]];
             let (x0, x1) = (
@@ -196,10 +266,10 @@ pub fn under_point(
                 ys.iter().cloned().fold(f64::MIN, f64::max),
             );
             (x >= x0 && x <= x1 && y >= y0 && y <= y1 && x1 > x0 && y1 > y0)
-                .then_some((label, (x1 - x0) * (y1 - y0)))
+                .then_some((i, (x1 - x0) * (y1 - y0)))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(label, _)| label.clone())
+        .map(|(i, _)| i)
 }
 
 fn field<'a>(n: &'a Value, k: &str) -> Option<&'a str> {
@@ -301,11 +371,7 @@ pub fn render(nodes: &[Value], interactive: bool) -> Rendered {
                     if let Some(id) = n.get("backendDOMNodeId").and_then(Value::as_i64) {
                         let r = format!("ref_{next}");
                         next += 1;
-                        let label = if name.is_empty() {
-                            role.to_string()
-                        } else {
-                            format!("{role} \"{}\"", clip(name, 120))
-                        };
+                        let label = label_of(role, name);
                         line.push_str(&format!(" [{r}]"));
                         if let Some(p) = place {
                             out.places.insert(r.clone(), places[p].clone());

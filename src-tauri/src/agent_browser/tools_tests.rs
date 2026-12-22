@@ -16,14 +16,8 @@ fn page_with(refs: &[(&str, &str)], url: &str) -> Page {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
-        tabs: Default::default(),
         url: Some(url.to_string()),
-        last_target: None,
-        typed: Vec::new(),
-        calls: Default::default(),
-        epoch: 0,
-        places: Default::default(),
-        at_point: None,
+        ..Page::default()
     }
 }
 
@@ -213,6 +207,7 @@ fn the_tools_drive_a_fake_chrome() {
         "tool_agent",
         "open",
         &json!({ "url": "https://example.com/" }),
+        None,
     )
     .unwrap();
     assert!(
@@ -222,17 +217,19 @@ fn the_tools_drive_a_fake_chrome() {
     assert!(run(
         "tool_agent",
         "open",
-        &json!({ "url": "file:///etc/passwd" })
+        &json!({ "url": "file:///etc/passwd" }),
+        None
     )
     .is_err());
     assert!(run(
         "tool_agent",
         "open",
-        &json!({ "url": "javascript:alert(1)" })
+        &json!({ "url": "javascript:alert(1)" }),
+        None
     )
     .is_err());
 
-    let read = run("tool_agent", "read_page", &json!({})).unwrap();
+    let read = run("tool_agent", "read_page", &json!({}), None).unwrap();
     let text = read[0]["text"].as_str().unwrap().to_string();
     assert!(text.contains("textbox \"Password\" [ref_1]"), "{text}");
     assert!(text.contains("button \"Send\" [ref_2]"), "{text}");
@@ -248,6 +245,7 @@ fn the_tools_drive_a_fake_chrome() {
         "tool_agent",
         "type",
         &json!({ "ref": "ref_1", "text": "hunter2" }),
+        None,
     )
     .unwrap_err();
     assert_eq!(err, NO_PASSWORDS);
@@ -259,7 +257,7 @@ fn the_tools_drive_a_fake_chrome() {
         .any(|c| c == "Input.insertText"));
 
     // Clicking a ref is a real click at its centre.
-    run("tool_agent", "click", &json!({ "ref": "ref_2" })).unwrap();
+    run("tool_agent", "click", &json!({ "ref": "ref_2" }), None).unwrap();
     assert!(fake
         .calls
         .lock()
@@ -267,16 +265,16 @@ fn the_tools_drive_a_fake_chrome() {
         .iter()
         .any(|c| c == "Input.dispatchMouseEvent"));
     // Refs end with the page that had them.
-    assert!(run("tool_agent", "click", &json!({ "ref": "ref_2" })).is_err());
+    assert!(run("tool_agent", "click", &json!({ "ref": "ref_2" }), None).is_err());
 
     // Another agent sees none of it.
-    assert!(run("other_agent", "read_page", &json!({})).is_err());
-    let tabs = run("other_agent", "tabs", &json!({})).unwrap();
+    assert!(run("other_agent", "read_page", &json!({}), None).is_err());
+    let tabs = run("other_agent", "tabs", &json!({}), None).unwrap();
     assert!(tabs[0]["text"].as_str().unwrap().starts_with("No tabs"));
 
     // Keys are a short list.
-    assert!(run("tool_agent", "press", &json!({ "key": "cmd+w" })).is_err());
-    run("tool_agent", "press", &json!({ "key": "Tab" })).unwrap();
+    assert!(run("tool_agent", "press", &json!({ "key": "cmd+w" }), None).is_err());
+    run("tool_agent", "press", &json!({ "key": "Tab" }), None).unwrap();
 
     close_agent("tool_agent");
     assert!(svc.tabs_of(&Owner::Agent("tool_agent".into())).is_empty());

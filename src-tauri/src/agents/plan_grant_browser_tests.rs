@@ -39,17 +39,26 @@ fn owners_plan() -> Plan {
     }
 }
 
+/// Page targeting alone, before any outside text is read.
 fn click_on(holder: &str, place: &str) -> bool {
+    click(holder, place, "button \"Approve\"", false)
+}
+
+/// A click on `control` at `place`; `exposed`: the turn read outside text.
+fn click(holder: &str, place: &str, control: &str, exposed: bool) -> bool {
     let ctx = Ctx::default();
     let turn = Turn {
         holder,
         ctx: &ctx,
         level: Level::Judgement,
-        exposed: true,
+        exposed,
         browser: Some(("submitted", place.to_string())),
         now: NOW + 1_000,
         exact: true,
         typed: Vec::new(),
+        here: false,
+        words_held: false,
+        control: control.to_string(),
     };
     cover(
         "mcp__user_chrome__click",
@@ -71,7 +80,10 @@ fn the_click_that_carries_out_an_allowed_plan_runs_without_a_card() {
     }
     assert!(click_on(id, "github.com/orgs/native-io-team/people"));
     assert!(click_on(id, "github.com/native-io-team/dash2/settings"));
-    assert!(click_on(id, "memberstack.sanity.io/desk/expert"));
+    // Each action by a control that names it.
+    let desk = "memberstack.sanity.io/desk/expert";
+    assert!(click(id, desk, "button \"Publish\"", false));
+    assert!(!click_on(id, desk));
     // Another organisation, another site, or a look-alike host: asks.
     assert!(!click_on(id, "github.com/other-org/settings"));
     assert!(!click_on(id, "github.com/organizations/other-org/settings"));
@@ -185,4 +197,46 @@ fn a_payment_or_a_delete_is_never_a_plan_step() {
         "{detail}"
     );
     assert!(!detail.contains("ref_65"), "{detail}");
+}
+
+#[test]
+fn a_control_names_an_action_only_with_every_word() {
+    let action = |summary: &str| PlanAction {
+        kind: Kind::Github,
+        target: "native-io-team".into(),
+        summary: summary.into(),
+        text: None,
+    };
+    let approve = action("Approve Eldar's 3 token requests");
+    let owner = action("Make eldardiz an owner of native-io-team");
+    assert!(control_in_action("button \"Approve\"", &approve));
+    assert!(control_in_action("Approving…", &approve));
+    assert!(control_in_action("menuitem \"Make owner\"", &owner));
+    assert!(!control_in_action("button \"Approve and merge\"", &approve));
+    assert!(!control_in_action("button \"Approve\"", &owner));
+    assert!(!control_in_action("button \"Deny and block\"", &approve));
+    assert!(!control_in_action("", &approve));
+    assert!(!control_in_action("link \"Next\"", &approve));
+}
+
+#[test]
+fn settings_and_members_pages_on_a_code_host_are_sensitive() {
+    for page in [
+        "github.com/organizations/acme/settings/personal-access-token-requests",
+        "github.com/orgs/acme/people",
+        "github.com/acme/site/settings/collaborators",
+        "gitlab.com/groups/acme/-/group_members",
+        "gitlab.com/acme/site/-/project_members",
+        "www.github.com/acme/site/settings",
+    ] {
+        assert!(sensitive_page(page), "{page}");
+    }
+    for page in [
+        "github.com/acme/site/pulls/3",
+        "github.com/acme",
+        "acme.sanity.io/desk/settings",
+        "memberstack.com/experts",
+    ] {
+        assert!(!sensitive_page(page), "{page}");
+    }
 }

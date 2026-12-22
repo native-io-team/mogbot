@@ -172,12 +172,47 @@ pub(crate) fn set_aside_now(
     agent: &store::Agent,
     approval: &store::Approval,
 ) -> bool {
+    // A browser step is one tap on what the page shows now: its card stays
+    // where it was raised.
+    if on_a_page(approval.tool.as_deref()) {
+        return false;
+    }
     let Some(item) = item_for(agent, approval) else {
         return false;
     };
     keep_set_aside(&agent.id, item);
     set_aside(app, &agent.id, &approval.request_id);
     true
+}
+
+/// What a teammate's answer says is waiting, and on which card. Pure.
+pub fn told_up(me: &str, asker: &str, stay: &[Parked], go: &[Parked]) -> String {
+    let words = |l: &[Parked]| {
+        l.iter()
+            .map(|i| i.words.as_str())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+    let mut parts = Vec::new();
+    if !go.is_empty() {
+        parts.push(format!(
+            "Waiting on the user's OK (on one card in {asker}'s chat): {}",
+            words(go)
+        ));
+    }
+    if !stay.is_empty() {
+        parts.push(format!(
+            "Waiting on the user's OK (on its card in {me}'s chat): {}",
+            words(stay)
+        ));
+    }
+    parts.join("\n")
+}
+
+/// Whether a card is about a step in a browser.
+pub fn on_a_page(tool: Option<&str>) -> bool {
+    use crate::agents::browser_gate::{is_own_browser, SERVER};
+    tool.is_some_and(|t| t.starts_with(SERVER) || is_own_browser(t))
 }
 
 /// The line a teammate's answer carries up about what it parked, once.
@@ -346,20 +381,17 @@ pub(super) fn end_turn(app: &AppHandle, agent_id: &str) {
         .get(agent_id)
         .and_then(|r| r.owed.first().cloned());
     if let Some(asker) = asker.filter(|a| store::get(&a.id).is_ok()) {
-        for i in &mine {
+        let (stay, items): (Vec<Parked>, Vec<Parked>) = items
+            .into_iter()
+            .partition(|i| on_a_page(i.tool.as_deref()));
+        for i in mine.iter().filter(|i| !on_a_page(i.tool.as_deref())) {
             set_aside(app, agent_id, &i.request_id);
         }
-        let told = format!(
-            "Waiting on the user's OK (on one card in {}'s chat): {}",
-            asker.name,
-            items
-                .iter()
-                .map(|i| i.words.as_str())
-                .collect::<Vec<_>>()
-                .join(" · ")
-        );
+        let told = told_up(&me.name, &asker.name, &stay, &items);
         lock!(TOLD_UP).insert(agent_id.to_string(), told);
-        forward(&asker.id, items);
+        if !items.is_empty() {
+            forward(&asker.id, items);
+        }
         return;
     }
     // All its own cards, all still up in its chat: a line pointing at them.
@@ -371,8 +403,12 @@ pub(super) fn end_turn(app: &AppHandle, agent_id: &str) {
         let _ = record_in_turn(app, line);
         return;
     }
-    for i in &mine {
+    items.retain(|i| !on_a_page(i.tool.as_deref()));
+    for i in mine.iter().filter(|i| !on_a_page(i.tool.as_deref())) {
         set_aside(app, agent_id, &i.request_id);
+    }
+    if items.is_empty() {
+        return;
     }
     let plan = go_live_plan(agent_id, &items);
     let request_id = store::new_id();

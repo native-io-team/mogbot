@@ -33,7 +33,12 @@ the level as it was. Lowering a level never asks.
 
 At Bold and Unleashed, opening something in your browser (a LinkedIn post, a Slack message, a GitHub
 issue, a tab) never asks, even when its name has a word like "Post" or "Merge" in it. Only the
-button that does the send asks, and only at Bold.
+button that does the send asks, and only at Bold. A short link that says it deletes, removes, invites,
+buys or sends counts as a button. Changing someone's role or access asks at Bold too, and so do
+a button with no words on it and the Delete key outside a text box.
+
+If the page changes between the agent reading it and taking the step, nothing is done and it reads
+the page again.
 
 A card for a click says what is clicked and where: "Click “Send” on mail.google.com". When the
 button has no name it says its kind and the form or dialog it is in ("Click the unnamed button in

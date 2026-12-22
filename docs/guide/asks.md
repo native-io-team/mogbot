@@ -20,9 +20,12 @@ You can watch the teammate work in its own chat meanwhile.
 
 If the teammate needs your OK for something (a push, a send), you are asked once, in the chat where
 you asked: a "Do these under your name?" card listing every step left, each with the agent that
-prepared it. A step in a browser says what is clicked and where ("Click “Save” on example.com"). Under it the card lists the control by its words and the page it is on (site and path), with the reason if there is one; never the browser's internal ids.
-Nothing waits for you in the teammate's own chat. Allow, and each agent does its step
-and reports back.
+prepared it. Allow, and each agent does its step and reports back.
+
+A step in a browser is the exception: it depends on what the page shows right now, so its card waits
+in the teammate's own chat, and a line where you asked points to it. The card says what is clicked and
+where ("Click “Save” on example.com"), the control by its words and the page it is on (site and
+path), with the reason if there is one.
 
 Some asks are refused straight away, and the agent tells you why:
 

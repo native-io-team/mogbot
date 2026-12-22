@@ -493,6 +493,23 @@ fn a_browser_step_on_the_go_live_card_says_what_it_clicks() {
         kind: Kind::Request,
         target: String::new(),
     };
+    // A browser step's card stays in its own chat; the answer says where.
+    assert!(on_a_page(step.tool.as_deref()));
+    assert!(!on_a_page(Some("Bash")) && !on_a_page(None));
+    let push = Parked {
+        words: "Push the site".into(),
+        tool: Some("Bash".into()),
+        ..step.clone()
+    };
+    let told = told_up("Farm App Lead", "Chief", &[step.clone()], &[push]);
+    assert!(
+        told.contains("on one card in Chief's chat): Push the site"),
+        "{told}"
+    );
+    assert!(
+        told.contains("on its card in Farm App Lead's chat): Click “Save”"),
+        "{told}"
+    );
     let plan = go_live_plan("chief", &[step]);
     assert_eq!(
         plan.actions[0].summary,

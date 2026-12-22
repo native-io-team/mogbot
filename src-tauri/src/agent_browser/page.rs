@@ -237,6 +237,40 @@ pub const METHODS: &[&str] = &[
     "Runtime.evaluate",
 ];
 
+/// The roles a click by position may be named by.
+const POINT_ROLES: &[&str] = &[
+    "button",
+    "link",
+    "radio",
+    "checkbox",
+    "switch",
+    "tab",
+    "menuitem",
+    "menuitemradio",
+    "menuitemcheckbox",
+    "option",
+    "combobox",
+    "textbox",
+    "searchbox",
+    "listbox",
+    "slider",
+    "spinbutton",
+    "treeitem",
+];
+
+/// Controls looked at for one click by position.
+const MAX_POINT_LOOKUPS: usize = 400;
+
+/// Which is the smallest box (a CDP quad) holding the point. Pure.
+pub fn smallest_under(boxes: &[(String, Vec<f64>)], x: f64, y: f64) -> Option<usize> {
+    // Only controls: a dialog or group holding the point says nothing about
+    // an unlabelled button inside it, which stays unknown.
+    super::axtree::index_under(boxes, x, y, |label| {
+        let role = label.split_whitespace().next().unwrap_or("");
+        POINT_ROLES.contains(&role)
+    })
+}
+
 /// The most elements measured, and the longest spent, naming what is under
 /// a click by position ([`PageCdp::text_at`]): it runs only when a card is
 /// about to be shown, and a card isn't worth a long wait.
@@ -359,6 +393,34 @@ pub trait PageCdp {
             }
         }
         super::axtree::under_point(&boxes, x, y, |_| true)
+    }
+
+    /// The control under a point (CSS pixels): the smallest one there, read
+    /// from the page's controls and their boxes. `None` when nothing that
+    /// can be named is.
+    fn control_at(&self, x: f64, y: f64) -> Option<super::axtree::RefTarget> {
+        let mut found = super::axtree::controls(&self.ax_nodes().ok()?);
+        // Some of them can't say which is the smallest.
+        if found.len() > MAX_POINT_LOOKUPS {
+            return None;
+        }
+        let boxes: Vec<(String, Vec<f64>)> = found
+            .iter()
+            .map(|t| {
+                let quad = self
+                    .cdp(
+                        "DOM.getBoxModel",
+                        json!({ "backendNodeId": t.backend_node_id }),
+                    )
+                    .ok()
+                    .and_then(|bm| {
+                        let q = bm["model"]["border"].as_array()?;
+                        Some(q.iter().filter_map(Value::as_f64).collect())
+                    });
+                (t.label.clone(), quad.unwrap_or_default())
+            })
+            .collect();
+        smallest_under(&boxes, x, y).map(|i| found.swap_remove(i))
     }
 
     /// The centre of a node, scrolled into view, in CSS pixels.

@@ -20,7 +20,7 @@ fn text(v: &[Value]) -> String {
 
 fn step(name: &str, args: Value) -> Result<String, String> {
     let t = Instant::now();
-    let r = tools::run("live", name, &args).map(|v| {
+    let r = tools::run("live", name, &args, None).map(|v| {
         let images = v.iter().filter(|c| c["type"] == "image").count();
         let t = text(&v);
         if images > 0 {

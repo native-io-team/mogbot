@@ -182,7 +182,9 @@ fn with_grants<T>(f: impl FnOnce(&mut Vec<Grant>) -> T) -> T {
 /// The user allowed `plan` for `agent_id`: a grant from `now`.
 pub fn grant(agent_id: &str, plan: &Plan, now: i64) {
     with_grants(|g| {
-        g.retain(|x| x.expires_at > now);
+        // Tests share this list and keep clocks of their own: one must not
+        // drop another's plans.
+        g.retain(|x| cfg!(test) || x.expires_at > now);
         g.push(Grant {
             id: store::new_id(),
             holders: vec![agent_id.to_string()],
@@ -280,15 +282,83 @@ pub fn drop_holder(agent_id: &str) {
     })
 }
 
+/// A browser step with words typed, as [`covers_typed`] judges it.
+pub struct TypedStep<'a> {
+    /// The page it acts on, as `host/path`.
+    pub place: &'a str,
+    /// The control's label (`button "Post"`), empty when it has none.
+    pub control: &'a str,
+    pub typed: &'a [String],
+    /// It acts on the page those words are on (`browser_gate::typed_here`).
+    pub here: bool,
+    /// Several steps in one call: its label is none of theirs.
+    pub batch: bool,
+    /// The conversation read outside text.
+    pub exposed: bool,
+}
+
+/// Words that may sit beside a send step without naming anything else.
+const SEND_FILLER: &[&str] = &["now", "it", "this", "the", "your", "a", "message", "add"];
+
+/// The labels that send what an action of this kind lists: a post's own
+/// button, never another send on the page.
+fn steps_of(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Post => &["post", "publish", "schedule", "tweet"],
+        Kind::Send => &["send", "reply", "schedule"],
+        Kind::Comment => &["comment", "reply", "post"],
+        Kind::Request => &["request", "send", "submit"],
+        _ => &[],
+    }
+}
+
+/// Whether a step is part of sending the words `action` lists: the send, its
+/// schedule or confirmation, a control the action names, or one with no
+/// label; after outside text, on the page they were typed on.
+fn step_of_the_send(step: &TypedStep, action: &PlanAction) -> bool {
+    if step.batch || (step.exposed && !step.here) || sensitive_page(step.place) {
+        return false;
+    }
+    let own = steps_of(action.kind);
+    let words: Vec<String> = step
+        .control
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect();
+    // The label leads with its role (`button "Post"`); a role alone is no
+    // label, and any other word is one, in any language.
+    let named: &[String] = match step.control.split_once('"') {
+        Some((role, _)) => {
+            &words[role
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .count()..]
+        }
+        None if words.iter().all(|w| PLAIN_WORDS.contains(&w.as_str())) => &[],
+        None => &words[..],
+    };
+    if named.is_empty() || (named.len() == 1 && named[0] == "confirm") {
+        return true;
+    }
+    let is = |list: &[&str], w: &String| list.contains(&w.as_str());
+    (named.iter().any(|w| is(own, w)) && named.iter().all(|w| is(own, w) || is(SEND_FILLER, w)))
+        || control_in_action(step.control, action)
+}
+
 /// A live plan this agent holds lists a post, send or comment on `host`
 /// whose `text` is exactly what's typed on the page: every step of that
 /// send there (the clock, Confirm, Schedule, an unlabelled button) is
 /// covered, not only the one click a label names. The user OK'd those words
-/// for that site; a step can't send anything else. Keeps the plan alive.
-pub fn covers_typed(agent_id: &str, host: &str, typed: &[String], now: i64) -> bool {
+/// for that site; the step itself must be one of the send
+/// ([`step_of_the_send`]).
+/// Keeps the plan alive.
+pub fn covers_typed(agent_id: &str, step: &TypedStep, now: i64) -> bool {
     use Kind::*;
+    let host = step.place.split('/').next().unwrap_or_default();
     let texts = super::outward::Texts {
-        pieces: typed.to_vec(),
+        pieces: step.typed.to_vec(),
         unread: Vec::new(),
     };
     with_grants(|grants| {
@@ -303,6 +373,7 @@ pub fn covers_typed(agent_id: &str, host: &str, typed: &[String], now: i64) -> b
                         .text
                         .as_deref()
                         .is_some_and(|x| super::outward::approved_covers(x, &texts))
+                    && step_of_the_send(step, &s.action)
             });
             if hit {
                 g.expires_at = g
@@ -914,6 +985,16 @@ pub(super) struct Turn<'a> {
     pub exact: bool,
     /// What was typed on the page, for a browser send.
     pub typed: Vec<String>,
+    /// The step acts on the page those words are on
+    /// (`browser_gate::typed_here`).
+    pub here: bool,
+    /// The user OKs this agent's exact words (`outward::required`), whether
+    /// or not this step is a send.
+    pub words_held: bool,
+    /// The visible words of the control a browser step acts on
+    /// (`browser_gate::plan_control`): a browser step runs under the plan
+    /// only when these name a listed action, or a step of its send.
+    pub control: String,
 }
 
 /// Whether a plan covers this call: the summaries of what it covers,
@@ -1016,6 +1097,36 @@ fn cover_in(grants: &mut [Grant], tool: &str, input: &Value, turn: &Turn) -> Opt
 fn cover_browser(grants: &mut [Grant], made: (String, Value), turn: &Turn) -> Option<Vec<String>> {
     let (verb, place) = turn.browser.clone()?;
     let host = place.split('/').next().unwrap_or("").to_string();
+    // After outside text, for an agent whose exact words the user OKs, an
+    // action that lists its words needs those words, typed on this page.
+    let typed = super::outward::Texts {
+        pieces: turn.typed.clone(),
+        unread: Vec::new(),
+    };
+    let words_ok = |a: &PlanAction| {
+        !(turn.exposed && turn.words_held)
+            || a.text
+                .as_deref()
+                .is_none_or(|x| turn.here && super::outward::approved_covers(x, &typed))
+    };
+    // The control names the listed action, or is a step of sending the words
+    // it lists.
+    let step = TypedStep {
+        place: &place,
+        control: &turn.control,
+        typed: &turn.typed,
+        here: turn.here,
+        batch: made.0.ends_with("browser_batch"),
+        exposed: turn.exposed,
+    };
+    let listed = |a: &PlanAction| {
+        control_in_action(&turn.control, a)
+            || (a
+                .text
+                .as_deref()
+                .is_some_and(|x| super::outward::approved_covers(x, &typed))
+                && step_of_the_send(&step, a))
+    };
     if let Some(kind) = browser_kind(verb) {
         let call = Call {
             kind,
@@ -1033,12 +1144,21 @@ fn cover_browser(grants: &mut [Grant], made: (String, Value), turn: &Turn) -> Op
             turn.now,
             texts.as_ref(),
         ) {
-            return Some(commit(grants, &[slot], made, turn.now));
+            let action = &grants[slot.0].slots[slot.1].action;
+            if listed(action) && (!turn.exposed || (!sensitive_page(&place) && words_ok(action))) {
+                return Some(commit(grants, &[slot], made, turn.now));
+            }
         }
     }
     if turn.exact && !turn.typed.is_empty() {
         return None;
     }
+    if turn.exposed && sensitive_page(&place) {
+        return None;
+    }
+    let fits = |s: &Slot| {
+        page_in_target(&s.action.target, &place) && words_ok(&s.action) && listed(&s.action)
+    };
     let live = |g: &Grant| g.expires_at > turn.now && g.holders.iter().any(|h| h == turn.holder);
     let mut hit: Option<(usize, usize)> = None;
     for (gi, g) in grants.iter().enumerate().filter(|(_, g)| live(g)) {
@@ -1047,12 +1167,8 @@ fn cover_browser(grants: &mut [Grant], made: (String, Value), turn: &Turn) -> Op
         let pick = g
             .slots
             .iter()
-            .position(|s| !s.used && page_in_target(&s.action.target, &place))
-            .or_else(|| {
-                g.slots
-                    .iter()
-                    .position(|s| page_in_target(&s.action.target, &place))
-            });
+            .position(|s| !s.used && fits(s))
+            .or_else(|| g.slots.iter().position(|s| fits(s)));
         if let Some(si) = pick {
             hit = Some((gi, si));
             if !g.slots[si].used {
@@ -1061,6 +1177,65 @@ fn cover_browser(grants: &mut [Grant], made: (String, Value), turn: &Turn) -> Op
         }
     }
     hit.map(|slot| commit(grants, &[slot], made, turn.now))
+}
+
+/// Words too common to tie a click to an action.
+const PLAIN_WORDS: &[&str] = &[
+    "the", "and", "for", "you", "your", "this", "that", "with", "from", "into", "all", "now",
+    "new", "to", "of", "on", "in", "an", "a", "it", "its", "my", "our", "here", "there", "more",
+    "next", "button", "link", "menuitem", "option", "checkbox", "radio", "tab", "switch",
+    "combobox", "textbox", "heading", "cell", "row", "dialog",
+];
+
+/// Whether a control's visible words name a listed action: every word of
+/// the control (3+ letters, not a plain word or a role) is a word of the
+/// action's summary, or shares its first five letters ("Approve" /
+/// "approving"). No words, no match.
+pub(super) fn control_in_action(control: &str, action: &PlanAction) -> bool {
+    let words = |s: &str| -> Vec<String> {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() >= 3 && !PLAIN_WORDS.contains(w))
+            .map(str::to_string)
+            .collect()
+    };
+    let wanted = words(&action.summary);
+    let stem = |w: &str| w.chars().take(5).collect::<String>();
+    let got = words(control);
+    !got.is_empty()
+        && got.iter().all(|c| {
+            wanted.iter().any(|w| {
+                w == c || (c.chars().count() >= 5 && w.chars().count() >= 5 && stem(w) == stem(c))
+            })
+        })
+}
+
+/// A code host's organisation settings or members page
+/// (`github.com/organizations/<o>/…`, `github.com/orgs/<o>/people`, a repo's
+/// `settings` or `collaborators`). After outside text a step there always
+/// asks.
+pub(super) fn sensitive_page(place: &str) -> bool {
+    let place = place.trim().to_ascii_lowercase();
+    let (host, path) = place.split_once('/').unwrap_or((place.as_str(), ""));
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    if !CODE_HOSTS.contains(&host) {
+        return false;
+    }
+    let segs: Vec<&str> = path.split('/').filter(|x| !x.is_empty()).collect();
+    matches!(segs.first(), Some(&("organizations" | "orgs" | "groups")))
+        || segs.iter().any(|s| {
+            matches!(
+                *s,
+                "settings"
+                    | "members"
+                    | "project_members"
+                    | "group_members"
+                    | "people"
+                    | "collaborators"
+                    | "access"
+                    | "teams"
+            )
+        })
 }
 
 /// Code hosts where a bare `owner` or `owner/repo` target names a place.

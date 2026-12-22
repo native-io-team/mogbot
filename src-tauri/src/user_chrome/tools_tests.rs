@@ -142,6 +142,25 @@ fn own_browser_helpers_cover_the_users_chrome() {
 }
 
 #[test]
+fn a_call_that_names_no_tab_acts_in_the_one_used_last() {
+    let tab = |id: i64| Owned {
+        profile: "p".into(),
+        tab_id: id,
+        url: format!("https://example.com/{id}"),
+        title: String::new(),
+    };
+    let mine = [tab(1), tab(2), tab(3)];
+    let id = |active, named| pick_tab(&mine, active, named).map(|t| t.tab_id);
+    assert_eq!(id(Some(1), None), Some(1));
+    assert_eq!(id(Some(1), Some(2)), Some(2));
+    // The one used last was closed, or none was used yet: the newest.
+    assert_eq!(id(Some(9), None), Some(3));
+    assert_eq!(id(None, None), Some(3));
+    // Not one of its tabs: unknown, never a guess.
+    assert_eq!(id(Some(1), Some(9)), None);
+}
+
+#[test]
 fn a_sign_in_page_says_where_to_go() {
     let t = Owned {
         profile: "p".into(),
@@ -162,10 +181,10 @@ fn a_sign_in_page_says_where_to_go() {
 
 #[test]
 fn with_no_chrome_connected_it_says_so() {
-    let e = run("nobody-here", "Nobody", "tabs", &json!({})).unwrap_err();
+    let e = run("nobody-here", "Nobody", "tabs", &json!({}), None).unwrap_err();
     assert!(e.contains("isn't connected"), "{e}");
     assert_eq!(
-        run("nobody-here", "Nobody", "browsers", &json!({})).unwrap()[0]["text"],
+        run("nobody-here", "Nobody", "browsers", &json!({}), None).unwrap()[0]["text"],
         "No Chrome is connected right now."
     );
 }
@@ -254,16 +273,13 @@ fn the_smallest_control_under_a_click_names_it() {
         ("radio \"Yes\"".to_string(), q(100.0, 670.0, 130.0, 700.0)),
         ("button \"Next\"".to_string(), q(400.0, 450.0, 480.0, 480.0)),
     ];
-    assert_eq!(
-        smallest_under(&boxes, 114.0, 683.0).as_deref(),
-        Some("radio \"Yes\"")
-    );
-    assert_eq!(
-        smallest_under(&boxes, 420.0, 460.0).as_deref(),
-        Some("button \"Next\"")
-    );
-    assert_eq!(smallest_under(&boxes, 50.0, 50.0), None);
-    assert_eq!(smallest_under(&boxes, 900.0, 900.0), None);
+    let under = |x: f64, y: f64| {
+        crate::agent_browser::page::smallest_under(&boxes, x, y).map(|i| boxes[i].0.clone())
+    };
+    assert_eq!(under(114.0, 683.0).as_deref(), Some("radio \"Yes\""));
+    assert_eq!(under(420.0, 460.0).as_deref(), Some("button \"Next\""));
+    assert_eq!(under(50.0, 50.0), None);
+    assert_eq!(under(900.0, 900.0), None);
 }
 
 #[test]
