@@ -69,7 +69,8 @@ If an agent working in your Chrome reaches a site's sign-in page, it stops and s
 card: **Sign in to example.com in your Chrome**, with what it needs it for. **Open it** brings that
 tab to the front in Chrome on your Mac; you sign in there yourself (two-step codes included). The
 card closes by itself once the page shows you're in, and the agent carries on; **I'm signed in**
-says so by hand. It never asks for a password, or for an API key for a site you can sign in to.
+says so by hand. On your phone the card has two buttons: **Go to your Mac and sign in**, which keeps
+it waiting for you there, and **Tell me how to get in**, which asks the agent for the steps. It never asks for a password, or for an API key for a site you can sign in to.
 Before asking at all, an agent checks what it already has, including a key already saved in its
 project's `.env.local` or `.env`. When the key is in a teammate's project instead, the step goes to
 that teammate rather than to you.

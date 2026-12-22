@@ -1929,6 +1929,29 @@ export function createMockServer(opts: MockOptions = {}) {
     }
     const ops = agents.find((a) => a.id === 'ops');
     if (ops) ops.muted = true;
+    // A site in the user's Chrome that needs them signed in.
+    messages.get('ops')?.push({
+      id: 'sb_chrome',
+      agentId: 'ops',
+      ts: t - 5 * 60_000,
+      kind: 'approval',
+      text: '',
+      approval: {
+        requestId: 'req_sb_chrome',
+        title: 'Sign in to acme.com in your Chrome',
+        detail: 'Add the 2 approved experts in Acme’s Studio',
+        status: 'pending',
+        login: {
+          service: 'other',
+          title: 'Sanity Studio',
+          site: 'acme.com',
+          chromeSignIn: true,
+          why: 'Add the 2 approved experts in Acme’s Studio',
+          abilities: [],
+          options: [{ id: 'browser', method: 'browser', label: 'Open it', detail: '' }],
+        },
+      },
+    });
     const design = messages.get('design') ?? [];
     design.push(
       {

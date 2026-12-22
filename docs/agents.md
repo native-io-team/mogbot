@@ -3209,6 +3209,12 @@ raises it in the Chief's chat (`onBehalf`) and waits on it there; other
 login cards from a delegated teammate leave a pointer line in the Chief's
 chat.
 
+On the phone that card has exactly two buttons (`LoginCard.tsx`): **Go to
+your Mac and sign in**, which opens nothing on the Mac and leaves the card
+"Waiting for you on your Mac" (Not now moves there), and **Tell me how to
+get in**, which sends the agent "How do I get in to \<site>?" and leaves the
+card open.
+
 A page that asked for a sign-in always has an address, so when an agent says
 it was signed out of something unknown here and names no site ("Instagram",
 its tab since closed), no card goes up: it's told to ask again with the

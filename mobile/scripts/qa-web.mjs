@@ -1364,7 +1364,10 @@ const LIVE = [
     act: async (page) => {
       await scrollToText('Conversation length')(page);
       const text = (await page.text()).toLowerCase();
-      if (text.includes('ideas for leftover usage') || text.includes('how agents use your limits')) {
+      if (
+        text.includes('ideas for leftover usage') ||
+        text.includes('how agents use your limits')
+      ) {
         throw new Error('Usage still shows removed plan controls');
       }
     },
@@ -3248,7 +3251,8 @@ const LIVE_WORK = [
       await page.clickText('Show output');
       await sleep(600);
     },
-    check: 'The same sheet with the running step’s output open: Cypress’s last lines in mono on a quiet panel',
+    check:
+      'The same sheet with the running step’s output open: Cypress’s last lines in mono on a quiet panel',
   },
   {
     name: 'live-finished',
@@ -3335,7 +3339,8 @@ const JUST_STARTED = [
       await page.clickTestId('live-step');
       await sleep(1200);
     },
-    check: 'Its sheet before any step: “Working · …s”, Stop, and “No steps yet. They appear here as it works.”',
+    check:
+      'Its sheet before any step: “Working · …s”, Stop, and “No steps yet. They appear here as it works.”',
   },
 ];
 
@@ -5291,6 +5296,30 @@ async function main() {
         name: 'login-failed',
         check:
           'QA 2’s Gmail card: “The sign-in window was closed before it finished.” in red, Try again on that way',
+      });
+      // A sign-in in their Chrome: two choices here, then waiting for them there.
+      await page.goto(`${WEB}/chat/ops`);
+      await sleep(5000);
+      await scrollToText('Tell me how to get in')(page).catch(() => {});
+      await sleep(700);
+      await screen(page, theme, {
+        name: 'login-chrome-choose',
+        check:
+          '“Sign in to acme.com in your Chrome”: why, then exactly two buttons, stacked: Go to your Mac and sign in (neutral filled), Tell me how to get in (outline); no key, no Other ways',
+      });
+      await page.clickText('Go to your Mac and sign in');
+      await sleep(700);
+      await screen(page, theme, {
+        name: 'login-chrome-waiting',
+        check:
+          'The same card: “Waiting for you on your Mac…”, then Tell me how to get in and Not now',
+      });
+      await page.clickText('Tell me how to get in');
+      await sleep(3000);
+      await screen(page, theme, {
+        name: 'login-chrome-how',
+        check:
+          'Your message “How do I get in to acme.com?” under the card, which stays open; the answer is a normal reply',
       });
       // A Slack post draft, and an email already sent (its answered line).
       await page.goto(`${WEB}/chat/design`);
