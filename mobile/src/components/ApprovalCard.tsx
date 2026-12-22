@@ -123,11 +123,13 @@ export function useArmed(pending: boolean, layout: string | number | boolean = '
     now = { pending, layout, settled: false, calm: false, capped: beat.capped && pending };
     setBeat(now);
   }
-  // Both start over at every change.
+  // Both start over at every change, and count only for the shape they timed:
+  // one can fire after a new shape is drawn, just before it is cleared.
   useEffect(() => {
     if (!pending) return;
-    const settle = setTimeout(() => setBeat((b) => ({ ...b, settled: true })), ARM_MS);
-    const calm = setTimeout(() => setBeat((b) => ({ ...b, calm: true, capped: false })), CALM_MS);
+    const mine = (b: Beat, then: Partial<Beat>) => (b.layout === layout ? { ...b, ...then } : b);
+    const settle = setTimeout(() => setBeat((b) => mine(b, { settled: true })), ARM_MS);
+    const calm = setTimeout(() => setBeat((b) => mine(b, { calm: true, capped: false })), CALM_MS);
     return () => {
       clearTimeout(settle);
       clearTimeout(calm);
