@@ -349,7 +349,7 @@ fn step_of_the_send(step: &TypedStep, action: &PlanAction) -> bool {
 
 /// A live plan this agent holds lists a post, send or comment on `host`
 /// whose `text` is exactly what's typed on the page: every step of that
-/// send there (the clock, Confirm, Schedule, an unlabelled button) is
+/// send there (its own button, Confirm, Schedule, Enter in its box) is
 /// covered, not only the one click a label names. The user OK'd those words
 /// for that site; the step itself must be one of the send
 /// ([`step_of_the_send`]).

@@ -3126,6 +3126,12 @@ pub(super) async fn ask_plan_card(
     ask_inner(app, caller, title, Some(summary), detail, None, Some(plan)).await
 }
 
+/// Whether the same ask made again may wait on the card already up: not a
+/// step on something the app couldn't read, which may be another thing now.
+fn may_join(call: Option<(&str, &Value)>) -> bool {
+    !call.is_some_and(|(tool, input)| super::browser_step::unknown(tool, input))
+}
+
 async fn ask_inner(
     app: &AppHandle,
     caller: &store::Agent,
@@ -3165,9 +3171,7 @@ async fn ask_inner(
     if existing.as_deref().is_some_and(is_waited_on) {
         return Answer::NotYet;
     }
-    // Nor does a step on something the app couldn't read wait on an earlier
-    // one's card: it may not be the same thing any more.
-    if existing.is_some() && call.is_some_and(|(t, i)| super::browser_step::unknown(t, i)) {
+    if existing.is_some() && !may_join(call) {
         return Answer::NotYet;
     }
     let request_id = existing.clone().unwrap_or_else(store::new_id);
@@ -4588,7 +4592,7 @@ fn plan_covers(
         return Some(lines);
     }
     // Any step of a send whose exact words the plan lists, on its site: the
-    // clock, Confirm, an unlabelled button (one OK per post).
+    // post's own button, Schedule, Confirm, Enter in its box.
     let (_, place) = turn.browser.as_ref()?;
     let step = super::plan_grant::TypedStep {
         place,

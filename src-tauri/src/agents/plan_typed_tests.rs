@@ -218,3 +218,18 @@ fn a_normal_approved_post_still_runs_on_one_ok() {
         assert!(d.runs("button \"Post\""), "outside text read: {exposed}");
     }
 }
+
+#[test]
+fn a_step_on_something_unread_never_waits_on_an_earlier_card() {
+    let step = |node: Option<i64>| {
+        let mut on = json!({ "page": "example.com/a", "label": node.map(|_| "button \"Save\""), "node": node });
+        if node.is_none() {
+            on["unknown"] = json!(true);
+        }
+        json!({ "x": 5, "y": 5, "frame": on })
+    };
+    assert!(may_join(Some((CLICK, &step(Some(7))))));
+    assert!(!may_join(Some((CLICK, &step(None)))));
+    assert!(may_join(Some(("Bash", &json!({ "command": "ls" })))));
+    assert!(may_join(None));
+}
