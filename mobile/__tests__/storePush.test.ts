@@ -105,3 +105,20 @@ it.each([
   expect(send).not.toHaveBeenCalled();
   expect(app.push).toBe(why);
 });
+
+it('switched off in the phone’s settings: the Mac is told, its token never taken back (#66)', async () => {
+  permissions.mockResolvedValueOnce({ granted: false, status: 'denied' });
+  const send = jest.fn(async () => ({ status: 'on' as const }));
+  const sayOff = jest.fn(() => Promise.reject(new Error('link went')));
+  await registerPush(send, sayOff);
+  expect(sayOff).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
+  expect(app.push).toBe('denied');
+});
+
+it('never asked yet is not switched off', async () => {
+  permissions.mockResolvedValueOnce({ granted: false, status: 'undetermined' });
+  const sayOff = jest.fn(async () => {});
+  await registerPush(jest.fn(), sayOff);
+  expect(sayOff).not.toHaveBeenCalled();
+});

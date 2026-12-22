@@ -135,8 +135,9 @@ pub enum PushStatus {
 pub struct PushView {
     pub available: bool,
     pub enabled: bool,
-    /// Official-build phones that never gave this Mac a push token, by name:
-    /// with the app closed they hear nothing, and only they know why (#66).
+    /// Official-build phones that never gave this Mac a push token, or said
+    /// notifications are switched off on them, by name: with the app closed
+    /// they show nothing, and their own Settings say why (#66).
     pub without_token: Vec<String>,
 }
 
@@ -617,7 +618,7 @@ impl Push {
             without_token: c.registry.read(|s| {
                 s.devices
                     .iter()
-                    .filter(|d| d.build == BuildKind::Official && d.push.is_none())
+                    .filter(|d| d.build == BuildKind::Official && (d.push.is_none() || d.push_off))
                     .map(|d| d.name.clone())
                     .collect()
             }),
@@ -736,6 +737,7 @@ pub async fn set_push(
         Some(t) if valid_token(&t) => Some(t),
         Some(_) => return Err(CommandError::expected("That isn't a push token.")),
     };
+    let was_off = before.push_off;
     let unchanged = match (&before.push, &next) {
         (Some(old), Some(new)) => old.token == *new && old.environment == environment,
         (None, None) => true,
@@ -752,6 +754,14 @@ pub async fn set_push(
         changed = !unchanged,
         "[Companion] devices.setPush"
     );
+    if was_off {
+        c.registry.write(|s| {
+            if let Some(d) = s.devices.iter_mut().find(|d| d.id == device_id) {
+                d.push_off = false;
+            }
+        })?;
+        c.backend.changed();
+    }
     if !unchanged {
         let clearing = next.is_none();
         c.registry.write(|s| {
@@ -776,6 +786,26 @@ pub async fn set_push(
         _ => false,
     };
     Ok(status_for(c, &device, registered))
+}
+
+/// `devices.setPush` with `off`: the phone's own settings have notifications
+/// off for the app. Its token stays, so switching them back on works at once,
+/// app closed; the Phone panel names the phone meanwhile.
+pub fn set_off(c: &Companion, device_id: &str) -> Result<PushStatus, CommandError> {
+    let Some(before) = c.registry.get(device_id) else {
+        return Err(CommandError::expected("This phone isn't paired any more."));
+    };
+    if !before.push_off {
+        tracing::info!(device = %device_id, "[Companion] notifications are off on the phone");
+        c.registry.write(|s| {
+            if let Some(d) = s.devices.iter_mut().find(|d| d.id == device_id) {
+                d.push_off = true;
+            }
+        })?;
+        c.backend.changed();
+    }
+    let registered = before.push.as_ref().is_some_and(|t| t.registered);
+    Ok(status_for(c, &before, registered))
 }
 
 /// The Phone panel's toggle. On: create the installation and register every
@@ -1255,6 +1285,15 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(c.push.view(&c).without_token, ["Phone"]);
+        // Registered, then switched off in the phone's settings: named, its
+        // token kept, until it says otherwise with the very same token.
+        let on = || set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production);
+        on().await.unwrap();
+        set_off(&c, &id).unwrap();
+        assert_eq!(c.push.view(&c).without_token, ["Phone"]);
+        assert_eq!(c.registry.get(&id).unwrap().push.unwrap().token, TOKEN);
+        on().await.unwrap();
+        assert!(c.push.view(&c).without_token.is_empty());
         // A self-built app can't have one, and the panel says that already.
         let (c, _, _) = setup(BuildKind::SelfBuilt);
         assert!(c.push.view(&c).without_token.is_empty());

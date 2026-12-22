@@ -59,6 +59,11 @@ jest.mock('../src/lib/crash', () => ({
   recordCrash: (e: unknown) => mockRecord(e),
   sendCrashes: () => Promise.resolve(0),
 }));
+const mockRegister = jest.fn((..._: unknown[]) => Promise.resolve());
+jest.mock('../src/lib/push', () => ({
+  ...jest.requireActual<object>('../src/lib/push'),
+  registerPush: (...a: unknown[]) => mockRegister(...a),
+}));
 jest.mock('../src/lib/pairing', () => ({
   ...jest.requireActual<object>('../src/lib/pairing'),
   saveCredentials: () => Promise.resolve(),
@@ -144,6 +149,38 @@ describe('the app coming forward', () => {
     expect(formatDate(then, now)).toBe(words);
     go('active');
     expect(formatDate(then, now)).toBe('4 nov.');
+  });
+});
+
+describe('notifications switched in the phone’s settings while it was away', () => {
+  const welcome = (features: string[]) =>
+    mac.welcomed({ t: 'welcome', methods: ['devices.setPush'], features } as never);
+  const comeBack = async (granted: boolean) => {
+    (Notifications.getPermissionsAsync as jest.Mock).mockResolvedValueOnce({ granted });
+    go('background');
+    go('active');
+    await jest.advanceTimersByTimeAsync(0);
+  };
+
+  it('are handed to the Mac as the app comes back, and only when they changed', async () => {
+    welcome(['push.off']);
+    await comeBack(true);
+    mockRegister.mockClear();
+    await comeBack(true);
+    expect(mockRegister).not.toHaveBeenCalled();
+    await comeBack(false);
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    // How it says so: the token isn't taken back.
+    void (mockRegister.mock.calls[0][1] as () => unknown)();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mac.asked).toContain('devices.setPush');
+    await comeBack(true);
+    expect(mockRegister).toHaveBeenCalledTimes(2);
+  });
+
+  it('are not said to a Mac that would forget the token for it', async () => {
+    welcome([]);
+    expect(mockRegister.mock.calls.at(-1)?.[1]).toBeUndefined();
   });
 });
 

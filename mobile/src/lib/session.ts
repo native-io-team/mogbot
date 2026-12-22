@@ -504,9 +504,25 @@ export function callFresh<M extends MethodName>(
 
 /** Hand the Mac this phone's push token, when it may have one. Never asks. */
 const syncPush = () =>
-  registerPush((token, environment) => call('devices.setPush', { token, environment })).catch(
-    () => {}
-  );
+  registerPush(
+    (token, environment) => call('devices.setPush', { token, environment }),
+    getApp().welcome?.features?.includes(MAC_FEATURES.pushOff)
+      ? () => call('devices.setPush', { token: null, off: true })
+      : undefined
+  ).catch(() => {});
+
+let allowed: boolean | null = null;
+
+/**
+ * Notifications switched on or off in the phone's settings while the app was
+ * away: the Mac hears it as the app comes back, not at the next connect.
+ */
+async function syncPushIfSwitched() {
+  const { granted } = await Notifications.getPermissionsAsync();
+  const was = allowed;
+  allowed = granted;
+  if (was !== null && was !== granted && canCall('devices.setPush')) await syncPush();
+}
 
 /**
  * The user chose alerts (after pairing, or in Settings): ask the OS once,
@@ -537,12 +553,16 @@ export function networkKey(s: {
 /** Foreground/background and network changes. Returns a cleanup. */
 export function watchLifecycle(): () => void {
   setAway(AppState.currentState === 'background');
+  void syncPushIfSwitched().catch(() => {});
   const app = AppState.addEventListener('change', (state) => {
     const fg = state === 'active';
     // Before anything else: frames waiting for a slice are opened, since no
     // timer may fire from here on (`setAway`).
     setAway(state === 'background');
-    if (fg) forgetDates();
+    if (fg) {
+      forgetDates();
+      void syncPushIfSwitched().catch(() => {});
+    }
     transport?.setForeground(fg);
     // The app may be killed from the background: put the copy on disk now.
     if (!fg) {

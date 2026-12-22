@@ -180,6 +180,9 @@ pub struct DeviceRecord {
     /// Its push token, once it sent one (`devices.setPush`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push: Option<push::PushToken>,
+    /// Notifications are switched off for the app in the phone's own settings.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub push_off: bool,
     /// The tailnet user `tailscale serve` said was pairing
     /// (`Tailscale-User-Login`), when it said. A later request with this
     /// token from another tailnet user is refused (docs/mobile.md).
@@ -542,6 +545,7 @@ impl Registry {
             token_hash: pairing::hash_token(&token),
             public_key: public_key.chars().take(128).collect(),
             push: None,
+            push_off: false,
             tailnet_login,
         };
         let replaced = self.write(|s| {

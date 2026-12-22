@@ -111,7 +111,7 @@ export const relayReady = (r: RelayStatus | undefined) =>
 export interface PushView {
   available: boolean;
   enabled: boolean;
-  /** Phones on the official app that never gave this Mac a push token, by name. */
+  /** Phones on the official app that can't show a push, by name: no token, or switched off there. */
   withoutToken: string[];
 }
 

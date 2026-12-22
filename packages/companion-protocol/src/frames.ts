@@ -260,6 +260,8 @@ export const MAC_FEATURES = {
    * audio until that answers.
    */
   dictation: 'dictation.transcribe',
+  /** `devices.setPush` takes `off`: notifications switched off on the phone, its token kept. */
+  pushOff: 'push.off',
 } as const;
 export type MacFeature = (typeof MAC_FEATURES)[keyof typeof MAC_FEATURES];
 

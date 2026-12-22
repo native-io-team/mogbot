@@ -1285,6 +1285,9 @@ fn report_phone_crashes(p: ReportCrashesParams) -> usize {
 #[serde(rename_all = "camelCase")]
 struct SetPushParams {
     token: Option<String>,
+    /// Switched off in the phone's settings: the token it gave is kept.
+    #[serde(default)]
+    off: bool,
     #[serde(default)]
     environment: Option<super::push::PushEnvironment>,
 }
@@ -2366,6 +2369,10 @@ async fn run(
         }
         "devices.setPush" => {
             let p: SetPushParams = parse(params)?;
+            if p.off {
+                let status = super::push::set_off(c, &caller.device_id)?;
+                return Ok(json!({ "status": status }));
+            }
             let status = super::push::set_push(
                 c,
                 &caller.device_id,

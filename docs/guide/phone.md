@@ -111,7 +111,7 @@ asks once whether it may show notifications; if you said Not now, **Settings →
 phone** says **Not asked yet** and tapping it asks. Its **When the app is closed** row says whether your
 computer has a registration (**On**) or shows a reason such as **This build can’t register**,
 **No token from Apple**, or **Off on your Mac**. Registration alone does not confirm delivery.
-While a phone hasn't registered, your computer's **Settings → Phone** names it and says it hears nothing
+While a phone hasn't registered, or has notifications switched off for the app, your computer's **Settings → Phone** names it and says it hears nothing
 with its app closed.
 To check it without waiting for a real approval, close the app on the phone, then on your computer
 open **Settings → Phone** and click **Send a test notification** under **Phone notifications** (or

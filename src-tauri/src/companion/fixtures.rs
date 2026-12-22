@@ -51,6 +51,7 @@ fn device(full: bool) -> DeviceRecord {
         token_hash: "never sent".into(),
         public_key: "never sent".into(),
         push: None,
+        push_off: false,
         tailnet_login: None,
     }
 }
