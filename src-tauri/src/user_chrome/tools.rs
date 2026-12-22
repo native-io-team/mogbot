@@ -40,6 +40,7 @@ use crate::agent_browser::axtree::{self, RefTarget};
 use crate::agent_browser::keys::Key;
 use crate::agent_browser::page::{scroll_step_js, Focus, PageCdp, Scrolled};
 use crate::agents::browser_gate::{self, Gate, USER_CHROME_SERVER};
+use crate::agents::egress::{scrub_address, scrub_text};
 
 /// The server's name in a turn's MCP config (tools are `mcp__user_chrome__*`).
 pub const SERVER_KEY: &str = "user_chrome";
@@ -976,11 +977,13 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
                 })?;
             let got: Logged = serde_json::from_value(v)
                 .map_err(|_| "Chrome answered, but not with its logs.".to_string())?;
+            let known = crate::agents::egress::known();
             Ok(vec![text(if console {
                 console_text(
                     &got,
                     args.get("level").and_then(Value::as_str),
                     limit as usize,
+                    &known,
                 )
             } else {
                 network_text(
@@ -989,6 +992,7 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
                     limit as usize,
+                    &known,
                 )
             })])
         }
@@ -1602,8 +1606,10 @@ pub struct Logged {
 
 const NOTHING_YET: &str = "Nothing recorded yet: the extension starts recording a tab the first time you read or act on it, and it has now. Use navigate to load the page again, then read again.";
 
-/// `read_console`'s answer: `[level] text (source)`, newest last.
-pub fn console_text(got: &Logged, level: Option<&str>, limit: usize) -> String {
+/// `read_console`'s answer: `[level] text (source)`, newest last. Every
+/// line is scrubbed first (`egress::scrub_text`): a page's console is where
+/// tokens, OAuth codes and magic links get logged, and the agent needs none.
+pub fn console_text(got: &Logged, level: Option<&str>, limit: usize, known: &[String]) -> String {
     let want = level.map(|l| match l.trim().to_lowercase().as_str() {
         "warning" => "warn".to_string(),
         other => other.to_string(),
@@ -1613,11 +1619,11 @@ pub fn console_text(got: &Logged, level: Option<&str>, limit: usize) -> String {
         .iter()
         .filter(|e| want.as_deref().is_none_or(|w| w.is_empty() || e.level == w))
         .map(|e| {
-            let text = e.text.replace('\n', " ");
+            let text = scrub_text(&e.text.replace('\n', " "), known);
             if e.source.is_empty() {
                 format!("[{}] {text}", e.level)
             } else {
-                format!("[{}] {text} ({})", e.level, e.source)
+                format!("[{}] {text} ({})", e.level, scrub_text(&e.source, known))
             }
         })
         .collect();
@@ -1627,8 +1633,10 @@ pub fn console_text(got: &Logged, level: Option<&str>, limit: usize) -> String {
     })
 }
 
-/// `read_network`'s answer: `METHOD status address`, newest last.
-pub fn network_text(got: &Logged, failed_only: bool, limit: usize) -> String {
+/// `read_network`'s answer: `METHOD status address`, newest last. Each
+/// address keeps scheme, host, path and query names only
+/// (`egress::scrub_address`).
+pub fn network_text(got: &Logged, failed_only: bool, limit: usize, known: &[String]) -> String {
     let lines: Vec<String> = got
         .entries
         .iter()
@@ -1639,7 +1647,7 @@ pub fn network_text(got: &Logged, failed_only: bool, limit: usize) -> String {
                 (None, Some(s)) => s.to_string(),
                 (None, None) => "pending".into(),
             };
-            format!("{} {status} {}", e.method, e.url)
+            format!("{} {status} {}", e.method, scrub_address(&e.url, known))
         })
         .collect();
     finish(lines, limit, got.started, || {

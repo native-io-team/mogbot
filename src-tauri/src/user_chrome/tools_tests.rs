@@ -340,32 +340,34 @@ fn console_lines_say_level_text_and_where() {
         ]),
     );
     assert_eq!(
-        console_text(&got, None, 50),
+        console_text(&got, None, 50, &[]),
         "[log] booted\n[warn] slow render (https://a.test/app.js:12)\n[error] TypeError: x is undefined (https://a.test/app.js:40)"
     );
     assert_eq!(
-        console_text(&got, Some("error"), 50),
+        console_text(&got, Some("error"), 50, &[]),
         "[error] TypeError: x is undefined (https://a.test/app.js:40)"
     );
     assert_eq!(
-        console_text(&got, Some("warning"), 50),
+        console_text(&got, Some("warning"), 50, &[]),
         "[warn] slow render (https://a.test/app.js:12)"
     );
     // The newest, with a count of what's left out.
     assert_eq!(
-        console_text(&got, None, 1),
+        console_text(&got, None, 1, &[]),
         "(2 older not shown)\n[error] TypeError: x is undefined (https://a.test/app.js:40)"
     );
     assert_eq!(
-        console_text(&got, Some("debug"), 50),
+        console_text(&got, Some("debug"), 50, &[]),
         "No debug messages in this tab's console."
     );
     assert_eq!(
-        console_text(&logged(false, json!([])), None, 50),
+        console_text(&logged(false, json!([])), None, 50, &[]),
         "This tab's console is empty."
     );
     // Just attached: says recording started, not "empty".
-    assert!(console_text(&logged(true, json!([])), None, 50).starts_with("Nothing recorded yet"));
+    assert!(
+        console_text(&logged(true, json!([])), None, 50, &[]).starts_with("Nothing recorded yet")
+    );
 }
 
 #[test]
@@ -380,11 +382,11 @@ fn request_lines_say_method_status_and_address() {
         ]),
     );
     assert_eq!(
-        network_text(&got, false, 50),
+        network_text(&got, false, 50, &[]),
         "GET 200 https://a.test/\nPOST 500 https://a.test/api\nGET failed (net::ERR_BLOCKED_BY_CLIENT) https://cdn.test/x.js\nGET pending https://a.test/slow"
     );
     assert_eq!(
-        network_text(&got, true, 50),
+        network_text(&got, true, 50, &[]),
         "POST 500 https://a.test/api\nGET failed (net::ERR_BLOCKED_BY_CLIENT) https://cdn.test/x.js"
     );
     assert_eq!(
@@ -394,7 +396,8 @@ fn request_lines_say_method_status_and_address() {
                 json!([{ "method": "GET", "url": "https://a.test/", "status": 200 }])
             ),
             true,
-            50
+            50,
+            &[]
         ),
         "No failed requests in this tab."
     );
@@ -588,4 +591,119 @@ fn uploads_come_only_from_the_agents_folder_or_a_project_and_never_a_secret() {
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     );
     assert_eq!(file_mime("noext"), "application/octet-stream");
+}
+
+#[test]
+fn console_and_request_lines_never_carry_a_secret() {
+    let known = vec!["fictional-kept-value-9876".to_string()];
+    let net = logged(
+        false,
+        json!([
+            { "method": "GET", "url": "https://app.test/callback?code=4%2F0AbCdEf123&state=xyz#access_token=ya29.fictionalAbCdEf0123456789", "status": 302 },
+            { "method": "GET", "url": "https://app.test/magic?t=a1b2c3d4e5f6", "status": 200 },
+            { "method": "POST", "url": "https://user:hunter2@api.test/v1/fictional-kept-value-9876/x", "status": 401 },
+        ]),
+    );
+    assert_eq!(
+        network_text(&net, false, 50, &known),
+        "GET 302 https://app.test/callback?code=…&state=…#…\nGET 200 https://app.test/magic?t=…\nPOST 401 https://api.test/v1/[hidden]/x"
+    );
+    let con = logged(
+        false,
+        json!([
+            { "level": "log", "text": "signed in, token=abcdef123456 next", "source": "https://app.test/a.js?v=fictionalcache:3" },
+            { "level": "log", "text": "header Authorization: Bearer abcdefgh12345678" },
+            { "level": "error", "text": "fetch https://app.test/cb?code=XYZ123abc failed." },
+            { "level": "log", "text": "{\"access_token\":\"ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123\"}" },
+            { "level": "log", "text": "kept fictional-kept-value-9876 here" },
+        ]),
+    );
+    let out = console_text(&con, None, 50, &known);
+    for leak in [
+        "abcdef123456",
+        "abcdefgh12345678",
+        "XYZ123abc",
+        "ghp_",
+        "fictional-kept-value-9876",
+        "fictionalcache",
+    ] {
+        assert!(!out.contains(leak), "{leak} in:\n{out}");
+    }
+    assert!(
+        out.contains("[log] signed in, token=[hidden] next (https://app.test/a.js?v=…)"),
+        "{out}"
+    );
+    assert!(
+        out.contains("fetch https://app.test/cb?code=… failed."),
+        "{out}"
+    );
+}
+
+#[test]
+fn console_lines_hide_schemes_cookies_bare_queries_escaped_json_and_link_tokens() {
+    let tok = "c4x1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8";
+    let con = logged(
+        false,
+        json!([
+            { "level": "log", "text": "Authorization: Basic dXNlcjpwYXNzd29yZA==" },
+            { "level": "log", "text": "authorization=Digest fictionaldigest99 ok" },
+            { "level": "log", "text": "Authorization: Token token=\"abc123secret\"" },
+            { "level": "log", "text": "value: Bearer abc123def456" },
+            { "level": "log", "text": "Authorization: Digest username=\"ana\", response=\"fictionalresp77\"" },
+            { "level": "log", "text": "Cookie: theme=dark; connect.sid=s%3Aabcfictional; _gh_sess=fictional42" },
+            { "level": "log", "text": "document.cookie = \"_gh_sess=fictional43; path=/\"" },
+            { "level": "error", "text": "fetch /auth/callback?code=4/0AbCfictional&t=a1b2c3d4e5 failed" },
+            { "level": "log", "text": "{\\\"access_token\\\":\\\"xyz123456fictional\\\"}" },
+            { "level": "log", "text": "{\"password\": \"correct horse battery\"}" },
+            { "level": "log", "text": format!("open https://app.test/reset/MQ/{tok} now") },
+        ]),
+    );
+    let out = console_text(&con, None, 50, &[]);
+    for leak in [
+        "dXNlcjpwYXNzd29yZA",
+        "fictionaldigest99",
+        "abc123secret",
+        "abc123def456",
+        "fictionalresp77",
+        "abcfictional",
+        "fictional42",
+        "fictional43",
+        "4/0AbCfictional",
+        "a1b2c3d4e5",
+        "xyz123456fictional",
+        "horse",
+        "battery",
+        "/MQ/",
+        tok,
+    ] {
+        assert!(!out.contains(leak), "{leak} in:\n{out}");
+    }
+    assert!(out.contains("Authorization: Basic [hidden]"), "{out}");
+    assert!(
+        out.contains("fetch /auth/callback?code=…&t=… failed"),
+        "{out}"
+    );
+    assert!(
+        out.contains("https://app.test/reset/[hidden]/[hidden] now"),
+        "{out}"
+    );
+    assert!(out.contains("\"password\": \"[hidden]\""), "{out}");
+}
+
+#[test]
+fn request_lines_hide_link_tokens_and_keep_ordinary_paths() {
+    let magic = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0";
+    let net = logged(
+        false,
+        json!([
+            { "method": "GET", "url": format!("https://app.test/magic/{magic}"), "status": 200 },
+            { "method": "GET", "url": "https://app.test/users/123/settings", "status": 200 },
+            { "method": "GET", "url": "https://app.test/posts/2b6e1c4a-9f3d-4e8b-a1c2-3d4e5f6a7b8c", "status": 200 },
+            { "method": "GET", "url": "https://app.test/reset/MQ/c4x1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8", "status": 200 },
+        ]),
+    );
+    assert_eq!(
+        network_text(&net, false, 50, &[]),
+        "GET 200 https://app.test/magic/[hidden]\nGET 200 https://app.test/users/123/settings\nGET 200 https://app.test/posts/2b6e1c4a-9f3d-4e8b-a1c2-3d4e5f6a7b8c\nGET 200 https://app.test/reset/[hidden]/[hidden]"
+    );
 }
