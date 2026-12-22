@@ -6,6 +6,7 @@ import {
   deviceLine,
   phoneCapabilities,
   expiresIn,
+  noPushLine,
   phoneStep,
   phoneTailscaleText,
   presenceLine,
@@ -24,7 +25,7 @@ const status = (over: Partial<PhoneStatus> = {}): PhoneStatus => ({
   pairing: { active: false },
   activity: {},
   methods: [],
-  push: { available: false, enabled: false },
+  push: { available: false, enabled: false, withoutToken: [] },
   relay: { state: 'off', account: null },
   ...over,
 });
@@ -89,6 +90,14 @@ const device = (over: Partial<Device> = {}): Device => ({
 });
 
 describe('wording', () => {
+  it('names a phone that can’t be woken, and only while notifications are on', () => {
+    const push = { available: true, enabled: true, withoutToken: ['Sam’s iPhone'] };
+    expect(noPushLine(push)).toMatch(/^Sam’s iPhone hears nothing while its app is closed/);
+    expect(noPushLine({ ...push, withoutToken: ['A', 'B', 'C'] })).toMatch(/^A, B and C hear/);
+    expect(noPushLine({ ...push, withoutToken: [] })).toBeNull();
+    expect(noPushLine({ ...push, enabled: false })).toBeNull();
+  });
+
   it('describes a device without repeating its name', () => {
     expect(deviceLine(device())).toBe('iPhone 16 Pro · app 1.0.0');
     expect(deviceLine(device({ name: 'Pixel 9', model: 'Pixel 9', build: 'self' }))).toBe(

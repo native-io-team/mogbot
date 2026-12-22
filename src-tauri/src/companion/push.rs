@@ -135,6 +135,9 @@ pub enum PushStatus {
 pub struct PushView {
     pub available: bool,
     pub enabled: bool,
+    /// Official-build phones that never gave this Mac a push token, by name:
+    /// with the app closed they hear nothing, and only they know why (#66).
+    pub without_token: Vec<String>,
 }
 
 /// One alert for one phone, before it is sent.
@@ -611,6 +614,13 @@ impl Push {
         PushView {
             available: self.relay().is_some(),
             enabled: c.registry.read(|s| s.push.on()),
+            without_token: c.registry.read(|s| {
+                s.devices
+                    .iter()
+                    .filter(|d| d.build == BuildKind::Official && d.push.is_none())
+                    .map(|d| d.name.clone())
+                    .collect()
+            }),
         }
     }
 }
@@ -756,6 +766,8 @@ pub async fn set_push(
         if clearing {
             forget_device(c, &before).await;
         }
+        // The Phone panel, if it's open, names phones with no token.
+        c.backend.changed();
     }
     let device = c.registry.get(device_id).unwrap_or(before);
     let enabled = c.registry.read(|s| s.push.on());
@@ -1227,6 +1239,25 @@ mod tests {
             )
             .unwrap();
         (c, relay, record.id)
+    }
+
+    /// The panel must not look healthy while a phone can't be woken.
+    #[tokio::test]
+    async fn a_phone_with_no_token_is_named_until_it_gives_one() {
+        let (c, _, id) = setup(BuildKind::Official);
+        assert_eq!(c.push.view(&c).without_token, ["Phone"]);
+        set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production)
+            .await
+            .unwrap();
+        assert!(c.push.view(&c).without_token.is_empty());
+        // Taken back (no entitlement any more): named again.
+        set_push(&c, &id, None, PushEnvironment::Production)
+            .await
+            .unwrap();
+        assert_eq!(c.push.view(&c).without_token, ["Phone"]);
+        // A self-built app can't have one, and the panel says that already.
+        let (c, _, _) = setup(BuildKind::SelfBuilt);
+        assert!(c.push.view(&c).without_token.is_empty());
     }
 
     #[tokio::test]
