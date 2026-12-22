@@ -9,10 +9,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Terminal } from '@xterm/xterm';
 
-const { addonInstances } = vi.hoisted(() => ({
+const { addonInstances, draws } = vi.hoisted(() => ({
+  draws: vi.fn<(start: number, end: number) => void>(),
   addonInstances: [] as Array<{
     dispose: ReturnType<typeof vi.fn>;
     onContextLoss: ReturnType<typeof vi.fn>;
+    _renderer: { renderRows: (start: number, end: number) => void };
   }>,
 }));
 
@@ -20,12 +22,14 @@ vi.mock('@xterm/addon-webgl', () => ({
   WebglAddon: class {
     dispose = vi.fn();
     onContextLoss = vi.fn();
+    _renderer = { renderRows: draws };
     constructor() {
       addonInstances.push(this as unknown as (typeof addonInstances)[number]);
     }
   },
 }));
 
+import { readFileSync } from 'node:fs';
 import { attachWebglRenderer } from './terminalWebgl';
 
 /** Minimal ResizeObserver stub that lets tests fire the callback manually. */
@@ -73,6 +77,7 @@ function makeFixture(width: number, height: number) {
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', ResizeObserverStub);
   addonInstances.length = 0;
+  draws.mockReset();
 });
 
 describe('attachWebglRenderer', () => {
@@ -157,5 +162,39 @@ describe('attachWebglRenderer', () => {
     // Post-cleanup resize events are inert.
     fireResize();
     expect(addonInstances).toHaveLength(1);
+  });
+});
+
+describe('a draw that throws (#81)', () => {
+  it('drops WebGL for good instead of throwing out of the frame', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = makeFixture(800, 600);
+      const [addon] = addonInstances;
+      addon._renderer.renderRows(0, 5);
+      expect(draws).toHaveBeenCalledWith(0, 5);
+
+      draws.mockImplementation(() => {
+        throw new DOMException('The object is in an invalid state.', 'InvalidStateError');
+      });
+      expect(() => addon._renderer.renderRows(0, 5)).not.toThrow();
+      expect(() => addon._renderer.renderRows(0, 5)).not.toThrow();
+      expect(draws).toHaveBeenCalledTimes(2);
+      // Never from inside its own draw.
+      expect(addon.dispose).not.toHaveBeenCalled();
+      vi.runAllTimers();
+      expect(addon.dispose).toHaveBeenCalledTimes(1);
+
+      container.offsetWidth = 1000;
+      fireResize();
+      expect(addonInstances).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('relies on a field the shipped addon still has', () => {
+    const shipped = readFileSync('node_modules/@xterm/addon-webgl/lib/addon-webgl.mjs', 'utf8');
+    expect(shipped).toMatch(/\.setRenderer\(this\._renderer\)/);
   });
 });
