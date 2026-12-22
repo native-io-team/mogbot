@@ -28,6 +28,8 @@ pub mod words;
 #[cfg(not(target_os = "macos"))]
 pub mod capture;
 
+use std::time::Instant;
+
 /// Below this much speech there is nothing worth writing out again (and
 /// Whisper invents words in near silence).
 pub const MIN_SECONDS: f32 = 0.4;
@@ -73,17 +75,21 @@ pub async fn improve(
     samples_16k: Vec<f32>,
     vocabulary: Vec<String>,
     context: Option<String>,
+    due: Option<Instant>,
 ) -> Option<Improved> {
-    improve_rest(String::new(), samples_16k, vocabulary, context).await
+    improve_rest(String::new(), samples_16k, vocabulary, context, due).await
 }
 
 /// [`improve`] for a dictation partly written out already ([`ahead`]):
-/// `said` is those words, `rest` the audio after them.
+/// `said` is those words, `rest` the audio after them. `due` is when someone
+/// stops waiting (the phone): the names pass gets what Whisper left of it,
+/// and a dictation too long to write out in time is `None`, never late.
 pub async fn improve_rest(
     said: String,
     rest: Vec<f32>,
     vocabulary: Vec<String>,
     context: Option<String>,
+    due: Option<Instant>,
 ) -> Option<Improved> {
     let rest_worth = pcm::worth_transcribing(&rest);
     if !rest_worth && said.trim().is_empty() {
@@ -98,10 +104,15 @@ pub async fn improve_rest(
     let vocabulary = words::with_yours(&yours, vocabulary);
     let fixes = yours.fix_lines();
     let names = vocabulary.clone();
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let rest_said = if rest_worth {
-        tokio::task::spawn_blocking(move || transcribe::transcribe(&path, &rest, &names))
-            .await
+        let writing =
+            tokio::task::spawn_blocking(move || transcribe::transcribe(&path, &rest, &names));
+        let Some(written) = in_time(due, writing).await else {
+            tracing::info!("[Dictation] too long to write out before the phone stops waiting");
+            return None;
+        };
+        written
             .ok()?
             .map_err(|error| tracing::warn!(%error, "[Dictation] Whisper failed"))
             .ok()?
@@ -113,7 +124,8 @@ pub async fn improve_rest(
     if raw.trim().is_empty() {
         return None;
     }
-    let tidied = tidy::tidy(&raw, &vocabulary, &fixes, context.as_deref()).await;
+    let left = due.map(|d| d.saturating_duration_since(Instant::now()));
+    let tidied = tidy::tidy(&raw, &vocabulary, &fixes, context.as_deref(), left).await;
     tracing::info!(
         heard_ms,
         total_ms = started.elapsed().as_millis() as u64,
@@ -134,8 +146,28 @@ pub async fn improve_rest(
     })
 }
 
+/// `work`'s answer, or `None` once it is `due`.
+async fn in_time<T>(due: Option<Instant>, work: impl std::future::Future<Output = T>) -> Option<T> {
+    match due {
+        Some(due) => tokio::time::timeout_at(due.into(), work).await.ok(),
+        None => Some(work.await),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn work_past_its_due_time_is_given_up_on() {
+        use std::time::{Duration, Instant};
+        let soon = Some(Instant::now() + Duration::from_millis(20));
+        assert_eq!(
+            super::in_time(soon, std::future::pending::<()>()).await,
+            None
+        );
+        assert_eq!(super::in_time(soon, async { 1 }).await, Some(1));
+        assert_eq!(super::in_time(None, async { 1 }).await, Some(1));
+    }
+
     /// The real thing, on this computer's model: `MOGBOT_DICTATION_WAV=<file>
     /// cargo test voice::tests::writes_out_a_recording -- --ignored --nocapture`.
     #[tokio::test]
@@ -154,7 +186,9 @@ mod tests {
         .map(|s| s.to_string())
         .collect();
         let started = std::time::Instant::now();
-        let out = super::improve(samples, names, None).await.expect("words");
+        let out = super::improve(samples, names, None, None)
+            .await
+            .expect("words");
         println!("{:?} in {:?}", out, started.elapsed());
         assert!(!out.text.is_empty());
     }

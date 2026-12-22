@@ -1557,6 +1557,9 @@ impl Backend for DesktopBackend {
         room_id: Option<String>,
     ) -> Result<super::dictation::Transcribed, CommandError> {
         use super::dictation::{self as words, Transcribed};
+        // Answered before the request is given up on as busy (#74).
+        let due =
+            std::time::Instant::now() + super::server::DICTATION_DEADLINE - Duration::from_secs(2);
         // The model is fetched once, in the background; nothing better this time.
         if crate::voice::model::ready_path().is_none() {
             crate::voice::model::ensure(&self.app);
@@ -1605,7 +1608,7 @@ impl Backend for DesktopBackend {
         })
         .await
         .map_err(crate::agents::err_other)?;
-        let improved = crate::voice::improve(samples_16k, names, context).await;
+        let improved = crate::voice::improve(samples_16k, names, context, Some(due)).await;
         // What it wrote, so the message the phone sends can teach a fix.
         if let (Some(chat), Some(i)) = (&chat, &improved) {
             crate::voice::words::phone_dictated(chat, &i.text);

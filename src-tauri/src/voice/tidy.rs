@@ -11,6 +11,8 @@ use std::time::Duration;
 
 /// A correction that takes longer than this isn't worth the wait.
 const TIMEOUT_SECS: u64 = 12;
+/// Less than this and it would only be cut off: the words go as heard.
+const MIN_SECS: u64 = 3;
 const MODEL: &str = "haiku";
 /// The most of the conversation it is given.
 const MAX_CONTEXT: usize = 2_000;
@@ -63,6 +65,13 @@ no quotes or notes.\n\n",
     out
 }
 
+/// How long the pass may take with `left` before the words are due (`None`:
+/// nobody is counting), or `None` when there isn't time for one.
+fn seconds_for(left: Option<Duration>) -> Option<u64> {
+    let secs = left.map_or(TIMEOUT_SECS, |l| l.as_secs().min(TIMEOUT_SECS));
+    (secs >= MIN_SECS).then_some(secs)
+}
+
 /// Strip what a model sometimes wraps an answer in, and accept it only if it
 /// reads as the same message corrected.
 pub fn accept(raw: &str, answer: &str) -> Option<String> {
@@ -81,13 +90,15 @@ pub fn accept(raw: &str, answer: &str) -> Option<String> {
 }
 
 /// The corrected text, or `None` when the pass can't run here (no Claude
-/// Code), took too long, or answered something that isn't a correction.
+/// Code), has no time `left`, took too long, or answered something that isn't a correction.
 pub async fn tidy(
     raw: &str,
     names: &[String],
     fixes: &[String],
     context: Option<&str>,
+    left: Option<Duration>,
 ) -> Option<String> {
+    let secs = seconds_for(left)?;
     let binary = crate::commands::claude::find_claude_binary()?;
     let mut cmd = crate::utils::create_command(&binary);
     cmd.args(crate::agents::draft::claude_args(Some(MODEL)));
@@ -99,9 +110,9 @@ pub async fn tidy(
         tokio::process::Command::from(cmd),
         &text,
         "Claude Code (dictation)",
-        TIMEOUT_SECS,
+        secs,
     );
-    let out = tokio::time::timeout(Duration::from_secs(TIMEOUT_SECS + 1), run)
+    let out = tokio::time::timeout(Duration::from_secs(secs + 1), run)
         .await
         .ok()?
         .ok()?;
@@ -129,6 +140,16 @@ mod tests {
             accept("hi there", "\"Hi there.\"").as_deref(),
             Some("Hi there.")
         );
+    }
+
+    #[test]
+    fn the_pass_takes_only_the_time_that_is_left() {
+        let s = Duration::from_secs;
+        assert_eq!(seconds_for(None), Some(12));
+        assert_eq!(seconds_for(Some(s(24))), Some(12));
+        assert_eq!(seconds_for(Some(s(5))), Some(5));
+        assert_eq!(seconds_for(Some(s(2))), None);
+        assert_eq!(seconds_for(Some(Duration::ZERO)), None);
     }
 
     #[test]

@@ -599,7 +599,8 @@ pub(crate) async fn dispatch_caught(
 pub(crate) const REQUEST_DEADLINE: Duration = Duration::from_secs(20);
 
 /// `dictation.transcribe` runs Whisper and the names pass, about 5–15 s for
-/// a long dictation: its own deadline, still under the phone's 30 s.
+/// a long dictation: its own deadline, still under the phone's 30 s. The work
+/// knows it, and answers with what it has before then (`voice::improve`).
 pub(crate) const DICTATION_DEADLINE: Duration = Duration::from_secs(27);
 
 /// `preview.screenshot` may wait for the dev server to settle and the
