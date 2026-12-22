@@ -7,7 +7,7 @@
  */
 
 import type { Scenario } from '../types';
-import { AGENTS_TAB, messagesFor, msg, overview } from './agents';
+import { AGENTS_TAB, chiefWaiting, messagesFor, msg, overview } from './agents';
 
 const VIEW = { width: 1280, height: 900 };
 
@@ -33,7 +33,11 @@ const scenario = (
   steps: [{ click: '[data-agent-id="chief"]' }],
   viewport: VIEW,
   commands: {
-    agents_overview: overview(),
+    // A card still waiting is drawn in the team panel; an answered one in the chat.
+    agents_overview:
+      (approval as { approval?: { status?: string } }).approval?.status === 'pending'
+        ? chiefWaiting()
+        : overview(),
     agents_messages: (args: Record<string, unknown>) =>
       args.agentId === 'chief'
         ? [msg('user', 'Clean up the old exports and run the tests.', 6), approval]

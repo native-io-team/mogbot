@@ -1058,6 +1058,21 @@ export const DEFAULTS = {
   model: null as string | null,
 };
 
+/**
+ * The team with one request waiting, the Chief's. The team panel draws the
+ * cards of agents with `pendingApprovals`, so a scenario about a card in the
+ * Chief's chat needs this: with the plain `overview()` the panel shows Lead
+ * Gen's request instead, and the picture is of the wrong card.
+ */
+export const chiefWaiting = () =>
+  overview(
+    TEAM.map((a) =>
+      a.isMain
+        ? { ...a, pendingApprovals: 1, status: { ...a.status, state: 'waiting' } }
+        : { ...a, pendingApprovals: 0, status: { ...a.status, state: 'idle' } }
+    ) as never
+  );
+
 export const overview = (agents = TEAM, engineReady = true, defaults = DEFAULTS) => ({
   agents,
   engineReady,

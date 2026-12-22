@@ -7,7 +7,16 @@
  */
 
 import type { Scenario } from '../types';
-import { AGENTS_TAB, DEFAULTS, ENGINES, messagesFor, msg, overview, TEAM } from './agents';
+import {
+  AGENTS_TAB,
+  chiefWaiting,
+  DEFAULTS,
+  ENGINES,
+  messagesFor,
+  msg,
+  overview,
+  TEAM,
+} from './agents';
 import { BALANCED_LINES, BALANCED_TEAM, BALANCED_VIEW } from '../fixtures/policy';
 
 const SUMMARY =
@@ -239,7 +248,7 @@ export const agentsPolicyScenarios: Scenario[] = [
     requires: '.agent-plan',
     clipSelector: '.agent-approval',
     commands: {
-      agents_overview: overview(TEAM),
+      agents_overview: chiefWaiting(),
       agents_messages: planChat('pending'),
     },
   },
@@ -264,7 +273,7 @@ export const agentsPolicyScenarios: Scenario[] = [
     requires: '.agent-settings-change',
     clipSelector: '.agent-approval',
     commands: {
-      agents_overview: overview(TEAM),
+      agents_overview: chiefWaiting(),
       agents_messages: chat('pending'),
     },
   },
