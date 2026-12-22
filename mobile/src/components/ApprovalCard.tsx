@@ -34,7 +34,6 @@ import {
   createContext,
   useContext,
   useEffect,
-  useRef,
   useState,
   type ComponentProps,
   type ReactNode,
@@ -81,44 +80,67 @@ import { useComputer } from '../lib/computer';
  */
 export const ARM_MS = 400;
 
-const UNARMED = Symbol('unarmed');
+/**
+ * The longest a card that keeps changing shape may hold its answers back:
+ * past this they are live while it still changes, or an Allow could take no
+ * tap for as long as it does (issue 112).
+ */
+export const ARM_CAP_MS = 2000;
+
+/** Unchanged for this long, a card has stopped changing: the next change waits again. */
+const CALM_MS = 2 * ARM_MS;
+
+interface Beat {
+  pending: boolean;
+  layout: string | number | boolean;
+  /** Its shape has held for `ARM_MS`. */
+  settled: boolean;
+  /** Its shape has held for `CALM_MS`: whatever made it change is over. */
+  calm: boolean;
+  /** It has kept changing for `ARM_CAP_MS`: live until it is calm. */
+  capped: boolean;
+}
 
 /**
  * Whether a pending card's answers are live yet: false for `ARM_MS` after it
- * lands, and again for `ARM_MS` whenever its `layout` changes (a rotation, a
- * banner, the pin coming or going): a reflow can put a different answer
- * under a thumb that was already moving.
+ * lands, and again for `ARM_MS` after every change of its `layout` (a
+ * rotation, a banner, the pin coming or going, back to a shape it had before
+ * included): a reflow can put a different answer under a thumb that was
+ * already moving. Never for more than `ARM_CAP_MS` of changes in a row.
  */
 export function useArmed(pending: boolean, layout: string | number | boolean = '') {
-  // Every layout that has had its beat. A layout that flips back and forth
-  // (the pin coming and going, a pane near SHORT_PANE) used to restart the
-  // beat on every flip, so the answers could stay inert for as long as it
-  // flipped: an Allow that took no tap (issue 112). Now each layout is armed once,
-  // the beat runs from the first change of a burst rather than the last, and
-  // a layout seen before is live again at once.
-  const [armed, setArmed] = useState<ReadonlySet<unknown>>(() => new Set([UNARMED]));
-  const latest = useRef(layout);
+  const [beat, setBeat] = useState<Beat>(() => ({
+    pending,
+    layout,
+    settled: false,
+    calm: false,
+    capped: false,
+  }));
+  let now = beat;
+  // Set in the render that changes it, so there's no frame where a new shape
+  // is live before its beat has passed.
+  if (beat.pending !== pending || beat.layout !== layout) {
+    now = { pending, layout, settled: false, calm: false, capped: beat.capped && pending };
+    setBeat(now);
+  }
+  // Both start over at every change.
   useEffect(() => {
-    latest.current = layout;
-  }, [layout]);
-  const beat = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const known = armed.has(layout);
+    if (!pending) return;
+    const settle = setTimeout(() => setBeat((b) => ({ ...b, settled: true })), ARM_MS);
+    const calm = setTimeout(() => setBeat((b) => ({ ...b, calm: true, capped: false })), CALM_MS);
+    return () => {
+      clearTimeout(settle);
+      clearTimeout(calm);
+    };
+  }, [pending, layout]);
+  // This one runs on from the first change until the card is calm.
+  const changing = pending && !now.calm;
   useEffect(() => {
-    if (!pending || known || beat.current) return;
-    beat.current = setTimeout(() => {
-      beat.current = null;
-      setArmed((s) => new Set(s).add(latest.current));
-    }, ARM_MS);
-  }, [pending, known]);
-  useEffect(
-    () => () => {
-      if (beat.current) clearTimeout(beat.current);
-    },
-    []
-  );
-  // Derived in the render that changes the layout: there's no frame where a
-  // new layout is live before its beat has passed.
-  return pending && known;
+    if (!changing) return;
+    const cap = setTimeout(() => setBeat((b) => (b.calm ? b : { ...b, capped: true })), ARM_CAP_MS);
+    return () => clearTimeout(cap);
+  }, [changing]);
+  return pending && (now.settled || now.capped);
 }
 
 /**

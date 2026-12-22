@@ -761,7 +761,8 @@ request, the diff and the photo viewer push over them. At
   goes (`cardTitle`, `packages/companion-protocol/src/approvalTitle.ts`, a copy of the desk's
   `src/lib/approvalTitle.ts`, which can't import the package); ⋯ · Deny · Allow, with Always allow (with
   `describeScope`'s sentence) and Deny with a note… behind ⋯. The answers are
-  inert for 400 ms after the card lands, the desk's anti-misclick; Allow is
+  inert for 400 ms after the card lands and after every change of its
+  shape (2 s at most while it keeps changing), the desk's anti-misclick; Allow is
   the one tap the app must never take by accident. A pending card's detail
   (a command, a connector's fields, a task's diff) shows `DETAIL_LINES` (8;
   6 at large text) with "Show all", so the question and the answers fit
