@@ -4004,6 +4004,13 @@ pub(super) async fn decide(
     input: &Value,
     why: Option<&str>,
 ) -> Decision {
+    // Off for agents: no card for a call its own server would refuse.
+    if tool.starts_with(super::browser_gate::AGENTS_SERVER) {
+        let on = super::connections::AGENTS_BROWSER_FOR_TURNS;
+        if let Some(why) = crate::agent_browser::tools::off_for_agents(on) {
+            return Decision::Deny(why.to_string());
+        }
+    }
     // A browser step is judged with the tab and the control it acts on.
     let judged;
     let input = match judged_step(caller, tool, input).await {

@@ -3910,6 +3910,12 @@ profile. What was run: see docs/design/agent-browser.md, "v1".
 browser isn't here (`Via::Chrome`): its switch off, or no Chrome. The same
 screen, methods and rules.*
 
+*While agents don't get the agents' browser (`AGENTS_BROWSER_FOR_TURNS` is
+off), no sign-in starts from the phone either, by any way it asks for (the
+user's own Chrome included): `signinBegin` answers with where to sign in
+instead (`phone_signin::may_begin`), and every call to that browser's server is
+refused as it arrives (`tools::off_for_agents`). Its profile stays as it is.*
+
 **The way is decided at "Sign in from here", not when the card was raised**
 (`phone_signin::choose`): the agents' browser whenever it's available and
 the card names a site, even for a card raised by an older build or while the

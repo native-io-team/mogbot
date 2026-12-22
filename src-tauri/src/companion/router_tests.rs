@@ -275,19 +275,12 @@ async fn a_login_card_is_answered_from_the_phone_and_runs_on_the_mac() {
 /// backend's record, and nothing past the parse is echoed back.
 #[tokio::test]
 async fn a_phone_sign_in_in_the_macs_chrome_never_audits_or_echoes_what_is_typed() {
-    use crate::companion::testkit::{Stub, AGENT};
+    use crate::companion::testkit::Stub;
     let (c, stub) = Stub::companion();
     let me = caller("dev_a");
     let secret = "correct-horse-battery-staple";
-    let begun = dispatch(
-        &c,
-        &me,
-        "agents.signinBegin",
-        json!({ "agentId": AGENT, "requestId": "q12" }),
-    )
-    .await
-    .unwrap();
-    let id = begun["sessionId"].as_str().unwrap().to_string();
+    // One already going: a new one is refused (`an_older_phones_sign_in_request_is_refused_and_says_what_to_do`).
+    let id = "signin_0123";
     dispatch(&c, &me, "agents.signinFrame", json!({ "sessionId": id }))
         .await
         .unwrap();
@@ -348,20 +341,12 @@ async fn a_phone_sign_in_in_the_macs_chrome_never_audits_or_echoes_what_is_typed
     }
 }
 
-/// "Try the agents' browser": the phone names the way; none, the Mac picks.
+/// A way this Mac doesn't know is refused as it's read.
 #[tokio::test]
-async fn a_phone_sign_in_may_ask_for_the_agents_browser() {
+async fn a_phone_sign_in_by_an_unknown_way_is_refused() {
     use crate::companion::testkit::{Stub, AGENT};
     let (c, stub) = Stub::companion();
     let me = caller("dev_a");
-    for params in [
-        json!({ "agentId": AGENT, "requestId": "q12", "way": "agents_browser" }),
-        json!({ "agentId": AGENT, "requestId": "q12" }),
-    ] {
-        dispatch(&c, &me, "agents.signinBegin", params)
-            .await
-            .unwrap();
-    }
     let e = dispatch(
         &c,
         &me,
@@ -369,10 +354,12 @@ async fn a_phone_sign_in_may_ask_for_the_agents_browser() {
         json!({ "agentId": AGENT, "requestId": "q12", "way": "somewhere" }),
     )
     .await;
-    assert!(e.is_err());
-    let record = stub.logins.lock().unwrap().join("\n");
-    assert!(record.contains("way: Some(AgentsBrowser)"), "{record}");
-    assert!(record.contains("way: None"), "{record}");
+    let e = format!("{:?}", e.unwrap_err());
+    assert!(
+        !e.contains(crate::agents::phone_signin::AT_THE_COMPUTER),
+        "{e}"
+    );
+    assert!(stub.logins.lock().unwrap().is_empty());
 }
 
 /// Signing in on the phone itself: the sheet is begun for the caller's
@@ -2293,4 +2280,37 @@ fn task_edits_are_no_longer_offered_to_the_phone() {
         assert!(!METHODS.contains(&m), "{m} is not offered");
     }
     assert!(METHODS.contains(&"agents.tasks"));
+}
+
+/// An older phone app can still ask to sign in through a window on this
+/// Mac. Every way of asking is refused before anything starts, in words that
+/// say what to do instead.
+#[tokio::test]
+async fn an_older_phones_sign_in_request_is_refused_and_says_what_to_do() {
+    use crate::companion::testkit::{Stub, AGENT};
+    let (c, stub) = Stub::companion();
+    let me = caller("dev_a");
+    let mut wrong = Vec::new();
+    for more in [
+        json!({}),
+        json!({ "way": "agents_browser" }),
+        json!({ "way": "mac_window" }),
+        json!({ "way": "chrome" }),
+        json!({ "connect": "oauth" }),
+    ] {
+        let mut params = json!({ "agentId": AGENT, "requestId": "q12" });
+        for (k, v) in more.as_object().unwrap() {
+            params[k] = v.clone();
+        }
+        match dispatch(&c, &me, "agents.signinBegin", params).await {
+            Err(e) if format!("{e:?}").contains(crate::agents::phone_signin::AT_THE_COMPUTER) => {}
+            other => wrong.push(format!("{more}: {other:?}")),
+        }
+    }
+    assert!(wrong.is_empty(), "not refused:\n{}", wrong.join("\n"));
+    let record = stub.logins.lock().unwrap().join("\n");
+    assert!(
+        !record.contains("signin"),
+        "it got past the router: {record}"
+    );
 }

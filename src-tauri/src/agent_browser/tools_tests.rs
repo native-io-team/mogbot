@@ -279,3 +279,39 @@ fn the_tools_drive_a_fake_chrome() {
     close_agent("tool_agent");
     assert!(svc.tabs_of(&Owner::Agent("tool_agent".into())).is_empty());
 }
+
+/// While turns don't get this browser, no agent call reaches it: not by the
+/// address it answers on, with whatever secret, and not by any method. The
+/// made-up name comes before the real tools on purpose: with the refusal
+/// missing, the test ends there and never starts Chrome.
+#[tokio::test]
+async fn while_turns_dont_get_this_browser_no_agent_call_reaches_it() {
+    const { assert!(!crate::agents::connections::AGENTS_BROWSER_FOR_TURNS) };
+    let ask = |method: &str, params: Value| json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params });
+    let mut calls = vec![
+        ask(
+            "tools/call",
+            json!({ "name": "no_such_tool", "arguments": {} }),
+        ),
+        ask("initialize", json!({})),
+        ask("tools/list", json!({})),
+        ask("something/else", json!({})),
+    ];
+    calls.extend(
+        TOOLS
+            .iter()
+            .map(|t| ask("tools/call", json!({ "name": t.name, "arguments": {} }))),
+    );
+    for turn in [Some(1), None] {
+        for call in &calls {
+            let r = dispatch(None, &agent(), turn, call).await;
+            assert!(r.get("result").is_none(), "{call} was answered: {r}");
+            assert_eq!(r["id"], 7);
+            assert_eq!(
+                r["error"]["message"],
+                off_for_agents(false).unwrap(),
+                "{call}"
+            );
+        }
+    }
+}

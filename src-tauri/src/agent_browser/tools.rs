@@ -29,6 +29,7 @@ use super::page::PageCdp;
 use super::service::{self, Owner, Service, Tab};
 use crate::agents::browser_gate::{self, Gate, AGENTS_SERVER};
 use crate::agents::browser_step::{self, By};
+use crate::agents::connections::AGENTS_BROWSER_FOR_TURNS;
 use crate::user_chrome::tools::AT_POINT_REF;
 
 /// "Step in": the user takes the agent's tab for a step only a person can pass.
@@ -689,6 +690,12 @@ pub async fn handle_rpc(
     dispatch(Some(app), &agent, turn, message).await
 }
 
+/// Why no call goes through while agents don't get this browser (`on`:
+/// `connections::AGENTS_BROWSER_FOR_TURNS`).
+pub fn off_for_agents(on: bool) -> Option<&'static str> {
+    (!on).then_some("The agents' browser is off for agents. Use the user's own Chrome (the mcp__user_chrome__* tools) if you have it; without it, call request_login for the site you need.")
+}
+
 /// [`handle_rpc`] for a known agent. `app`: where a call that asks puts its
 /// card; with none (the live check, `examples/agent_browser_turn`) such a
 /// call is refused, never let through.
@@ -709,6 +716,11 @@ pub async fn dispatch(
         json!({ "jsonrpc": "2.0", "id": id, "result": result })
     };
     let fail = |code: i64, msg: &str| json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": msg } });
+    // Not only left out of what a turn is offered: every call that arrives
+    // anyway is refused, before the browser is looked at.
+    if let Some(why) = off_for_agents(AGENTS_BROWSER_FOR_TURNS) {
+        return fail(-32001, why);
+    }
     match method {
         "initialize" => ok(initialize_result(params)),
         "ping" => ok(json!({})),

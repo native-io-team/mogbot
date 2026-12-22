@@ -13,7 +13,7 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use super::router::{self, Caller};
+use super::router::{self, Backend as _, Caller};
 use super::testkit::{self, Stub, AGENT};
 use super::wire::{
     BuildKind, Cursor, DevicePlatform, Event, IdentityResponse, PairRefusal, PairResponse,
@@ -807,11 +807,20 @@ async fn generate() -> String {
     out += &entry(
         "agentsSigninBegin",
         "Result<'agents.signinBegin'>",
-        call(
-            "agents.signinBegin",
-            json!({ "agentId": AGENT, "requestId": "q12" }),
+        // From the stub itself: the router refuses a new one while the
+        // agents' browser is off, and the answer's shape still stands.
+        stub.phone_signin(
+            "dev",
+            "Phone",
+            crate::agents::phone_signin::Op::Begin {
+                agent_id: AGENT.into(),
+                request_id: "q12".into(),
+                way: None,
+                connect: None,
+            },
         )
-        .await,
+        .await
+        .unwrap(),
     );
     out += &entry(
         "agentsSigninFrame",
