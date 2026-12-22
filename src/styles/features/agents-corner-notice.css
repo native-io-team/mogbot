@@ -1,0 +1,49 @@
+/*
+ * Agents — corner notice: a small card bottom right on desk when an agent
+ * finishes a turn or needs your OK. Neutral, one line, dismissible; it never
+ * takes the accent (answers and notices are neutral, see CLAUDE.md "One look").
+ */
+:root {
+  --agent-corner-notice-width: 320px;
+  --agent-corner-notice-inset: var(--spacing-md);
+}
+
+.agent-corner-notice {
+  position: fixed;
+  right: var(--agent-corner-notice-inset);
+  bottom: var(--agent-corner-notice-inset);
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  width: fit-content;
+  max-width: min(
+    var(--agent-corner-notice-width),
+    calc(100vw - var(--agent-corner-notice-inset) * 2)
+  );
+  padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-md);
+  background: var(--surface-panel);
+  border: var(--border-width-default) solid var(--border-default);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  animation: agent-corner-notice-in var(--motion-arrive);
+}
+
+.agent-corner-notice__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes agent-corner-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--spacing-xs));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
