@@ -32,7 +32,8 @@ few seconds and keeps whichever answers first.
 
 A picture that can't be fetched says "Image not available"; tap it to try again. Opened full
 screen, a picture starts from the thumbnail you tapped, shows a spinner while the full one comes,
-and if it doesn't load says so and keeps trying while it's on screen.
+and if it doesn't load says so and keeps trying while it's on screen. The pictures either side are fetched
+once the one you're looking at is here, never the whole chat's at once.
 
 ## Pair your phone
 

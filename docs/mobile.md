@@ -1548,6 +1548,12 @@ that asks for one meanwhile moves it up. Over the relay replies arrive one
 after another, and ten 40 KB pages read ahead as soon as the agents list
 landed held missions, rooms and team setup 2.4-2.6 s behind them (21 Nov).
 
+**Pictures over the relay come a few at a time** (`lib/relayImages.ts`): three
+at once, the newest draw's first, at most 24 in line; one dropped from the line
+is asked for again if it is still drawn. The photo viewer fetches the picture
+shown, then the one either side. It used to ask for every picture in the chat,
+full size plus a thumbnail each (95 pictures, 190 files).
+
 **Timings in the trail** (`lib/readTimings.ts`). After each welcome the link's
 trail (sent to the Mac with the next hello, and in its log as "phone connected
 … trail") also says when the snapshot and "caught up" came, how long the first

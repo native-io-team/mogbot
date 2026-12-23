@@ -23,6 +23,8 @@ import { useChatGallery, viewerParams } from '../lib/gallery';
 import { attachmentSource, describeError, download, retryAttachmentSource } from '../lib/session';
 import { ShortDownload } from '../lib/transport';
 import { useAttachmentSources } from '../lib/relayImages';
+import { PictureCount } from '../lib/lowMemory';
+import { useBeenNear } from '../lib/nearScreen';
 import type { PendingAttachment } from '../lib/sync';
 import { alpha, iconSize, radius, space, type, PRESSED } from '../lib/theme';
 import { makeStyles, useColors } from '../lib/appearance';
@@ -99,6 +101,9 @@ export const thumbSize = (width: number, ratio: number) => ({
  * layout animation ran could stay invisible, and a ten-picture result card
  * drew as blank space. No fade either, for the same reason.
  */
+/** A picture whose row is still far from the screen: coming, not failed. */
+const NOT_YET: { uri?: string } = {};
+
 function Thumb({
   agentId,
   file,
@@ -128,9 +133,13 @@ function Thumb({
   // The address (and try) that had no answer in time.
   const [gaveUpOn, setGaveUpOn] = useState<string | null>(null);
   useAttachmentSources();
+  // Not fetched until its row is near the screen: the list keeps many more rows.
+  const near = useBeenNear();
   const source = file.localUri
     ? { uri: file.localUri }
-    : attachmentSource(agentId, file.path, width);
+    : near
+      ? attachmentSource(agentId, file.path, width)
+      : NOT_YET;
   const uri = source?.uri;
   const waitKey = `${uri ?? 'pending'}#${attempt}`;
   const failed = !source || (!!uri && (failedUri === uri || gaveUpOn === waitKey));
@@ -203,6 +212,7 @@ function Thumb({
           }}
         />
       ) : null}
+      {uri && !failed ? <PictureCount /> : null}
       {loading && slowOn === waitKey ? (
         <View style={[StyleSheet.absoluteFill, styles.center]} testID="thumb-loading">
           <Spinner />
