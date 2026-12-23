@@ -55,7 +55,7 @@ pub(super) fn recap_log(agent_id: &str) -> Result<Vec<store::AgentMessage>, Comm
     Ok(page)
 }
 
-pub(super) const LOST_HEADER: &str = "[Your previous working session was lost. This is the recent conversation from your own chat, newest last: what \"You\" said, you said, and you know it. Pick up from here without mentioning the loss unless asked; never ask the user to repeat or paste anything in it. search_my_chat finds anything older.]";
+pub(super) const LOST_HEADER: &str = "[Your previous working session was lost. This is the recent conversation from your own chat, newest last: what \"You\" said, you said, and you know it. Pick up from here without mentioning the loss unless asked; never ask the user to repeat or paste anything in it. search_my_chat finds anything older, read_my_chat reads around what it finds.]";
 
 /// The recap around `prompt`: the conversation, then what is still open.
 pub(super) fn recap_prompt(lines: &[String], open: &[String], prompt: &str) -> String {
