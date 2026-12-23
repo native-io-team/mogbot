@@ -62,6 +62,7 @@ import { makeStyles, useColors } from '../lib/appearance';
 import { Attachments } from './attachments';
 import { LocalLinks } from './localLinks';
 import { useReveal } from '../lib/reveal';
+import { RedrawContext, useRedrawKey } from '../lib/redraw';
 import { BubbleSize, Markdown } from './Markdown';
 import { CheckedReply } from './replyPaths';
 import { useUserBubble } from '../lib/userBubble';
@@ -960,13 +961,18 @@ export function DraftRow({
  */
 function Prose({ id, text, streaming = false }: { id: string; text: string; streaming?: boolean }) {
   const shown = useReveal(id, text, streaming);
+  const redraw = useRedrawKey();
   // A reply's first frame reveals nothing yet: hold its first line's height,
   // or the working line goes, the list drops a line, and comes back up.
   if (streaming && !shown) return <Markdown text={'\u200b'} />;
-  return shown.length < text.length || streaming ? (
-    <Markdown text={shown} streaming />
-  ) : (
-    <Markdown text={text} />
+  return (
+    <RedrawContext.Provider value={redraw}>
+      {shown.length < text.length || streaming ? (
+        <Markdown text={shown} streaming />
+      ) : (
+        <Markdown text={text} />
+      )}
+    </RedrawContext.Provider>
   );
 }
 

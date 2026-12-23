@@ -1120,6 +1120,11 @@ export class DirectTransport implements Transport {
     this.note(what);
   }
 
+  /** Lines from before this run (`lowMemory.ts`), put ahead of what's here. */
+  seedTrail(earlier: TrailEntry[]) {
+    this.trail = [...earlier, ...this.trail].slice(-TRAIL_KEPT);
+  }
+
   /** The link's recent trail, for the phone's own diagnostics. */
   recentTrail(): readonly TrailEntry[] {
     return this.trail;

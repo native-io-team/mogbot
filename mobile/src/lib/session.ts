@@ -83,6 +83,8 @@ import {
 } from './sync';
 import { clearCache, http, localFiles, type PickedFile } from './files';
 import { relayImage, retryRelayImage, retryRelayImages } from './relayImages';
+import { noteLowMemory, recentLowMemory } from './lowMemory';
+import { redrawWords } from './redraw';
 import { createIncoming } from './incoming';
 import { isAway, setAway } from './relaySocket';
 import { reportFault } from './fault';
@@ -222,6 +224,9 @@ const transportFor = (
 /** Replayed events are history, not news: nothing is announced until caught up. */
 let caughtUp = false;
 
+/** When this run began. */
+const STARTED = Date.now();
+
 function connect(c: Credentials) {
   transport?.close();
   transport = null;
@@ -239,6 +244,10 @@ function connect(c: Credentials) {
         events.flush();
         return getApp().cursor;
       });
+  // Warnings from a run iOS may have ended reach the Mac's log this way.
+  if (t instanceof DirectTransport) {
+    void recentLowMemory(STARTED).then((notes) => notes.length && t.seedTrail(notes));
+  }
   t.onState((link) => {
     // "As of" for everything shown while it's away: the moment it stopped being live.
     const was = getApp().link.kind;
@@ -416,9 +425,9 @@ const reads = createReads();
 let readsFor: string | null = null;
 
 /** The first frames and reads after each welcome, and any slow read, in the link's trail. */
-const timings = createReadTimings((what) =>
-  (transport as { noteTiming?: (w: string) => void } | null)?.noteTiming?.(what)
-);
+const noteTrail = (what: string) =>
+  (transport as { noteTiming?: (w: string) => void } | null)?.noteTiming?.(what);
+const timings = createReadTimings(noteTrail);
 
 export function call<M extends MethodName>(
   method: M,
@@ -554,8 +563,21 @@ export function networkKey(s: {
 export function watchLifecycle(): () => void {
   setAway(AppState.currentState === 'background');
   void syncPushIfSwitched().catch(() => {});
+  let wasAway = AppState.currentState === 'background';
+  // iOS only: Android says it another way, and nothing here depends on it.
+  // The web build (QA) has no such event and answers nothing.
+  const memory: { remove: () => void } | undefined = AppState.addEventListener(
+    'memoryWarning',
+    () => {
+      noteTrail(noteLowMemory(getApp().openChat).what);
+      redrawWords();
+    }
+  );
   const app = AppState.addEventListener('change', (state) => {
     const fg = state === 'active';
+    // Back from the background, not from a glance at Control Center.
+    if (fg && wasAway) redrawWords();
+    if (fg || state === 'background') wasAway = !fg;
     // Before anything else: frames waiting for a slice are opened, since no
     // timer may fire from here on (`setAway`).
     setAway(state === 'background');
@@ -599,6 +621,7 @@ export function watchLifecycle(): () => void {
       : null;
   return () => {
     app.remove();
+    memory?.remove();
     net();
     contrast?.remove();
   };

@@ -1553,6 +1553,17 @@ at once, the newest draw's first, at most 24 in line; one dropped from the line
 is asked for again if it is still drawn. The photo viewer fetches the picture
 shown, then the one either side. It used to ask for every picture in the chat,
 full size plus a thumbnail each (95 pictures, 190 files).
+A picture in a chat isn't asked for until its row is within four of the ones on
+screen (`lib/nearScreen.ts`); the list keeps many more rows than that.
+
+**When iOS says memory is low** (`lib/lowMemory.ts`), the phone notes the time,
+the open chat's agent (the first eight characters of its id) and how many
+pictures were drawn and coming: never a word of a message. It goes in the trail
+below, and in `low-memory.json`, so the last day's reach the Mac even when iOS
+ended the app. Then, and on coming back from the background, the words of the
+agent replies near the screen are drawn again, and others as they come near
+(`lib/redraw.ts`): one reply was seen as its panel with no words (22 Dec, cause
+not proven). Cards, rows and the scroll position are left alone. iOS only.
 
 **Timings in the trail** (`lib/readTimings.ts`). After each welcome the link's
 trail (sent to the Mac with the next hello, and in its log as "phone connected

@@ -100,6 +100,7 @@ function go(s: AppStateStatus) {
   Object.defineProperty(AppState, 'currentState', { value: s, configurable: true });
   appState?.(s);
 }
+let lowMemory: (() => void) | null = null;
 let stop: () => void;
 let mac: Fake;
 
@@ -107,8 +108,9 @@ beforeEach(async () => {
   jest.useFakeTimers();
   mockRecord.mockClear();
   (Notifications.scheduleNotificationAsync as jest.Mock).mockClear();
-  jest.spyOn(AppState, 'addEventListener').mockImplementation((_t, fn) => {
-    appState = fn as typeof appState;
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((t, fn) => {
+    if (t === 'memoryWarning') lowMemory = fn as () => void;
+    else appState = fn as typeof appState;
     return { remove: () => {} } as never;
   });
   go('active');
@@ -186,4 +188,12 @@ describe('the Mac speaks of an agent this phone does not list (#124)', () => {
     mac.answer({ agents: [{ id: 'a' }, { id: 'travel' }] });
     await expect(gone).resolves.toBe(false);
   });
+});
+
+it('puts a low-memory warning in the trail, with the chat open and no words', () => {
+  setApp({ openChat: '0123456789abcdef' });
+  const noted: string[] = [];
+  Object.assign(mac, { noteTiming: (w: string) => noted.push(w) });
+  lowMemory!();
+  expect(noted).toEqual(['low memory: chat 01234567, 0 pictures drawn, 0 coming']);
 });
