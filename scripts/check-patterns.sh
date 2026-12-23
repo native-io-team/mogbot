@@ -171,9 +171,12 @@ else
     /}/ { inrule = 0 }
   ')
   HOSTING_MISSING=""
-  printf '%s' "$HOSTING_BODY" | grep -qE 'height:[[:space:]]*var\(--hosting-row-h\)' ||
+  # Not `printf | grep -q`: grep leaves at the first match, and printf can then die
+  # of a closed pipe, which pipefail reads as "not found". Seen once on a busy Mac
+  # (the likely cause; it wouldn't happen again on demand).
+  grep -qE 'height:[[:space:]]*var\(--hosting-row-h\)' <<<"$HOSTING_BODY" ||
     HOSTING_MISSING="$HOSTING_MISSING --hosting-row-h"
-  printf '%s' "$HOSTING_BODY" | grep -qE 'height:[[:space:]]*var\(--hosting-links-h\)' ||
+  grep -qE 'height:[[:space:]]*var\(--hosting-links-h\)' <<<"$HOSTING_BODY" ||
     HOSTING_MISSING="$HOSTING_MISSING --hosting-links-h"
 
   if [ -n "$HOSTING_OFFENDERS" ] || [ -n "$HOSTING_MISSING" ]; then
