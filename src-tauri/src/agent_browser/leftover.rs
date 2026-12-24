@@ -81,9 +81,8 @@ fn clear_at(
     if !profile.exists() {
         return Ok(());
     }
-    // Chrome's own lock on the profile, a link that goes as it exits.
     let end = Instant::now() + wait;
-    while profile.join("SingletonLock").symlink_metadata().is_ok() {
+    while in_use(profile) {
         if Instant::now() >= end {
             return Err(IN_USE.into());
         }
@@ -105,6 +104,37 @@ fn clear_at(
     std::fs::rename(profile, &gone).map_err(|e| format!("It couldn't be deleted: {e}"))?;
     std::fs::remove_dir_all(&gone)
         .map_err(|e| format!("Part of it couldn't be deleted ({}): {e}", gone.display()))
+}
+
+/// Whether a Chrome has this profile open. Its lock is a link to `host-pid`
+/// that goes as it exits, but stays after a crash or a restart of the
+/// computer: then nothing runs under that pid. One that names no pid counts as open.
+fn in_use(profile: &Path) -> bool {
+    let lock = profile.join("SingletonLock");
+    if lock.symlink_metadata().is_err() {
+        return false;
+    }
+    std::fs::read_link(&lock)
+        .ok()
+        .and_then(|to| to.to_str()?.rsplit_once('-')?.1.parse::<u32>().ok())
+        .is_none_or(running)
+}
+
+/// A process with this id exists (another user's counts too).
+#[cfg(unix)]
+fn running(pid: u32) -> bool {
+    let Some(pid) = libc::pid_t::try_from(pid).ok().filter(|p| *p > 0) else {
+        return true;
+    };
+    // SAFETY: signal 0 sends nothing; it only asks whether the process exists.
+    let found = unsafe { libc::kill(pid, 0) == 0 };
+    found || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+/// Chrome keeps no such link elsewhere; if one is there, leave it be.
+#[cfg(not(unix))]
+fn running(_: u32) -> bool {
+    true
 }
 
 /// The sites visited in this profile that a cookie there applies to.

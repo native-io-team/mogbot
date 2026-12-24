@@ -77,13 +77,20 @@ fn only_what_the_confirm_listed_is_deleted_and_only_that_folder() {
         assert_eq!(e, CHANGED);
         assert!(profile.join("Default/Cookies").exists());
     }
-    // Still open: kept.
+    // Still open (this process stands in for Chrome), or a lock that doesn't say: kept.
     let lock = profile.join("SingletonLock");
-    std::os::unix::fs::symlink("nowhere", &lock).unwrap();
-    let e = clear_at(&root, &profile, Some(&seen), Duration::ZERO).unwrap_err();
-    assert_eq!(e, IN_USE);
-    assert!(profile.join("Default/Cookies").exists());
-    std::fs::remove_file(&lock).unwrap();
+    let open = format!("My-Mac.local-{}", std::process::id());
+    for held in [open.as_str(), "nowhere", "My-Mac.local-0"] {
+        std::os::unix::fs::symlink(held, &lock).unwrap();
+        let e = clear_at(&root, &profile, Some(&seen), Duration::ZERO).unwrap_err();
+        assert_eq!(e, IN_USE, "{held}");
+        assert!(profile.join("Default/Cookies").exists());
+        std::fs::remove_file(&lock).unwrap();
+    }
+    // Left behind by a Chrome that is gone (the computer restarted): no hold.
+    let mut gone = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+    gone.wait().unwrap();
+    std::os::unix::fs::symlink(format!("My-Mac.local-{}", gone.id()), &lock).unwrap();
 
     clear_at(&root, &profile, Some(&seen), Duration::ZERO).unwrap();
     assert!(!look_at(&profile).exists);
