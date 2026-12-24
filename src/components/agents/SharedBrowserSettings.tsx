@@ -15,6 +15,7 @@ import {
   clearSharedBrowser,
   getSharedBrowser,
   SHARED_BROWSER_TITLE,
+  sharedBrowserHere,
   sharedBrowserLine,
   type SharedBrowser,
 } from '../../lib/sharedBrowser';
@@ -52,7 +53,7 @@ export function SharedBrowserSettings() {
     await read().catch(() => {});
   };
 
-  if (!browser?.exists) return null;
+  if (!sharedBrowserHere(browser)) return null;
   return (
     <section className="settings-group" aria-labelledby="agents-settings-shared-browser">
       <h3 className="settings-group__title" id="agents-settings-shared-browser">
@@ -63,7 +64,7 @@ export function SharedBrowserSettings() {
           <p className="settings-row-description">{sharedBrowserLine(browser)}</p>
           {!!browser.sites?.length && <Sites sites={browser.sites} />}
           <Button variant="secondary" onClick={() => setAsking(browser)}>
-            Delete it and its sign-ins…
+            {browser.exists ? 'Delete it and its sign-ins…' : 'Finish deleting it…'}
           </Button>
         </div>
       </div>
@@ -71,17 +72,26 @@ export function SharedBrowserSettings() {
         <ProjectActionConfirmModal
           title="Delete the shared agents’ browser?"
           body={
-            asking.sites === null ? (
+            !asking.exists ? (
+              <p>What’s left of it is deleted, with any sign-ins still in it.</p>
+            ) : asking.sites === null ? (
               <p>
-                It’s deleted with every sign-in in it. The sites couldn’t be listed on this
-                computer.
+                It’s deleted with everything in it, including every sign-in. The sites couldn’t be
+                listed on this computer.
               </p>
             ) : asking.sites.length === 0 ? (
-              <p>It’s deleted with everything in it. No sites were found.</p>
+              <p>
+                It’s deleted with everything in it. No sites were found, but there may be sign-ins
+                we couldn’t list.
+              </p>
             ) : (
               <>
-                <p>It’s deleted with its sign-ins to these sites, for every agent:</p>
+                <p>
+                  It’s deleted with everything in it, including any sign-ins to these sites, for
+                  every agent:
+                </p>
                 <Sites sites={asking.sites} />
+                <p>There may be others we couldn’t list.</p>
               </>
             )
           }

@@ -53,6 +53,29 @@ describe('Settings → Chrome → the shared agents’ browser', () => {
     fireEvent.click(screen.getByRole('button', { name: /Delete it and its sign-ins/ }));
     expect(await screen.findByText(/couldn’t be listed on this/)).toBeInTheDocument();
   });
+
+  it('says a listed delete takes everything, listed or not', async () => {
+    answers({ exists: true, sites: SITES });
+    render(<SharedBrowserSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: /Delete it and its sign-ins/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/everything in it, including any sign-ins/)).toBeVisible();
+    expect(within(dialog).getByText('There may be others we couldn’t list.')).toBeVisible();
+  });
+
+  it('stays after a delete that didn’t finish, and finishes it', async () => {
+    const half = { exists: false, sites: null, unfinished: true };
+    answers(half, () => Promise.resolve({ exists: false, sites: null, unfinished: false }));
+    render(<SharedBrowserSettings />);
+    expect(await screen.findByText(/Deleting it didn’t finish/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Finish deleting it/ }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' })
+    );
+    await waitFor(() =>
+      expect(cleared()).toEqual([['agents_shared_browser_clear', { seen: null }]])
+    );
+  });
 });
 
 describe('deleting an agent', () => {
@@ -64,6 +87,12 @@ describe('deleting an agent', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear it in Settings' }));
     expect(open).toHaveBeenCalledTimes(1);
     expect(cleared()).toHaveLength(0);
+  });
+
+  it('says when deleting that browser didn’t finish', async () => {
+    answers({ exists: false, sites: null, unfinished: true });
+    render(<DeleteAgentBody onOpenChromeSettings={vi.fn()} />);
+    expect(await screen.findByText(/didn’t finish, so it may still hold/)).toBeInTheDocument();
   });
 
   it.each([

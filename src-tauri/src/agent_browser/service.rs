@@ -794,27 +794,45 @@ pub fn running() -> Option<Arc<Service>> {
 
 /// The agents' Chrome, started if it isn't running.
 pub fn ensure() -> Result<Arc<Service>, String> {
-    if PLAIN_HOLD.load(Ordering::Relaxed) {
+    ensure_with(&PLAIN_HOLD, &RUNNING, || {
+        if !super::settings::enabled() {
+            return Err("The agents' browser is off in Settings → Agents.".into());
+        }
+        let chrome = chrome::find_chrome().ok_or(concat!(
+            "Google Chrome isn't installed on this ",
+            crate::computer::noun!(),
+            ", so agents have no browser of their own. Install it from google.com/chrome."
+        ))?;
+        let svc = launch_at(&chrome, &profile_dir(), &profile_root())?;
+        spawn_reaper();
+        tracing::info!(pid = svc.browser.pid(), "[AgentBrowser] started");
+        Ok(svc)
+    })
+}
+
+/// [`ensure`] on a given hold and slot, so a test starts no browser.
+fn ensure_with(
+    hold: &AtomicBool,
+    slot: &Mutex<Option<Arc<Service>>>,
+    start: impl FnOnce() -> Result<Arc<Service>, String>,
+) -> Result<Arc<Service>, String> {
+    if hold.load(Ordering::SeqCst) {
         return Err(super::BUSY_PLAIN.into());
     }
-    let mut g = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
+    // Again under the lock: whoever holds the profile sets the hold, then
+    // takes this lock to close what runs (`shutdown`). Without this, one past
+    // the first look would start a Chrome on a profile being deleted.
+    if hold.load(Ordering::SeqCst) {
+        return Err(super::BUSY_PLAIN.into());
+    }
     // Running means switched on: the switch going off closes it.
     if let Some(s) = g.as_ref().filter(|s| !s.dead()) {
         s.touch();
         return Ok(s.clone());
     }
-    if !super::settings::enabled() {
-        return Err("The agents' browser is off in Settings → Agents.".into());
-    }
-    let chrome = chrome::find_chrome().ok_or(concat!(
-        "Google Chrome isn't installed on this ",
-        crate::computer::noun!(),
-        ", so agents have no browser of their own. Install it from google.com/chrome."
-    ))?;
-    let svc = launch_at(&chrome, &profile_dir(), &profile_root())?;
+    let svc = start()?;
     *g = Some(svc.clone());
-    spawn_reaper();
-    tracing::info!(pid = svc.browser.pid(), "[AgentBrowser] started");
     Ok(svc)
 }
 
@@ -881,3 +899,28 @@ fn spawn_reaper() {
 #[cfg(test)]
 #[path = "service_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+
+    #[test]
+    fn a_hold_set_while_a_start_waits_for_the_lock_still_stops_it() {
+        static HOLD: AtomicBool = AtomicBool::new(false);
+        static SLOT: Mutex<Option<Arc<Service>>> = Mutex::new(None);
+        let slot = SLOT.lock().unwrap();
+        let start = std::thread::spawn(|| {
+            ensure_with(&HOLD, &SLOT, || Err("started".into()))
+                .err()
+                .unwrap()
+        });
+        // Past the first look by now, waiting on the lock; then the delete begins.
+        std::thread::sleep(Duration::from_millis(300));
+        HOLD.store(true, Ordering::SeqCst);
+        drop(slot);
+        assert_eq!(start.join().unwrap(), super::super::BUSY_PLAIN);
+        HOLD.store(false, Ordering::SeqCst);
+        let free = ensure_with(&HOLD, &SLOT, || Err("started".into()));
+        assert_eq!(free.err().unwrap(), "started");
+    }
+}

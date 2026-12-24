@@ -12,7 +12,13 @@ export interface SharedBrowser {
   exists: boolean;
   /** Null: this computer couldn't list them. */
   sites: string[] | null;
+  /** A confirmed delete left part of it on disk; the same button finishes it. */
+  unfinished?: boolean;
 }
+
+/** There is something of it here to show and delete. */
+export const sharedBrowserHere = (b: SharedBrowser | null | undefined): b is SharedBrowser =>
+  !!b && (b.exists || !!b.unfinished);
 
 export const getSharedBrowser = () => invoke<SharedBrowser>('agents_shared_browser');
 
@@ -24,6 +30,8 @@ export const SHARED_BROWSER_TITLE = 'Shared agents’ browser';
 
 /** What it is, and what's in it, in a line or two. */
 export function sharedBrowserLine(b: SharedBrowser): string {
+  if (!b.exists)
+    return 'Deleting it didn’t finish: part of it is still on this computer, maybe with sign-ins in it.';
   const what =
     'A Chrome all your agents shared. They use your own Chrome now, but this one is kept';
   if (b.sites === null)
@@ -34,6 +42,8 @@ export function sharedBrowserLine(b: SharedBrowser): string {
 
 /** On deleting an agent: what that doesn't sign out of. Null when there's nothing to say. */
 export function staysSignedInLine(b: SharedBrowser | null | undefined): string | null {
+  if (b && !b.exists && b.unfinished)
+    return 'Deleting the browser your agents shared didn’t finish, so it may still hold sign-ins.';
   if (!b?.exists || b.sites?.length === 0) return null;
   const n = b.sites?.length;
   const where = n == null ? 'any sites it was signed in to' : n === 1 ? b.sites![0] : `${n} sites`;

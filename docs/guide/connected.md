@@ -68,7 +68,8 @@ Independence, but never past Bold: even on Unleashed, a send from a tab or the T
 Agents work in your own Chrome. Earlier versions gave them one Chrome of their own, shared by all of
 them, and its sign-ins are still on your computer. **Settings → Chrome → Shared agents' browser**
 lists the sites it may be signed in to. **Delete it and its sign-ins…** shows the list once more and
-deletes it for good; your own Chrome isn't touched. Deleting an agent doesn't sign that browser out,
+deletes it for good, with everything in it (there may be sites it couldn't list); your own Chrome
+isn't touched. If a delete stops partway, the section says so and **Finish deleting it…** ends it. Deleting an agent doesn't sign that browser out,
 and says so. The section isn't there once the browser is gone, or if you never had one.
 
 ### When a site asks you to sign in

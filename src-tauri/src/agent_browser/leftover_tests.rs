@@ -1,6 +1,5 @@
 //! Every test builds its own profile in a temporary folder: never the app's.
 use super::*;
-use std::path::PathBuf;
 
 fn list(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
@@ -43,48 +42,75 @@ fn sql(db: &Path, text: &str) {
     assert!(ok.success());
 }
 
-#[cfg(target_os = "macos")]
-fn made(dir: &Path) -> (PathBuf, PathBuf) {
+/// A root and a caches folder of its own under `dir`.
+#[cfg(unix)]
+fn places(dir: &Path) -> Places {
     let root = dir.join("agent-browser");
-    let profile = root.join("Agents");
-    std::fs::create_dir_all(profile.join("Default")).unwrap();
+    Places {
+        profile: root.join("Agents"),
+        root,
+        caches: Some(dir.join("Caches")),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn made(dir: &Path) -> Places {
+    let at = places(dir);
+    std::fs::create_dir_all(at.profile.join("Default")).unwrap();
+    std::fs::create_dir_all(dir.join("Caches/Agents/Default/Cache")).unwrap();
     sql(
-        &profile.join("Default/Cookies"),
+        &at.profile.join("Default/Cookies"),
         "CREATE TABLE cookies(host_key, name, value);
          INSERT INTO cookies VALUES('.example.com','sess','secret');",
     );
     sql(
-        &profile.join("Default/History"),
+        &at.profile.join("Default/History"),
         "CREATE TABLE urls(url); INSERT INTO urls VALUES('https://app.example.com/');",
     );
-    (root, profile)
+    at
 }
+
+#[cfg(unix)]
+const NOTHING: Leftover = Leftover {
+    exists: false,
+    sites: None,
+    unfinished: false,
+};
 
 #[cfg(target_os = "macos")]
 #[test]
 fn only_what_the_confirm_listed_is_deleted_and_only_that_folder() {
     let dir = tempfile::tempdir().unwrap();
     // A path a file: URI would trip on.
-    let (root, profile) = made(&dir.path().join("a 100% #1?"));
-    let beside = root.join("keep.txt");
+    let at = made(&dir.path().join("a 100% #1?"));
+    let (beside, other) = (
+        at.root.join("keep.txt"),
+        at.caches.clone().unwrap().join("Other"),
+    );
     std::fs::write(&beside, "x").unwrap();
+    std::fs::create_dir(&other).unwrap();
     let seen = list(&["example.com"]);
-    assert_eq!(look_at(&profile).sites.as_deref(), Some(&seen[..]));
+    let found = look_at(&at);
+    assert_eq!(found.sites.as_deref(), Some(&seen[..]));
+    assert!(!found.unfinished);
 
     // The confirm listed something else, or couldn't list it: kept.
+    let kept = || at.profile.join("Default/Cookies").exists() && at.cache().is_some();
     for stale in [Some(&list(&["other.com"])[..]), None] {
-        let e = clear_at(&root, &profile, stale, Duration::ZERO).unwrap_err();
-        assert_eq!(e, CHANGED);
-        assert!(profile.join("Default/Cookies").exists());
+        assert_eq!(clear_at(&at, stale, Duration::ZERO).unwrap_err(), CHANGED);
+        assert!(kept());
     }
     // Still open (this process stands in for Chrome), or a lock that doesn't say: kept.
-    let lock = profile.join("SingletonLock");
+    let lock = at.profile.join("SingletonLock");
     let open = format!("My-Mac.local-{}", std::process::id());
     for held in [open.as_str(), "nowhere", "My-Mac.local-0"] {
         std::os::unix::fs::symlink(held, &lock).unwrap();
-        let e = clear_at(&root, &profile, Some(&seen), Duration::ZERO).unwrap_err();
-        assert_eq!(e, IN_USE, "{held}");
-        assert!(profile.join("Default/Cookies").exists());
+        assert_eq!(
+            clear_at(&at, Some(&seen), Duration::ZERO).unwrap_err(),
+            IN_USE,
+            "{held}"
+        );
+        assert!(kept());
         std::fs::remove_file(&lock).unwrap();
     }
     // Left behind by a Chrome that is gone (the computer restarted): no hold.
@@ -92,13 +118,89 @@ fn only_what_the_confirm_listed_is_deleted_and_only_that_folder() {
     gone.wait().unwrap();
     std::os::unix::fs::symlink(format!("My-Mac.local-{}", gone.id()), &lock).unwrap();
 
-    clear_at(&root, &profile, Some(&seen), Duration::ZERO).unwrap();
-    assert!(!look_at(&profile).exists);
-    let left: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().collect();
+    clear_at(&at, Some(&seen), Duration::ZERO).unwrap();
+    assert_eq!(look_at(&at), NOTHING);
+    let left: Vec<_> = std::fs::read_dir(&at.root).unwrap().flatten().collect();
     assert_eq!(left.len(), 1, "{left:?}");
-    assert!(beside.exists());
+    assert!(beside.exists() && other.exists());
     // Again, with nothing there: fine.
-    clear_at(&root, &profile, Some(&seen), Duration::ZERO).unwrap();
+    clear_at(&at, Some(&seen), Duration::ZERO).unwrap();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_delete_that_stopped_partway_is_shown_and_finished() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let at = made(dir.path());
+    let stuck = at.profile.join("Default/stuck");
+    std::fs::create_dir(&stuck).unwrap();
+    std::fs::write(stuck.join("file"), "x").unwrap();
+    let mode = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m));
+    mode(&stuck, 0o500).unwrap();
+
+    let e = clear_at(&at, Some(&list(&["example.com"])), Duration::ZERO).unwrap_err();
+    assert!(e.starts_with("Part of it"), "{e}");
+    let half = Leftover {
+        unfinished: true,
+        ..NOTHING
+    };
+    assert_eq!(look_at(&at), half);
+
+    let folder = at.half_deleted().pop().unwrap();
+    mode(&folder.join("Default/stuck"), 0o700).unwrap();
+    // The earlier yes covered it: no list to match again.
+    clear_at(&at, None, Duration::ZERO).unwrap();
+    assert_eq!(look_at(&at), NOTHING);
+    assert!(!folder.exists());
+
+    // Only its cache left counts too.
+    std::fs::create_dir_all(dir.path().join("Caches/Agents")).unwrap();
+    assert_eq!(look_at(&at), half);
+    clear_at(&at, None, Duration::ZERO).unwrap();
+    assert_eq!(look_at(&at), NOTHING);
+}
+
+#[cfg(unix)]
+#[test]
+fn only_a_real_folder_with_our_name_is_a_half_finished_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = places(dir.path());
+    let theirs = dir.path().join("Theirs");
+    std::fs::create_dir_all(&theirs).unwrap();
+    std::fs::create_dir_all(&at.root).unwrap();
+    std::fs::create_dir_all(at.caches.clone().unwrap()).unwrap();
+    std::fs::write(theirs.join("keep"), "x").unwrap();
+    let id = "0123456789abcdef0123456789abcdef";
+    let link = at.root.join(format!("{DELETING}{id}"));
+    std::os::unix::fs::symlink(&theirs, &link).unwrap();
+    std::os::unix::fs::symlink(&theirs, dir.path().join("Caches/Agents")).unwrap();
+    let names = [
+        DELETING.to_string(),
+        format!("{DELETING}{}", &id[1..]),
+        format!("{DELETING}{id}0"),
+        format!("{DELETING}{}", id.to_uppercase()),
+        format!("x{DELETING}{id}"),
+    ];
+    for n in &names {
+        std::fs::create_dir(at.root.join(n)).unwrap();
+    }
+    assert_eq!(look_at(&at), NOTHING);
+    clear_at(&at, None, Duration::ZERO).unwrap();
+    assert!(theirs.join("keep").exists() && link.symlink_metadata().is_ok());
+    assert!(names.iter().all(|n| at.root.join(n).exists()));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn its_cache_is_at_the_same_path_under_caches() {
+    let library = dirs::home_dir().unwrap().join("Library");
+    let root = library.join("Application Support/App/agent-browser");
+    assert_eq!(
+        caches_for(&root),
+        Some(library.join("Caches/App/agent-browser"))
+    );
+    assert_eq!(caches_for(Path::new("/tmp/agent-browser")), None);
 }
 
 #[cfg(unix)]
@@ -112,16 +214,35 @@ fn a_folder_that_isnt_the_shared_profile_is_never_deleted() {
     // A link in its place, a folder elsewhere, one further in, and one out.
     let link = root.join("Link");
     std::os::unix::fs::symlink(&theirs, &link).unwrap();
-    assert!(!look_at(&link).exists);
     for p in [
-        link,
+        link.clone(),
         theirs.clone(),
         root.join("Agents/deeper"),
         root.join("../Chrome"),
         root.clone(),
     ] {
-        let e = clear_at(&root, &p, Some(&[]), Duration::ZERO).unwrap_err();
+        let at = Places {
+            root: root.clone(),
+            profile: p.clone(),
+            caches: None,
+        };
+        assert!(p != link || !look_at(&at).exists);
+        let e = clear_at(&at, Some(&[]), Duration::ZERO).unwrap_err();
         assert_eq!(e, NOT_OURS, "{}", p.display());
         assert!(p.exists() && theirs.join("Default").exists());
     }
+}
+
+#[test]
+fn the_hold_is_let_go_by_its_holder_alone_even_on_a_panic() {
+    static FLAG: AtomicBool = AtomicBool::new(false);
+    let mine = Hold::take(&FLAG).unwrap();
+    assert!(Hold::take(&FLAG).is_none());
+    assert!(FLAG.load(Ordering::SeqCst), "a refused take let go of it");
+    drop(mine);
+    let broke = std::panic::catch_unwind(|| {
+        let _hold = Hold::take(&FLAG).unwrap();
+        panic!("mid-delete");
+    });
+    assert!(broke.is_err() && !FLAG.load(Ordering::SeqCst));
 }
