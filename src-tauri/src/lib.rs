@@ -109,7 +109,7 @@ fn reap_orphaned_agent_processes() {
 /// assets. The main window is built programmatically, so Tauri cannot apply
 /// `build.devUrl` automatically as it would for a window declared in config.
 pub(crate) fn main_webview_url() -> Result<tauri::WebviewUrl, String> {
-    if cfg!(debug_assertions) {
+    if tauri::is_dev() {
         let port = std::env::var("SHIPSTUDIO_DEV_PORT")
             .ok()
             .and_then(|value| value.parse::<u16>().ok())
@@ -1226,6 +1226,7 @@ pub fn run() {
             // Code Browser
             commands::code::list_project_files,
             commands::code::read_project_file,
+            commands::code::kanvas_board,
             commands::code::save_project_file,
             // Assets
             commands::assets::get_assets_root,
