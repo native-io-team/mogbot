@@ -379,6 +379,19 @@ export const agentsProbeScenarios: Scenario[] = [
     afterCommand: [{ click: '.shared-browser button' }],
     commands: { agents_overview: overview(TEAM), agents_shared_browser: SHARED_BROWSER },
   },
+  {
+    id: 'settings-shared-browser-unfinished',
+    title: 'Settings — a shared-browser delete that stopped partway',
+    looksRightWhen:
+      '“Shared agents’ browser”: deleting it didn’t finish, part of it is still on this computer, maybe with sign-ins; no list of sites; “Finish deleting it…” (outlined, not red).',
+    command: 'agents.userChrome',
+    requires: '.shared-browser',
+    clipSelector: 'section[aria-labelledby="agents-settings-shared-browser"]',
+    commands: {
+      agents_overview: overview(TEAM),
+      agents_shared_browser: { exists: false, sites: null, unfinished: true },
+    },
+  },
   chromeAt(
     'settings-agents-user-chrome-off',
     'off',
