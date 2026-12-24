@@ -1,5 +1,6 @@
+import './Kanvas.css';
 import { useEffect, useRef, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { kanvasBoard } from '../../lib/kanvasBoard';
 import editor from './kanvas.html?raw';
 
 // XMihura/Kanvas v0.5.0. The local editor adds the List view and work queues.
@@ -47,7 +48,7 @@ export function Kanvas({ projectPath }: { projectPath: string }) {
       if (!source || source !== e.source || !e.data?.kanvas) return;
       const { id, body, expected } = e.data;
       try {
-        const result = await invoke('kanvas_board', { projectPath, body, expected });
+        const result = await kanvasBoard(projectPath, body, expected);
         setError('');
         source.postMessage({ id, result }, '*');
       } catch (err) {
@@ -66,7 +67,7 @@ export function Kanvas({ projectPath }: { projectPath: string }) {
       <button
         data-tour="kanvas"
         type="button"
-        style={{ color: 'inherit', cursor: 'pointer', background: 'transparent', border: 0 }}
+        className="kanvas-trigger"
         onClick={() => {
           setOpen(true);
           dialog.current?.showModal();
@@ -74,29 +75,11 @@ export function Kanvas({ projectPath }: { projectPath: string }) {
       >
         Kanvas
       </button>
-      <dialog
-        ref={dialog}
-        aria-label="Kanvas"
-        style={{
-          width: '95vw',
-          height: '92vh',
-          padding: 0,
-          border: 0,
-          borderRadius: 12,
-          margin: 'auto',
-          background: 'Canvas',
-          color: 'CanvasText',
-        }}
-      >
-        <div
-          style={{ display: 'flex', alignItems: 'center', padding: '0 16px', height: 42, gap: 16 }}
-        >
+      <dialog ref={dialog} aria-label="Kanvas" className="kanvas-dialog">
+        <div className="kanvas-bar">
           <strong>Kanvas</strong>
           <span>{error || 'kanvas.json · Auto-save'}</span>
-          <button
-            style={{ marginLeft: 'auto', color: 'inherit', cursor: 'pointer' }}
-            onClick={() => dialog.current?.close()}
-          >
+          <button className="kanvas-close" onClick={() => dialog.current?.close()}>
             Close
           </button>
         </div>
@@ -106,7 +89,7 @@ export function Kanvas({ projectPath }: { projectPath: string }) {
             sandbox="allow-scripts allow-modals"
             title="Kanvas project board"
             srcDoc={page}
-            style={{ border: 0, width: '100%', height: 'calc(100% - 42px)' }}
+            className="kanvas-frame"
           />
         )}
       </dialog>
