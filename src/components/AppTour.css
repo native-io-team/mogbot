@@ -1,0 +1,57 @@
+.tour-start {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  margin: 3px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.tour-start span {
+  display: grid;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  width: 15px;
+  height: 15px;
+  font-size: 10px;
+}
+.tour-start:hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.driver-popover.mog-tour {
+  padding: 20px;
+  border-radius: 16px;
+  max-width: min(340px, 85vw);
+  box-shadow: 0 18px 64px #0003;
+}
+.driver-popover.mog-tour * {
+  font-family: system-ui, sans-serif;
+}
+.mog-tour .driver-popover-title {
+  font-size: 18px;
+  letter-spacing: -0.4px;
+}
+.mog-tour .driver-popover-description {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #485261;
+  margin: 10px 0 18px;
+}
+.mog-tour .driver-popover-footer button {
+  border-radius: 7px;
+  padding: 7px 12px;
+  text-shadow: none;
+  font-size: 13px;
+}
+.mog-tour .driver-popover-footer .driver-popover-next-btn {
+  background: #493bd2;
+  border-color: #493bd2;
+  color: white;
+}

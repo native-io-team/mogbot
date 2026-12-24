@@ -211,7 +211,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "search_my_chat",
-        description: "Search your own chat with the user (and your messages with other agents), whole messages, newest first: what you reported, an error you hit, what the user decided. Use it before asking the user anything they or you may already have said. With `agent`, a teammate's chat instead, or `\"team\"` for every agent's chat and memory at once (the Chief, and at Bold or Unleashed).",
+        description: "Search your own chat with the user (and your messages with other agents), whole messages, newest first: what you reported, an error you hit, what the user decided. Use it before asking the user anything they or you may already have said; each hit's #id opens the stretch around it with read_my_chat. With `agent`, a teammate's chat instead, or `\"team\"` for every agent's chat and memory at once (the Chief, and at Bold or Unleashed).",
         main_only: false,
         schema: || json!({
             "type": "object",
@@ -221,6 +221,22 @@ const TOOLS: &[Tool] = &[
                 "limit": { "type": "integer", "description": "Most messages back (default 10, at most 30)." }
             },
             "required": ["query"]
+        }),
+    },
+    Tool {
+        name: "read_my_chat",
+        description: "Read a stretch of your own chat verbatim: the messages around one that search_my_chat found (its #id), or everything between two dates. Search finds where; this reads what was actually said there, before and after. Search, read, search again until you have enough; never guess from a snippet. With `agent`, a teammate's chat, on the same terms as search_my_chat.",
+        main_only: false,
+        schema: || json!({
+            "type": "object",
+            "properties": {
+                "around": { "type": "string", "description": "A message id from search_my_chat, with or without its #." },
+                "from": { "type": "string", "description": "Instead of around: first day to read, YYYY-MM-DD." },
+                "to": { "type": "string", "description": "With from: last day to read, YYYY-MM-DD (default: same as from)." },
+                "before": { "type": "integer", "description": "With around: messages before it (default 8, at most 40)." },
+                "after": { "type": "integer", "description": "With around: messages after it (default 8, at most 40)." },
+                "agent": { "type": "string", "description": "A teammate's name, to read their chat instead of yours." }
+            }
         }),
     },
     Tool {
@@ -891,6 +907,7 @@ async fn call(
         "message_agent" => message_agent(app, caller, args).await,
         "read_agent" => read_agent(args),
         "search_my_chat" => search_my_chat(caller, args),
+        "read_my_chat" => read_my_chat(caller, args),
         "share_file" => share_file(app, caller, args).await,
         "share_result" => share_result(app, caller, turn, args).await,
         super::blocks::TOOL => show(app, caller, turn, args).await,
@@ -1503,6 +1520,79 @@ fn search_my_chat(caller: &store::Agent, args: &Value) -> Value {
     }
 }
 
+/// `read_my_chat`: a verbatim stretch of a chat, around a message or between
+/// two days, on the same permissions as `search_my_chat`.
+fn read_my_chat(caller: &store::Agent, args: &Value) -> Value {
+    let whose = match arg(args, "agent") {
+        None => caller.clone(),
+        Some(name) => match store::find_addressed(name) {
+            Ok(Some(agent)) => agent,
+            _ => {
+                return error(format!(
+                    "There's no agent called {name}. list_agents shows who exists."
+                ))
+            }
+        },
+    };
+    if !may_search_chat_of(caller, &whose, runner::from_outside(&caller.id)) {
+        return error("Only the Chief or any agent at Bold or Unleashed can read a teammate's chat. Ask them with message_agent.");
+    }
+    let own = whose.id == caller.id;
+    let count = |key: &str| {
+        args.get(key)
+            .and_then(Value::as_u64)
+            .map_or(8, |n| n.min(40) as usize)
+    };
+    let found = if let Some(id) = arg(args, "around") {
+        match super::search::window(
+            &whose.id,
+            id.trim_start_matches('#'),
+            count("before"),
+            count("after"),
+        ) {
+            Ok(Some(found)) => found,
+            Ok(None) => {
+                return error(format!(
+                    "No message #{id} in that chat. Use an id search_my_chat gave."
+                ))
+            }
+            Err(e) => return error(format!("Couldn't read the chat: {e}")),
+        }
+    } else if let Some(from) = arg(args, "from") {
+        let day = |s: &str| {
+            chrono::NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
+                .ok()
+                .and_then(|d| d.and_hms_opt(0, 0, 0))
+                .and_then(|t| t.and_local_timezone(chrono::Local).earliest())
+                .map(|t| t.timestamp_millis())
+        };
+        let Some(start) = day(from) else {
+            return error("`from` must be a day, YYYY-MM-DD.");
+        };
+        let Some(last) = day(arg(args, "to").unwrap_or(from)) else {
+            return error("`to` must be a day, YYYY-MM-DD.");
+        };
+        match super::search::between(&whose.id, start, last + 86_400_000, 60) {
+            Ok(found) => found,
+            Err(e) => return error(format!("Couldn't read the chat: {e}")),
+        }
+    } else {
+        return error(
+            "Give `around` (a message id from search_my_chat) or `from` (a day, YYYY-MM-DD).",
+        );
+    };
+    if found.is_empty() {
+        return text("Nothing was said in that stretch.");
+    }
+    text(chat_hits_oldest_first(&found, own))
+}
+
+/// [`chat_hits`] for a list that is already oldest first.
+fn chat_hits_oldest_first(found: &[store::AgentMessage], own: bool) -> String {
+    let newest_first: Vec<store::AgentMessage> = found.iter().rev().cloned().collect();
+    chat_hits(&newest_first, own)
+}
+
 /// Found messages, oldest first, each with when and who.
 fn chat_hits(found: &[store::AgentMessage], own: bool) -> String {
     found
@@ -1532,7 +1622,7 @@ fn chat_hits(found: &[store::AgentMessage], own: bool) -> String {
                 _ => "Note".to_string(),
             };
             let body: String = m.text.chars().take(3_000).collect();
-            format!("[{when}] {who}: {body}")
+            format!("[{when}] #{} {who}: {body}", m.id)
         })
         .collect::<Vec<_>>()
         .join("\n\n")

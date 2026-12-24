@@ -884,6 +884,12 @@ fn ours_tool(tool: &str, field: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             "Looking back through the chat",
             "look back through the chat",
         ),
+        "read_my_chat" => act(
+            StepKind::Read,
+            "Read back through the chat",
+            "Reading back through the chat",
+            "read back through the chat",
+        ),
         "task_assign" => act(
             StepKind::Message,
             "Added a task to a teammate's list",

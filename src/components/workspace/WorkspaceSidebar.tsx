@@ -1,3 +1,4 @@
+import { AppTour } from '../AppTour';
 import {
   memo,
   useCallback,
@@ -1914,6 +1915,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
 
         <SpotifyWidget isSidebarHidden={isSidebarHidden} />
 
+        {!isSidebarHidden && <AppTour />}
         <div className="workspace-sidebar-scroll" ref={scrollFadeRef}>
           {listContent ? (
             listContent
