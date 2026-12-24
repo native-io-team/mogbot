@@ -787,3 +787,8 @@
   font-size: var(--font-size-body-sm);
   color: var(--text-primary);
 }
+
+/* In the confirm it sits between two sentences. */
+[role='dialog'] .shared-browser__sites {
+  margin-block: var(--spacing-sm);
+}
