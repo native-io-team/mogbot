@@ -7,6 +7,7 @@ let land: Map<string, (uri: string) => void>;
 
 beforeEach(() => {
   jest.resetModules();
+  jest.useFakeTimers();
   images = require('../src/lib/relayImages') as Images;
   started = [];
   land = new Map();
@@ -52,12 +53,18 @@ it('drops the oldest from a long line, and fetches one that is asked for again',
   );
   await settle();
   expect(ask('p3')).toBeUndefined();
-  await arrive('p0');
-  expect(started.at(-1)).toBe('p3');
+  // After the ones in line, never before them; and still drawn, it does come.
+  const order: string[] = [];
+  while (!started.includes('p3') && order.length < 60) {
+    const next = started[order.length];
+    await arrive(next);
+    order.push(next);
+    ask('p3');
+  }
+  expect(order.length).toBeGreaterThanOrEqual(images.RELAY_IMAGES_IN_LINE);
 });
 
 it('counts the wait for an answer from the fetch, not from joining the line', async () => {
-  jest.useFakeTimers();
   names('w', 4).forEach(ask);
   jest.advanceTimersByTime(images.RELAY_IMAGE_GIVE_UP_MS);
   await settle();
@@ -65,4 +72,26 @@ it('counts the wait for an answer from the fetch, not from joining the line', as
   expect(ask('w0')).toBeNull();
   expect(started).toContain('w3');
   expect(ask('w3')).toBeUndefined();
+});
+
+it('brings what is on screen before the many scrolled past and still mounted', async () => {
+  const past = names('past', 80);
+  const shown = names('shown', 4);
+  past.forEach(ask);
+  await settle();
+  shown.forEach(ask);
+  await settle();
+  const finished: string[] = [];
+  while (finished.length < started.length && finished.length < 200) {
+    const next = started[finished.length];
+    await arrive(next);
+    finished.push(next);
+    // Every picture still mounted is drawn again at each arrival, and asks again.
+    [...past, ...shown].forEach(ask);
+    await settle();
+  }
+  // The three already under way finish first.
+  expect(finished.slice(3, 7)).toEqual(shown);
+  expect(new Set(started).size).toBe(84);
+  expect(started).toHaveLength(84);
 });

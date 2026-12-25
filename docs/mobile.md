@@ -1550,7 +1550,7 @@ landed held missions, rooms and team setup 2.4-2.6 s behind them (21 Nov).
 
 **Pictures over the relay come a few at a time** (`lib/relayImages.ts`): three
 at once, the newest draw's first, at most 24 in line; one dropped from the line
-is asked for again if it is still drawn. The photo viewer fetches the picture
+is asked for again if it is still drawn, and goes after the rest. The photo viewer fetches the picture
 shown, then the one either side. It used to ask for every picture in the chat,
 full size plus a thumbnail each (95 pictures, 190 files).
 A picture in a chat isn't asked for until its row is within four of the ones on

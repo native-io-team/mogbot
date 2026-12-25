@@ -7,7 +7,8 @@
  *
  * A few at a time (`RELAY_IMAGES_AT_ONCE`), the ones asked for last first:
  * those are on screen, where a long chat scrolled past isn't any more. Only so
- * many wait; one dropped from the line is asked for again if it's still drawn.
+ * many wait; one dropped from the line is asked for again if it's still drawn,
+ * and then goes after the rest.
  */
 
 import { useSyncExternalStore } from 'react';
@@ -27,6 +28,8 @@ let running = 0;
 /** In the order asked; `batch` is the draw that asked, so one draw's go top to bottom. */
 const line: { key: string; batch: number; start: () => void }[] = [];
 let batch = 0;
+/** Dropped from the line, and not started since: asked for again, they go to its back. */
+const dropped = new Set<string>();
 let batchOpen = false;
 const listeners = new Set<() => void>();
 let version = 0;
@@ -47,6 +50,7 @@ function pump() {
     const at = line.findIndex((l) => l.batch === newest);
     const [next] = line.splice(at, 1);
     running++;
+    dropped.delete(next.key);
     next.start();
   }
 }
@@ -57,11 +61,18 @@ function enqueue(key: string, start: () => void) {
     batch++;
     void Promise.resolve().then(() => (batchOpen = false));
   }
-  line.push({ key, batch, start });
+  // One that was dropped was passed by. Every one still mounted asks again at
+  // each arrival, and as the newest they would all go before what's on screen.
+  if (dropped.has(key)) line.unshift({ key, batch: 0, start });
+  else line.push({ key, batch, start });
   pump();
   // Whatever is still running redraws the views when it lands, and one still
   // drawn asks again then: a dropped picture is late, never lost.
-  while (line.length > RELAY_IMAGES_IN_LINE) waiting.delete(line.shift()!.key);
+  while (line.length > RELAY_IMAGES_IN_LINE) {
+    const { key: gone } = line.shift()!;
+    waiting.delete(gone);
+    dropped.add(gone);
+  }
 }
 
 /** Pictures being fetched or in line. */

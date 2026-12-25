@@ -576,7 +576,7 @@ export function watchLifecycle(): () => void {
   const app = AppState.addEventListener('change', (state) => {
     const fg = state === 'active';
     // Back from the background, not from a glance at Control Center.
-    if (fg && wasAway) redrawWords();
+    if (fg && wasAway) redrawWords(true);
     if (fg || state === 'background') wasAway = !fg;
     // Before anything else: frames waiting for a slice are opened, since no
     // timer may fire from here on (`setAway`).
@@ -1416,8 +1416,10 @@ export function attachmentSource(
   const w = width ? width * 2 : undefined;
   const cacheKey = `${agentId}/${path}@${width ?? 'full'}`;
   if (transport instanceof DirectTransport && transport.route.kind === 'relay') {
-    const t = transport;
-    const uri = relayImage(cacheKey, () => t.download({ agentId, path }, w));
+    // The connection there is when its turn comes, which may be a newer one.
+    const uri = relayImage(cacheKey, () =>
+      transport ? transport.download({ agentId, path }, w) : Promise.reject(new Error('Not paired'))
+    );
     if (uri === null) return null;
     if (uri) return { uri, cacheKey };
     return { cacheKey };

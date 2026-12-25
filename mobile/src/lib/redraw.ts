@@ -10,7 +10,7 @@
 import { createContext, useState, useSyncExternalStore } from 'react';
 import { useNear } from './nearScreen';
 
-/** Low-memory warnings come in bursts: one redraw for each this long. */
+/** Low-memory warnings come in bursts: one redraw for each this long, the last never missed. */
 export const REDRAW_EVERY_MS = 10_000;
 
 let version = 0;
@@ -21,9 +21,19 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-export function redrawWords(now = Date.now()) {
-  if (now - last < REDRAW_EVERY_MS) return;
-  last = now;
+let later: ReturnType<typeof setTimeout> | undefined;
+
+/** `atOnce`: back on screen, where blank words would be looked at now. */
+export function redrawWords(atOnce = false) {
+  const since = Date.now() - last;
+  if (!atOnce && since >= 0 && since < REDRAW_EVERY_MS) {
+    // Too soon after the last: what this one blanked is drawn when it's time.
+    later ??= setTimeout(() => redrawWords(true), REDRAW_EVERY_MS - since);
+    return;
+  }
+  clearTimeout(later);
+  later = undefined;
+  last = Date.now();
   version++;
   listeners.forEach((l) => l());
 }

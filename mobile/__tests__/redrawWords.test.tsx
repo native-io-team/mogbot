@@ -44,7 +44,11 @@ import { createNearRows, NearRowsContext, RowKeyContext } from '../src/lib/nearS
 import { REDRAW_EVERY_MS, redrawWords } from '../src/lib/redraw';
 
 const REPLY = 'First words.\n\n| A | B |\n|---|---|\n| one | two |';
-let now = 1_000_000;
+
+// One clock across the tests: when the last redraw was is kept between them.
+let clock = 1_000_000_000;
+beforeEach(() => jest.useFakeTimers({ now: (clock += 3_600_000) }));
+afterEach(() => jest.useRealTimers());
 
 async function draw(key: string) {
   const rows = createNearRows();
@@ -69,7 +73,12 @@ const views = () => ({
   cell: screen.getByText('one'),
   frame: screen.getByTestId('table-frame'),
 });
-const redraw = () => act(() => redrawWords((now += REDRAW_EVERY_MS)));
+const pass = (ms: number) => act(() => void jest.advanceTimersByTime(ms));
+/** A warning with none before it lately. */
+async function redraw() {
+  await pass(2 * REDRAW_EVERY_MS);
+  await act(() => redrawWords());
+}
 
 it('gives the words on screen new views, and keeps the table’s frame', async () => {
   await draw('r2');
@@ -91,10 +100,32 @@ it('leaves a row far off alone until it comes near', async () => {
   expect(views().words).not.toBe(before.words);
 });
 
-it('redraws once for a burst of warnings', async () => {
+it('redraws at once, then once more for the rest of a burst of warnings', async () => {
   await draw('r2');
   await redraw();
-  const after = views();
-  await act(() => redrawWords(now + REDRAW_EVERY_MS - 1));
-  expect(views().words).toBe(after.words);
+  const first = views();
+  await pass(3000);
+  await act(() => redrawWords());
+  await act(() => redrawWords());
+  expect(views().words).toBe(first.words);
+  // The later ones may have blanked the words too: they're drawn when it's time.
+  await pass(REDRAW_EVERY_MS - 3000);
+  const second = views();
+  expect(second.words).not.toBe(first.words);
+  await pass(3 * REDRAW_EVERY_MS);
+  expect(views().words).toBe(second.words);
+});
+
+it('always redraws on coming back, however recent the last', async () => {
+  await draw('r2');
+  await redraw();
+  const before = views();
+  await pass(1000);
+  await act(() => redrawWords());
+  await act(() => redrawWords(true));
+  const back = views();
+  expect(back.words).not.toBe(before.words);
+  // It covered the warning before it: none is left to come.
+  await pass(3 * REDRAW_EVERY_MS);
+  expect(views().words).toBe(back.words);
 });
