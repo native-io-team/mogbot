@@ -161,7 +161,8 @@ fn clear_at(at: &Places, seen: Option<&[String]>, wait: Duration) -> Result<(), 
     let Places { root, profile, .. } = at;
     let ours = super::chrome::profile_is_ours(profile, root)
         && profile.parent() == Some(root.as_path())
-        && is_real_dir(root);
+        // Gone altogether is fine: its cache, kept elsewhere, may still be here.
+        && (is_real_dir(root) || root.symlink_metadata().is_err());
     if !ours || profile.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
         return Err(NOT_OURS.into());
     }

@@ -154,11 +154,33 @@ fn a_delete_that_stopped_partway_is_shown_and_finished() {
     assert_eq!(look_at(&at), NOTHING);
     assert!(!folder.exists());
 
-    // Only its cache left counts too.
-    std::fs::create_dir_all(dir.path().join("Caches/Agents")).unwrap();
-    assert_eq!(look_at(&at), half);
-    clear_at(&at, None, Duration::ZERO).unwrap();
+    // Only its cache left counts too, even with the folder it was in gone.
+    for root_gone in [false, true] {
+        if root_gone {
+            std::fs::remove_dir_all(&at.root).unwrap();
+        }
+        std::fs::create_dir_all(dir.path().join("Caches/Agents")).unwrap();
+        assert_eq!(look_at(&at), half);
+        clear_at(&at, None, Duration::ZERO).unwrap();
+        assert_eq!(look_at(&at), NOTHING);
+    }
+    // A link where the root was is still refused.
+    std::os::unix::fs::symlink(dir.path().join("nowhere"), &at.root).unwrap();
+    assert_eq!(clear_at(&at, None, Duration::ZERO).unwrap_err(), NOT_OURS);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_new_profile_beside_an_unfinished_delete_shows_both_and_both_go() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = made(dir.path());
+    let old = at.root.join(format!("{DELETING}{}", "0a".repeat(16)));
+    std::fs::create_dir(&old).unwrap();
+    let seen = look_at(&at);
+    assert!(seen.exists && seen.unfinished);
+    clear_at(&at, seen.sites.as_deref(), Duration::ZERO).unwrap();
     assert_eq!(look_at(&at), NOTHING);
+    assert!(!old.exists());
 }
 
 #[cfg(unix)]

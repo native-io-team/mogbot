@@ -40,6 +40,12 @@ export function sharedBrowserLine(b: SharedBrowser): string {
   return `${what}, and may still be signed in to:`;
 }
 
+/** Beside a newer profile, what an earlier delete left. Null when there's none. */
+export const alsoLeftLine = (b: SharedBrowser): string | null =>
+  b.exists && b.unfinished
+    ? 'An earlier delete didn’t finish, and what it left may still hold sign-ins. Deleting it now takes that too.'
+    : null;
+
 /** On deleting an agent: what that doesn't sign out of. Null when there's nothing to say. */
 export function staysSignedInLine(b: SharedBrowser | null | undefined): string | null {
   if (b && !b.exists && b.unfinished)

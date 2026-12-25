@@ -63,6 +63,14 @@ describe('Settings → Chrome → the shared agents’ browser', () => {
     expect(within(dialog).getByText('There may be others we couldn’t list.')).toBeVisible();
   });
 
+  it('says an earlier delete didn’t finish beside a newer browser', async () => {
+    answers({ exists: true, sites: SITES, unfinished: true });
+    render(<SharedBrowserSettings />);
+    expect(await screen.findByText(/An earlier delete didn’t finish/)).toBeInTheDocument();
+    expect(screen.getByText('os.example.com')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Delete it and its sign-ins/ })).toBeEnabled();
+  });
+
   it('stays after a delete that didn’t finish, and finishes it', async () => {
     const half = { exists: false, sites: null, unfinished: true };
     answers(half, () => Promise.resolve({ exists: false, sites: null, unfinished: false }));

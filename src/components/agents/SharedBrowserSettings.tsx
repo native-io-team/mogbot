@@ -12,6 +12,7 @@ import { Button } from '../primitives/Button';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { useAsyncState } from '../../hooks/useAsyncState';
 import {
+  alsoLeftLine,
   clearSharedBrowser,
   getSharedBrowser,
   SHARED_BROWSER_TITLE,
@@ -63,6 +64,9 @@ export function SharedBrowserSettings() {
         <div className="shared-browser">
           <p className="settings-row-description">{sharedBrowserLine(browser)}</p>
           {!!browser.sites?.length && <Sites sites={browser.sites} />}
+          {alsoLeftLine(browser) && (
+            <p className="settings-row-description">{alsoLeftLine(browser)}</p>
+          )}
           <Button variant="secondary" onClick={() => setAsking(browser)}>
             {browser.exists ? 'Delete it and its sign-ins…' : 'Finish deleting it…'}
           </Button>
