@@ -179,7 +179,8 @@ fn only_a_real_folder_with_our_name_is_a_half_finished_delete() {
         DELETING.to_string(),
         format!("{DELETING}{}", &id[1..]),
         format!("{DELETING}{id}0"),
-        format!("{DELETING}{}", id.to_uppercase()),
+        // Its own letters: a Mac takes the link's name in capitals for the link.
+        format!("{DELETING}{}", "ABCDEF01".repeat(4)),
         format!("x{DELETING}{id}"),
     ];
     for n in &names {
