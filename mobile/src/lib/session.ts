@@ -1405,21 +1405,25 @@ export function download(
 /**
  * An image source for an attachment: the Mac's thumbnail at `width` points
  * (2x for the screen). On Tailscale, its address and headers; over the relay,
- * the downloaded file (no `uri` while it comes, null if it couldn't).
+ * the downloaded file (no `uri` while it comes, null if it couldn't), those
+ * `near` the screen first.
  */
 export function attachmentSource(
   agentId: string,
   path: string,
-  width?: number
+  width?: number,
+  near = true
 ): { uri?: string; headers?: Record<string, string>; cacheKey: string } | null {
   if (!transport) return null;
   const w = width ? width * 2 : undefined;
   const cacheKey = `${agentId}/${path}@${width ?? 'full'}`;
   if (transport instanceof DirectTransport && transport.route.kind === 'relay') {
     // The connection there is when its turn comes, which may be a newer one.
-    const uri = relayImage(cacheKey, () =>
-      transport ? transport.download({ agentId, path }, w) : Promise.reject(new Error('Not paired'))
-    );
+    const fetch = () =>
+      transport
+        ? transport.download({ agentId, path }, w)
+        : Promise.reject(new Error('Not paired'));
+    const uri = relayImage(cacheKey, fetch, near);
     if (uri === null) return null;
     if (uri) return { uri, cacheKey };
     return { cacheKey };

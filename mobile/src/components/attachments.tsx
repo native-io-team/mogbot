@@ -24,7 +24,7 @@ import { attachmentSource, describeError, download, retryAttachmentSource } from
 import { ShortDownload } from '../lib/transport';
 import { useAttachmentSources } from '../lib/relayImages';
 import { PictureCount } from '../lib/lowMemory';
-import { useBeenNear } from '../lib/nearScreen';
+import { useBeenNear, useNear } from '../lib/nearScreen';
 import type { PendingAttachment } from '../lib/sync';
 import { alpha, iconSize, radius, space, type, PRESSED } from '../lib/theme';
 import { makeStyles, useColors } from '../lib/appearance';
@@ -134,11 +134,13 @@ function Thumb({
   const [gaveUpOn, setGaveUpOn] = useState<string | null>(null);
   useAttachmentSources();
   // Not fetched until its row is near the screen: the list keeps many more rows.
-  const near = useBeenNear();
+  // One scrolled past keeps its place asked for, behind those near it now.
+  const wanted = useBeenNear();
+  const near = useNear();
   const source = file.localUri
     ? { uri: file.localUri }
-    : near
-      ? attachmentSource(agentId, file.path, width)
+    : wanted
+      ? attachmentSource(agentId, file.path, width, near)
       : NOT_YET;
   const uri = source?.uri;
   const waitKey = `${uri ?? 'pending'}#${attempt}`;

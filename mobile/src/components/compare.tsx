@@ -17,7 +17,7 @@ import { useChatGallery, viewerParams } from '../lib/gallery';
 import { attachmentSource } from '../lib/session';
 import { useAttachmentSources } from '../lib/relayImages';
 import { PictureCount } from '../lib/lowMemory';
-import { useBeenNear } from '../lib/nearScreen';
+import { useBeenNear, useNear } from '../lib/nearScreen';
 import { radius, space, PRESSED } from '../lib/theme';
 import { T } from './ui';
 
@@ -53,9 +53,10 @@ function Picture({
   onRatio?: (r: number) => void;
 }) {
   useAttachmentSources();
-  const near = useBeenNear();
+  const wanted = useBeenNear();
+  const near = useNear();
   const colors = useColors();
-  const source = near ? attachmentSource(agentId, file.path, Math.round(width)) : null;
+  const source = wanted ? attachmentSource(agentId, file.path, Math.round(width), near) : null;
   // The box takes the shape; the picture only fills it, with no fade-in: a
   // fade the reshaping interrupted left the picture unpainted on the web build.
   // The box is always a visible surface, and never an Image with no address
