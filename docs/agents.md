@@ -3914,7 +3914,7 @@ screen, methods and rules.*
 profile and sign-ins stay until the user deletes them in Settings → Chrome.
 The sites listed are those visited in it that left a cookie there (names only,
 read-only, never a cookie's value). The delete takes the list the confirm
-showed and stops if a new site turned up; it refuses a link, any folder but
+showed and stops if a new site turned up, or a profile it hadn't been about; it refuses a link, any folder but
 the profile's own, and a browser still open (a lock left by a crash or restart
 doesn't count); it renames, then removes, and on a Mac removes the profile's cache
 under `~/Library/Caches` too. One that stops partway is shown as unfinished, and

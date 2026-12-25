@@ -22,9 +22,12 @@ export const sharedBrowserHere = (b: SharedBrowser | null | undefined): b is Sha
 
 export const getSharedBrowser = () => invoke<SharedBrowser>('agents_shared_browser');
 
-/** Deletes it. `seen`: the sites the confirm listed; a new one since stops it. */
-export const clearSharedBrowser = (seen: string[] | null) =>
-  invoke<SharedBrowser>('agents_shared_browser_clear', { seen });
+/** Deletes what the confirm showed: a browser, or a site in it, new since then stops it. */
+export const clearSharedBrowser = (shown: SharedBrowser) =>
+  invoke<SharedBrowser>('agents_shared_browser_clear', {
+    existed: shown.exists,
+    seen: shown.sites,
+  });
 
 export const SHARED_BROWSER_TITLE = 'Shared agents’ browser';
 

@@ -3987,13 +3987,15 @@ pub async fn agents_shared_browser(
         .map_err(agents::err_other)
 }
 
-/// Deletes it, sign-ins and all: the button on the confirm that listed `seen`.
+/// Deletes it, sign-ins and all: the button on the confirm that said
+/// whether there was one (`existed`) and listed `seen`.
 #[tauri::command]
 #[tracing::instrument(skip(seen))]
 pub async fn agents_shared_browser_clear(
+    existed: bool,
     seen: Option<Vec<String>>,
 ) -> Result<crate::agent_browser::leftover::Leftover, CommandError> {
-    tokio::task::spawn_blocking(move || crate::agent_browser::leftover::clear(seen))
+    tokio::task::spawn_blocking(move || crate::agent_browser::leftover::clear(existed, seen))
         .await
         .map_err(agents::err_other)?
         .map_err(CommandError::expected)

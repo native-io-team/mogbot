@@ -97,7 +97,10 @@ fn only_what_the_confirm_listed_is_deleted_and_only_that_folder() {
     // The confirm listed something else, or couldn't list it: kept.
     let kept = || at.profile.join("Default/Cookies").exists() && at.cache().is_some();
     for stale in [Some(&list(&["other.com"])[..]), None] {
-        assert_eq!(clear_at(&at, stale, Duration::ZERO).unwrap_err(), CHANGED);
+        assert_eq!(
+            clear_at(&at, true, stale, Duration::ZERO).unwrap_err(),
+            CHANGED
+        );
         assert!(kept());
     }
     // Still open (this process stands in for Chrome), or a lock that doesn't say: kept.
@@ -106,7 +109,7 @@ fn only_what_the_confirm_listed_is_deleted_and_only_that_folder() {
     for held in [open.as_str(), "nowhere", "My-Mac.local-0"] {
         std::os::unix::fs::symlink(held, &lock).unwrap();
         assert_eq!(
-            clear_at(&at, Some(&seen), Duration::ZERO).unwrap_err(),
+            clear_at(&at, true, Some(&seen), Duration::ZERO).unwrap_err(),
             IN_USE,
             "{held}"
         );
@@ -118,13 +121,13 @@ fn only_what_the_confirm_listed_is_deleted_and_only_that_folder() {
     gone.wait().unwrap();
     std::os::unix::fs::symlink(format!("My-Mac.local-{}", gone.id()), &lock).unwrap();
 
-    clear_at(&at, Some(&seen), Duration::ZERO).unwrap();
+    clear_at(&at, true, Some(&seen), Duration::ZERO).unwrap();
     assert_eq!(look_at(&at), NOTHING);
     let left: Vec<_> = std::fs::read_dir(&at.root).unwrap().flatten().collect();
     assert_eq!(left.len(), 1, "{left:?}");
     assert!(beside.exists() && other.exists());
     // Again, with nothing there: fine.
-    clear_at(&at, Some(&seen), Duration::ZERO).unwrap();
+    clear_at(&at, true, Some(&seen), Duration::ZERO).unwrap();
 }
 
 #[cfg(target_os = "macos")]
@@ -139,7 +142,7 @@ fn a_delete_that_stopped_partway_is_shown_and_finished() {
     let mode = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m));
     mode(&stuck, 0o500).unwrap();
 
-    let e = clear_at(&at, Some(&list(&["example.com"])), Duration::ZERO).unwrap_err();
+    let e = clear_at(&at, true, Some(&list(&["example.com"])), Duration::ZERO).unwrap_err();
     assert!(e.starts_with("Part of it"), "{e}");
     let half = Leftover {
         unfinished: true,
@@ -150,7 +153,7 @@ fn a_delete_that_stopped_partway_is_shown_and_finished() {
     let folder = at.half_deleted().pop().unwrap();
     mode(&folder.join("Default/stuck"), 0o700).unwrap();
     // The earlier yes covered it: no list to match again.
-    clear_at(&at, None, Duration::ZERO).unwrap();
+    clear_at(&at, false, None, Duration::ZERO).unwrap();
     assert_eq!(look_at(&at), NOTHING);
     assert!(!folder.exists());
 
@@ -161,12 +164,15 @@ fn a_delete_that_stopped_partway_is_shown_and_finished() {
         }
         std::fs::create_dir_all(dir.path().join("Caches/Agents")).unwrap();
         assert_eq!(look_at(&at), half);
-        clear_at(&at, None, Duration::ZERO).unwrap();
+        clear_at(&at, false, None, Duration::ZERO).unwrap();
         assert_eq!(look_at(&at), NOTHING);
     }
     // A link where the root was is still refused.
     std::os::unix::fs::symlink(dir.path().join("nowhere"), &at.root).unwrap();
-    assert_eq!(clear_at(&at, None, Duration::ZERO).unwrap_err(), NOT_OURS);
+    assert_eq!(
+        clear_at(&at, false, None, Duration::ZERO).unwrap_err(),
+        NOT_OURS
+    );
 }
 
 #[cfg(target_os = "macos")]
@@ -178,7 +184,7 @@ fn a_new_profile_beside_an_unfinished_delete_shows_both_and_both_go() {
     std::fs::create_dir(&old).unwrap();
     let seen = look_at(&at);
     assert!(seen.exists && seen.unfinished);
-    clear_at(&at, seen.sites.as_deref(), Duration::ZERO).unwrap();
+    clear_at(&at, true, seen.sites.as_deref(), Duration::ZERO).unwrap();
     assert_eq!(look_at(&at), NOTHING);
     assert!(!old.exists());
 }
@@ -209,7 +215,7 @@ fn only_a_real_folder_with_our_name_is_a_half_finished_delete() {
         std::fs::create_dir(at.root.join(n)).unwrap();
     }
     assert_eq!(look_at(&at), NOTHING);
-    clear_at(&at, None, Duration::ZERO).unwrap();
+    clear_at(&at, false, None, Duration::ZERO).unwrap();
     assert!(theirs.join("keep").exists() && link.symlink_metadata().is_ok());
     assert!(names.iter().all(|n| at.root.join(n).exists()));
 }
@@ -250,7 +256,7 @@ fn a_folder_that_isnt_the_shared_profile_is_never_deleted() {
             caches: None,
         };
         assert!(p != link || !look_at(&at).exists);
-        let e = clear_at(&at, Some(&[]), Duration::ZERO).unwrap_err();
+        let e = clear_at(&at, true, Some(&[]), Duration::ZERO).unwrap_err();
         assert_eq!(e, NOT_OURS, "{}", p.display());
         assert!(p.exists() && theirs.join("Default").exists());
     }
@@ -268,4 +274,37 @@ fn the_hold_is_let_go_by_its_holder_alone_even_on_a_panic() {
         panic!("mid-delete");
     });
     assert!(broke.is_err() && !FLAG.load(Ordering::SeqCst));
+}
+
+/// What a yes to "finish deleting" covers: what's left, never a profile it
+/// was told isn't there, even one whose sites can't be listed.
+#[cfg(target_os = "macos")]
+#[test]
+fn finishing_a_delete_never_takes_a_profile_that_turned_up_since() {
+    let only_made = |_: &Places| {};
+    let unreadable = |at: &Places| {
+        std::fs::write(at.profile.join("Default/Cookies"), "not a database").unwrap();
+        std::fs::write(at.profile.join("Default/History"), "not a database").unwrap();
+    };
+    for new in [&only_made as &dyn Fn(&Places), &unreadable] {
+        let dir = tempfile::tempdir().unwrap();
+        let at = places(dir.path());
+        let old = at.root.join(format!("{DELETING}{}", "0a".repeat(16)));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(dir.path().join("Caches/Agents")).unwrap();
+        let shown = look_at(&at);
+        assert!(!shown.exists && shown.unfinished);
+
+        std::fs::create_dir_all(at.profile.join("Default")).unwrap();
+        new(&at);
+        assert_eq!(look_at(&at).sites, None);
+        let e = clear_at(&at, shown.exists, shown.sites.as_deref(), Duration::ZERO).unwrap_err();
+        assert_eq!(e, CHANGED);
+        assert!(at.profile.join("Default").exists() && old.exists() && at.cache().is_some());
+
+        // Told about it, and that its sites couldn't be listed: it goes.
+        let told = look_at(&at);
+        clear_at(&at, told.exists, told.sites.as_deref(), Duration::ZERO).unwrap();
+        assert_eq!(look_at(&at), NOTHING);
+    }
 }

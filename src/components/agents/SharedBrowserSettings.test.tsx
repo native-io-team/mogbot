@@ -42,7 +42,7 @@ describe('Settings → Chrome → the shared agents’ browser', () => {
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' })
     );
     await waitFor(() =>
-      expect(cleared()).toEqual([['agents_shared_browser_clear', { seen: SITES }]])
+      expect(cleared()).toEqual([['agents_shared_browser_clear', { existed: true, seen: SITES }]])
     );
   });
 
@@ -81,7 +81,7 @@ describe('Settings → Chrome → the shared agents’ browser', () => {
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' })
     );
     await waitFor(() =>
-      expect(cleared()).toEqual([['agents_shared_browser_clear', { seen: null }]])
+      expect(cleared()).toEqual([['agents_shared_browser_clear', { existed: false, seen: null }]])
     );
   });
 });

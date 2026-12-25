@@ -37,15 +37,15 @@ export function SharedBrowserSettings() {
   const { data: browser, execute: read } = useAsyncState<SharedBrowser, []>(getSharedBrowser, {
     onError,
   });
-  const clear = useAsyncState<SharedBrowser, [string[] | null]>(clearSharedBrowser, { onError });
+  const clear = useAsyncState<SharedBrowser, [SharedBrowser]>(clearSharedBrowser, { onError });
   // The list the confirm shows is the list it deletes: held as it opened.
   const [asking, setAsking] = useState<SharedBrowser | null>(null);
 
   useEffect(() => void read().catch(() => {}), [read]);
 
-  const confirm = async (seen: SharedBrowser) => {
+  const confirm = async (shown: SharedBrowser) => {
     try {
-      await clear.execute(seen.sites);
+      await clear.execute(shown);
       showToast('Shared browser deleted, with its sign-ins', 'success');
     } catch {
       // Said by onError; the list is read again below.

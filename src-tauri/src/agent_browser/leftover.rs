@@ -124,6 +124,12 @@ fn is_real_dir(p: &Path) -> bool {
     p.symlink_metadata().is_ok_and(|m| m.is_dir())
 }
 
+/// Nothing there at all; not the same as something that can't be read.
+fn is_missing(p: &Path) -> bool {
+    p.symlink_metadata()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// The profile held as a plain sign-in holds it, so nothing starts this Chrome
 /// meanwhile; let go however the delete ends.
 struct Hold(&'static AtomicBool);
@@ -146,27 +152,37 @@ impl Drop for Hold {
 }
 
 /// Delete the shared profile, sign-ins and all, and whatever an earlier delete
-/// left. `seen`: the sites the confirm listed; one that turned up since stops
-/// it, so the yes covers what it said.
-pub fn clear(seen: Option<Vec<String>>) -> Result<Leftover, String> {
+/// left. `existed`: the confirm was about a profile, not only about what a
+/// delete left; one that turned up since stops it. `seen`: the sites it
+/// listed; a new one stops it too, so the yes covers what it said.
+pub fn clear(existed: bool, seen: Option<Vec<String>>) -> Result<Leftover, String> {
     let _hold = Hold::take(&PLAIN_HOLD).ok_or(IN_USE)?;
     service::shutdown();
     let at = Places::ours();
-    clear_at(&at, seen.as_deref(), Duration::from_secs(8))?;
+    clear_at(&at, existed, seen.as_deref(), Duration::from_secs(8))?;
     tracing::info!("[AgentBrowser] the shared profile was deleted, as the user asked");
     Ok(look_at(&at))
 }
 
-fn clear_at(at: &Places, seen: Option<&[String]>, wait: Duration) -> Result<(), String> {
+fn clear_at(
+    at: &Places,
+    existed: bool,
+    seen: Option<&[String]>,
+    wait: Duration,
+) -> Result<(), String> {
     let Places { root, profile, .. } = at;
     let ours = super::chrome::profile_is_ours(profile, root)
         && profile.parent() == Some(root.as_path())
         // Gone altogether is fine: its cache, kept elsewhere, may still be here.
-        && (is_real_dir(root) || root.symlink_metadata().is_err());
+        && (is_real_dir(root) || is_missing(root));
     if !ours || profile.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
         return Err(NOT_OURS.into());
     }
     if profile.exists() {
+        // Before anything goes, what an earlier delete left included.
+        if !existed {
+            return Err(CHANGED.into());
+        }
         let end = Instant::now() + wait;
         while in_use(profile) {
             if Instant::now() >= end {
