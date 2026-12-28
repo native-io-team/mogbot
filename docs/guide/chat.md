@@ -107,7 +107,9 @@ What the agent says on the way ("Let me check the footer…", "Now I'll run the 
 
 Once the turn is over, the line under the answer ("Worked 26s · 4 steps") opens the same panel on that turn; nothing unfolds inside the chat. On the desktop only for now; the phone still shows each line as a message and opens the steps under the working line.
 
-If the engine hits an error of its own along the way (for example, an image in the conversation it can't use), that is not shown as the agent's answer: it is a failed step in "What it did", and the agent carries on. If the error was all that happened, the app sends your message to it again once by itself and says so in one line. If that fails too, or it's an error a second try can't fix, the chat says in one line that the request wasn't done and what to do, usually to send it again.
+If the engine hits an error of its own along the way (for example, an image in the conversation it can't use), that is not shown as the agent's answer: it is a failed step in "What it did", and the agent carries on. If the error was all that happened, the app sends your message to it again once by itself and says so in one line. If that fails too, or it's an error a second try can't fix, the chat says in one line that the request wasn't done and what to do, usually to send it again. When Codex can't reach OpenAI at all (a VPN, a firewall or an outage on their side), the line says it couldn't reach OpenAI over the network, never the engine's own wording.
+
+A short list of checks an agent wrote inside a box marked "show" reads as an ordinary list, on the desk and the phone.
 
 An agent never leaves an empty bubble. When it has nothing to add to what you said, one plain line says so ("Had nothing to add."); when nobody was waiting on it, nothing is posted. Older empty or "[nothing new]" bubbles in a chat are hidden.
 

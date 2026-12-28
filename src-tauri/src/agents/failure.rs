@@ -238,6 +238,9 @@ fn plain_other(engine: Engine, detail: &str) -> String {
         "socket hang up",
         "stream disconnected",
         "request timed out",
+        // Codex, when it can't reach OpenAI at all (a VPN, a firewall, an
+        // outage): its reconnects end on this line and nothing else.
+        "workspace routing discovery failed",
     ]) {
         return format!(
             "{who} couldn't reach {by} over the network. Retry once this Mac is back online."
@@ -482,6 +485,8 @@ pub fn is_temporary(detail: &str, failure: &Failure) -> bool {
                     "temporarily unavailable",
                     // Codex, when its connection to OpenAI drops mid-turn.
                     "stream disconnected",
+                    // Codex, when it can't reach OpenAI at all.
+                    "workspace routing discovery failed",
                     // `cli_failure`'s own sentence for a slow cold start.
                     "started too slowly",
                 ]
@@ -833,6 +838,14 @@ mod tests {
             "exceeded retry limit, last status: 503 Service Unavailable"
         ));
         assert!(codex("unexpected status 502 Bad Gateway"));
+        // Seen three times in a real chat on 23 Dec, shown as it came.
+        assert!(codex("workspace routing discovery failed"));
+        assert!(retry_once("workspace routing discovery failed"));
+        let (text, _) = turn_failure(Engine::Codex, "workspace routing discovery failed");
+        assert_eq!(
+            text,
+            "Codex couldn't reach OpenAI over the network. Retry once this Mac is back online."
+        );
         assert!(!codex(
             "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header"
         ));
