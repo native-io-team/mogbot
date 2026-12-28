@@ -53,6 +53,31 @@ describe('sentInTurn', () => {
 });
 
 describe('turnPeerLines', () => {
+  it('keeps both boundaries and log order even when the clock went backwards', () => {
+    const answer = line('a', 'agent', 1001, { work: done([200]) });
+    for (const middle of [[], [sent('early', 99)]]) {
+      const lines = [sent('first', 100), ...middle, sent('last', 1000), answer];
+      expect(
+        turnPeerLines(lines, null)
+          .byAnchor.get('a')
+          ?.map((l) => l.id)
+      ).toEqual(['first', 'last']);
+    }
+  });
+
+  it('does not rescan the full chat for every finished turn', () => {
+    let reads = 0;
+    const lines = Array.from({ length: 200 }, (_, i) => ({
+      ...line(String(i), 'agent', i, { work: done([i], { startedAt: i, endedAt: i }) }),
+      get ts() {
+        reads++;
+        return i;
+      },
+    }));
+    turnPeerLines(lines, null);
+    expect(reads).toBeLessThan(5 * lines.length);
+  });
+
   it('moves what a finished turn sent under the line its steps are under', () => {
     const lines = [
       line('u', 'user', 100),
