@@ -6933,6 +6933,28 @@ approvals; usage shows tokens only. Not: that OpenCode is sandboxed (it
 isn't; the approvals are the wall), that local models are free or unlimited
 unless they really are served from this Mac, or any usage limits for it.
 
+### A model its engine drops (`agents/model_gone.rs`)
+
+Codex retires models every few months. An agent pinned to one is moved to the
+engine's default, not failed:
+
+- **Before a turn:** when Codex's list (`models_cache.json`, hidden models
+  included) no longer has a saved model, every agent, routine and new-agent
+  default on it moves at once. One line and one notification from the Chief for
+  all of them, and a line in each one's chat. An empty or unreadable list says
+  nothing is gone; nor does one shared by several Codex accounts, since each
+  has its own.
+- **When the engine refuses it mid-turn:** the same turn goes on with the new
+  model, once, in the same conversation, told that what it did stands.
+- **A Codex conversation keeps the model it last ran on**, whatever the agent is
+  set to (seen live, 28 Dec 2026), so the turn that moves names the new model:
+  the one in the user's `config.toml` when it's listed, else Codex's first.
+- **Claude Code's** models are aliases: only a refusal moves one. **OpenCode's**
+  is gone only while its provider still lists others (signed out isn't retired).
+- **The words:** "no longer offers" is the list's word; the plan is named only
+  when the engine names it; otherwise it "wouldn't run" it. Codex's "not
+  supported when using Codex with a ChatGPT account" covers retired models too.
+
 ## Search, model and usage
 
 - **Search.** In Agents mode the sidebar's top field searches conversations

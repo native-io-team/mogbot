@@ -249,6 +249,22 @@ pub async fn set(change: Change) -> Result<View, CommandError> {
     Ok(view().await)
 }
 
+/// Take a model `gone` says its engine doesn't run any more off the setting:
+/// new agents start on the engine's own. Answers which it was (`model_gone`).
+pub fn unpin(engine: Engine, gone: &dyn Fn(&str) -> bool) -> Option<String> {
+    // Read first: the file is written only when there is something to change.
+    saved().model(engine).filter(|m| gone(m))?;
+    crate::commands::setup::update_app_state(|s| {
+        let mut saved = s.agent_defaults.clone().unwrap_or_default();
+        let model = saved.model(engine).filter(|m| gone(m))?.to_string();
+        saved.set_model(engine, None);
+        s.agent_defaults = (saved != Saved::default()).then_some(saved);
+        Some(model)
+    })
+    .ok()
+    .flatten()
+}
+
 /// The model a project terminal for `terminal_id` (`claude-code`, `codex`,
 /// `opencode`) opens on: the one chosen for that engine in Settings → Agents,
 /// or `None` for the engine's own (also for a model the engine no longer

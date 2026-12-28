@@ -734,6 +734,10 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         // that died again is a failure like any other, said as interrupted.
         let result = result.and_then(|ended| match ended {
             Ended::Died(text) => Err(CommandError::expected(text)),
+            // Settled inside too; its own words, if it ever gets here.
+            Ended::ModelGone { detail, .. } => Err(CommandError::expected(
+                super::failure::cli_failure("The engine", &detail).unwrap_or(detail),
+            )),
             Ended::ExpiredLogin => Err(CommandError::expected("Please sign in again.")),
             ended => Ok(ended),
         });
@@ -800,7 +804,7 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         let mut account_out: Option<(String, String)> = None;
         match result {
             // Made an error above.
-            Ok(Ended::Died(_) | Ended::ExpiredLogin) => {}
+            Ok(Ended::Died(_) | Ended::ExpiredLogin | Ended::ModelGone { .. }) => {}
             Ok(Ended::Interrupted) => {
                 // Its debts and scheduled runs carry over to the next turn.
                 turn_notice(&app, &agent_id);

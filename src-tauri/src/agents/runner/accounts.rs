@@ -317,6 +317,9 @@ pub(super) async fn run_on_engine(
     engine: Engine,
 ) -> Result<Ended, CommandError> {
     use super::wallet::{self, Choice};
+    // Nobody starts on a model the engine's list doesn't have any more.
+    super::model_gone::sweep(app, engine);
+    let mut moved_model = false;
     let agent = store::get(agent_id)?;
     // "Runs on" one account: only that one, never another (`wallet::for_agent`).
     let pin = agent.account.clone().filter(|_| engine == agent.engine);
@@ -433,6 +436,31 @@ pub(super) async fn run_on_engine(
                 continue;
             }
             return Err(sign_in_again(agent_id, engine, &account));
+        }
+        if matches!(result, Ok(Ended::Finished)) {
+            super::model_gone::settled(agent_id);
+        }
+        // The engine won't run its model: the same turn goes on with another,
+        // once. What it did stands: in the same conversation, or (nothing done
+        // yet) the same request again.
+        if let Ok(Ended::ModelGone { detail, ran }) = &result {
+            if moved_model || QUITTING.load(Ordering::SeqCst) {
+                let line = super::failure::cli_failure(engine.label(), detail)
+                    .unwrap_or_else(|| detail.clone());
+                return Err(CommandError::expected(line));
+            }
+            moved_model = true;
+            let moved = super::model_gone::refused(app, agent_id, engine, ran.as_deref(), detail)
+                .map_err(CommandError::expected)?;
+            tracing::warn!("[Agents] {agent_id}'s model was refused: {}", moved.why);
+            if let Some(line) = moved.line {
+                let _ = record_in_turn(app, new_message(agent_id, MessageKind::Note, line));
+            }
+            if took_action(agent_id) {
+                picking_up = true;
+                prompt = prompts::carry_on(&moved.why);
+            }
+            continue;
         }
         if let Ok(Ended::Died(detail)) = &result {
             // The app is going: the mark stays as it is, for the next launch.

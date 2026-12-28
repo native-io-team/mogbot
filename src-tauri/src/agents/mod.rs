@@ -140,6 +140,7 @@ pub mod logins;
 pub mod mac_apps;
 pub mod mcp;
 pub mod memory;
+pub mod model_gone;
 pub mod narration;
 pub mod notify;
 pub mod oauth;

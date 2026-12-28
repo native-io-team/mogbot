@@ -386,8 +386,14 @@ pub fn cli_failure(who: &str, detail: &str) -> Option<String> {
     }
     let text = if has(&["usage credits", "usage-credits"]) {
         format!("{who} needs usage credits for the model this agent uses. Add credits to your account, or pick another model in Edit agent, then send this again.")
-    } else if has(&["not supported when using codex with a chatgpt account"]) {
-        format!("{who} is set to a model your ChatGPT plan doesn't include. Pick another model in Edit agent, then send this again.")
+    } else if let Some(refused) = super::model_gone::refusal(detail) {
+        // The plan is blamed only when the engine blames it: Codex says the
+        // same words for a model it retired (`model_gone`).
+        if refused.plan {
+            format!("{who} says your plan doesn't include the model this agent uses. Pick another model in Edit agent, then send this again.")
+        } else {
+            format!("{who} wouldn't run the model this agent uses. It may have been retired. Pick another model in Edit agent, then send this again.")
+        }
     } else if has(&["selected model is at capacity"]) {
         "The model this agent uses is at capacity right now. Try again in a few minutes, or pick another model in Edit agent.".to_string()
     } else if has(&["failed to load skill"]) {
