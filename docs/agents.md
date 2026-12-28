@@ -2333,6 +2333,12 @@ ask before does):
   (`without_regex_groups`); everything after one is still judged, so a
   command spelled out behind it asks as before.
 
+A lookup through Vercel's own API (`vercel api /v13/deployments/…`, `vercel
+curl`) reads at Bold the way `gh api` does: a GET that isn't about
+protection, the environment, domains, tokens or settings runs; another
+method, a body or one of those paths asks (`go_hard::vercel_request_asks`,
+the same check Unleashed's floor uses; fifteen recorded cards were lookups).
+
 Still asking at Bold, each a decision rather than a misreading: stopping
 processes found by name (`pkill -f`, `kill $(pgrep …)`), running a file the
 line made from another program's output (`sed … a.mjs > b.mjs && node

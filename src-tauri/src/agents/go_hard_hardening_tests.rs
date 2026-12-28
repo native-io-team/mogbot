@@ -533,3 +533,32 @@ fn a_push_or_a_delete_inside_those_shapes_still_asks() {
         assert!(card("Bash", &bash(cmd)), "{cmd}");
     }
 }
+
+/// Looking a deployment up through Vercel's own API reads, as `gh api`
+/// does; a write, a body, or a path about protection, the environment,
+/// domains, tokens or settings still asks.
+#[test]
+fn a_vercel_api_lookup_reads_and_a_write_through_it_asks() {
+    for cmd in [
+        "vercel api /v13/deployments/fictional-site.vercel.app 2>&1 | head -c 600",
+        "vercel api \"/v13/deployments/fictional-site.vercel.app?teamId=team_fictional\"",
+        "cd /tmp && timeout 60 vercel api /v6/deployments --scope fictional-team",
+        "vercel api /v9/projects/fictional-site -X GET",
+    ] {
+        assert!(!card("Bash", &bash(cmd)), "{cmd}");
+    }
+    for cmd in [
+        "vercel api /v13/deployments/dpl_fictional -X DELETE",
+        "vercel api /v13/deployments -X POST --input body.json",
+        "vercel api /v9/projects/fictional-site -F name=other",
+        "vercel api /v9/projects/fictional-site --method=PATCH -f framework=nextjs",
+        "vercel api /v10/projects/fictional-site/env",
+        "vercel api /v1/projects/fictional-site/protection-bypass",
+        "vercel api /v5/domains/fictional.example",
+        "vercel api /v3/user/tokens",
+        "vercel deploy --prod",
+        "vercel alias set a.vercel.app b.example",
+    ] {
+        assert!(card("Bash", &bash(cmd)), "{cmd}");
+    }
+}
