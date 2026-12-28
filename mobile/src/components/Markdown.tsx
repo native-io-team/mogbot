@@ -13,7 +13,7 @@
  */
 
 import * as Clipboard from 'expo-clipboard';
-import { columnAlign, type PathCheck } from '@shipstudio/companion-protocol';
+import { columnAlign, unfenceShow, type PathCheck } from '@shipstudio/companion-protocol';
 import { Lexer, type Token, type Tokens } from 'marked';
 import {
   createContext,
@@ -175,13 +175,15 @@ export function withoutPartialFence(text: string): string {
 export const MarkdownSurface = createContext<string | null>(null);
 
 export const Markdown = memo(function Markdown({
-  text,
+  text: said,
   streaming = false,
 }: {
   text: string;
   streaming?: boolean;
 }) {
   const styles = useStyles();
+  // A `show` fence of plain lines is the agent's words, not code.
+  const text = useMemo(() => unfenceShow(said), [said]);
   if (!streaming) return <Blocks text={text} />;
   const [done, tail] = splitStable(withoutPartialFence(text));
   return (

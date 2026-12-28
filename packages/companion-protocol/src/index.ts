@@ -76,3 +76,4 @@ export * from './emptyLine';
 export * from './replyWords';
 export * from './motion';
 export * from './taskWords';
+export * from './showFence';

@@ -24,6 +24,19 @@ pnpm build
 \`\`\``;
 
 describe('Markdown', () => {
+  it('draws a show fence of plain lines as a list, not a box of code', async () => {
+    // A real reply's shape (25 Dec): the engine wrote the fence in its words.
+    await render(
+      <Markdown
+        text={'Fixed the jump.\n\n```show\n✓ Mobile and desktop checked\n✓ 58 tests passed\n```'}
+      />
+    );
+    expect(screen.getByText('✓ Mobile and desktop checked')).toBeTruthy();
+    expect(screen.getByText('✓ 58 tests passed')).toBeTruthy();
+    expect(screen.queryByText('show')).toBeNull();
+    expect(screen.queryByText('Copy')).toBeNull();
+  });
+
   it('renders lists, tables and code, and copies the code', async () => {
     await render(<Markdown text={reply} />);
     expect(screen.getByText('1.')).toBeTruthy();
