@@ -556,6 +556,10 @@ async fn run_attempt(
         .then(|| super::model_gone::explicit(agent_id))
         .flatten();
     let model = picked.or(instead.as_deref());
+    // An OpenCode model that's gone: nothing else runs in its place unasked.
+    if let Some(line) = super::model_gone::stopped(engine, model, &binary).await {
+        return Err(CommandError::expected(line));
+    }
     // Its effort is for its conversation: a routine mostly checks, on a
     // cheaper model that may not offer the same levels.
     let effort = if routine {

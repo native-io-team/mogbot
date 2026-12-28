@@ -210,3 +210,77 @@ fn an_error_nobody_could_get_past_doesnt_blame_the_plan() {
     let said = super::super::failure::cli_failure("Codex", plan).unwrap();
     assert!(said.contains("your plan doesn't include"), "{said}");
 }
+
+/// A model on this computer, removed while its provider still lists others:
+/// OpenCode's default could be a cloud one, so nothing takes its place.
+#[test]
+fn a_local_opencode_model_thats_gone_stops_the_turn_and_moves_nobody() {
+    let left = slugs(&["ollama/llama", "openai/gpt-6"]);
+    let line = stopped_line(Engine::OpenCode, "ollama/private", &left).unwrap();
+    assert_eq!(
+        line,
+        "OpenCode no longer offers ollama/private. Pick another model in Edit agent, then send this again."
+    );
+    assert!(!moves_alone(Engine::OpenCode));
+    // Refused by the engine: no other model to try, pinned or not.
+    assert_eq!(next(Engine::OpenCode, "ollama/private", true), None);
+    assert_eq!(next(Engine::OpenCode, "ollama/private", false), None);
+
+    assert_eq!(stopped_line(Engine::OpenCode, "ollama/llama", &left), None);
+    // Unread, or its provider lists nothing (Ollama isn't running): it may be there.
+    assert_eq!(stopped_line(Engine::OpenCode, "ollama/private", &[]), None);
+    let cloud = slugs(&["openai/gpt-6"]);
+    assert_eq!(
+        stopped_line(Engine::OpenCode, "ollama/private", &cloud),
+        None
+    );
+}
+
+#[tokio::test]
+async fn only_an_opencode_turn_is_stopped_before_it_runs() {
+    let none = Path::new("/nonexistent/opencode");
+    for engine in [Engine::Codex, Engine::Claude] {
+        assert_eq!(stopped(engine, Some("gpt-5.6-sol"), none).await, None);
+        assert!(moves_alone(engine));
+    }
+    assert_eq!(stopped(Engine::OpenCode, None, none).await, None);
+}
+
+#[test]
+fn with_several_accounts_a_refusal_speaks_for_one_agent() {
+    // Not on the list, but the list is one account's: refused, not retired,
+    // and only a retired model moves the team (`refused`).
+    assert_eq!(why(false, true, false), Why::Refused);
+    assert_eq!(why(false, true, true), Why::Retired);
+    assert_eq!(why(false, false, true), Why::Refused);
+    assert_eq!(why(true, true, true), Why::Plan);
+    let line = moved_line(Engine::Codex, "gpt-5.6-sol", why(false, true, false), "X");
+    assert!(!line.contains("no longer offers"), "{line}");
+}
+
+#[test]
+fn a_refusal_of_some_other_model_doesnt_claim_to_have_moved_the_agent() {
+    let named = || Some("gpt-5.6-sol".to_string());
+    // Codex named another model than the turn's own: a retry would be the same.
+    assert_eq!(
+        which(Engine::Codex, named(), Some("gpt-6-luna")),
+        (named(), false)
+    );
+    assert_eq!(
+        which(Engine::Codex, named(), Some("gpt-5.6-sol")),
+        (named(), true)
+    );
+    // A resumed conversation on its old model: the turn named none.
+    assert_eq!(which(Engine::Codex, named(), None), (named(), true));
+    assert_eq!(
+        which(Engine::Codex, None, Some("gpt-5.6-sol")),
+        (named(), true)
+    );
+    // Claude Code names what the alias stands for.
+    let full = Some("claude-opus-5-6".to_string());
+    assert_eq!(
+        which(Engine::Claude, full, Some("opus")),
+        (Some("opus".to_string()), true)
+    );
+    assert_eq!(which(Engine::Codex, None, None), (None, true));
+}

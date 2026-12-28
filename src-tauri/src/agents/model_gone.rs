@@ -15,6 +15,11 @@
 //! refusal counts there. OpenCode's list holds the providers signed in now: a
 //! model is gone only while its provider still lists others.
 //!
+//! **An OpenCode agent is never moved** ([`moves_alone`]). Its model may be one
+//! on this computer, and OpenCode's default a cloud one that costs money: the
+//! work would leave the computer without a yes. Its turn doesn't run, says the
+//! model is gone, and waits for the user's pick ([`stopped`]).
+//!
 //! A Codex conversation keeps the model it last ran on: resumed without one it
 //! runs the retired one again, whatever the agent is set to (seen live, 28
 //! Dec). So the turn that moves names its model ([`explicit`]).
@@ -23,6 +28,7 @@
 //! the plan is blamed only when the engine blames it, else it "wouldn't run" it.
 
 use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
 use tauri::{AppHandle, Emitter};
@@ -125,6 +131,28 @@ fn speaks_for_all(engine: Engine) -> bool {
     engine != Engine::Codex || super::wallet::of(engine).len() <= 1
 }
 
+/// Whether the app may choose another model by itself. Codex and Claude Code
+/// only have their own maker's; OpenCode's could be anyone's, anywhere.
+fn moves_alone(engine: Engine) -> bool {
+    engine != Engine::OpenCode
+}
+
+/// Why an OpenCode turn on `model` doesn't run: its list, read again when it
+/// is unread or seems to lack it, no longer has it. The saved choice stays.
+pub async fn stopped(engine: Engine, model: Option<&str>, binary: &Path) -> Option<String> {
+    let model = model.filter(|_| engine == Engine::OpenCode)?;
+    let mut known = known(engine);
+    if known.is_empty() || is_gone(engine, model, &known) {
+        let models = super::opencode::refresh(binary).await;
+        known = models.into_iter().map(|m| m.id).collect();
+    }
+    stopped_line(engine, model, &known)
+}
+
+fn stopped_line(engine: Engine, model: &str, known: &[String]) -> Option<String> {
+    is_gone(engine, model, known).then(|| cant_run_line(engine, Some(model), Why::Retired))
+}
+
 /// The agent's saved choices that `gone` says are gone, taken off: its model,
 /// its routines' and each routine's own. Answers which they were.
 fn unpin(agent: &mut Agent, gone: &dyn Fn(&str) -> bool) -> BTreeSet<String> {
@@ -176,6 +204,9 @@ struct Next {
 }
 
 fn next(engine: Engine, refused: &str, was_pinned: bool) -> Option<Next> {
+    if !moves_alone(engine) {
+        return None;
+    }
     if engine == Engine::Codex {
         let to = codex_next(
             super::codex::configured_model(),
@@ -314,6 +345,9 @@ fn unpin_team(
     gone: &dyn Fn(&str) -> bool,
     skip_line: &str,
 ) -> bool {
+    if !moves_alone(engine) {
+        return false;
+    }
     let agents = store::list().unwrap_or_default();
     let mut models = BTreeSet::new();
     let mut changed: Vec<(Agent, BTreeSet<String>)> = Vec::new();
@@ -382,7 +416,7 @@ fn unpin_team(
 
 /// Before a turn on `engine`: nobody stays on a model its list doesn't have.
 pub fn sweep(app: &AppHandle, engine: Engine) {
-    if !speaks_for_all(engine) {
+    if !moves_alone(engine) || !speaks_for_all(engine) {
         return;
     }
     let known = known(engine);
@@ -392,21 +426,19 @@ pub fn sweep(app: &AppHandle, engine: Engine) {
     unpin_team(app, engine, &|m| is_gone(engine, m, &known), "");
 }
 
-/// Now and then, so it's said before anyone's turn: only when a list changed
-/// since it was last looked at.
+/// Now and then, so it's said before anyone's turn: only when Codex's list,
+/// the one that moves agents, changed since it was last looked at.
 pub fn tick(app: &AppHandle) {
-    static SEEN: LazyLock<Mutex<HashMap<&'static str, Vec<String>>>> =
-        LazyLock::new(Default::default);
-    for engine in [Engine::Codex, Engine::OpenCode] {
-        let now = known(engine);
+    static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let now = known(Engine::Codex);
+    {
         let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-        if now.is_empty() || seen.get(engine.label()) == Some(&now) {
-            continue;
+        if now.is_empty() || *seen == now {
+            return;
         }
-        seen.insert(engine.label(), now);
-        drop(seen);
-        sweep(app, engine);
+        *seen = now;
     }
+    sweep(app, Engine::Codex);
 }
 
 /// What a turn whose model was refused does next.
@@ -431,22 +463,15 @@ pub fn refused(
 ) -> Result<Moved, String> {
     let refusal = refusal(detail);
     let plan = refusal.as_ref().is_some_and(|r| r.plan);
-    let (named, ran_on) = (refusal.and_then(|r| r.model), ran.map(str::to_string));
-    // Claude Code names what an alias stands for; the choice saved is the alias.
-    let model = match engine {
-        Engine::Codex => named.or(ran_on),
-        Engine::Claude | Engine::OpenCode => ran_on.or(named),
-    };
+    let (model, its_own) = which(engine, refusal.and_then(|r| r.model), ran);
     let Some(model) = model else {
         return Err(cant_run_line(engine, None, Why::Refused));
     };
-    let why = if plan {
-        Why::Plan
-    } else if is_gone(engine, &model, &known(engine)) {
-        Why::Retired
-    } else {
-        Why::Refused
-    };
+    let gone = is_gone(engine, &model, &known(engine));
+    let why = why(plan, gone, speaks_for_all(engine));
+    if !its_own {
+        return Err(cant_run_line(engine, Some(&model), why));
+    }
     let Some(to) = next(engine, &model, ran.is_some()) else {
         return Err(cant_run_line(engine, Some(&model), why));
     };
@@ -470,6 +495,31 @@ pub fn refused(
         line: (!said).then(|| moved_line(engine, &model, why, &to.label)),
         why: why_line(engine, &model, why),
     })
+}
+
+/// The model that was refused, and whether it's the one the turn ran on. When
+/// it isn't, taking the agent off its own would change nothing.
+fn which(engine: Engine, named: Option<String>, ran: Option<&str>) -> (Option<String>, bool) {
+    match (named, ran) {
+        // Claude Code names what an alias stands for, OpenCode the bare model.
+        (_, Some(ran)) if engine != Engine::Codex => (Some(ran.to_string()), true),
+        (Some(named), Some(ran)) => {
+            let its_own = named == ran;
+            (Some(named), its_own)
+        }
+        (Some(named), None) => (Some(named), true),
+        (None, ran) => (ran.map(str::to_string), true),
+    }
+}
+
+/// "No longer offers" is for everyone, so only from a list that speaks for
+/// everyone: with several Codex accounts it may be this one that lacks it.
+fn why(plan: bool, gone: bool, speaks_for_all: bool) -> Why {
+    match (plan, gone && speaks_for_all) {
+        (true, _) => Why::Plan,
+        (false, true) => Why::Retired,
+        (false, false) => Why::Refused,
+    }
 }
 
 /// The turn's error when nothing else could be tried.

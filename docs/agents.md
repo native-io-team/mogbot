@@ -6951,6 +6951,11 @@ engine's default, not failed:
   the one in the user's `config.toml` when it's listed, else Codex's first.
 - **Claude Code's** models are aliases: only a refusal moves one. **OpenCode's**
   is gone only while its provider still lists others (signed out isn't retired).
+- **An OpenCode agent is never moved.** Its model may be on this computer and
+  OpenCode's default in the cloud, for money. The turn doesn't start, says the
+  model is gone and asks for a pick; the saved choice stays.
+- **With several Codex accounts** a refusal moves only the agent refused, and
+  nobody is told the model is gone.
 - **The words:** "no longer offers" is the list's word; the plan is named only
   when the engine names it; otherwise it "wouldn't run" it. Codex's "not
   supported when using Codex with a ChatGPT account" covers retired models too.
