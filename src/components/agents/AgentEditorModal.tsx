@@ -62,6 +62,7 @@ import {
   folderName,
   keepCopy,
   newAgentEngine,
+  newAgentChoices,
   newAgentModel,
   getAgentInstructions,
   getAgentUsage,
@@ -273,7 +274,11 @@ export function AgentEditorModal({
   const [picked, setEngine] = useState<AgentEngine | null>(agent?.engine ?? null);
   const engine = picked ?? newAgentEngine(defaults, engines);
   const [pickedModel, setModel] = useState<string | null>(agent ? (agent.model ?? '') : null);
-  const model = pickedModel ?? newAgentModel(defaults, engine, modelChoices(engine, engines));
+  // One that exists has its own model: only a new one starts on the default.
+  const models = agent
+    ? modelChoices(engine, engines)
+    : newAgentChoices(defaults, engine, modelChoices(engine, engines));
+  const model = pickedModel ?? newAgentModel(defaults, engine, models);
   const switching = Boolean(agent && agent.engine !== engine);
   const [project, setProject] = useState(agent?.project ?? '');
   const [workDirectly, setWorkDirectly] = useState(agent?.workDirectly ?? false);
@@ -342,7 +347,10 @@ export function AgentEditorModal({
           role,
           instructions,
           engine,
-          model,
+          // Untouched, a model that's gone is left out: the app says to pick another.
+          ...(pickedModel === null && engine === 'opencode' && defaults?.missingOpencode
+            ? {}
+            : { model }),
           project,
           ...(template ? { template: template.id } : {}),
           ...(draft ? { routines: keptRoutines(draft, kept), ...openingOf(draft) } : {}),
@@ -421,7 +429,6 @@ export function AgentEditorModal({
     }
   );
   const addable = picker ? [] : engines.filter((e) => !e.installed && e.id !== engine);
-  const models = modelChoices(engine, engines);
   const pickEngine = (next: AgentEngine) => {
     setEngine(next);
     // Models don't cross engines: an agent being made takes the new

@@ -536,6 +536,11 @@ export interface NewAgentDefaults {
   startsOn: AgentEngine;
   /** The model it starts on there; null is that engine's default. */
   model: string | null;
+  /**
+   * The OpenCode model chosen for new agents that OpenCode doesn't offer now.
+   * No agent starts there until another is picked: its default may be a cloud one.
+   */
+  missingOpencode?: string;
 }
 
 /** A change to `NewAgentDefaults`: a field left out stays; an empty model is the engine's own. */
@@ -1228,8 +1233,24 @@ export function newAgentModel(
   engine: AgentEngine,
   choices: readonly ModelChoice[]
 ): string {
-  const chosen = defaults?.models[engine] ?? '';
+  const chosen = defaults?.models[engine] ?? missingModel(defaults, engine) ?? '';
   return choices.some((m) => m.value === chosen) ? chosen : '';
+}
+
+const missingModel = (defaults: NewAgentDefaults | null, engine: AgentEngine) =>
+  engine === 'opencode' ? defaults?.missingOpencode : undefined;
+
+/**
+ * `choices` for a new agent on `engine`, with the model chosen there when it's
+ * gone: shown as what it is, never as "Default", so Default can be picked.
+ */
+export function newAgentChoices(
+  defaults: NewAgentDefaults | null,
+  engine: AgentEngine,
+  choices: readonly ModelChoice[]
+): readonly ModelChoice[] {
+  const gone = missingModel(defaults, engine);
+  return gone ? [...choices, { value: gone, label: `${gone} (not offered)` }] : choices;
 }
 
 /**

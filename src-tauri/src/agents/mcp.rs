@@ -2202,7 +2202,10 @@ async fn create_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> V
         Some(Err(e)) => return error(e.to_string()),
         None => defaults.starts_on,
     };
-    let model = defaults.model_for(engine);
+    let model = match defaults.model_for_new(engine) {
+        Ok(model) => model,
+        Err(e) => return error(e.to_string()),
+    };
     let routines = match super::draft::routines_arg(args) {
         Ok(r) => r,
         Err(e) => return error(e),

@@ -6954,6 +6954,10 @@ engine's default, not failed:
 - **An OpenCode agent is never moved.** Its model may be on this computer and
   OpenCode's default in the cloud, for money. The turn doesn't start, says the
   model is gone and asks for a pick; the saved choice stays.
+- **Nor does a new agent start on OpenCode's default in place of the model
+  chosen for new agents** when that is gone (`defaults::View::model_for_new`):
+  `create_agent`, New agent and the phone refuse, naming it, until another is
+  picked; Settings shows it as "not offered".
 - **With several Codex accounts** a refusal moves only the agent refused, and
   nobody is told the model is gone.
 - **The words:** "no longer offers" is the list's word; the plan is named only
