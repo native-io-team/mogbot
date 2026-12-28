@@ -284,3 +284,26 @@ fn a_refusal_of_some_other_model_doesnt_claim_to_have_moved_the_agent() {
     );
     assert_eq!(which(Engine::Codex, None, None), (None, true));
 }
+
+#[test]
+fn a_routine_whose_default_was_refused_runs_on_the_agents_own_model() {
+    let haiku = Some(store::ROUTINE_MODEL);
+    let on = |id, engine, picked, own| routine_model(id, engine, picked, own);
+    assert_eq!(on("haiku-test", Engine::Claude, haiku, Some("opus")), haiku);
+    no_routine_default("haiku-test");
+    assert_eq!(
+        on("haiku-test", Engine::Claude, haiku, Some("opus")),
+        Some("opus")
+    );
+    // Its own is Claude Code's default: no model named, so not Haiku again.
+    assert_eq!(on("haiku-test", Engine::Claude, haiku, None), None);
+    // A model picked for the routine stands, and so do other agents.
+    assert_eq!(
+        on("haiku-test", Engine::Claude, Some("sonnet"), None),
+        Some("sonnet")
+    );
+    assert_eq!(
+        on("other-agent", Engine::Claude, haiku, Some("opus")),
+        haiku
+    );
+}

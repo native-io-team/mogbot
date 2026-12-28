@@ -327,6 +327,33 @@ pub fn settled(agent_id: &str) {
     map.remove(agent_id);
 }
 
+/// Claude Code agents whose routines can't run on Haiku, the routines' own
+/// default (`store::ROUTINE_MODEL`): it's no saved choice, so nothing to clear.
+static NO_ROUTINE_DEFAULT: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Default::default);
+
+/// What a routine's turn runs on: `picked`, or the agent's own model when
+/// that is the routines' default and was refused for this agent.
+pub fn routine_model<'a>(
+    agent_id: &str,
+    engine: Engine,
+    picked: Option<&'a str>,
+    own: Option<&'a str>,
+) -> Option<&'a str> {
+    let set = NO_ROUTINE_DEFAULT.lock().unwrap_or_else(|e| e.into_inner());
+    let refused =
+        engine == Engine::Claude && picked == Some(store::ROUTINE_MODEL) && set.contains(agent_id);
+    if refused {
+        own
+    } else {
+        picked
+    }
+}
+
+fn no_routine_default(agent_id: &str) {
+    let mut set = NO_ROUTINE_DEFAULT.lock().unwrap_or_else(|e| e.into_inner());
+    set.insert(agent_id.to_string());
+}
+
 fn name_next(agent_id: &str, model: Option<String>) {
     let mut map = EXPLICIT.lock().unwrap_or_else(|e| e.into_inner());
     match model {
@@ -472,9 +499,17 @@ pub fn refused(
     if !its_own {
         return Err(cant_run_line(engine, Some(&model), why));
     }
-    let Some(to) = next(engine, &model, ran.is_some()) else {
+    let Some(mut to) = next(engine, &model, ran.is_some()) else {
         return Err(cant_run_line(engine, Some(&model), why));
     };
+    if engine == Engine::Claude && model == store::ROUTINE_MODEL {
+        no_routine_default(agent_id);
+        // Then it's the agent's own model, said by name when it has one.
+        let own = store::get(agent_id).ok().filter(|a| a.engine == engine);
+        if let Some(own) = own.and_then(|a| a.model).filter(|m| *m != model) {
+            to.label = pretty(engine, &own);
+        }
+    }
     let is_it = |m: &str| m == model;
     let mut said = false;
     if why == Why::Retired {

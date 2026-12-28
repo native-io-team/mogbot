@@ -546,7 +546,12 @@ async fn run_attempt(
         None
     };
     let picked = if routine {
-        super::schedule::model_for(&agent, chosen.as_deref())
+        super::model_gone::routine_model(
+            agent_id,
+            engine,
+            super::schedule::model_for(&agent, chosen.as_deref()),
+            agent.model.as_deref(),
+        )
     } else {
         agent.model.as_deref()
     };
