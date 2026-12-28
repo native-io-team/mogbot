@@ -2311,6 +2311,34 @@ body, so those are kept and judged (`heredoc_substitutions`); a quoted word
 opens no here-document, so the lines after it are read as the commands they
 are.
 
+**A pattern is matched, not run.** Three more shapes read as programs and
+asked at Bold with nothing to name (replayed 28 Dec 2026 from 731 recorded
+command cards; 20 asked only for these, none asks now, and none that didn't
+ask before does):
+
+- A `case` statement's pattern list (`case "$s" in success*|failure*|error*)
+  break;; esac`, a loop waiting on a build's status): its `|` read as a pipe
+  and `failure*` as a program named by a glob. The patterns are now taken
+  out before the line is split (`go_hard::without_case_patterns`) and each
+  branch's commands are judged as before. Only a pattern of plain words and
+  globs is taken out: one holding `$` or a backtick, which the shell would
+  run, leaves the line as written, and so does a statement it can't follow.
+- A double-quoted `sed` or `grep` pattern with a `$(…)` in it (`sed -n
+  "$(grep -n x f | cut -d: -f1),+4p" f`): the whole text read as a program
+  named `$(…),+4p`. The substitution is still read and judged; the rest is
+  the pattern (`line_pattern_with_substitution`).
+- A regular expression's group opening (`(?<!`, `(?<=`, `(?:`, `(?=`, `(?!`)
+  in a string of a script that also starts a process: read as shell it is a
+  program named `?`. Those five openings are read as a plain `(`
+  (`without_regex_groups`); everything after one is still judged, so a
+  command spelled out behind it asks as before.
+
+Still asking at Bold, each a decision rather than a misreading: stopping
+processes found by name (`pkill -f`, `kill $(pgrep …)`), running a file the
+line made from another program's output (`sed … a.mjs > b.mjs && node
+b.mjs`, 19 of those cards), `git -c <setting>` in front of any command, and
+what `echo` prints on a line that also hands text to a shell.
+
 **Scripts that write to the network ask.** The code of every script a line
 runs through an interpreter (a here-document it reads, inline code, a
 script it wrote or wrote in the last minutes) is read for a network write:

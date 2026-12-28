@@ -488,3 +488,48 @@ fn a_heredoc_body_the_shell_runs_is_still_judged() {
         assert!(!card("Bash", &bash(script)), "{script:?}");
     }
 }
+
+/// Shapes from real chats (Dec 2026) that asked at Bold with nothing to
+/// name: a loop waiting on a build's status, reading a few lines from where
+/// a search found them, and a local check that ran `git` and matched text.
+#[test]
+fn waiting_on_a_build_reading_lines_and_matching_text_need_no_card() {
+    for cmd in [
+        "for i in {1..10}; do s=$(gh api repos/fictional-org/site/commits/abc123/status --jq '.state'); case \"$s\" in success*|failure*|error*) break;; esac; sleep 5; done; echo \"$s\"",
+        "case \"$s\" in success*|failure*|error*) break;; esac",
+        "case $x in a) echo 1;; b|c) echo 2;; *) echo 3;; esac",
+        "case \"$1\" in\n  (start|run) pnpm dev ;;\n  build) pnpm build ;;\nesac",
+        "f=src/pages/services.astro; sed -n \"$(grep -n 'const faqs' $f | cut -d: -f1),+4p\" $f",
+        "sed -n \"$(grep -n 'class=\\\"hero-sub\\\"' src/a.astro | cut -d: -f1),+45p\" src/a.astro",
+        "sed -n \"$(wc -l < a.txt),+4p\" a.txt",
+        "python3 -I - \"$A\" <<'E'\nimport re,sys,subprocess\ng=lambda *a:subprocess.run([\"git\",*a],capture_output=True).stdout.decode()\nprint(sum(1 for t in terms if re.search(r\"(?<!\\w)\"+re.escape(t)+r\"(?!\\w)\",g(\"show\",\"abc123\"),re.I)))\nE",
+        "python3 - <<'E'\nimport re,subprocess\nsubprocess.run(['git','status'])\nprint(re.sub(r\"(?:a|b)(?=c)\", \"x\", open('a.txt').read()))\nE",
+    ] {
+        assert!(!card("Bash", &bash(cmd)), "{cmd}");
+        assert!(!card_after_outside("Bash", &bash(cmd)), "{cmd}");
+    }
+}
+
+/// What those shapes could hide still asks: a branch's commands, a pattern
+/// the shell would run, the substitution in a `sed` range, and a command a
+/// script spells out behind a regular expression's opening.
+#[test]
+fn a_push_or_a_delete_inside_those_shapes_still_asks() {
+    for cmd in [
+        "case \"$s\" in success*|failure*) git push origin main;; esac",
+        "case \"$s\" in a) :;; b|c) rm -rf ~/Documents;; esac",
+        "case \"$s\" in a) :;; b|c) rm -rf ~/Documents",
+        "case x in $(git push origin main)) echo ok;; esac",
+        "case x in `git push origin main`) echo ok;; esac",
+        "case x in a) echo ok;; esac; git push origin main",
+        "echo case in a) git push origin main ;; esac",
+        "sed -n \"$(git push origin main | cut -d: -f1),+4p\" a.txt",
+        "sed -n \"$(rm -rf ~/Documents),+4p\" a.txt",
+        "grep \"`git push origin main`\" a.txt",
+        "python3 - <<'E'\nimport subprocess\nsubprocess.run(\"(?:; git push origin main)\", shell=True)\nE",
+        "python3 - <<'E'\nimport os\nos.system(\"(?<!x) && git push origin main\")\nE",
+        "python3 - <<'E'\nimport os\nos.system(\"(?; rm -rf ~/Documents)\")\nE",
+    ] {
+        assert!(card("Bash", &bash(cmd)), "{cmd}");
+    }
+}
