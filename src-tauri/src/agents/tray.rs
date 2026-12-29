@@ -312,15 +312,27 @@ pub fn init(app: &AppHandle) {
 static SCHEDULED: AtomicBool = AtomicBool::new(false);
 
 fn schedule(app: &AppHandle) {
-    if app.tray_by_id(TRAY_ID).is_none() || SCHEDULED.swap(true, Ordering::SeqCst) {
+    // No look at the icon here: even a handle to it, dropped on this thread
+    // after the icon was removed, takes the menu bar item down off the main
+    // thread, and macOS stops the app for that.
+    if SCHEDULED.swap(true, Ordering::SeqCst) {
         return;
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(DEBOUNCE).await;
         SCHEDULED.store(false, Ordering::SeqCst);
-        refresh(&app);
+        on_main(&app, refresh);
     });
+}
+
+/// Run `f` on the main thread. Every change to the menu bar icon, and every
+/// drop of a handle to it, has to happen there (crash of 23 Dec 2026).
+fn on_main(app: &AppHandle, f: fn(&AppHandle)) {
+    let handle = app.clone();
+    if let Err(e) = app.run_on_main_thread(move || f(&handle)) {
+        tracing::warn!("[Agents] menu bar icon: {e}");
+    }
 }
 
 /// Rebuild the menu soon (the Accounts section read something new).
@@ -329,7 +341,12 @@ pub fn refresh_soon(app: &AppHandle) {
 }
 
 /// Add or remove the icon to match [`wanted`], then bring it up to date.
+/// Safe from any thread: the work itself runs on the main thread.
 pub fn sync(app: &AppHandle) {
+    on_main(app, sync_now);
+}
+
+fn sync_now(app: &AppHandle) {
     let present = app.tray_by_id(TRAY_ID).is_some();
     match (wanted(), present) {
         (true, false) => {
