@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Activity panel: live dot and quiet line (before / after)</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; background: #15161a; color: #e8e8ea; margin: 0; padding: 32px; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  p.lede { color: #9a9ca3; margin: 0 0 20px; font-size: 13px; }
+  .tabs { display: inline-flex; gap: 6px; margin-bottom: 16px; }
+  .tabs button { background: #22242a; color: #e8e8ea; border: 1px solid #2f3138; border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 13px; }
+  .tabs button[aria-pressed="true"] { background: #3a3d46; }
+  .panel { width: 360px; background: #1c1d22; border: 1px solid #2f3138; border-radius: 10px; padding: 16px; }
+  .panel h3 { margin: 0; font-size: 15px; }
+  .line { margin: 4px 0 0; color: #b8bac1; font-size: 13px; display: flex; align-items: center; }
+  .dot { width: 8px; height: 8px; border-radius: 999px; background: #5aa9ff; margin-right: 6px; display: inline-block; }
+  .after .dot { animation: breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 0%,100% { opacity: .45; transform: scale(.85); } 50% { opacity: 1; transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .after .dot { animation: none; } }
+  .quiet { color: #9a9ca3; margin: 16px 0 0; font-size: 13px; }
+  .note { color: #9a9ca3; font-size: 12px; margin-top: 14px; }
+  .hide { display: none; }
+</style>
+</head>
+<body>
+  <h1>Activity panel: live dot and quiet line</h1>
+  <p class="lede">Click Before or After. The "after" dot breathes; it stops with reduced motion. Not checked in the running app yet.</p>
+  <div class="tabs">
+    <button id="b-before" aria-pressed="true">Before</button>
+    <button id="b-after" aria-pressed="false">After</button>
+  </div>
+
+  <div class="panel" id="p-before">
+    <h3>Team</h3>
+    <p class="line">3 working</p>
+    <p class="quiet">Nothing needs you, and nobody is working.</p>
+  </div>
+
+  <div class="panel after hide" id="p-after">
+    <h3>Team</h3>
+    <p class="line"><span class="dot"></span>3 working</p>
+    <p class="quiet">All quiet. Nothing needs you, and nobody is working.</p>
+  </div>
+
+  <p class="note">Change: a small dot breathes beside the header line while anyone is working; the empty state opens with "All quiet." Source: src/components/agents/AgentActivity.tsx and agents-activity.css on branch feat/activity-panel-live-dot.</p>
+
+<script>
+  const before = document.getElementById('b-before'), after = document.getElementById('b-after');
+  const pb = document.getElementById('p-before'), pa = document.getElementById('p-after');
+  function show(which) {
+    const isAfter = which === 'after';
+    before.setAttribute('aria-pressed', String(!isAfter));
+    after.setAttribute('aria-pressed', String(isAfter));
+    pb.classList.toggle('hide', isAfter);
+    pa.classList.toggle('hide', !isAfter);
+  }
+  before.onclick = () => show('before');
+  after.onclick = () => show('after');
+</script>
+</body>
+</html>

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MogBot: what got built today (Dec 29)</title>
+<style>
+  :root { --bg:#0f1014; --card:#17181e; --line:#2a2c35; --text:#eceef2; --muted:#9a9eaa;
+          --ok:#7ee2a8; --draft:#f3c27a; --wait:#8fb8ff; --no:#7d8290; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system, system-ui, "Helvetica Neue", sans-serif; background:radial-gradient(1200px 600px at 10% -10%, #1d2140 0%, var(--bg) 60%); color:var(--text); padding:40px 28px 80px; }
+  header { max-width:1100px; margin:0 auto 28px; }
+  h1 { font-size:28px; margin:0 0 6px; letter-spacing:-0.02em; }
+  .sub { color:var(--muted); font-size:14px; margin:0; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; margin-top:18px; font-size:13px; color:var(--muted); }
+  .pill { display:inline-flex; align-items:center; gap:7px; padding:5px 11px; border-radius:999px; background:#1c1e26; border:1px solid var(--line); }
+  .dot { width:9px; height:9px; border-radius:50%; display:inline-block; }
+  .grid { max-width:1100px; margin:0 auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px 18px 16px; position:relative; overflow:hidden; transition:transform .18s ease, border-color .18s ease; }
+  .card:hover { transform:translateY(-2px); border-color:#3a3d4a; }
+  .card::before { content:""; position:absolute; inset:0 0 auto 0; height:3px; background:var(--accent, var(--no)); }
+  .top { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+  .title { font-size:16px; font-weight:600; margin:2px 0 6px; line-height:1.3; }
+  .status { font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; white-space:nowrap; background:color-mix(in srgb, var(--accent) 16%, transparent); color:var(--accent); border:1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+  .what { color:#c7cad3; font-size:13.5px; line-height:1.5; margin:8px 0 12px; }
+  .meta { display:flex; flex-wrap:wrap; gap:8px; font-size:12px; color:var(--muted); }
+  .meta span { background:#1f212a; border:1px solid var(--line); border-radius:8px; padding:3px 8px; }
+  a { color:#8ab4ff; text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  .next { margin-top:12px; font-size:12.5px; color:var(--muted); border-top:1px dashed var(--line); padding-top:10px; }
+  .next strong { color:#cfd3dd; }
+  h2 { max-width:1100px; margin:40px auto 14px; font-size:15px; color:#cfd3dd; text-transform:uppercase; letter-spacing:.08em; }
+  .bar { max-width:1100px; margin:0 auto; display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; }
+  .stat b { display:block; font-size:26px; letter-spacing:-0.02em; }
+  .stat span { font-size:12.5px; color:var(--muted); }
+  @media (max-width:760px) { .bar { grid-template-columns:repeat(2,1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>What got built today</h1>
+  <p class="sub">Monday 29 December. Every change I made, what it does for you, and where it stands. Nothing here runs on localhost yet unless it says so.</p>
+  <div class="legend">
+    <span class="pill"><i class="dot" style="background:var(--ok)"></i>Built, checked</span>
+    <span class="pill"><i class="dot" style="background:var(--wait)"></i>Waiting on Julian (ready)</span>
+    <span class="pill"><i class="dot" style="background:var(--draft)"></i>Draft, not yet seen in the app</span>
+    <span class="pill"><i class="dot" style="background:var(--no)"></i>Not built</span>
+  </div>
+</header>
+
+<div class="bar" style="margin-bottom:6px">
+  <div class="stat"><b>4</b><span>pull requests opened or updated today (#154, #159, #160, #161)</span></div>
+  <div class="stat"><b>1</b><span>ready for Julian to merge today (#150)</span></div>
+  <div class="stat"><b>4</b><span>of them drafts, waiting on a check in the app</span></div>
+  <div class="stat"><b>0</b><span>merged, pushed to production or released by me</span></div>
+</div>
+
+<h2>Built today</h2>
+<div class="grid">
+
+  <section class="card" style="--accent:var(--wait)">
+    <div class="top"><div class="title">Security scan unblocked</div><span class="status">Ready for Julian</span></div>
+    <p class="what">The dependency scan has failed on every main run since Dec 18. Its one critical was a dev tool in the push relay. This pins the safe version.</p>
+    <div class="meta"><span>PR #150</span><span>Julian requested</span><span>Mergeable</span></div>
+    <div class="next"><strong>Next:</strong> Julian reviews and merges.</div>
+  </section>
+
+  <section class="card" style="--accent:var(--draft)">
+    <div class="top"><div class="title">Local model servers for OpenCode</div><span class="status">Draft</span></div>
+    <p class="what">Ollama or LM Studio on your Macs can be OpenCode providers. Private addresses only. Adds bulk text: one instruction over a list, one call per item. Tested on your Ollama: two items in 1.8 s, both correct.</p>
+    <div class="meta"><span>PR #161</span><span>Tests: 8 + 6 pass</span><span>No UI yet</span></div>
+    <div class="next"><strong>Not yet:</strong> the agent tool for bulk text, add/remove/test tools, and LM Studio live test. Whole agents on small models aren't recommended yet.</div>
+  </section>
+
+  <section class="card" style="--accent:var(--draft)">
+    <div class="top"><div class="title">Side by side, always one click away</div><span class="status">Draft</span></div>
+    <p class="what">The Agents | Projects split button now sits beside the bell, pressed while on. Before, it was only in ⌘K.</p>
+    <div class="meta"><span>PR #159</span><span>Reverses a 19 Nov call</span></div>
+    <div class="next"><strong>Needs:</strong> Julian to confirm, and a look at the pressed state in the app.</div>
+  </section>
+
+  <section class="card" style="--accent:var(--draft)">
+    <div class="top"><div class="title">Folders or one list, one click</div><span class="status">Draft</span></div>
+    <p class="what">A list button beside New folder switches between folders and one list of every agent.</p>
+    <div class="meta"><span>PR #154</span><span>Window-only setting</span></div>
+    <div class="next"><strong>Needs:</strong> a check of where the button sits at narrow widths.</div>
+  </section>
+
+  <section class="card" style="--accent:var(--draft)">
+    <div class="top"><div class="title">Live dot in the activity panel</div><span class="status">Draft</span></div>
+    <p class="what">A small dot breathes beside the header while anyone is working. The empty panel says "All quiet." before its sentence. Stops for reduced motion.</p>
+    <div class="meta"><span>PR #160</span><span>Tests pass</span></div>
+    <div class="next"><strong>Before/after:</strong> <a href="board-activity-live-dot.html">open the clickable board</a>.</div>
+  </section>
+
+  <section class="card" style="--accent:var(--draft)">
+    <div class="top"><div class="title">Corner notice when an agent finishes</div><span class="status">Draft</span></div>
+    <p class="what">A quiet card in the bottom-right corner when an agent finishes or needs you, hidden when that agent is already on screen.</p>
+    <div class="meta"><span>PR #151</span><span>Rebased on v1.1.7</span></div>
+    <div class="next"><strong>Needs:</strong> a visual check; the placement is untested in the app.</div>
+  </section>
+
+</div>
+
+<h2>Earlier PRs still waiting (not built today, but open)</h2>
+<div class="grid">
+  <section class="card" style="--accent:var(--wait)"><div class="top"><div class="title">Timed mute, 8h / 24h / until unmute</div><span class="status">Ready</span></div><p class="what">The agent menu's mute can run for a set time.</p><div class="meta"><span>PR #144</span></div></section>
+  <section class="card" style="--accent:var(--wait)"><div class="top"><div class="title">Usage: carried chats, terminal links</div><span class="status">Ready</span></div><p class="what">A chat that moves account no longer marks the new one out.</p><div class="meta"><span>PR #134</span></div></section>
+  <section class="card" style="--accent:var(--wait)"><div class="top"><div class="title">Agent slash menu</div><span class="status">Ready (rebased)</span></div><p class="what">A / menu in the composer for skills and commands.</p><div class="meta"><span>PR #135</span></div></section>
+  <section class="card" style="--accent:var(--wait)"><div class="top"><div class="title">Terminal footer</div><span class="status">Ready</span></div><p class="what">Controls never draw over each other.</p><div class="meta"><span>PR #138</span></div></section>
+  <section class="card" style="--accent:var(--draft)"><div class="top"><div class="title">Compact now and a context limit</div><span class="status">Draft</span></div><p class="what">Compact the conversation on demand; a per-agent limit.</p><div class="meta"><span>PR #145</span></div></section>
+  <section class="card" style="--accent:var(--no)"><div class="top"><div class="title">Chrome: never switch your tab</div><span class="status">Needs a merge</span></div><p class="what">Conflicts with main's new sign-in option; needs a manual merge and a browser check.</p><div class="meta"><span>PR #139</span></div></section>
+  <section class="card" style="--accent:var(--wait)"><div class="top"><div class="title">Your Chrome: project tabs</div><span class="status">Ready</span></div><p class="what">Project tabs browse in your Chrome, not a project's own browser.</p><div class="meta"><span>PR #136</span></div></section>
+</div>
+
+<h2>Not built yet (designed or asked for)</h2>
+<div class="grid">
+  <section class="card" style="--accent:var(--no)"><div class="top"><div class="title">Unleashed hand-offs run at your level</div><span class="status">On hold</span></div><p class="what">A hand-off you start should run at your level. It changes a rule Julian wrote on purpose, so it waits for his call.</p></section>
+  <section class="card" style="--accent:var(--no)"><div class="top"><div class="title">Approval card in a clearer style</div><span class="status">Not started</span></div><p class="what">Clearer permissions layout. Design references are kept on the owner's Mac.</p></section>
+  <section class="card" style="--accent:var(--no)"><div class="top"><div class="title">Notification panel: pop out, close, shrink</div><span class="status">Not started</span></div><p class="what">Opens in its own window with the usual Mac controls. Needs a design check first.</p></section>
+  <section class="card" style="--accent:var(--no)"><div class="top"><div class="title">Preview too narrow in split view</div><span class="status">Not started</span></div><p class="what">Not reproduced yet; needs a look in the app.</p></section>
+  <section class="card" style="--accent:var(--no)"><div class="top"><div class="title">Logo alignment</div><span class="status">Dropped</span></div><p class="what">You asked me not to do it.</p></section>
+</div>
+
+<h2>You approved today, not built yet</h2>
+<div class="grid">
+  <section class="card" style="--accent:var(--wait)"><div class="top"><div class="title">Starter tiles on an empty chat</div><span class="status">Approved, not built</span></div><p class="what">A short greeting and 3 to 4 starter actions for a fresh agent with no history. You said "I really, really like them."</p><div class="meta"><span>From design references kept off-repo</span></div></section>
+  <section class="card" style="--accent:var(--wait)"><div class="top"><div class="title">Agent rows: name, role, last active</div><span class="status">Approved, not built</span></div><p class="what">Each agent row shows a one-line role and "last active" in grey, under the name.</p><div class="meta"><span>From a design reference kept off-repo</span></div></section>
+  <section class="card" style="--accent:var(--wait)"><div class="top"><div class="title">Notifications tied to an activity history</div><span class="status">Approved, not built</span></div><p class="what">A time-ordered list of what agents did, with unread dots, opened from the bell. You said "that would be tied to notifications."</p><div class="meta"><span>From design references kept off-repo</span></div></section>
+  <section class="card" style="--accent:var(--wait)"><div class="top"><div class="title">Chat and preview: wider preview in split view</div><span class="status">Approved, not built</span></div><p class="what">The preview is too narrow when split. You asked for a fix and an improvement based on the Dropbox Dash layout.</p><div class="meta"><span>Not reproduced in the app yet</span></div></section>
+  <section class="card" style="--accent:var(--wait)"><div class="top"><div class="title">Side panel: generating motion</div><span class="status">Approved, partly built</span></div><p class="what">Only the breathing dot and "All quiet" copy are in PR #160. The generating animation and friendlier step copy are not.</p><div class="meta"><span>PR #160 for the part built</span></div></section>
+  <section class="card" style="--accent:var(--wait)"><div class="top"><div class="title">Notification panel: pop out with close and shrink</div><span class="status">Approved, needs a design check</span></div><p class="what">Opens in its own window with the usual Mac controls. You asked me to figure it out.</p></section>
+</div>
+
+<p class="sub" style="max-width:1100px;margin:32px auto 0;font-size:12.5px">Source notes: board-activity-live-dot.html and mogbot-changes-mock.html in the same folder.</p>
+</body>
+</html>
