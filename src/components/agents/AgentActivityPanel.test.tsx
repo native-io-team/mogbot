@@ -248,7 +248,7 @@ describe('the team, on the Chief’s chat', () => {
     const sent = calls.find((c) => c.cmd === 'agents_result_reviewed');
     expect(sent?.args).toMatchObject({ agentId: 'qa', resultId: 'res-checkout', version: 1 });
     await waitFor(() =>
-      expect(screen.getByText('Nothing needs you, and nobody is working.')).toBeTruthy()
+      expect(screen.getByText('All quiet. Nothing needs you, and nobody is working.')).toBeTruthy()
     );
   });
 
