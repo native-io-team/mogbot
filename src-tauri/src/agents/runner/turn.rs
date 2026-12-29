@@ -648,11 +648,14 @@ async fn run_attempt(
         for key in super::opencode::ENV_REMOVED {
             cmd.env_remove(key);
         }
-        cmd.envs(super::opencode::env(super::opencode::config(
-            model,
-            &instructions,
-            &given,
-        )));
+        cmd.envs(super::opencode::env(
+            super::opencode::config_with_providers(
+                model,
+                &instructions,
+                &given,
+                &crate::agents::local_models::providers_for_turn(),
+            ),
+        ));
         Some(file)
     } else {
         None

@@ -132,6 +132,7 @@ pub mod keys;
 pub mod level_hint;
 pub mod links;
 pub mod local_links;
+pub mod local_models;
 pub mod lockstep;
 pub mod login_relay;
 pub mod logins;
