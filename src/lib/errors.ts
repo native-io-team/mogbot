@@ -9,6 +9,56 @@
 
 import { THIS_COMPUTER } from './computer';
 
+/**
+ * Stringify a non-{@link CommandError} rejection for error toasts and
+ * telemetry. Handles circular references and BigInt; falls back to a
+ * prototype tag plus own-key names when JSON still cannot walk the value
+ * (issue #87).
+ */
+function serializeUnknownCommandRejection(value: unknown): string {
+  const seen = new WeakSet<object>();
+  try {
+    const serialized = JSON.stringify(value, (_key, val: unknown) => {
+      if (typeof val === 'bigint') {
+        return `${val}n`;
+      }
+      if (typeof val === 'object' && val !== null) {
+        if (seen.has(val)) {
+          return '[Circular]';
+        }
+        seen.add(val);
+      }
+      return val;
+    });
+    if (typeof serialized === 'string') {
+      return serialized;
+    }
+  } catch {
+    // fall through to describeUnknownCommandRejection
+  }
+  return describeUnknownCommandRejection(value);
+}
+
+function describeUnknownCommandRejection(value: unknown): string {
+  const tag = Object.prototype.toString.call(value);
+  let keys = '';
+  try {
+    if (typeof value === 'object' && value !== null) {
+      keys = Object.keys(value).join(', ');
+    }
+  } catch {
+    // ignore — some exotic objects reject key enumeration
+  }
+  if (keys) {
+    return `${tag} (keys: ${keys})`;
+  }
+  try {
+    return String(value);
+  } catch {
+    return tag;
+  }
+}
+
 export type CommandError =
   | { type: 'Timeout'; cmd: string; secs: number }
   | { type: 'Process'; cmd: string; exit_code: number; stderr: string }
@@ -49,17 +99,10 @@ export function asCommandError(value: unknown): CommandError {
   // renders those as the literal "[object Object]", which defeats every call
   // site that dutifully routes through this helper — the real cause becomes
   // unrecoverable from telemetry (issue #790). Serialize instead, falling
-  // back to String() for values JSON can't represent (undefined, symbols,
-  // functions) or refuses to walk (circular refs, throwing getters).
-  try {
-    const serialized = JSON.stringify(value);
-    if (typeof serialized === 'string') {
-      return { type: 'Other', message: serialized };
-    }
-  } catch {
-    // fall through to String()
-  }
-  return { type: 'Other', message: String(value) };
+  // back to a descriptive fallback for values JSON can't represent (undefined,
+  // symbols, functions) or refuses to walk (throwing getters) — circular refs
+  // and BigInt are handled inside serializeUnknownCommandRejection (issue #87).
+  return { type: 'Other', message: serializeUnknownCommandRejection(value) };
 }
 
 /** Render a `CommandError` to a user-facing string. */

@@ -750,11 +750,39 @@ describe('asCommandError fallback (issue #790)', () => {
     expect(formatCommandError(err)).not.toContain('[object Object]');
   });
 
-  it('falls back to String() for values JSON cannot serialize', () => {
-    const circular: Record<string, unknown> = {};
-    circular.self = circular;
-    expect(formatCommandError(asCommandError(circular))).toBe('[object Object]');
+  it('falls back to String() for primitives JSON does not emit as a string', () => {
     expect(asCommandError(undefined)).toEqual({ type: 'Other', message: 'undefined' });
+  });
+});
+
+describe('asCommandError fallback (issue #87)', () => {
+  it('serializes circular references instead of "[object Object]"', () => {
+    const circular: Record<string, unknown> = { code: 'ERR', message: 'failed' };
+    circular.request = circular;
+    const message = formatCommandError(asCommandError(circular));
+    expect(message).toContain('ERR');
+    expect(message).toContain('[Circular]');
+    expect(message).not.toContain('[object Object]');
+  });
+
+  it('serializes BigInt-valued properties', () => {
+    const err = asCommandError({ errno: -1n, detail: 'big' });
+    expect(formatCommandError(err)).toBe('{"errno":"-1n","detail":"big"}');
+    expect(formatCommandError(err)).not.toContain('[object Object]');
+  });
+
+  it('falls back to a prototype tag and key list when serialization still throws', () => {
+    const hostile = Object.defineProperty({ ok: true }, 'boom', {
+      enumerable: true,
+      get() {
+        throw new Error('nope');
+      },
+    });
+    const message = formatCommandError(asCommandError(hostile));
+    expect(message).toMatch(/\[object Object\] \(keys: /);
+    expect(message).toContain('ok');
+    expect(message).toContain('boom');
+    expect(message).not.toBe('[object Object]');
   });
 });
 
