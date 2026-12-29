@@ -209,3 +209,32 @@ pub fn providers_for_turn() -> Value {
 #[cfg(test)]
 #[path = "local_models_tests.rs"]
 mod tests;
+
+/// This Mac's own servers that are running now (Ollama on 11434, LM Studio on
+/// 1234), found without saving them. A server that doesn't answer is left out.
+pub async fn this_mac_servers() -> Vec<ModelServer> {
+    let candidates = [
+        ModelServer {
+            id: "this-mac-ollama".into(),
+            name: "This Mac · Ollama".into(),
+            address: "http://127.0.0.1:11434".into(),
+            kind: ServerKind::Ollama,
+            models: vec![],
+        },
+        ModelServer {
+            id: "this-mac-lmstudio".into(),
+            name: "This Mac · LM Studio".into(),
+            address: "http://127.0.0.1:1234".into(),
+            kind: ServerKind::LmStudio,
+            models: vec![],
+        },
+    ];
+    let mut found = Vec::new();
+    for mut s in candidates {
+        if let Ok(models) = fetch_models(&s).await {
+            s.models = models;
+            found.push(s);
+        }
+    }
+    found
+}

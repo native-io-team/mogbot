@@ -77,6 +77,7 @@ pub mod broker;
 pub mod browser;
 pub mod browser_gate;
 pub mod browser_profiles;
+pub mod bulk_text;
 pub mod capabilities;
 pub mod capacity;
 pub mod chrome_health;

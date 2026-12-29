@@ -152,3 +152,14 @@ fn the_permission_block_is_the_same_with_local_providers() {
     assert!(without.get("provider").is_none());
     assert!(with["provider"]["local-m1"].is_object());
 }
+
+#[tokio::test]
+async fn this_macs_running_servers_are_found_without_saving() {
+    // Nothing is saved in the tests, and this finds only what answers on this
+    // Mac's own ports; on a Mac with none running, the list is empty.
+    let found = this_mac_servers().await;
+    for s in &found {
+        assert!(s.address.starts_with("http://127.0.0.1:"));
+        assert!(!s.models.is_empty());
+    }
+}
