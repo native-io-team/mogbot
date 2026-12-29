@@ -114,6 +114,17 @@ pub fn permissions(servers: &[String]) -> Value {
 /// The turn's inline config (`OPENCODE_CONFIG_CONTENT`). No secret in it:
 /// the servers' headers go over stdin in `session/new`.
 pub fn config(model: Option<&str>, instructions: &[PathBuf], servers: &[String]) -> String {
+    config_with_providers(model, instructions, servers, &Value::Null)
+}
+
+/// [`config`] plus the user's own model servers as providers (`local_models`).
+/// Only `provider` is added: the permission block is the same with or without it.
+pub fn config_with_providers(
+    model: Option<&str>,
+    instructions: &[PathBuf],
+    servers: &[String],
+    providers: &Value,
+) -> String {
     let permission = permissions(servers);
     let mut config = json!({
         "$schema": "https://opencode.ai/config.json",
@@ -138,6 +149,9 @@ pub fn config(model: Option<&str>, instructions: &[PathBuf], servers: &[String])
     });
     if let Some(model) = model {
         config["model"] = json!(model);
+    }
+    if providers.as_object().is_some_and(|p| !p.is_empty()) {
+        config["provider"] = providers.clone();
     }
     config.to_string()
 }
