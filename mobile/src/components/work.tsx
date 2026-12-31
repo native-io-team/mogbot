@@ -17,6 +17,8 @@ import type {
   WorkStep,
 } from '@shipstudio/companion-protocol';
 import {
+  NO_STEPS_YET,
+  STEPS_NOT_KEPT,
   foldRuns,
   formatDuration,
   formatElapsed,
@@ -41,6 +43,7 @@ import {
   restRows,
   runningWork,
   useActivityChat,
+  useActivityPages,
 } from '../lib/activity';
 import { makeStyles, useColors } from '../lib/appearance';
 import { useComputer } from '../lib/computer';
@@ -440,7 +443,7 @@ export function TurnSteps({
     <View style={styles.steps}>
       {empty && (
         <T variant="small" color={colors.textMuted}>
-          {live ? 'No steps yet. They appear here as it works.' : 'No steps were recorded.'}
+          {live ? NO_STEPS_YET : 'No steps were recorded.'}
         </T>
       )}
       {/* One line for everything above: how many came before (kept or not),
@@ -546,13 +549,16 @@ export function WorkLine({
   const styles = useStyles();
   const router = useRouter();
   const chat = useActivityChat();
+  const pages = useActivityPages();
   if (work.stepCount === 0) return null;
   const label = workSummary(work);
   return (
     <Pressable
       onPress={() => {
         haptic.select();
-        router.push(activityRoute(message.agentId, work.startedAt, chat));
+        // In a chat: its Activity page, on this turn. Elsewhere (a room): the sheet.
+        if (pages) pages.open(message.agentId, work.startedAt);
+        else router.push(activityRoute(message.agentId, work.startedAt, chat));
       }}
       // A caption line is 16pt tall: the slop makes it a 44pt target.
       hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }}
@@ -594,7 +600,7 @@ export function FinishedSteps({
     steps.state === 'reading'
       ? 'Reading the steps…'
       : steps.state === 'gone'
-        ? 'Its steps are no longer kept.'
+        ? STEPS_NOT_KEPT
         : 'Couldn’t read the steps.';
   return (
     <View style={styles.steps}>
@@ -840,6 +846,7 @@ export function LiveStep({
   const styles = useStyles();
   const router = useRouter();
   const chat = useActivityChat();
+  const pages = useActivityPages();
   const agents = useAgents();
   const work = agent.status.work;
   const ticking = work != null || !!liveCallShown(work, agent.status.activity);
@@ -851,7 +858,8 @@ export function LiveStep({
       onPress={() => {
         if (!work) return;
         haptic.select();
-        router.push(activityRoute(agent.id, work.startedAt, chat));
+        if (pages) pages.open(agent.id, work.startedAt);
+        else router.push(activityRoute(agent.id, work.startedAt, chat));
       }}
       disabled={!work}
       hitSlop={bare ? { top: 12, bottom: 12 } : undefined}

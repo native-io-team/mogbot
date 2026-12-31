@@ -168,7 +168,16 @@ import { choose, showActions } from './menu';
 import { copyProject, foldRewoundItems } from '../lib/goBack';
 import { SelectSheet } from './SelectSheet';
 import { LiveStep } from './work';
-import { ActivityChatContext, liftWorking, runningWork } from '../lib/activity';
+import { ActivityPane, useActivityCount } from './ActivityPane';
+import { ChatPagesSwitch, ChatStatus } from './ChatPages';
+import { useChatPages } from '../lib/chatPages';
+import {
+  ActivityChatContext,
+  ActivityPagesContext,
+  liftWorking,
+  runningWork,
+  useActivityPages,
+} from '../lib/activity';
 import { Starters } from './Starters';
 import { ChiefStarters, chiefGreetingOnly } from './ChiefStarters';
 import { Button, Dot, Icon, IconButton, useRipple, T } from './ui';
@@ -240,6 +249,7 @@ export function ChatView({
   conversation,
   compose = false,
   embedded = false,
+  pages = true,
   notice,
 }: {
   id: string;
@@ -251,6 +261,11 @@ export function ChatView({
   /** Opened to write (the "New message" quick action): the field has the keyboard. */
   compose?: boolean;
   embedded?: boolean;
+  /**
+   * Its two pages, Chat and Activity (`ChatPages`). Off where Activity has
+   * a pane of its own beside the chat (the unfolded screen).
+   */
+  pages?: boolean;
 }) {
   const comp = useComputer();
   const colors = useColors();
@@ -371,6 +386,12 @@ export function ChatView({
   // What it said on the way and sent teammates mid-turn belongs to the turn's
   // steps (the sheet), not the conversation (`turnSideLines`, as on the desk).
   const running = elsewhere ? undefined : runningWork(agent);
+  // Chat or Activity; the live row and "Worked …" turn to Activity, on that turn.
+  const paged = useChatPages(elsewhere ? undefined : agent, pages);
+  const onActivity = pages && paged.page === 'activity';
+  const waitingCount = useActivityCount(id, chatKey);
+  const outerPages = useActivityPages();
+  const ownPages = useMemo(() => ({ open: paged.open }), [paged.open]);
   const aside = useMemo(
     () => [...turnSideLines(messages, running, target).hidden].join(' '),
     [messages, running, target]
@@ -799,7 +820,7 @@ export function ChatView({
   // Embedded (beside the list) the title takes the row's flex, not the bar's budget.
   const openSheet = () => router.push({ pathname: '/agent/[id]', params: { id } });
   const openNow = () => router.push({ pathname: '/agent-now', params: { id } });
-  const header = <Header agent={agent} buttons={0} onOpen={openNow} />;
+  const header = <Header agent={agent} buttons={0} onOpen={openNow} status={embedded} />;
   const openUsage = () => router.push({ pathname: '/usage', params: { id } });
   const openConversations = () => router.push({ pathname: '/conversations', params: { id } });
   const openControls = () => router.push({ pathname: '/controls', params: { id } });
@@ -823,6 +844,7 @@ export function ChatView({
   const pill = pillFor(follow, far ? FAR + 1 : 0, newest, urgentBelow);
 
   return (
+    <ActivityPagesContext.Provider value={pages ? ownPages : outerPages}>
     <View style={{ flex: 1 }}>
       {embedded ? (
         <View style={styles.embeddedHeader}>
@@ -847,6 +869,14 @@ export function ChatView({
         side={side}
         onError={showError}
       />
+      {pages && (
+        <ChatPagesSwitch
+          page={paged.page}
+          count={waitingCount}
+          onChange={paged.select}
+          side={side}
+        />
+      )}
       <View style={{ flex: 1 }} onLayout={(e) => setRoomHeight(e.nativeEvent.layout.height)}>
         {pinQuestion && card?.approval && (
           <PinnedQuestion
@@ -873,6 +903,11 @@ export function ChatView({
                         <Animated.FlatList
                           ref={list}
                           inverted
+                          // Under the Activity page it keeps its place, unseen and unread.
+                          accessibilityElementsHidden={onActivity}
+                          importantForAccessibility={
+                            onActivity ? 'no-hide-descendants' : 'auto'
+                          }
                           data={items}
                           keyExtractor={(i) => i.key}
                           // No itemLayoutAnimation: on iOS a row's glide left the pictures
@@ -1032,6 +1067,20 @@ export function ChatView({
         </ActivityChatContext.Provider>
         {/* Under the header: older words fade up into it. */}
         <EdgeFade edge="top" color={colors.surfaceApp} />
+        {/* The Activity page, where the messages are; the composer stays under both. */}
+        {onActivity && (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.surfaceApp }]}>
+            <ActivityPane
+              agentId={id}
+              chatKey={chatKey}
+              turn={paged.turn}
+              onReview={() => {
+                paged.select('chat', true);
+                reviewNeeds();
+              }}
+            />
+          </View>
+        )}
       </View>
       {/* Above the composer, riding the keyboard with it: newest words fade down into it. */}
       <EdgeFade
@@ -1040,7 +1089,7 @@ export function ChatView({
         bottom={composerHeight}
         lifted={overKeyboard}
       />
-      {pill && (
+      {pill && !onActivity && (
         <Animated.View
           entering={ZoomIn.duration(160)}
           exiting={ZoomOut.duration(120)}
@@ -1110,7 +1159,7 @@ export function ChatView({
       )}
       <KeyboardStickyView offset={{ opened: lift }}>
         {/* While a turn runs: what it's doing now, one row that opens its steps. */}
-        {showLive && (
+        {showLive && !onActivity && (
           <Animated.View
             entering={FadeIn.duration(250)}
             onLayout={(e: LayoutChangeEvent) => setLiveHeight(e.nativeEvent.layout.height)}
@@ -1146,6 +1195,7 @@ export function ChatView({
         }}
       />
     </View>
+    </ActivityPagesContext.Provider>
   );
 }
 
@@ -1526,7 +1576,18 @@ const ChatHeader = memo(function ChatHeader({
  * button that opens the agent's sheet: Now, tasks, what needs your OK,
  * conversations. Nothing else sits here.
  */
-function Header({ agent, buttons, onOpen }: { agent: Agent; buttons: number; onOpen: () => void }) {
+function Header({
+  agent,
+  buttons,
+  onOpen,
+  status = false,
+}: {
+  agent: Agent;
+  buttons: number;
+  onOpen: () => void;
+  /** Beside other panes (embedded): what it's doing, under its name. */
+  status?: boolean;
+}) {
   const colors = useColors();
   const styles = useStyles();
   const { width } = useWindowDimensions();
@@ -1560,15 +1621,17 @@ function Header({ agent, buttons, onOpen }: { agent: Agent; buttons: number; onO
         state={agentKeyState(agent)}
         size={keySize.md}
       />
-      <T
-        variant="headline"
-        color={colors.textStrong}
-        numberOfLines={1}
-        maxFontSizeMultiplier={chromeScale}
-        style={styles.headerName}
-      >
-        {agent.name}
-      </T>
+      <View style={styles.headerName}>
+        <T
+          variant="headline"
+          color={colors.textStrong}
+          numberOfLines={1}
+          maxFontSizeMultiplier={chromeScale}
+        >
+          {agent.name}
+        </T>
+        {status && <ChatStatus agent={agent} />}
+      </View>
       <Icon name="chevron.down" size={iconSize.micro} color={colors.textMuted} />
       {hintColor && <View style={[styles.hintDot, { backgroundColor: hintColor }]} />}
     </Pressable>

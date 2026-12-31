@@ -669,7 +669,8 @@ export function Segmented<V extends string>({
   compact = false,
 }: {
   value: V;
-  options: { value: V; label: string }[];
+  /** `count`: how many things wait behind that choice, as a small amber badge. */
+  options: { value: V; label: string; count?: number }[];
   onChange: (v: V) => void;
   /** A row's height (32 with its tray), not a page's (40). */
   compact?: boolean;
@@ -685,11 +686,13 @@ export function Segmented<V extends string>({
             key={o.value}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
+            accessibilityLabel={o.count ? `${o.label}, ${o.count} waiting` : o.label}
             onPress={() => {
               if (!on) tap();
               onChange(o.value);
             }}
             hitSlop={4}
+            testID={`segment-${o.value}`}
             style={[styles.segment, compact && styles.segmentCompact, on && styles.segmentOn]}
           >
             <T
@@ -700,6 +703,13 @@ export function Segmented<V extends string>({
             >
               {o.label}
             </T>
+            {!!o.count && (
+              <View style={styles.segmentCount} testID={`segment-${o.value}-count`}>
+                <T variant="caption" color={colors.onWarning} maxFontSizeMultiplier={chromeScale}>
+                  {o.count > 99 ? '99+' : o.count}
+                </T>
+              </View>
+            )}
           </Pressable>
         );
       })}
@@ -751,9 +761,19 @@ const useStyles = makeStyles((colors) => ({
     flex: 1,
     minHeight: 36,
     paddingHorizontal: space.md,
+    flexDirection: 'row',
+    gap: space.tight,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.inner,
+  },
+  // How many wait behind a choice: amber, as every "needs you" mark is.
+  segmentCount: {
+    minWidth: space.lg + space['2xs'],
+    paddingHorizontal: space.xs,
+    alignItems: 'center',
+    borderRadius: radius.pill,
+    backgroundColor: colors.accentWarning,
   },
   segmentCompact: { minHeight: 28 },
   segmentOn: { backgroundColor: depthOf(colors).keyFill, boxShadow: depthOf(colors).key },

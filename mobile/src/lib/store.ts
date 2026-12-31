@@ -72,6 +72,8 @@ export interface Prefs {
   voiceRecording: boolean;
   /** Settings → Error reports: this phone's crashes go to the Mac to report (lib/crash.ts `sendCrashes`). */
   errorReports: boolean;
+  /** A chat's Activity page opens by itself when a turn starts (lib/chatPages.ts); off once the user goes back to Chat mid-turn. */
+  activityAuto: boolean;
 }
 
 export const defaultPrefs: Prefs = {
@@ -80,6 +82,7 @@ export const defaultPrefs: Prefs = {
   textSize: 'default',
   voiceRecording: false,
   errorReports: true,
+  activityAuto: true,
 };
 
 export const useApp = create<AppState>(() => ({

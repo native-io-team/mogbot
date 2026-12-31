@@ -108,7 +108,7 @@ export function stillWaiting<T extends { card: Approval }>(cards: T[], agent: Ag
   return cards.filter((c) => c.card.skill || kept.has(c));
 }
 
-function waitingCards(messages: AgentMessage[]): { m: AgentMessage; card: Approval }[] {
+export function waitingCards(messages: AgentMessage[]): { m: AgentMessage; card: Approval }[] {
   const hit = cardsCache.get(messages);
   if (hit) return hit;
   // An import's newest waiting stage, per talk: the others aren't listed.

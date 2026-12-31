@@ -105,7 +105,7 @@ You can always tell whose work a step is. A teammate's steps sit one column in u
 
 What the agent says on the way ("Let me check the footer…", "Now I'll run the tests") doesn't arrive as a message each time: it is in the panel, in its own words, at the moment it said it. So is a message it sent a teammate in the middle of the job ("To Voice", then what it said), instead of a "Messaged Voice" line in the chat. A message a teammate sent *to* this agent still shows in the chat. Your chat keeps the answer: what it wrote after its last step. A question for you, anything that needs your OK, and result cards always come as messages.
 
-Once the turn is over, the line under the answer ("Worked 26s · 4 steps") opens the same panel on that turn; nothing unfolds inside the chat. On the desktop only for now; the phone still shows each line as a message and opens the steps under the working line.
+Once the turn is over, the line under the answer ("Worked 26s · 4 steps") opens the same panel on that turn; nothing unfolds inside the chat. On the phone the same line turns the chat to its **Activity** page.
 
 If the engine hits an error of its own along the way (for example, an image in the conversation it can't use), that is not shown as the agent's answer: it is a failed step in "What it did", and the agent carries on. If the error was all that happened, the app sends your message to it again once by itself and says so in one line. If that fails too, or it's an error a second try can't fix, the chat says in one line that the request wasn't done and what to do, usually to send it again. When Codex can't reach OpenAI at all (a VPN, a firewall or an outage on their side), the line says it couldn't reach OpenAI over the network, never the engine's own wording.
 

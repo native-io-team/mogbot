@@ -23,6 +23,17 @@ import { liveCallShown, workSummary } from './work';
 export const ActivityChatContext = createContext<string | null>(null);
 export const useActivityChat = () => useContext(ActivityChatContext);
 
+/**
+ * Where a turn's steps open from inside a chat: its Activity page (or, on an
+ * unfolded screen, the pane beside it) instead of the sheet. Null where
+ * there is neither (a room), and the sheet opens as before.
+ */
+export interface ActivityPages {
+  open: (agentId: string, startedAt: number) => void;
+}
+export const ActivityPagesContext = createContext<ActivityPages | null>(null);
+export const useActivityPages = () => useContext(ActivityPagesContext);
+
 /** The sheet's route for a turn: whose, when it began, and the chat its lines are in. */
 export function activityRoute(agentId: string, startedAt: number, chat?: string | null) {
   return {
