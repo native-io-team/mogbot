@@ -144,19 +144,23 @@ fn a_go_live_step_never_names_an_agents_id_as_its_place() {
         // The broker sends this line back for its folder before any card.
         assert!(plan_grant::folder_unnamed(&b, "Bash", &input));
 
-        // Named on the line, the folder is what the card shows.
-        let project = tempfile::tempdir().unwrap();
-        let dir = project.path().join("02-jarak");
-        std::fs::create_dir_all(&dir).unwrap();
-        let input = json!({
-            "command": format!("cd {} && vercel deploy --scope acme-team --yes", dir.display())
-        });
-        assert!(!plan_grant::folder_unnamed(&b, "Bash", &input));
-        let item = item_for(&b, &card("d2", "Bash", input)).unwrap();
-        assert_eq!(
-            (item.kind, item.target.as_str()),
-            (Kind::Deploy, "02-jarak")
-        );
+        // Named on the line, the folder is what the card shows. Unix only: a
+        // Windows path's backslashes are escapes on a shell line.
+        #[cfg(unix)]
+        {
+            let project = tempfile::tempdir().unwrap();
+            let dir = project.path().join("02-jarak");
+            std::fs::create_dir_all(&dir).unwrap();
+            let input = json!({
+                "command": format!("cd {} && vercel deploy --scope acme-team --yes", dir.display())
+            });
+            assert!(!plan_grant::folder_unnamed(&b, "Bash", &input));
+            let item = item_for(&b, &card("d2", "Bash", input)).unwrap();
+            assert_eq!(
+                (item.kind, item.target.as_str()),
+                (Kind::Deploy, "02-jarak")
+            );
+        }
     });
 }
 

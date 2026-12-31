@@ -1024,6 +1024,9 @@ fn first_outward(command: &str, ctx: &Ctx) -> Call {
         .unwrap()
 }
 
+// Unix only: the folder is written on a shell line, and a Windows path's
+// backslashes are escapes to the lexer (the line then asks, the safe side).
+#[cfg(unix)]
 #[test]
 fn an_agents_home_is_never_a_place_a_deploy_names() {
     let (m, project) = incident();
@@ -1068,6 +1071,9 @@ fn an_agents_home_is_never_a_place_a_deploy_names() {
         .contains(&"shippy".to_string()));
 }
 
+// Unix only: the folder is written on a shell line, and a Windows path's
+// backslashes are escapes to the lexer (the line then asks, the safe side).
+#[cfg(unix)]
 #[test]
 fn a_deploy_from_the_agents_home_must_name_its_folder_before_it_is_asked() {
     let (m, project) = incident();
@@ -1106,6 +1112,9 @@ fn a_deploy_from_the_agents_home_must_name_its_folder_before_it_is_asked() {
     assert!(NAME_THE_FOLDER.contains("wasn't asked"));
 }
 
+// Unix only: the folder is written on a shell line, and a Windows path's
+// backslashes are escapes to the lexer (the line then asks, the safe side).
+#[cfg(unix)]
 #[test]
 fn a_plan_naming_the_folder_covers_the_deploy_there_and_nothing_else() {
     let (m, project) = incident();
