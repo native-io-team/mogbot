@@ -183,6 +183,13 @@ pub(super) enum Ended {
     /// Its engine's process ended mid-turn on its own (crashed, killed):
     /// what the chat would say. Picked up once by [`run_on_accounts`].
     Died(String),
+    /// Its engine wouldn't run the model (`ran`, `None`: the turn named none).
+    /// [`run_on_engine`] carries the turn on with another, once
+    /// (`model_gone`); never the chat's words.
+    ModelGone {
+        detail: String,
+        ran: Option<String>,
+    },
     /// Claude Code refused the account's login (`stream::expired_login`)
     /// before the try said or did anything. [`run_on_engine`] moves to the
     /// next account or ends the turn signed out; never the chat's words.
@@ -538,11 +545,26 @@ async fn run_attempt(
     } else {
         None
     };
-    let model = if routine {
-        super::schedule::model_for(&agent, chosen.as_deref())
+    let picked = if routine {
+        super::model_gone::routine_model(
+            agent_id,
+            engine,
+            super::schedule::model_for(&agent, chosen.as_deref()),
+            agent.model.as_deref(),
+        )
     } else {
         agent.model.as_deref()
     };
+    // Off a model Codex dropped: a resumed conversation keeps the one it last
+    // ran on, so this turn names the new one (`model_gone`).
+    let instead = (engine == Engine::Codex && picked.is_none())
+        .then(|| super::model_gone::explicit(agent_id))
+        .flatten();
+    let model = picked.or(instead.as_deref());
+    // An OpenCode model that's gone: nothing else runs in its place unasked.
+    if let Some(line) = super::model_gone::stopped(engine, model, &binary).await {
+        return Err(CommandError::expected(line));
+    }
     // Its effort is for its conversation: a routine mostly checks, on a
     // cheaper model that may not offer the same levels.
     let effort = if routine {
@@ -942,7 +964,7 @@ async fn run_attempt(
         app: app.clone(),
         agent_id: agent_id.to_string(),
         // Another engine's readings aren't its own conversation's.
-        armed: !crossed && model == agent.model.as_deref(),
+        armed: !crossed && picked == agent.model.as_deref(),
         read: false,
     };
     let deadline = tokio::time::sleep(std::time::Duration::from_secs(TURN_TIMEOUT_SECS));
@@ -1258,7 +1280,7 @@ async fn run_attempt(
                         }
                         Step::Context(fill) if reading.armed => {
                             let (id, on) = (agent_id.to_string(), this_session.clone());
-                            let turn_model = model.map(str::to_string);
+                            let turn_model = picked.map(str::to_string);
                             let kept = tokio::task::spawn_blocking(move || {
                                 let mut kept = false;
                                 store::update(&id, |a| {
@@ -1627,6 +1649,14 @@ async fn run_attempt(
         (r, _) => r,
     };
     if let Some(err) = result_error {
+        // The model, not the work: the turn goes on with another. The app's
+        // own tidy turn just ends; the next real one moves the agent.
+        if !quiet && super::model_gone::refusal(&err).is_some() {
+            return Ok(Attempt::Ended(Ended::ModelGone {
+                detail: err,
+                ran: model.map(str::to_string),
+            }));
+        }
         // Ended on an error before doing or saying anything, and one a
         // second try can get past: run once more by itself, in the same
         // conversation (`retry_fresh` is false on the retry: never twice).
@@ -1647,6 +1677,12 @@ async fn run_attempt(
             _ => stderr_text,
         };
         let detail = unfinished_turn(engine, status.success(), stderr_text);
+        if !quiet && super::model_gone::refusal(&detail).is_some() {
+            return Ok(Attempt::Ended(Ended::ModelGone {
+                detail,
+                ran: model.map(str::to_string),
+            }));
+        }
         // Agents' own words for what it can name (never PR generation's).
         let text = super::failure::cli_failure(engine.label(), &detail)
             .unwrap_or_else(|| crate::external_command::truncate_output(detail.trim()));

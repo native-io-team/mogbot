@@ -670,6 +670,11 @@ export interface NewAgentDefaults {
   startsOn: AgentEngine;
   /** The model it starts on there; null is that engine's default. */
   model: string | null;
+  /**
+   * The OpenCode model chosen for new agents that OpenCode doesn't offer now.
+   * No agent starts there until another is picked: its default may be a cloud one.
+   */
+  missingOpencode?: string;
 }
 
 /** A change to `NewAgentDefaults`: a field left out stays; an empty model is the engine's own. */

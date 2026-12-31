@@ -586,6 +586,11 @@ fn set_switch(app: &AppHandle, key: &str, on: bool) -> Result<(), String> {
 
 /// "New agents start on Codex with gpt-5.5" (or "… with its default model"). Pure.
 pub fn new_agents_line(view: &super::defaults::View) -> String {
+    if let (Engine::OpenCode, Some(gone)) = (view.starts_on, &view.missing_opencode) {
+        return format!(
+            "New agents start on OpenCode, but it doesn't offer {gone}: pick another model for them"
+        );
+    }
     let model = view.model.as_deref().unwrap_or("its default model");
     format!(
         "New agents start on {} with {model}",

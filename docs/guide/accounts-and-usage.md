@@ -150,3 +150,13 @@ unlocks anything else with it.
   To remove them from the push service too, turn off **Phone notifications** in **Settings → Phone**.
 
 Your phone doesn't sign in. It uses the relay because the computer it's paired with is signed in.
+
+## When a model is retired
+
+Codex and other engines drop older models now and then. If an agent, a routine or your setting for
+new agents was on one, it moves to the engine's default and carries on. Your Chief of Staff says so
+once for everyone it affects, and each agent's chat has a line ("Codex no longer offers GPT-5.6-Sol.
+Now on GPT-6.3-Astra."). To choose another model, open **Edit agent**.
+
+An agent on OpenCode is never moved for you, since its model may be one on your own computer and the
+next one might not be. Its turn stops, says the model is gone, and waits for you to pick another.

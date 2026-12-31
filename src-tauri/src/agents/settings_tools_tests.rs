@@ -170,6 +170,7 @@ fn new_agents_line_names_the_model() {
         starts_on: Engine::Codex,
         model: model.map(str::to_string),
         fallback: None,
+        missing_opencode: None,
     };
     assert_eq!(
         new_agents_line(&view(Some("gpt-5.5"))),
@@ -178,6 +179,17 @@ fn new_agents_line_names_the_model() {
     assert_eq!(
         new_agents_line(&view(None)),
         "New agents start on Codex with its default model"
+    );
+    // Never "its default" in place of an OpenCode model that's gone.
+    let gone = crate::agents::defaults::View {
+        starts_on: Engine::OpenCode,
+        missing_opencode: Some("ollama/private".into()),
+        ..view(None)
+    };
+    let line = new_agents_line(&gone);
+    assert!(
+        line.contains("ollama/private") && !line.contains("default"),
+        "{line}"
     );
 }
 
