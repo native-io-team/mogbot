@@ -287,10 +287,14 @@ function iosIcon(c) {
 }
 
 /**
- * Android adaptive foreground: a 108 dp canvas whose middle 72 dp is what most
- * masks show. The iOS composition fills that middle; the skirt and depth carry
- * on to the edges so a launcher's parallax never shows a seam.
+ * Android adaptive icon: a 108 dp canvas of which a launcher shows the middle
+ * 72 dp through its own mask, a circle on a Pixel, a squircle or a teardrop
+ * elsewhere. So nothing here has an outline of its own: the key's face fills
+ * the whole canvas (the mask is the key's edge, whatever its shape) and the
+ * mark sits inside the 66 dp circle every mask keeps. The iOS composition
+ * drawn in the middle showed its rounded square inside a Pixel's circle.
  */
+const ANDROID_MARK_W = 376;
 function androidForeground(c) {
   const inner = 1024 * (72 / 108);
   const o = (1024 - inner) / 2;
@@ -299,12 +303,14 @@ function androidForeground(c) {
     `
   <defs>
     <linearGradient id="a-bg" gradientUnits="userSpaceOnUse" x1="0" y1="${r2(o)}" x2="0" y2="${r2(o + inner)}">
-      <stop offset="0" stop-color="${c.skirtTop}"/><stop offset=".42" stop-color="${c.skirt}"/><stop offset=".8" stop-color="${c.skirtBot}"/><stop offset="1" stop-color="${c.depth}"/>
+      <stop offset="0" stop-color="${c.faceTop}"/><stop offset=".55" stop-color="${c.face}"/><stop offset="1" stop-color="${c.faceBot}"/>
+    </linearGradient>
+    <linearGradient id="a-legend" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${c.legend}"/><stop offset="1" stop-color="${c.legendBot}"/>
     </linearGradient>
   </defs>
   <rect width="1024" height="1024" fill="url(#a-bg)"/>
-  <g transform="translate(${r2(o)} ${r2(o)}) scale(${r4(inner / 1024)})">${key('k', { x: 0, y: 0, s: 1024, r: 229, c, square: true, glyphScale: 0.54 })}
-  </g>`
+  ${glyph(512, 512, ANDROID_MARK_W, 'url(#a-legend)')}`
   );
 }
 

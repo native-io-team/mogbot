@@ -133,7 +133,7 @@ checked").
 | Haptics | `expo-haptics` (VIBRATE) |
 | Pairing | The camera scans the code; "Is Tailscale installed?" returns unknown on Android 11+ (package visibility), so it isn't claimed; the store link goes to Tailscale's Play page |
 | Back gesture | Predictive back on (`predictiveBackGestureEnabled`, `enableOnBackInvokedCallback`) |
-| Icon | Adaptive (foreground on the app's dark surface) plus a **monochrome** layer for Android 13+ themed icons (`assets/adaptive-monochrome.png`, from `scripts/build-icons.mjs`) |
+| Icon | Adaptive: the key's face fills the whole layer, so the launcher's mask (a circle on a Pixel, a squircle elsewhere) is the key's edge, with the mark inside the 66 dp safe circle; plus a **monochrome** layer for Android 13+ themed icons (`assets/adaptive-monochrome.png`, from `scripts/build-icons.mjs`) |
 | The demo | Pure JS, no network: the same on Android. `mogbot-companion://demo` opens it (`adb shell am start -d mogbot-companion://demo`) |
 
 ### Permissions

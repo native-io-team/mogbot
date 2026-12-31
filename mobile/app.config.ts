@@ -42,7 +42,7 @@ export const storeBuild = (env: Record<string, string | undefined> = process.env
  * number itself (`appVersionSource: remote`, `autoIncrement`); a local
  * archive passes COMPANION_BUILD_NUMBER.
  */
-export const APP_VERSION = '1.1.3';
+export const APP_VERSION = '1.1.10';
 /**
  * Who publishes the store build: the Apple team it signs with, and the
  * copyright line. A self-build signs with the user's own team (APPLE_TEAM_ID)
@@ -408,7 +408,8 @@ export default (): ExpoConfig => {
     android: {
       package: bundleId,
       versionCode: versionCode(buildNumber),
-      // Android 13+ themed icons use the monochrome layer (scripts/build-icons.mjs).
+      // The face fills the layer, so any launcher mask is the key's edge; Android 13+
+      // themed icons use the monochrome layer (scripts/build-icons.mjs).
       adaptiveIcon: {
         foregroundImage: './assets/adaptive-icon.png',
         monochromeImage: './assets/adaptive-monochrome.png',
