@@ -14,6 +14,7 @@
  */
 
 import type { Agent, AgentMessage } from './agents';
+import { cut } from '../../packages/companion-protocol/src/teamPanel';
 
 export interface QueueItem {
   /** The card's message id. */
@@ -66,13 +67,7 @@ export function withRoomCards<G extends CardGroup>(
 }
 
 /** A line cut to `max` characters, at a word where it can be. */
-export function cut(text: string, max: number): string {
-  const one = text.replace(/\s+/g, ' ').trim();
-  if (one.length <= max) return one;
-  const head = one.slice(0, max - 1);
-  const space = head.lastIndexOf(' ');
-  return `${(space > max / 2 ? head.slice(0, space) : head).trimEnd()}…`;
-}
+export { cut };
 
 /**
  * What a card asks for, in a few words: the plan's first action ("Push the

@@ -5,32 +5,18 @@
  * with nothing behind it is left out, never shown as zero. Pure, so tested.
  */
 
-import type { LiveCall, TurnWork, WorkStep } from '@shipstudio/companion-protocol';
+import {
+  formatWorked,
+  workSummary,
+  type LiveCall,
+  type TurnWork,
+  type WorkStep,
+} from '@shipstudio/companion-protocol';
 
-/** "40s", "6 min", "1 h 20 min". */
-export function formatWorked(ms: number): string {
-  const s = Math.max(1, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
-  const min = Math.round(s / 60);
-  if (min < 60) return `${min} min`;
-  const h = Math.floor(min / 60);
-  const rest = min % 60;
-  return rest ? `${h} h ${rest} min` : `${h} h`;
-}
+/** "40s", "6 min" and the folded line under a reply: the desk's own (`companion-protocol/teamPanel`). */
+export { formatWorked, workSummary };
 
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
-
-/** The folded line. A turn whose end wasn't recorded doesn't claim a length. */
-export function workSummary(work: TurnWork): string {
-  const parts = [plural(work.stepCount, 'step')];
-  if (work.fileCount > 0) parts.push(`edited ${plural(work.fileCount, 'file')}`);
-  if (work.endedAt != null && work.endedAt >= work.startedAt) {
-    parts.unshift(`Worked ${formatWorked(work.endedAt - work.startedAt)}`);
-  } else {
-    parts[0] = parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
-  }
-  return parts.join(' · ');
-}
 
 /** "0:12", "14:05", "1:02:03" into the turn. */
 export function stepOffset(step: WorkStep, startedAt: number): string {

@@ -12,9 +12,9 @@
  * @module lib/teamPanel
  */
 
-import type { Agent, AgentMessage, ResultCard, TurnWork } from './agents';
+import type { Agent, AgentMessage, ResultCard } from './agents';
 import { cardTitle, cut, type QueueJob } from './needsYouQueue';
-import { formatWorked, workSummary } from './agentWork';
+import * as Shared from '../../packages/companion-protocol/src/teamPanel';
 import {
   needsYouCount,
   teamLine,
@@ -24,7 +24,7 @@ import {
 /** One open card, then this many rows, then "Show N more". */
 export const NEEDS_ROWS = 2;
 /** Done shows this many lines, then "Earlier today". */
-export const DONE_ROWS = 3;
+export const DONE_ROWS = Shared.DONE_ROWS;
 /** A result nobody answered stops waiting after a day: it is still in its chat. */
 export const RESULT_WAITS_MS = 24 * 60 * 60 * 1000;
 
@@ -43,8 +43,6 @@ export type PanelItem =
   | { kind: 'asks' | 'failed'; key: string; agent: Agent; ts: number; text: string };
 
 type Lines = Record<string, readonly AgentMessage[] | undefined>;
-
-const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
 const firstLine = (text: string) =>
   text
@@ -181,140 +179,23 @@ export function needsLayout(items: readonly PanelItem[], openKey: string | null,
   };
 }
 
-export interface NowRow {
-  agent: Agent;
-  work: TurnWork | undefined;
-  /** When its turn began, when the Mac said. */
-  since: number | undefined;
-}
+export type NowRow = Shared.NowRow<Agent>;
+export type DoneRow = Shared.DoneRow<Agent, AgentMessage>;
+export type TurnRow = Shared.TurnRow<AgentMessage>;
 
-/** One row per agent mid-turn, the longest-running first. The Chief counts like anyone. */
-export function nowRows(agents: readonly Agent[]): NowRow[] {
-  return agents
-    .filter((a) => !a.hidden && a.status.state === 'working' && !a.takeover)
-    .map((agent) => ({
-      agent,
-      work: agent.status.work,
-      since: agent.status.work?.startedAt ?? agent.status.since ?? undefined,
-    }))
-    .sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity));
-}
-
-export interface DoneRow {
-  agent: Agent;
-  message: AgentMessage;
-  text: string;
-  ts: number;
-  /** It failed or was stopped: marked with the icon. */
-  bad: boolean;
-}
-
-/** A finished turn, in one line: its result's title, else what it said first. */
-function doneText(m: AgentMessage): string {
-  if (m.result) return m.result.title;
-  if (m.stopped) return firstLine(m.text) ? cut(firstLine(m.text), 72) : 'Stopped';
-  return cut(firstLine(m.text), 72) || workSummary(m.work!);
-}
-
-const turnBad = (m: AgentMessage) => m.kind === 'error' || Boolean(m.failure) || Boolean(m.stopped);
-
-/** The lines that end a turn finished today, newest first. */
-export function turnsToday(lines: readonly AgentMessage[], now: number): AgentMessage[] {
-  return lines
-    .filter((m) => m.work?.endedAt != null && sameDay(m.work.endedAt, now))
-    .sort((a, b) => b.work!.endedAt! - a.work!.endedAt!);
-}
-
-/**
- * The team's Done: each agent's latest finished turn today, newest first.
- * One whose result still waits under Needs you is there, not here.
- */
-export function teamDone(
+/** Now and Done are the phone's too: one order and one set of words (`companion-protocol/teamPanel`). */
+export const nowRows = (agents: readonly Agent[]): NowRow[] => Shared.nowRows(agents);
+export const turnsToday = (lines: readonly AgentMessage[], now: number): AgentMessage[] =>
+  Shared.turnsToday(lines, now);
+export const teamDone = (
   agents: readonly Agent[],
   lines: Lines,
   now: number,
-  /** Lines already listed under Needs you (a result waiting to be looked at). */
   waiting: ReadonlySet<string> = new Set()
-): DoneRow[] {
-  const rows: DoneRow[] = [];
-  for (const agent of agents) {
-    // The Chief's own replies are the chat this panel sits beside.
-    if (agent.hidden || agent.isMain) continue;
-    const last = turnsToday(lines[agent.id] ?? [], now)[0];
-    if (!last || waiting.has(last.id)) continue;
-    rows.push({
-      agent,
-      message: last,
-      text: doneText(last),
-      ts: last.work!.endedAt!,
-      bad: turnBad(last),
-    });
-  }
-  return rows.sort((a, b) => b.ts - a.ts);
-}
-
-export interface TurnRow {
-  message: AgentMessage;
-  work: TurnWork;
-  /** "Worked 4 min · 37 steps". */
-  label: string;
-  /** What the turn was about, when the chat says: its result, else what was asked. */
-  title: string | null;
-  /** The result the turn made, wherever in the turn its line is. */
-  result: AgentMessage['result'];
-  /** "4 min", beside a title. */
-  took: string;
-  bad: boolean;
-}
-
-const sameChat = (a: AgentMessage, b: AgentMessage) =>
-  (a.conversation ?? '') === (b.conversation ?? '');
-
-/** The result a turn made: on its last line, or shared while it ran. */
-function turnResult(lines: readonly AgentMessage[], end: AgentMessage): AgentMessage['result'] {
-  if (end.result) return end.result;
-  const { startedAt, endedAt } = end.work!;
-  const made = lines.filter(
-    (l) => l.result && sameChat(l, end) && l.ts >= startedAt && l.ts <= endedAt!
-  );
-  return made[made.length - 1]?.result;
-}
-
-/**
- * The first words of what the user asked, only when the line right before
- * the turn began is theirs. A turn a routine or a teammate started, or one
- * that took a message queued earlier, has no such line and gets no title:
- * never the nearest thing the user happened to say.
- */
-function turnAsk(lines: readonly AgentMessage[], end: AgentMessage): string | null {
-  const before = lines.filter((l) => sameChat(l, end) && l.ts <= end.work!.startedAt);
-  const last = before[before.length - 1];
-  const said = last?.kind === 'user' ? firstLine(last.text) : '';
-  return said ? cut(said, 48) : null;
-}
-
-/** One agent's Done: its turns finished today, newest first, less the one running. */
-export function agentDone(lines: readonly AgentMessage[], now: number): TurnRow[] {
-  return turnsToday(lines, now).map((message) => {
-    const work = message.work!;
-    const result = turnResult(lines, message);
-    return {
-      message,
-      work,
-      label: workSummary(work),
-      title: result?.title ?? turnAsk(lines, message),
-      result,
-      took: formatWorked(work.endedAt! - work.startedAt),
-      bad: turnBad(message),
-    };
-  });
-}
-
-/** The first `cap` rows, and how many are behind the fold. */
-export function capped<T>(rows: readonly T[], cap: number, all: boolean) {
-  const shown = all ? rows : rows.slice(0, cap);
-  return { shown, more: rows.length - shown.length };
-}
+): DoneRow[] => Shared.teamDone(agents, lines, now, waiting);
+export const agentDone = (lines: readonly AgentMessage[], now: number): TurnRow[] =>
+  Shared.agentDone(lines, now);
+export const capped = Shared.capped;
 
 /**
  * The heading over what waits. "Needs you" means what the sidebar's row and

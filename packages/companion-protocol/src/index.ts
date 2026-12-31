@@ -34,6 +34,7 @@ export * from './policy';
 export * from './skills';
 export * from './onItsOwn';
 export * from './work';
+export * from './teamPanel';
 export * from './secretName';
 export * from './loginNames';
 export * from './agentKeys';

@@ -8,44 +8,18 @@
  */
 
 import type { TurnWork, WorkStep } from './agents';
+import {
+  formatWorked,
+  workCountParts,
+  workSummary,
+} from '../../packages/companion-protocol/src/teamPanel';
 
-/** "40s", "6 min", "1 h 20 min". Under a second rounds up: it did take time. */
-export function formatWorked(ms: number): string {
-  const s = Math.max(1, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
-  const min = Math.round(s / 60);
-  if (min < 60) return `${min} min`;
-  const h = Math.floor(min / 60);
-  const rest = min % 60;
-  return rest ? `${h} h ${rest} min` : `${h} h`;
-}
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-/** The parts of the folded line after the time, in order. */
-function countParts(work: TurnWork): string[] {
-  const parts = [plural(work.stepCount, 'step')];
-  if (work.fileCount > 0) parts.push(`edited ${plural(work.fileCount, 'file')}`);
-  return parts;
-}
-
-/**
- * The folded line under a finished turn's last message. A turn whose end
- * wasn't recorded says nothing about its length rather than guessing one.
- */
-export function workSummary(work: TurnWork): string {
-  const parts = countParts(work);
-  if (work.endedAt != null && work.endedAt >= work.startedAt) {
-    parts.unshift(`Worked ${formatWorked(work.endedAt - work.startedAt)}`);
-  } else {
-    parts[0] = parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
-  }
-  return parts.join(' · ');
-}
+/** "40s", "6 min", "1 h 20 min" and the folded line: the phone's words too. */
+export { formatWorked, workSummary };
 
 /** Beside the working line while it runs: "5 steps · edited 1 file". */
 export function liveSummary(work: TurnWork): string {
-  return countParts(work).join(' · ');
+  return workCountParts(work).join(' · ');
 }
 
 /** How far into the turn a step came: "0:12", "14:05", "1:02:03". */

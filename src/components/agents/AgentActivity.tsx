@@ -50,6 +50,12 @@ import {
 import { useAgentsSelector } from '../../lib/agentsStore';
 import { asCommandError, formatCommandError } from '../../lib/errors';
 import { formatDuration } from '../../../packages/companion-protocol/src/work';
+import {
+  NOTHING_TO_SHOW_YET,
+  NO_STEPS_YET,
+  STEPS_NOT_KEPT,
+  TEAM_QUIET,
+} from '../../../packages/companion-protocol/src/teamPanel';
 import { workSummary } from '../../lib/agentWork';
 import {
   agentDone,
@@ -503,7 +509,7 @@ export function ActivityPanel({
   const timeline =
     live && agent ? (
       live.stepCount === 0 && !step.current && said.length === 0 && !waiting ? (
-        <p className="agent-work__files">No steps yet. They appear here as it works.</p>
+        <p className="agent-work__files">{NO_STEPS_YET}</p>
       ) : (
         <StepList
           key={`${agent.id}-${live.startedAt}`}
@@ -609,7 +615,7 @@ export function ActivityPanel({
         <div className="agent-activity__body" ref={bodyRef}>
           {/* Only a panel with nothing else in it says so. */}
           {team && needs.length === 0 && working.length === 0 && done.length === 0 && (
-            <p className="activity-quiet">Nothing needs you, and nobody is working.</p>
+            <p className="activity-quiet">{TEAM_QUIET}</p>
           )}
           <ActivityNeeds
             items={needs}
@@ -647,7 +653,7 @@ export function ActivityPanel({
                 ) : justEnded && agent ? (
                   <StepList work={justEnded} agent={agent} />
                 ) : (
-                  <p className="agent-work__files">Its steps are no longer kept.</p>
+                  <p className="agent-work__files">{STEPS_NOT_KEPT}</p>
                 ))}
             </div>
           ) : (
@@ -671,9 +677,7 @@ export function ActivityPanel({
               )}
               {agent && <AgentDone rows={turns} agent={agent} open={live ? undefined : turnAt} />}
               {empty && (
-                <p className="activity-quiet">
-                  Nothing to show yet. Its steps appear here as it works.
-                </p>
+                <p className="activity-quiet">{NOTHING_TO_SHOW_YET}</p>
               )}
             </>
           )}
