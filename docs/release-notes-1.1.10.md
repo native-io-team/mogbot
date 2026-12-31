@@ -2,7 +2,7 @@
 
 ## What's new in 1.1.10
 
-- **Fewer needless cards at Bold** - Waiting on a build, reading a few lines of a file, a local check that matches text and looking up a deployment no longer ask. Pushing, deploying, deleting and sending still do.
+- **Fewer needless cards at Bold** - Looking up a deployment no longer asks. Pushing, deploying, deleting and sending still do.
 - **A model that's gone doesn't stop the work** - When an engine drops a model, the agent moves to the default and the turn carries on. An OpenCode agent asks you to pick instead.
 - **Checks read as a list** - A list of checks an agent wrote inside a code box labelled "show" is now a plain list, on desk and phone.
 - **Clearer errors** - Failures say what happened instead of "[object Object]", and a Codex turn that can't reach OpenAI says so and tries again.
