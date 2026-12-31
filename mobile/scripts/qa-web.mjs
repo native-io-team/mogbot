@@ -3262,7 +3262,7 @@ const LIVE_WORK = [
       await sleep(1200);
     },
     check:
-      'The row opened the sheet: QA 2’s key and name, “Working · 15m …”, Stop and ×. Steps oldest first on one grid (icon, words, time right-aligned); its own words (“Starting with the latest changes.”, “To Designer”, “Pricing table is patched…”) led by its small key at their moment; “Tried to run the linter · 5s · 2 errors” with a red warning triangle; last the step it’s on: a blue dot, “Running the Cypress tests” in strong ink, its timer, “Last activity …”, the slow hint, “Show output”',
+      'The row turned the chat to its Activity page (the switch under the header says Activity; the message box stays): “Now”, its step count and what it ran on, Stop on that line. Steps oldest first on one grid (icon, words, time right-aligned); its own words (“Starting with the latest changes.”, “To Designer”, “Pricing table is patched…”) led by its small key at their moment; “Tried to run the linter · 5s · 2 errors” with a red warning triangle; last the step it’s on: a blue dot, “Running the Cypress tests” in strong ink, its timer, “Last activity …”, the slow hint, “Show output”',
   },
   {
     name: 'live-sheet-output',
@@ -3276,7 +3276,7 @@ const LIVE_WORK = [
       await sleep(600);
     },
     check:
-      'The same sheet with the running step’s output open: Cypress’s last lines in mono on a quiet panel',
+      'The same Activity page with the running step’s output open: Cypress’s last lines in mono on a quiet panel',
   },
   {
     name: 'live-finished',
@@ -3290,7 +3290,7 @@ const LIVE_WORK = [
       await sleep(600);
     },
     check:
-      'A finished turn’s sheet, from “Worked 8 min · 3 steps” under the reply: “Finished · 8 min · 3 steps”, no Stop; “Tried to run the Cypress tests · 6m 12s · 42 passed, 3 failed” with the red triangle and its last output lines open under it',
+      'A finished turn on the Activity page, from “Worked 8 min · 3 steps” under the reply: under Done, that turn’s row open, no Stop for it; “Tried to run the Cypress tests · 6m 12s · 42 passed, 3 failed” with the red triangle and its last output lines open under it',
   },
   {
     name: 'live-stalled',
@@ -3312,7 +3312,7 @@ const LIVE_WORK = [
       await sleep(900);
     },
     check:
-      'The quiet turn’s sheet: the last step with a grey dot (not blue), “No progress for 5 min”, “Last activity …”, what the Mac saw when asked, and “Check on it” as a quiet text action; Stop in the header',
+      'The quiet turn on the Activity page: the last step with a grey dot (not blue), “No progress for 5 min”, “Last activity …”, what the Mac saw when asked, and “Check on it” as a quiet text action; Stop in the header',
   },
   {
     name: 'live-delegated',
@@ -3344,6 +3344,109 @@ const LIVE_WORK = [
   },
 ];
 
+/**
+ * Activity as a place (spec activity-foldable 1 and 2A): a chat's Activity
+ * page, and on a window wide enough (800 × 600) the three zones.
+ */
+const ZONES = SIZE_W >= 800 && SIZE_H >= 600;
+LIVE_WORK.push(
+  {
+    name: 'activity-chat',
+    route: '/chat/qa',
+    ready: 'QA 2',
+    settle: 2500,
+    check: ZONES
+      ? 'A chat pushed full width: the Chat / Activity switch under the header, Chat on'
+      : 'The chat page: under the header one segmented control, Chat (on) and Activity; the conversation; the live row and the message box',
+  },
+  {
+    name: 'activity-agent',
+    route: '/chat/qa',
+    ready: 'QA 2',
+    settle: 2500,
+    act: async (page) => {
+      await page.clickTestId('segment-activity');
+      await sleep(1200);
+    },
+    check:
+      'An agent’s Activity page: Activity on in the switch; “Now” with “7 steps · …” and Stop on its line; the steps oldest first ending on the blue-dot running step; “Done · Today” with one row per finished turn (chevron, words, duration, time); the message box still under it; no live row',
+  },
+  {
+    name: 'activity-agent-card',
+    route: '/chat/site',
+    ready: 'Acme Site',
+    settle: 2500,
+    act: async (page) => {
+      await page.clickTestId('segment-activity');
+      await sleep(1200);
+    },
+    check:
+      'A card waiting: Activity carries an amber count in the switch; “Needs you 1” leads with the chat’s own card (title, what it asks, Deny and a neutral Allow), then Now ending on “Needs your OK …” with no Review button',
+  },
+  {
+    name: 'activity-chief',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    settle: 2500,
+    act: async (page) => {
+      await page.clickTestId('segment-activity');
+      await sleep(1500);
+    },
+    check:
+      'The Chief’s Activity is the team: “Needs you” with each waiting card under its agent’s small key and name; “Now · Team”, one row per agent at work (key, name, its line and time, a chevron); “Done · Today” rows led by the agent’s name',
+  },
+  {
+    name: 'activity-chief-drill',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    settle: 2500,
+    act: async (page) => {
+      await page.clickTestId('segment-activity');
+      await sleep(1200);
+      await page.clickTestId('activity-team-qa');
+      await sleep(1200);
+    },
+    check:
+      'A team row opened: a header with a back arrow, QA 2’s key and name, “Working · …” and Stop; its steps under Now',
+  },
+  ...(ZONES
+    ? [
+        {
+          name: 'zones-chief',
+          route: '/agents',
+          ready: 'Chief of Staff',
+          settle: 3000,
+          check:
+            'Three zones: a rail of keys (blue dot working, amber dot needs you, a ring on the Chief), the Chief’s chat with its own header (name, status) and no Chat/Activity switch, and on the right half “Team” with Needs you / Now / Done. The chat ends on the centre line',
+        },
+        {
+          name: 'zones-agent',
+          route: '/agents',
+          ready: 'Chief of Staff',
+          settle: 2500,
+          act: async (page) => {
+            await page.clickTestId('rail-qa');
+            await sleep(2500);
+          },
+          check:
+            'QA 2 picked on the rail (ringed): its chat with “Working · …” under the name and the live row above the message box; on the right its Activity with header (key, name, status, Stop), Now’s steps and Done',
+        },
+        {
+          name: 'zones-list',
+          route: '/agents',
+          ready: 'Chief of Staff',
+          settle: 2500,
+          act: async (page) => {
+            await page.clickLabel('Show all agents');
+            await sleep(1200);
+          },
+          check:
+            'The whole list over the left half, the rest dimmed: “Needs you” with its count first, then the agents (and rooms), “New agent” at the bottom; it ends on the centre line',
+        },
+      ]
+    : [])
+);
+
 /** `--just-started`: Finance two seconds into a turn. */
 const JUST_STARTED = [
   {
@@ -3364,7 +3467,7 @@ const JUST_STARTED = [
       await sleep(1200);
     },
     check:
-      'Its sheet before any step: “Working · …s”, Stop, and “No steps yet. They appear here as it works.”',
+      'Its Activity page before any step: “Now”, Stop, and “No steps yet. They appear here as it works.”',
   },
 ];
 
