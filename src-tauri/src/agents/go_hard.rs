@@ -589,183 +589,11 @@ fn repo_of(p: &Path) -> Option<PathBuf> {
 pub(super) fn commands(src: &str) -> Vec<Vec<String>> {
     let mut out = Vec::new();
     lex_into(
-        &without_case_patterns(&without_heredoc_data(&ansi_c_quoted(src))),
+        &without_heredoc_data(&ansi_c_quoted(src)),
         &mut out,
         0,
         Text::Shell,
     );
-    out
-}
-
-/// `src` with the pattern lists of its `case … in … esac` statements taken
-/// out (each `pattern)` becomes `;`), so what is left is the commands the
-/// statement can run. A pattern is matched, never run, and its `|` is "or",
-/// not a pipe: `case "$s" in success*|failure*|error*) break;; esac` read
-/// `failure*` as a program named by a glob and asked (observed in real
-/// chats, Dec 2026: five cards for a loop that only waited on a build's
-/// status). Only a pattern of plain words and globs is taken out: one
-/// holding `$`, a backtick or anything else the shell would fill in or run
-/// leaves the whole line as written, which asks as before. So does anything
-/// this can't follow (no `in`, no `)`, an `esac` that never comes). Quoted
-/// text is copied as it is.
-fn without_case_patterns(src: &str) -> String {
-    if !src.contains("esac") {
-        return src.to_string();
-    }
-    let chars: Vec<char> = src.chars().collect();
-    let word_char = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    // The unquoted word starting at `i`, when `i` starts one.
-    let word_at = |i: usize| -> Option<String> {
-        if i > 0
-            && !(chars[i - 1].is_whitespace()
-                || matches!(chars[i - 1], ';' | '&' | '|' | '(' | '{'))
-        {
-            return None;
-        }
-        let w: String = chars[i..].iter().take_while(|c| word_char(**c)).collect();
-        let end = i + w.len();
-        let closed = chars
-            .get(end)
-            .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|' | ')'));
-        (!w.is_empty() && closed).then_some(w)
-    };
-    // Whether a command starts at `i`: the line's start, after a separator,
-    // or after a keyword that takes a command.
-    let starts_command = |i: usize| -> bool {
-        let before: String = chars[..i].iter().collect();
-        let before = before.trim_end();
-        before.is_empty()
-            || before.ends_with([';', '&', '|', '(', '{', '\n'])
-            || ["do", "then", "else"].iter().any(|k| {
-                before.strip_suffix(k).is_some_and(|rest| {
-                    rest.is_empty() || rest.ends_with(|c: char| c.is_whitespace() || c == ';')
-                })
-            })
-    };
-    // Open statements: the paren depth each began at.
-    let mut open: Vec<usize> = Vec::new();
-    // `case` seen at this paren depth, its `in` not yet.
-    let mut pending: Vec<usize> = Vec::new();
-    let mut paren = 0usize;
-    let mut want_pattern = false;
-    let mut out = String::with_capacity(src.len());
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if want_pattern {
-            if c.is_whitespace() {
-                out.push(c);
-                i += 1;
-                continue;
-            }
-            if word_at(i).as_deref() == Some("esac") {
-                want_pattern = false;
-                continue;
-            }
-            // The pattern list, up to its `)`.
-            let from = if c == '(' { i + 1 } else { i };
-            let Some(len) = chars[from..].iter().position(|&c| c == ')') else {
-                return src.to_string();
-            };
-            let plain = chars[from..from + len].iter().all(|&c| {
-                c.is_ascii_alphanumeric()
-                    || matches!(
-                        c,
-                        ' ' | '\t'
-                            | '_'
-                            | '-'
-                            | '.'
-                            | '*'
-                            | '?'
-                            | '|'
-                            | '['
-                            | ']'
-                            | '"'
-                            | '\''
-                            | ':'
-                            | '/'
-                            | '+'
-                            | '='
-                            | '@'
-                            | '%'
-                            | ','
-                            | '^'
-                            | '!'
-                            | '~'
-                            | '#'
-                    )
-            });
-            if !plain || len == 0 {
-                return src.to_string();
-            }
-            out.push(';');
-            i = from + len + 1;
-            want_pattern = false;
-            continue;
-        }
-        match c {
-            '\\' => {
-                out.push(c);
-                if let Some(&n) = chars.get(i + 1) {
-                    out.push(n);
-                }
-                i += 2;
-                continue;
-            }
-            '\'' | '"' => {
-                let end = quote_end(&chars, i).min(chars.len() - 1);
-                out.extend(&chars[i..=end]);
-                i = end + 1;
-                continue;
-            }
-            '(' => paren += 1,
-            ')' => paren = paren.saturating_sub(1),
-            ';' if open.last() == Some(&paren) && chars.get(i + 1) == Some(&';') => {
-                // `;;` and `;;&` end a branch: a pattern list follows.
-                out.push_str(";;");
-                i += 2;
-                if chars.get(i) == Some(&'&') {
-                    out.push('&');
-                    i += 1;
-                }
-                want_pattern = true;
-                continue;
-            }
-            ';' if open.last() == Some(&paren) && chars.get(i + 1) == Some(&'&') => {
-                out.push_str(";&");
-                i += 2;
-                want_pattern = true;
-                continue;
-            }
-            _ => {}
-        }
-        if let Some(w) = word_at(i) {
-            match w.as_str() {
-                "case" if starts_command(i) => pending.push(paren),
-                "in" if pending.last() == Some(&paren) => {
-                    pending.pop();
-                    open.push(paren);
-                    out.push_str("in");
-                    i += 2;
-                    want_pattern = true;
-                    continue;
-                }
-                "esac" if open.last() == Some(&paren) => {
-                    open.pop();
-                }
-                _ => {}
-            }
-            out.push_str(&w);
-            i += w.len();
-            continue;
-        }
-        out.push(c);
-        i += 1;
-    }
-    // A statement left open is one this didn't follow.
-    if !open.is_empty() || !pending.is_empty() || want_pattern {
-        return src.to_string();
-    }
     out
 }
 
@@ -1204,7 +1032,7 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
                             // it names in its strings are checked.
                             if SPAWNS.iter().any(|s| data.contains(s)) {
                                 for lit in string_literals(&data) {
-                                    out.push_str(&without_regex_groups(&lit));
+                                    out.push_str(&lit);
                                     out.push('\n');
                                 }
                             }
@@ -1248,20 +1076,6 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
         i += 1;
     }
     out
-}
-
-/// A script's string with the opening of each regular-expression group
-/// that no shell line has (`(?<!`, `(?<=`, `(?:`, `(?=`, `(?!`) written as a
-/// plain `(`. Read as shell, `(?<!\w)` is a program named by the glob `?`
-/// reading a file, and a script that both starts a process and matches text
-/// asked for its pattern (observed Dec 2026: three cards for a local check
-/// that ran `git` and searched its output). Only those five openers change:
-/// everything after them is still read, so a command spelled out behind one
-/// is judged as before.
-fn without_regex_groups(lit: &str) -> String {
-    ["(?<!", "(?<=", "(?:", "(?=", "(?!"]
-        .iter()
-        .fold(lit.to_string(), |t, open| t.replace(open, "("))
 }
 
 /// Each `$(…)` and backtick run in a here-document body whose closing word
@@ -1343,19 +1157,6 @@ fn pattern_text(words: &[String], inner: &str) -> bool {
         "awk" | "gawk" | "nawk" | "mawk" => awk_is_text(inner),
         _ => false,
     }
-}
-
-/// A double-quoted `sed` or `grep` pattern with a `$(…)` or a backtick in
-/// it: the shell fills those in, and the program then matches or prints
-/// with the text, as it does without one ([`pattern_text`]).
-fn line_pattern_with_substitution(words: &[String], inner: &str) -> bool {
-    let prog = words
-        .iter()
-        .map(String::as_str)
-        .find(|w| !is_assignment(w) && !KEYWORDS.contains(w));
-    (inner.contains("$(") || inner.contains('`'))
-        && prog
-            .is_some_and(|p| matches!(base(p), "sed" | "gsed" | "grep" | "egrep" | "fgrep" | "rg"))
 }
 
 /// An awk program that only reads and prints: no `system()`, no pipe to or
@@ -1592,12 +1393,6 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
                         nested.extend(substitutions(&inner));
                     }
                     data.push(inner);
-                } else if double && line_pattern_with_substitution(&words, &inner) {
-                    // `sed -n "$(grep -n x f | cut -d: -f1),+4p" f`: the
-                    // `$(…)` runs and is read; the rest is still the
-                    // pattern, never a program named `$(…),+4p` (observed
-                    // Dec 2026: seven cards for reading a few lines).
-                    nested.extend(substitutions(&inner));
                 } else if !pattern {
                     // A `sed` or `grep` pattern is text, not commands it runs
                     // (`'/<script src="/old.js">/d'` isn't a redirect into
