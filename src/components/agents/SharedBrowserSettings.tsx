@@ -23,7 +23,7 @@ import {
 
 function Sites({ sites }: { sites: string[] }) {
   return (
-    <ul className="shared-browser__sites">
+    <ul className="shared-browser__sites" tabIndex={0} aria-label="Sites signed in there">
       {sites.map((s) => (
         <li key={s}>{s}</li>
       ))}
