@@ -580,7 +580,18 @@ server), and every link must carry a fingerprint.
 
 **Navigation:** native tabs for Catch up, Agents, Projects and Search; chat, the agent sheet, files, a session, a
 request, the diff and the photo viewer push over them. At
-700 pt and wider (iPad, landscape) the Agents list and a chat sit side by side.
+700 pt and wider (iPad, landscape) the Agents list and a chat sit side by side;
+at 800 × 600 and up (an unfolded foldable, a tablet) Agents is three zones
+(`lib/zones.ts`, `agentsLayout`): a 64pt rail of keys (`components/AgentRail.tsx`:
+blue dot working, amber dot needs you, rooms under a rule, 44pt targets, labels
+"<name>, working / needs you / idle"), the chat without its Chat / Activity
+switch, and `ActivityPane` always open. Rail + chat is half the window, so the
+chat ends on the centre line where a book-style foldable folds; no SDK API
+reports a hinge without a native module. The rail's top button opens the whole
+list over the left half, laid out like the desk sidebar (Needs you and its
+count, agents, rooms, New agent at the foot). Folding (wide to one pane) pushes
+the picked chat; unfolding restores it as the selection, but a chat screen
+already pushed stays pushed until Back.
 
 - **Agents (home).** The Chief first, then pinned agents, then the rest by
   activity, then Rooms. What waits on you is Catch up's (below), counted on
@@ -873,6 +884,26 @@ request, the diff and the photo viewer push over them. At
   …", the key rests and the words hold still. "Needs your OK on N" with its
   Review stays a row of the chat, as do the wordless dots mid-import, and a
   room keeps its line under the speaker's name (it opens the same sheet).
+- **Activity as a page** (`components/ActivityPane.tsx`, `lib/activityPane.ts`,
+  `lib/chatPages.ts`, `components/ChatPages.tsx`): every chat has two pages on
+  one segmented control under the header, Chat and Activity; the composer stays
+  on both. The pane is the desk panel's sections in its order, each absent when
+  empty: **Needs you** (the agent's waiting cards, drawn by the chat's own
+  `MessageRow` and answered through the same `answerApproval` path; an agent
+  that needs you with no card on the phone gets one line and Review), **Now**
+  ("N steps · <ran on>", Stop, `TurnSteps`), **Done** (today's finished turns,
+  `FinishedSteps` in place). The Chief's pane is the team: cards under each
+  agent's name, one row per working agent worded as its Agents-list row
+  (`subtitle`), a drill-in with a back arrow, the team's Done. It reads only
+  what the phone has; teammates' chats are fetched once in the background.
+  The Now/Done lists and the empty-state sentences are shared with the desk
+  (`companion-protocol/src/teamPanel.ts`). The live row and "Worked …" line
+  turn to this page (`ActivityPagesContext`) instead of pushing the sheet. A
+  turn that starts while the chat is on screen turns the page once
+  (`autoOpens`); going back to Chat mid-turn turns that off (`prefs.activityAuto`)
+  until the user picks Activity again; never with text in the composer. There
+  is no swipe between pages: it would fight the back swipe and swipe-to-reply.
+  `/activity` still works and renders the same pane in a sheet.
 - **The activity sheet**: titled with the agent's key and name over
   "Working · 3m 1s", "Waiting for you", or "Finished · 26s · 4 steps"
   ("Stopped · …" for a turn you stopped, "Didn’t finish · …" for one that

@@ -48,6 +48,7 @@ jest.mock('../src/lib/session', () => ({
 jest.mock('../src/lib/quota', () => ({ useQuotaLines: () => [] }));
 jest.mock('../src/lib/glance', () => ({ useGlance: () => null }));
 jest.mock('../src/components/ChatView', () => ({ ChatView: () => null }));
+jest.mock('../src/components/ActivityPane', () => ({ ActivityPane: () => null }));
 jest.mock('../src/components/ConnectionPill', () => ({
   ConnectionBar: () => null,
   useLinkState: () => null,

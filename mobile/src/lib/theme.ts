@@ -681,6 +681,13 @@ export const heroMark = 56;
  */
 export const keySize = { xs: 16, sm: 20, md: 30, lg: 44, xl: 112 } as const;
 
+/**
+ * The unfolded layout's rail of agent keys (`app/(tabs)/agents/index.tsx`,
+ * spec activity-foldable A): 64 wide, each key a 44pt target with a 10pt
+ * state dot on its corner and a 2pt ring when it's the chat on screen.
+ */
+export const zones = { rail: 64, target: 44, dot: 10, ring: 2 } as const;
+
 /** The key on a Catch up card and its queue rows (spec-catchup-dir2: 32 pt, a step over `md`). */
 export const catchKeySize = 32;
 /** Reply to a message: the swipe's circle, the line in the box, the pill above a sent reply. */

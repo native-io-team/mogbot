@@ -21,7 +21,7 @@
  * the rest are `outline`; `danger` only for what destroys work.
  */
 
-import { useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -267,9 +267,18 @@ export function actionShare(
   return ACTION_ROW;
 }
 
+/**
+ * The width of the column a card sits in, where that isn't the window's: the
+ * unfolded layout's chat and Activity columns. Null: the window.
+ */
+export const CardColumnContext = createContext<number | null>(null);
+
 /** `actionShare` for this phone's width and text size: the style each answer in the row takes. */
 export function useActionShare(titles: readonly string[], reserve = 0): ViewStyle {
-  const { width, fontScale } = useWindowDimensions();
+  const window = useWindowDimensions();
+  const column = useContext(CardColumnContext);
+  const width = column ?? window.width;
+  const { fontScale } = window;
   useTextScale(); // re-render when Settings → Text size changes `type`
   const fontSize = type.subhead * Math.min(fontScale || 1, chromeScale);
   return actionShare(titles, width - CARD_INSET, fontSize, reserve);

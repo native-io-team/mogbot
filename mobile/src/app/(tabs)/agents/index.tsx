@@ -11,9 +11,17 @@
 
 import { useLinkLive } from '../../../lib/linkLive';
 import { shareStructure } from '../../../lib/structure';
-import { type Agent, type RoomView } from '@shipstudio/companion-protocol';
-import { Stack, useRouter } from 'expo-router';
-import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { needsYouCount, type Agent, type RoomView } from '@shipstudio/companion-protocol';
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { takeExitNotice } from '../../../lib/crash';
 import {
   Platform,
@@ -30,7 +38,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HeaderHeightContext } from 'expo-router/react-navigation';
 import { useShallow } from 'zustand/react/shallow';
 import { AgentKey } from '../../../components/AgentKey';
+import { ActivityPane } from '../../../components/ActivityPane';
+import { CardColumnContext } from '../../../components/surfaces';
+import { AgentRail } from '../../../components/AgentRail';
 import { AgentRow } from '../../../components/AgentRow';
+import { ActivityPagesContext } from '../../../lib/activity';
+import type { PaneTurn } from '../../../lib/chatPages';
+import {
+  agentsLayout,
+  foldsInto,
+  pickedAgent,
+  setPickedAgent,
+  zoneWidths,
+} from '../../../lib/zones';
 import { ImportChoiceCard } from '../../../components/ImportChoiceCard';
 import { RoomRow } from '../../../components/RoomRow';
 import { pendingHere, roomKey, roomsOffered, sortRooms } from '../../../lib/rooms';
@@ -40,7 +60,15 @@ import { useGlance } from '../../../lib/glance';
 import { AgentAccent } from '../../../lib/accent';
 import { ConnectionBar, LinkProblem, useNow } from '../../../components/ConnectionPill';
 import { DemoCard } from '../../../components/DemoCard';
-import { Button, Icon, IconButton, useRipple, T, tap } from '../../../components/ui';
+import {
+  Button,
+  Icon,
+  IconButton,
+  StatusPill,
+  useRipple,
+  T,
+  tap,
+} from '../../../components/ui';
 import { toggleFor, type AgentAction } from '../../../lib/actions';
 import { formatAgo, needsYou, pendingApproval } from '../../../lib/agents';
 import { buildHome, homeSections } from '../../../lib/home';
@@ -79,15 +107,6 @@ type Row =
   | { kind: 'room'; key: string; room: RoomView }
   | { kind: 'hidden'; key: string; count: number };
 
-/** Wide enough for a list and a chat side by side. */
-const SPLIT_AT = 700;
-/**
- * …and tall enough for an approval card to sit whole in the chat beside it.
- * A phone in landscape is wide but not tall: there the chat beside the list
- * was a strip with three buttons and no question, so it stays single-pane.
- */
-const SPLIT_MIN_HEIGHT = 600;
-
 /** The list's content box: a little room under the last row, and nothing else. */
 const LIST_CONTENT = { paddingBottom: space['2xl'] } as const;
 const ROW_LAYOUT = LinearTransition.springify().damping(20).mass(0.6);
@@ -120,7 +139,9 @@ export default function Agents() {
   const insets = useSafeAreaInsets();
   // The context, not useHeaderHeight: that throws where there's no header (a test).
   const headerHeight = useContext(HeaderHeightContext) ?? 0;
-  const split = width >= SPLIT_AT && height >= SPLIT_MIN_HEIGHT;
+  // One pane, the list beside the chat, or (unfolded) rail · chat · Activity (lib/zones).
+  const layout = agentsLayout(width, height);
+  const split = layout !== 'single';
   const overview = useApp((s) => s.overview);
   const macName = useApp((s) => s.credentials?.name) ?? comp.your;
   const live = useLinkLive();
@@ -187,7 +208,49 @@ export default function Agents() {
     }
   }, [roomsUnsaid]);
   const [showHidden, setShowHidden] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
+  // The chat picked in a wide layout: kept outside the screen too, so it
+  // survives a fold and is the one open again after an unfold.
+  const [selected, setSelected] = useState<string | null>(pickedAgent);
+  // The turn Activity was opened on from the chat beside it (the live row, "Worked …").
+  const [paneTurn, setPaneTurn] = useState<PaneTurn | null>(null);
+  // The whole list, over the left half of the three zones.
+  const [listOpen, setListOpen] = useState(false);
+  const pick = useCallback((id: string) => {
+    setPickedAgent(id);
+    setSelected(id);
+    setPaneTurn(null);
+    setListOpen(false);
+  }, []);
+  const panePages = useMemo(
+    () => ({ open: (agentId: string, startedAt: number) => setPaneTurn({ agentId, startedAt }) }),
+    []
+  );
+  // Folding with a chat picked carries on in that chat, not the list; and an
+  // unfold opens on the chat that was last on screen.
+  const onScreen = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      onScreen.current = true;
+      return () => {
+        onScreen.current = false;
+      };
+    }, [])
+  );
+  const [seenLayout, setSeenLayout] = useState(layout);
+  if (seenLayout !== layout) {
+    setSeenLayout(layout);
+    setListOpen(false);
+    // Unfolded from one pane: the chat that was on screen is the one beside its Activity.
+    const last = seenLayout === 'single' ? pickedAgent() : null;
+    if (last) setSelected(last);
+  }
+  const wasLayout = useRef(layout);
+  useEffect(() => {
+    const was = wasLayout.current;
+    wasLayout.current = layout;
+    const into = foldsInto(was, layout, selected);
+    if (into && onScreen.current) router.push({ pathname: '/chat/[id]', params: { id: into } });
+  }, [layout, selected, router]);
   const [undo, setUndo] = useState<{ text: string; run: () => void } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The last run ended in a crash: said once, where the app opens.
@@ -335,6 +398,13 @@ export default function Agents() {
       }),
     [colors, styles, hasList, router]
   );
+  const openRoom = useCallback(
+    (id: string) => {
+      setListOpen(false);
+      router.push({ pathname: '/room/[id]', params: { id } });
+    },
+    [router]
+  );
   // An agent made while the list is up rises into it once; the list as it
   // loads holds still.
   const agentKeys = useMemo(() => rows.flatMap((r) => (r.kind === 'agent' ? [r.key] : [])), [rows]);
@@ -370,7 +440,11 @@ export default function Agents() {
           </T>
         </Pressable>
       ) : item.kind === 'room' ? (
-        <RoomRow room={item.room} live={live} />
+        <RoomRow
+          room={item.room}
+          live={live}
+          onPress={listOpen ? () => openRoom(item.room.id) : undefined}
+        />
       ) : arrived.has(item.key) ? (
         <Arrive>
           <AgentRow
@@ -379,7 +453,7 @@ export default function Agents() {
             caps={caps}
             live={live}
             selected={item.agent.id === shown}
-            onPress={split ? () => setSelected(item.agent.id) : undefined}
+            onPress={split ? () => pick(item.agent.id) : undefined}
             onAction={onAction}
           />
         </Arrive>
@@ -390,11 +464,26 @@ export default function Agents() {
           caps={caps}
           live={live}
           selected={item.agent.id === shown}
-          onPress={split ? () => setSelected(item.agent.id) : undefined}
+          onPress={split ? () => pick(item.agent.id) : undefined}
           onAction={onAction}
         />
       ),
-    [live, glanceShown, styles, ripple, colors, showHidden, arrived, caps, shown, split, onAction]
+    [
+      live,
+      glanceShown,
+      styles,
+      ripple,
+      colors,
+      showHidden,
+      arrived,
+      caps,
+      shown,
+      split,
+      onAction,
+      pick,
+      listOpen,
+      openRoom,
+    ]
   );
   const list = (
     <Animated.FlatList
@@ -437,10 +526,139 @@ export default function Agents() {
     />
   );
 
+  // Three zones only with a chat to put in them; else the list keeps its place.
+  const three = layout === 'zones' && !!shown;
+  const zone = zoneWidths(width, insets.left);
+  const railAgents = useMemo(
+    () => rows.flatMap((r) => (r.kind === 'agent' ? [r.agent] : [])),
+    [rows]
+  );
+  const railQuiet = useMemo(
+    () => new Set(rows.flatMap((r) => (r.kind === 'agent' && r.quiet ? [r.agent.id] : []))),
+    [rows]
+  );
+  const railRooms = useMemo(
+    () => rows.flatMap((r) => (r.kind === 'room' ? [r.room] : [])),
+    [rows]
+  );
+  const waiting = overview ? needsYouCount(overview.agents, live ? teamSetup : null) : 0;
+
   return (
     <>
       <Stack.Screen options={screenOptions} />
-      {split ? (
+      {three && shown ? (
+        <View style={[styles.split, { paddingTop: HEADER_OVERLAYS ? headerHeight : 0 }]}>
+          <AgentRail
+            agents={railAgents}
+            quiet={railQuiet}
+            rooms={railRooms}
+            selected={shown}
+            live={live}
+            width={zone.rail}
+            onPick={pick}
+            onRoom={openRoom}
+            onOpenList={() => setListOpen(true)}
+          />
+          {/* The chat ends on the window's centre line, where a foldable folds. */}
+          <View style={{ width: zone.chat }}>
+            <ConnectionBar style={styles.connection} />
+            <AgentAccent agentId={shown}>
+              <ActivityPagesContext.Provider value={panePages}>
+                <CardColumnContext.Provider value={zone.chat}>
+                  <ChatView key={shown} id={shown} embedded pages={false} />
+                </CardColumnContext.Provider>
+              </ActivityPagesContext.Provider>
+            </AgentAccent>
+          </View>
+          <View style={[styles.zoneActivity, { paddingRight: insets.right }]}>
+            <AgentAccent agentId={shown}>
+              <CardColumnContext.Provider value={zone.activity - insets.right}>
+                <ActivityPane key={shown} agentId={shown} turn={paneTurn} header />
+              </CardColumnContext.Provider>
+            </AgentAccent>
+          </View>
+          {listOpen && (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close the list"
+                onPress={() => setListOpen(false)}
+                style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]}
+                testID="agents-drawer-scrim"
+              />
+              <Animated.View
+                entering={FadeIn.duration(150)}
+                style={[
+                  styles.drawer,
+                  {
+                    width: zone.rail + zone.chat,
+                    paddingLeft: insets.left,
+                    top: HEADER_OVERLAYS ? headerHeight : 0,
+                  },
+                ]}
+                accessibilityViewIsModal
+                testID="agents-drawer"
+              >
+                {/* As the desk's sidebar: Needs you first, then agents and rooms, New agent last. */}
+                <View style={styles.drawerNeeds}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      waiting > 0 ? `Needs you · ${waiting}` : 'Needs you · nothing right now'
+                    }
+                    accessibilityHint="Opens Catch up"
+                    android_ripple={ripple}
+                    onPress={() => {
+                      setListOpen(false);
+                      router.navigate('/catch-up');
+                    }}
+                    style={({ pressed }) => [styles.drawerNeedsRow, pressed && PRESSED]}
+                    testID="agents-drawer-needs"
+                  >
+                    <View style={styles.drawerTile}>
+                      <Icon name="person.2" size={iconSize.body} color={colors.textSecondary} />
+                    </View>
+                    <View style={styles.drawerText}>
+                      <T variant="headline" color={colors.textStrong} numberOfLines={1}>
+                        Needs you
+                      </T>
+                      {waiting > 0 ? (
+                        <StatusPill
+                          tone="waiting"
+                          label={`${waiting > 99 ? '99+' : waiting} ${waiting === 1 ? 'needs' : 'need'} you`}
+                          style={styles.drawerPill}
+                        />
+                      ) : (
+                        <T variant="small" color={colors.textSecondary} numberOfLines={1}>
+                          Nothing right now
+                        </T>
+                      )}
+                    </View>
+                  </Pressable>
+                  <IconButton
+                    name="xmark"
+                    label="Close the list"
+                    size={iconSize.body}
+                    fallback="×"
+                    onPress={() => setListOpen(false)}
+                  />
+                </View>
+                <View style={styles.drawerList}>{list}</View>
+                <View style={[styles.drawerFoot, { paddingBottom: space.md + insets.bottom }]}>
+                  <Button
+                    title="New agent"
+                    icon="plus"
+                    onPress={() => {
+                      setListOpen(false);
+                      router.push('/new-agent');
+                    }}
+                  />
+                </View>
+              </Animated.View>
+            </>
+          )}
+        </View>
+      ) : split ? (
         <View style={styles.split}>
           <View style={[styles.splitList, { paddingLeft: insets.left, width: 360 + insets.left }]}>
             {list}
@@ -692,6 +910,55 @@ const useStyles = makeStyles((colors) => ({
     borderRightColor: colors.borderDefault,
   },
   splitChat: { flex: 1 },
+  // The right half: Activity, on a panel of its own as on the desk.
+  zoneActivity: {
+    flex: 1,
+    backgroundColor: colors.surfacePanel,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: colors.borderDefault,
+  },
+  // The whole list, over the rail and the chat: the left half, up to the fold.
+  drawer: {
+    position: 'absolute',
+    left: 0,
+    bottom: 0,
+    backgroundColor: colors.surfaceApp,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: colors.borderDefault,
+  },
+  drawerNeeds: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingRight: space.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderDefault,
+  },
+  drawerNeedsRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingLeft: space.lg,
+    paddingVertical: space.sm,
+    minHeight: 64,
+  },
+  drawerTile: {
+    width: keySize.lg,
+    height: keySize.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.control,
+    backgroundColor: colors.surfaceControl,
+  },
+  drawerText: { flex: 1, gap: space['2xs'] },
+  drawerPill: { alignSelf: 'flex-start' },
+  drawerList: { flex: 1 },
+  drawerFoot: {
+    paddingHorizontal: space.lg,
+    paddingTop: space.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderDefault,
+  },
   toast: {
     position: 'absolute',
     left: space.lg,

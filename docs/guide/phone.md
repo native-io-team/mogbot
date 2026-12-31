@@ -56,17 +56,41 @@ Agents work on your computer, not on the phone: closing the app never stops them
 
 While an agent works, the chat stays as it was: your message, and then its answer when it's done.
 What it's doing in the meantime is one row above the message box ("Running npm test · 8 steps ·
-3m 1s"). Tap it to see recent steps, what the agent said along the way and which teammates
-are helping. Tap a group of repeated steps to expand it. Long lists open on the latest entries.
-When earlier steps are available, tap **Show** to read them. A count without a button means
-your computer no longer has those details. The current step has its own timer at the bottom.
-If you tap **Show output** on a finished
-step, it stays open as new steps arrive, for as long as that step is still in the list. Under the
-agent's name it says what that turn is running on, as your computer recorded it (the engine, your
-account and the model), when your computer says. Stop is at the top, and swiping down
-closes it. It never opens by itself. If the agent is waiting for your OK, the last line says so
-and Review takes you to the card. After it answers, "Worked 6 min · 14 steps" under the reply
-opens the same view for that turn. Tables too wide for the screen read row by row, each column named beside its
+3m 1s").
+
+Every chat has two pages, **Chat** and **Activity**, on the switch under its name. Activity is the
+same panel as on your computer, in the same order, and each part shows only when it has something:
+
+- **Needs you**: the requests that agent is waiting on. Answer them right there, with the same
+  Allow and Deny as in the chat. Activity shows a small count on the switch while any wait.
+- **Now**: the steps of the turn that's running, oldest first, with how many and what it's running
+  on (the engine, your account and the model, as your computer recorded them). The current step has
+  its own timer. **Stop** is on that line. Tap a group of repeated steps to expand it, and **Show
+  output** on a step to read what it printed; it stays open as new steps arrive.
+- **Done**: what it finished today, newest first, each with how long it took and when. Tap one to
+  see its steps.
+
+For your Chief of Staff, Activity is the whole team: everyone's requests under their names, a row
+for each agent that's working (tap one to see its steps, the arrow goes back), and what the team
+finished today. It lists what your phone has heard from your computer; an agent whose chat it
+hasn't read yet shows up once it has.
+
+Tapping the row above the message box, or "Worked 6 min · 14 steps" under a reply, turns to
+Activity on that turn. The message box stays on both pages. When an agent starts working in the
+chat you're looking at, the chat turns to Activity once so you can watch. Go back to Chat while it's
+still working and it stops doing that, until you pick Activity yourself again. It never turns the
+page while you have words in the message box.
+
+### On a foldable or a tablet
+
+Unfolded (800 points wide or more), Agents is three columns: a narrow rail with each agent's key
+(a blue dot while it works, an amber one when it needs you) and your rooms, the chat, and Activity
+on the right, always open. The chat ends on the middle of the screen, where a foldable folds, so
+nothing sits across the hinge. The button at the top of the rail opens the whole list over the left
+half: **Needs you** with its count first, then your agents, your rooms, and **New agent** at the
+bottom. Pick one and the list closes. Fold the phone and you stay in the chat you were in.
+
+Tables too wide for the screen read row by row, each column named beside its
 value.
 
 Chrome asks for its own Allow, in a window on your computer, the first time an agent uses a site
