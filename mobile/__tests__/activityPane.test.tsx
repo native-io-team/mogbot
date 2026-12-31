@@ -244,6 +244,78 @@ describe('an agent’s Activity', () => {
   });
 });
 
+describe('every kind of card that waits is in Needs you', () => {
+  const login: Approval = {
+    requestId: 'req_login',
+    title: 'QA 2 needs your LinkedIn',
+    detail: 'Post the release notes on the company page',
+    status: 'pending',
+    login: {
+      service: 'linkedin',
+      title: 'LinkedIn',
+      why: 'Post the release notes on the company page',
+      abilities: [{ id: 'read', label: 'Read your feed' }],
+      options: [],
+    },
+  } as unknown as Approval;
+  const loginLine = msg('card-login', T - MIN, {
+    agentId: 'qa',
+    kind: 'approval',
+    text: '',
+    approval: login,
+  });
+
+  it('a login card is listed and drawn as the chat draws it', async () => {
+    state([qa({ pendingApprovals: 1 })], { qa: [loginLine] });
+    await render(<ActivityPane agentId="qa" />);
+    expect(screen.getByTestId('activity-needs')).toBeTruthy();
+    expect(screen.getByText('QA 2 needs your LinkedIn')).toBeTruthy();
+  });
+
+  it('a chat read from the Mac shows its pending cards whatever the list’s count says', () => {
+    const a = qa({ pendingApprovals: 0 });
+    const read = paneNeeds([a], { qa: { messages: [loginLine], loaded: true } }, 'qa');
+    expect(read.map((i) => i.key)).toEqual(['card-login']);
+    // From the phone's cache the Mac's fresher count still wins: it may be answered.
+    const cached = paneNeeds([a], { qa: { messages: [loginLine], loaded: false } }, 'qa');
+    expect(cached).toEqual([]);
+  });
+});
+
+describe('several things waiting', () => {
+  const ask = (n: number): AgentMessage =>
+    msg(`card-${n}`, T - (10 - n) * MIN, {
+      agentId: 'qa',
+      kind: 'approval',
+      text: '',
+      approval: { ...push, requestId: `req_${n}`, title: `Push branch ${n}?` },
+    });
+
+  it('opens one card, lists two more in a line each, and folds the rest', async () => {
+    state([qa({ pendingApprovals: 5 })], { qa: [1, 2, 3, 4, 5].map(ask) });
+    await render(<ActivityPane agentId="qa" />);
+    expect(screen.getAllByTestId('card-actions')).toHaveLength(1);
+    expect(screen.getByText('Push branch 1?')).toBeTruthy();
+    expect(screen.getByTestId('activity-need-card-2')).toBeTruthy();
+    expect(screen.getByTestId('activity-need-card-3')).toBeTruthy();
+    expect(screen.queryByTestId('activity-need-card-4')).toBeNull();
+    await fireEvent.press(screen.getByText('Show 2 more'));
+    expect(screen.getByTestId('activity-need-card-5')).toBeTruthy();
+    expect(screen.getAllByTestId('card-actions')).toHaveLength(1);
+  });
+
+  it('a line opens as the card, with its own answers', async () => {
+    state([qa({ pendingApprovals: 3 })], { qa: [1, 2, 3].map(ask) });
+    await render(<ActivityPane agentId="qa" />);
+    await fireEvent.press(screen.getByTestId('activity-need-card-3'));
+    expect(screen.getByText('Push branch 3?')).toBeTruthy();
+    expect(screen.getByTestId('activity-need-card-1')).toBeTruthy();
+    await act(() => jest.advanceTimersByTime(ARM_MS + 50));
+    await fireEvent.press(screen.getByText('Allow'));
+    expect(mockAnswer.mock.calls[0].slice(0, 3)).toEqual(['qa', 'req_3', true]);
+  });
+});
+
 describe('the Chief of Staff’s Activity is the team', () => {
   const design = agent({ id: 'design', name: 'Designer', isMain: false, pendingApprovals: 1 });
   const team = () =>

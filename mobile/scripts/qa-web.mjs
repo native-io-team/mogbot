@@ -3393,7 +3393,7 @@ LIVE_WORK.push(
       await sleep(1500);
     },
     check:
-      'The Chief’s Activity is the team: “Needs you” with each waiting card under its agent’s small key and name; “Now · Team”, one row per agent at work (key, name, its line and time, a chevron); “Done · Today” rows led by the agent’s name',
+      'The Chief’s Activity is the team: “Needs you” with one card open under its agent’s small key and name, the others one line each (key, name, what it asks, a chevron) and “Show N more” past two; “Now · Team”, one row per agent at work (key, name, its line and time, a chevron); “Done · Today” rows led by the agent’s name',
   },
   {
     name: 'activity-chief-drill',
@@ -3417,7 +3417,7 @@ LIVE_WORK.push(
           ready: 'Chief of Staff',
           settle: 3000,
           check:
-            'Three zones: a rail of keys (blue dot working, amber dot needs you, a ring on the Chief), the Chief’s chat with its own header (name, status) and no Chat/Activity switch, and on the right half “Team” with Needs you / Now / Done. The chat ends on the centre line',
+            'Three zones: a rail of keys (blue dot working, amber dot needs you, a ring on the Chief), the Chief’s chat with its own header (name, status) and no Chat/Activity switch, and on the right half “Team” with Needs you (one card open, the rest one line each) / Now / Done, the Now rows visible without scrolling. The chat ends on the centre line',
         },
         {
           name: 'zones-agent',
@@ -3429,7 +3429,7 @@ LIVE_WORK.push(
             await sleep(2500);
           },
           check:
-            'QA 2 picked on the rail (ringed): its chat with “Working · …” under the name and the live row above the message box; on the right its Activity with header (key, name, status, Stop), Now’s steps and Done',
+            'QA 2 picked on the rail (ringed): its chat with “Working · …” under the name and the live row above the message box; on the right its Activity with header (key, name, status, Stop), Needs you (its Gmail login card open, LinkedIn as one line), Now’s steps and Done',
         },
         {
           name: 'zones-list',

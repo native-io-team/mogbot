@@ -10,7 +10,7 @@
 
 import { agentNeedsYou, setupHold } from '@shipstudio/companion-protocol';
 import type { Agent, AgentMessage, TeamSetupView } from '@shipstudio/companion-protocol';
-import { failedTurn, needsLine } from './agents';
+import { askingLine, failedTurn, needsLine, subtitle } from './agents';
 import { stillWaiting, waitingCards } from './needsYou';
 
 export type NeedItem =
@@ -19,7 +19,7 @@ export type NeedItem =
   /** It needs you with no card here (a failed turn, a card not read yet): one line, and its chat. */
   | { kind: 'open'; key: string; agent: Agent; text: string };
 
-type Chats = Record<string, { messages: AgentMessage[] } | undefined>;
+type Chats = Record<string, { messages: AgentMessage[]; loaded?: boolean } | undefined>;
 
 /**
  * What waits on the user in scope: `scope` an agent's id, or null for the
@@ -41,11 +41,17 @@ export function paneNeeds(
     if (agent.hidden || hold.quiet.has(agent.id)) continue;
     if (scope !== null && agent.id !== scope) continue;
     const key = own && own.agentId === agent.id && own.key ? own.key : agent.id;
-    const messages = chats[key]?.messages;
+    const chat = chats[key];
+    const messages = chat?.messages;
     let asks = 0;
     // A room's thread holds its other members' cards too: only this agent's.
     const mine = messages ? waitingCards(messages).filter((c) => c.m.agentId === agent.id) : [];
-    for (const { m, card } of stillWaiting(mine, agent)) {
+    // A chat read from the Mac this session is kept current by its events, and
+    // is what the chat page beside this draws: every pending card in it waits
+    // (a request, a login, a key, a question, a review). Only a chat from the
+    // phone's cache is trimmed by the Mac's fresher count (`stillWaiting`), so
+    // a card answered while the phone was away isn't offered again.
+    for (const { m, card } of chat?.loaded ? mine : stillWaiting(mine, agent)) {
       cards.push({ kind: 'card', key: m.id, agent, message: m, offer: !!card.skill });
       if (!card.skill) asks++;
     }
@@ -70,6 +76,13 @@ export function paneNeeds(
   return [...cards, ...open];
 }
 
+/** A waiting item in one line, for the rows under the open card. */
+export function needText(item: NeedItem): string {
+  if (item.kind === 'open') return item.text;
+  const approval = item.message.approval;
+  return (approval && askingLine(approval)) || approval?.title || subtitle(item.agent);
+}
+
 /** What the Activity page's count says: what holds an agent up, never an offer. */
 export function needsCount(items: readonly NeedItem[]): number {
   return items.filter((i) => i.kind === 'open' || !i.offer).length;
@@ -88,7 +101,7 @@ export function chatsToRead(agents: readonly Agent[], chats: Chats, now: number)
     .filter(
       (a) =>
         !a.hidden &&
-        !(chats[a.id] as { loaded?: boolean } | undefined)?.loaded &&
+        !chats[a.id]?.loaded &&
         ((a.pendingApprovals ?? 0) > 0 || sameDay(a.lastActivityAt, now))
     )
     .map((a) => a.id);

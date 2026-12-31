@@ -888,8 +888,12 @@ already pushed stays pushed until Back.
   `lib/chatPages.ts`, `components/ChatPages.tsx`): every chat has two pages on
   one segmented control under the header, Chat and Activity; the composer stays
   on both. The pane is the desk panel's sections in its order, each absent when
-  empty: **Needs you** (the agent's waiting cards, drawn by the chat's own
-  `MessageRow` and answered through the same `answerApproval` path; an agent
+  empty: **Needs you** (every pending card in the agent's chat, whatever its
+  kind, laid out as on the desk by the shared `needsLayout`: one open, drawn by
+  the chat's own `MessageRow` and answered through the same `answerApproval`
+  path, two more as one-line rows that open as the card, then "Show N more". A
+  chat read this session lists what the chat page shows; only a cached chat is
+  trimmed by the Mac's count, `stillWaiting`. An agent
   that needs you with no card on the phone gets one line and Review), **Now**
   ("N steps · <ran on>", Stop, `TurnSteps`), **Done** (today's finished turns,
   `FinishedSteps` in place). The Chief's pane is the team: cards under each

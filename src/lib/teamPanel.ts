@@ -22,7 +22,7 @@ import {
 } from '../../packages/companion-protocol/src/attention';
 
 /** One open card, then this many rows, then "Show N more". */
-export const NEEDS_ROWS = 2;
+export const NEEDS_ROWS = Shared.NEEDS_ROWS;
 /** Done shows this many lines, then "Earlier today". */
 export const DONE_ROWS = Shared.DONE_ROWS;
 /** A result nobody answered stops waiting after a day: it is still in its chat. */
@@ -167,17 +167,8 @@ export function needsItems(
 }
 
 /** The open card, the rows under it, and how many are behind "N more". */
-export function needsLayout(items: readonly PanelItem[], openKey: string | null, all: boolean) {
-  const open = items.find((i) => i.key === openKey) ?? items[0] ?? null;
-  const rest = items.filter((i) => i !== open);
-  const rows = all ? rest : rest.slice(0, NEEDS_ROWS);
-  return {
-    open,
-    position: open ? items.indexOf(open) + 1 : 0,
-    rows,
-    more: rest.length - rows.length,
-  };
-}
+export const needsLayout = (items: readonly PanelItem[], openKey: string | null, all: boolean) =>
+  Shared.needsLayout(items, openKey, all);
 
 export type NowRow = Shared.NowRow<Agent>;
 export type DoneRow = Shared.DoneRow<Agent, AgentMessage>;

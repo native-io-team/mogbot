@@ -38,6 +38,7 @@ import { formatAge } from '../../lib/formatAgo';
 import { canAnimateExit } from '../../lib/motion';
 import { MOTION_DURATION } from '../../../packages/companion-protocol/src/motion';
 import { needsLabel, needsLayout, type PanelItem } from '../../lib/teamPanel';
+import { showMore } from '../../../packages/companion-protocol/src/teamPanel';
 import { ApprovalCard } from './AgentChatItems';
 import { ActivityResult } from './ActivityResult';
 import { RowThumb } from './ActivityResultParts';
@@ -264,7 +265,7 @@ export function ActivityNeeds({ items, team, note, now, onGone, onOpen }: NeedsP
           onClick={() => setOpenKey(item.key)}
         />
       ))}
-      {more > 0 && <MoreRow label={`Show ${more} more`} onClick={() => setAll(true)} />}
+      {more > 0 && <MoreRow label={showMore(more)} onClick={() => setAll(true)} />}
     </section>
   );
 }

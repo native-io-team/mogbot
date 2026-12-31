@@ -61,8 +61,10 @@ What it's doing in the meantime is one row above the message box ("Running npm t
 Every chat has two pages, **Chat** and **Activity**, on the switch under its name. Activity is the
 same panel as on your computer, in the same order, and each part shows only when it has something:
 
-- **Needs you**: the requests that agent is waiting on. Answer them right there, with the same
-  Allow and Deny as in the chat. Activity shows a small count on the switch while any wait.
+- **Needs you**: everything that agent is waiting on you for: a request, a login, a key, a
+  question. The first is open as its card, and you answer it right there with the same buttons as
+  in the chat. The rest are one line each (tap a line to open it), with **Show more** past two.
+  Activity shows a small count on the switch while any wait.
 - **Now**: the steps of the turn that's running, oldest first, with how many and what it's running
   on (the engine, your account and the model, as your computer recorded them). The current step has
   its own timer. **Stop** is on that line. Tap a group of repeated steps to expand it, and **Show

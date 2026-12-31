@@ -242,3 +242,26 @@ export function capped<T>(rows: readonly T[], cap: number, all: boolean) {
   const shown = all ? rows : rows.slice(0, cap);
   return { shown, more: rows.length - shown.length };
 }
+
+/** Needs you: one open card, then this many rows, then "Show N more". */
+export const NEEDS_ROWS = 2;
+
+/** The open card, the rows under it, and how many are behind "N more". */
+export function needsLayout<I extends { key: string }>(
+  items: readonly I[],
+  openKey: string | null,
+  all: boolean
+): { open: I | null; position: number; rows: I[]; more: number } {
+  const open = items.find((i) => i.key === openKey) ?? items[0] ?? null;
+  const rest = items.filter((i) => i !== open);
+  const rows = all ? rest : rest.slice(0, NEEDS_ROWS);
+  return {
+    open,
+    position: open ? items.indexOf(open) + 1 : 0,
+    rows,
+    more: rest.length - rows.length,
+  };
+}
+
+/** "Show 3 more": what the capped rows hold back. */
+export const showMore = (n: number): string => `Show ${n} more`;

@@ -32,7 +32,9 @@ import {
   capped,
   formatWorked,
   needsOkLine,
+  needsLayout,
   nowRows,
+  showMore,
   quietLine,
   ranOnLine,
   teamDone,
@@ -57,7 +59,13 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import { activityStatus, runningWork, turnEnd, waitingForYou } from '../lib/activity';
-import { chatsToRead, needsCount, paneNeeds, type NeedItem } from '../lib/activityPane';
+import {
+  chatsToRead,
+  needText,
+  needsCount,
+  paneNeeds,
+  type NeedItem,
+} from '../lib/activityPane';
 import { formatClock, subtitle } from '../lib/agents';
 import { makeStyles, useColors } from '../lib/appearance';
 import type { PaneTurn } from '../lib/chatPages';
@@ -322,58 +330,101 @@ function Needs({
   const colors = useColors();
   const styles = useStyles();
   const router = useRouter();
+  // The desk's layout (`ActivityNeeds`): one card open with its real answers,
+  // the rest one line each (a line opens as the card), then "Show N more".
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
   if (items.length === 0) return null;
   const count = needsCount(items);
+  const { open, rows, more } = needsLayout(items, openKey, all);
+  if (!open) return null;
+  const who = (item: NeedItem) =>
+    named && (
+      <View style={styles.who}>
+        <AgentKey
+          id={item.agent.id}
+          name={item.agent.name}
+          color={item.agent.color}
+          size={keySize.xs}
+        />
+        <T variant="caption" color={colors.textMuted} numberOfLines={1}>
+          {item.agent.name}
+        </T>
+      </View>
+    );
   return (
     <View style={styles.section} testID="activity-needs">
       <SectionHead label="Needs you" count={count > 0 ? count : undefined} />
-      {items.map((item) => (
-        <View key={item.key} style={styles.need}>
-          {named && (
-            <View style={styles.who}>
-              <AgentKey
-                id={item.agent.id}
-                name={item.agent.name}
-                color={item.agent.color}
-                size={keySize.xs}
-              />
-              <T variant="caption" color={colors.textMuted} numberOfLines={1}>
+      <View key={open.key} style={styles.need} testID="activity-need-open">
+        {who(open)}
+        {open.kind === 'card' ? (
+          <MessageRow
+            message={open.message}
+            agent={open.agent}
+            queued={false}
+            onError={onError}
+            onLongPress={noop}
+          />
+        ) : (
+          <View style={styles.openRow}>
+            <View style={styles.lead}>
+              <Dot color={colors.accentWarning} />
+            </View>
+            <T variant="small" color={colors.textStrong} style={styles.grow}>
+              {open.text}
+            </T>
+            <Button
+              title={onReview ? 'Review' : 'Open chat'}
+              variant="outline"
+              size="compact"
+              accessibilityHint={
+                onReview ? 'Goes to the card in the chat' : `Opens ${open.agent.name}’s chat`
+              }
+              onPress={() => {
+                if (onReview) onReview(open.agent.id);
+                else router.push({ pathname: '/chat/[id]', params: { id: open.agent.id } });
+              }}
+            />
+          </View>
+        )}
+      </View>
+      {rows.map((item) => {
+        const text = needText(item);
+        return (
+          <Pressable
+            key={item.key}
+            onPress={() => setOpenKey(item.key)}
+            accessibilityRole="button"
+            accessibilityLabel={named ? `${item.agent.name}: ${text}` : text}
+            accessibilityHint="Opens it here"
+            style={({ pressed }) => [styles.doneRow, pressed && PRESSED]}
+            testID={`activity-need-${item.key}`}
+          >
+            <View style={styles.lead}>
+              {named ? (
+                <AgentKey
+                  id={item.agent.id}
+                  name={item.agent.name}
+                  color={item.agent.color}
+                  size={keySize.xs}
+                />
+              ) : (
+                <Dot color={colors.accentWarning} />
+              )}
+            </View>
+            {named && (
+              <T variant="small" color={colors.textStrong} numberOfLines={1} style={styles.name}>
                 {item.agent.name}
               </T>
-            </View>
-          )}
-          {item.kind === 'card' ? (
-            <MessageRow
-              message={item.message}
-              agent={item.agent}
-              queued={false}
-              onError={onError}
-              onLongPress={noop}
-            />
-          ) : (
-            <View style={styles.openRow}>
-              <View style={styles.lead}>
-                <Dot color={colors.accentWarning} />
-              </View>
-              <T variant="small" color={colors.textStrong} style={styles.grow}>
-                {item.text}
-              </T>
-              <Button
-                title={onReview ? 'Review' : 'Open chat'}
-                variant="outline"
-                size="compact"
-                accessibilityHint={
-                  onReview ? 'Goes to the card in the chat' : `Opens ${item.agent.name}’s chat`
-                }
-                onPress={() => {
-                  if (onReview) onReview(item.agent.id);
-                  else router.push({ pathname: '/chat/[id]', params: { id: item.agent.id } });
-                }}
-              />
-            </View>
-          )}
-        </View>
-      ))}
+            )}
+            <T variant="small" color={colors.textSecondary} numberOfLines={1} style={styles.grow}>
+              {text}
+            </T>
+            <Icon name="chevron.right" size={iconSize.inline} color={colors.textMuted} />
+          </Pressable>
+        );
+      })}
+      {more > 0 && <MoreRow label={showMore(more)} onPress={() => setAll(true)} />}
     </View>
   );
 }
@@ -449,7 +500,7 @@ function DoneTurn({
 }
 
 /** "Earlier today ›": what a capped Done holds back. */
-function MoreRow({ onPress }: { onPress: () => void }) {
+function MoreRow({ onPress, label = EARLIER_TODAY }: { onPress: () => void; label?: string }) {
   const colors = useColors();
   const styles = useStyles();
   return (
@@ -460,7 +511,7 @@ function MoreRow({ onPress }: { onPress: () => void }) {
     >
       <View style={styles.lead} />
       <T variant="small" color={colors.textMuted}>
-        {EARLIER_TODAY}
+        {label}
       </T>
       <Icon name="chevron.right" size={iconSize.inline} color={colors.textMuted} />
     </Pressable>
