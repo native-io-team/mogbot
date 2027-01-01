@@ -47,6 +47,10 @@ pub struct TurnEnd {
     done: bool,
     /// Helpers launched in the background this turn, not reported back.
     helpers: BTreeSet<String>,
+    /// Helpers of this turn that reported back as stopped, not finished:
+    /// `claude -p` stops what is still running when its wait for them runs
+    /// out, and says so as a "stopped" notification just before it exits.
+    stopped: usize,
 }
 
 impl TurnEnd {
@@ -55,8 +59,11 @@ impl TurnEnd {
     pub fn on_line(&mut self, value: &Value) -> bool {
         let kind = value.get("type").and_then(Value::as_str);
         if kind == Some("user") || kind == Some("system") {
+            let stopped = was_stopped(value);
             for id in reported_back(value) {
-                self.helpers.remove(&id);
+                if self.helpers.remove(&id) && stopped {
+                    self.stopped += 1;
+                }
             }
         }
         if kind == Some("user") {
@@ -95,6 +102,12 @@ impl TurnEnd {
     /// Helpers it started in the background that haven't reported back.
     pub fn waiting_on(&self) -> usize {
         self.helpers.len()
+    }
+
+    /// Helpers it started that will never report back: still running, or
+    /// stopped before they finished. What the chat names at the end.
+    pub fn unfinished(&self) -> usize {
+        self.helpers.len() + self.stopped
     }
 }
 
@@ -160,6 +173,18 @@ fn reported_back(value: &Value) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether a notification says the tasks it names were stopped.
+fn was_stopped(value: &Value) -> bool {
+    if value.get("subtype").and_then(Value::as_str) == Some("task_notification") {
+        return value.get("status").and_then(Value::as_str) == Some("stopped");
+    }
+    let mut texts = Vec::new();
+    strings(value.get("message").unwrap_or(&Value::Null), &mut texts);
+    texts
+        .iter()
+        .any(|t| t.contains("<task-notification>") && t.contains("<status>stopped</status>"))
 }
 
 /// The first word after `label` in `text`.

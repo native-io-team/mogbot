@@ -690,6 +690,14 @@ async fn run_attempt(
             "MCP_TOOL_TIMEOUT",
             ((super::mcp::APPROVAL_WAIT_SECS + 60) * 1000).to_string(),
         )
+        // `claude -p` waits only 10 minutes, idle, for helpers it started in
+        // the background after its last reply, then exits and stops them,
+        // and the next turn opens on "N background agents didn't finish".
+        // Seen 3 times on 23 Dec 2026. Match our own wait for them.
+        .env(
+            "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS",
+            super::turn_end::HELPER_WAIT.as_millis().to_string(),
+        )
         .envs(secret_env);
     // The account it runs on (nothing for this Mac's own sign-in): its own
     // folder's login, never one inherited from this app's environment.
@@ -1552,7 +1560,7 @@ async fn run_attempt(
 
     if let Some(note) = stopped {
         // Helpers it started went with it: said, so nobody waits on them.
-        if let Some(line) = super::turn_end::stopped_helpers_line(turn_end.waiting_on()) {
+        if let Some(line) = super::turn_end::stopped_helpers_line(turn_end.unfinished()) {
             if !quiet {
                 let _ = record_in_turn(app, new_message(agent_id, MessageKind::Note, line));
             }
@@ -1710,7 +1718,7 @@ async fn run_attempt(
             agent_id,
             super::turn_end::Left {
                 silent: !said_anything,
-                helpers: turn_end.waiting_on(),
+                helpers: turn_end.unfinished(),
                 nothing_to_add,
                 user_waits: user_waits(agent_id),
             },

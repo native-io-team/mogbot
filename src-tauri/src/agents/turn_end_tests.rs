@@ -267,3 +267,34 @@ fn the_marker_alone_ends_on_a_plain_line_only_when_the_user_waits() {
     };
     assert!(closing_line(helpers, false).unwrap().contains("helper"));
 }
+
+#[test]
+fn helpers_stopped_when_claude_stops_waiting_are_still_named() {
+    // `claude -p` gives up on helpers after its wait (10 minutes by
+    // default), says "stopped" for each, then exits: seen 23 Dec 2026.
+    let mut end = TurnEnd::default();
+    feed(
+        &mut end,
+        &[
+            tool_use("t1", "Agent"),
+            helper_launched("t1", "aexample01"),
+            tool_use("t2", "Agent"),
+            helper_launched("t2", "aexample02"),
+            text("Both builds are running."),
+        ],
+    );
+    end.on_line(&json!({"type": "system", "subtype": "task_notification", "task_id": "aexample01", "status": "stopped"}));
+    feed(&mut end, &[result()]);
+    end.on_line(&notification(&["aexample02"], "stopped"));
+    assert_eq!(end.waiting_on(), 0, "nothing left to wait for");
+    assert_eq!(end.unfinished(), 2, "but both stopped before finishing");
+
+    // One that finished is not counted.
+    let mut end = TurnEnd::default();
+    feed(
+        &mut end,
+        &[tool_use("t1", "Agent"), helper_launched("t1", "aexample01")],
+    );
+    end.on_line(&notification(&["aexample01"], "completed"));
+    assert_eq!(end.unfinished(), 0);
+}
