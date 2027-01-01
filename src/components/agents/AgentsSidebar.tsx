@@ -40,6 +40,7 @@ import {
   ChevronRightIcon,
   CollaboratorsIcon,
   FolderPlusIcon,
+  ListIcon,
   PinIcon,
   RoutineIcon,
 } from '@/components/icons';
@@ -617,6 +618,7 @@ export function AgentsSidebarActions({
   onNewRoom: () => void;
 }) {
   // A room needs two agents to talk to.
+  const grouping = useAgentGroups();
   const room = agentCount >= 2;
   const newAgentTip = `New agent (${kbd('mod', 'N')})`;
   return (
@@ -662,6 +664,20 @@ export function AgentsSidebarActions({
           aria-label="New folder"
         />
       </Tooltip>
+      {/* One list or folders: a window-only view choice (kept in this window,
+          not the team), so no agent tool. Shown once folders exist. */}
+      {grouping.mode !== 'off' || grouping.groups.length > 0 ? (
+        <Tooltip content={grouping.mode === 'off' ? 'Show folders' : 'Show all agents in one list'}>
+          <IconButton
+            variant={collapsed ? 'ghost' : 'default'}
+            className="agents-list__one-list"
+            icon={<ListIcon size={14} />}
+            aria-pressed={grouping.mode === 'off'}
+            onClick={() => setGroupMode(grouping.mode === 'off' ? 'custom' : 'off')}
+            aria-label={grouping.mode === 'off' ? 'Show folders' : 'Show all agents in one list'}
+          />
+        </Tooltip>
+      ) : null}
       {room && (
         <Tooltip content={`New room. ${ROOM_WHAT}`}>
           <IconButton
