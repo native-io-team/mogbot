@@ -763,7 +763,7 @@ describe('asCommandError fallback (issue #790)', () => {
         throw new Error('nope');
       },
     };
-    expect(formatCommandError(asCommandError(throwing))).toBe('Unexpected error');
+    expect(formatCommandError(asCommandError(throwing))).toBe('[object Object] (keys: boom)');
     class PluginFailure {
       get detail(): string {
         throw new Error('nope');
@@ -789,6 +789,37 @@ describe('asCommandError fallback (issue #790)', () => {
     // A real tagged CommandError still passes through untouched.
     const tagged = { type: 'Io', message: 'disk full' } as const;
     expect(asCommandError(tagged)).toBe(tagged);
+  });
+});
+
+describe('asCommandError fallback (issue #87)', () => {
+  it('serializes circular references instead of "[object Object]"', () => {
+    const circular: Record<string, unknown> = { code: 'ERR', detail: 'failed' };
+    circular.request = circular;
+    const message = formatCommandError(asCommandError(circular));
+    expect(message).toContain('ERR');
+    expect(message).toContain('[circular]');
+    expect(message).not.toContain('[object Object]');
+  });
+
+  it('serializes BigInt-valued properties', () => {
+    const err = asCommandError({ errno: -1n, detail: 'big' });
+    expect(formatCommandError(err)).toBe('{"errno":"-1","detail":"big"}');
+    expect(formatCommandError(err)).not.toContain('[object Object]');
+  });
+
+  it('falls back to a prototype tag and key list when serialization still throws', () => {
+    const hostile = Object.defineProperty({ ok: true }, 'boom', {
+      enumerable: true,
+      get() {
+        throw new Error('nope');
+      },
+    });
+    const message = formatCommandError(asCommandError(hostile));
+    expect(message).toMatch(/\[object Object\] \(keys: /);
+    expect(message).toContain('ok');
+    expect(message).toContain('boom');
+    expect(message).not.toBe('[object Object]');
   });
 });
 

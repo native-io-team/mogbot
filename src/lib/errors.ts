@@ -71,6 +71,18 @@ const COMMAND_ERROR_TYPES = new Set<string>([
  * `error` string first, then JSON that survives circular references, throwing
  * getters and BigInts, then its kind ("ErrorEvent").
  */
+/** When JSON cannot walk an object, name its kind and enumerable keys (issue #87). */
+function describeUnknownWithKeys(value: object): string | null {
+  let keys = '';
+  try {
+    keys = Object.keys(value).join(', ');
+  } catch {
+    // some exotic objects reject key enumeration
+  }
+  if (!keys) return null;
+  return `${Object.prototype.toString.call(value)} (keys: ${keys})`;
+}
+
 function describeUnknown(value: unknown): string {
   if (typeof value === 'object' && value !== null) {
     for (const key of ['message', 'error', 'reason'] as const) {
@@ -95,9 +107,11 @@ function describeUnknown(value: unknown): string {
     });
     if (typeof serialized === 'string' && serialized !== '{}') return serialized;
   } catch {
-    // a getter that throws while walking: name the kind instead
+    // a getter that throws while walking: fall through to key names or kind
   }
   if (typeof value === 'object' && value !== null) {
+    const keyDescription = describeUnknownWithKeys(value);
+    if (keyDescription) return keyDescription;
     const kind = value.constructor?.name;
     return kind && kind !== 'Object' ? `Unexpected ${kind}` : 'Unexpected error';
   }
