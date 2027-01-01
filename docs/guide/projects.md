@@ -60,6 +60,9 @@ agent or a terminal in the sidebar switches between them.
   you to send.
 - **Panels:** every panel can be docked anywhere, floated, or moved. The layout is remembered per
   project.
+- **The terminal's bottom bar** (undo, the account, screenshots, Split, Agent Settings) fits any
+  width: as the terminal narrows, the button labels go first, then the shortcut hints, then the
+  account's "left" figures, so the buttons never draw over each other. Hover one for its name.
 - **Mobile apps:** Expo, React Native and Flutter apps build and show in the iOS Simulator.
 
 ## Terminal only

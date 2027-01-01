@@ -83,6 +83,35 @@
   }
 }
 
+/* Whatever the row holds, it never overlaps: useFitLevel measures it and
+   steps `data-fit` up until it fits. The container queries above and below
+   are the defaults; these take over where they guessed wrong, as with Split
+   and the account pill showing in a split workspace (Dec 17).
+   1: the button labels go (icons stay, each with its title). */
+.terminal-pane-footer:is([data-fit='1'], [data-fit='2'], [data-fit='3']) .capture-label-full,
+.terminal-pane-footer:is([data-fit='1'], [data-fit='2'], [data-fit='3']) .toolbar-btn-label,
+.terminal-pane-footer:is([data-fit='1'], [data-fit='2'], [data-fit='3']) .terminal-split-label {
+  display: none;
+}
+
+/* 2: the shortcut hints and the account pill's "left" and Auto tag. */
+.terminal-pane-footer:is([data-fit='2'], [data-fit='3']) .capture-shortcut,
+.terminal-pane-footer:is([data-fit='2'], [data-fit='3']) .tab-account-chip__left,
+.terminal-pane-footer:is([data-fit='2'], [data-fit='3']) .tab-account-chip__auto,
+.terminal-pane-footer:is([data-fit='2'], [data-fit='3']) .tab-account-chip__offer {
+  display: none;
+}
+
+/* 3: the account's name; its meter stays, the menu names it. */
+.terminal-pane-footer[data-fit='3'] .tab-account-chip__name {
+  display: none;
+}
+
+/* The icon buttons keep their size; only the pill's words give way. */
+.terminal-pane-footer-left > :not(.tab-account-chip) {
+  flex-shrink: 0;
+}
+
 /* Floating Agent panels can be narrower than the app window that contains
    them. Drop the settings label before the footer controls run out of room;
    the trigger's title still provides its accessible name and tooltip. */
