@@ -500,3 +500,34 @@ button.activity-row:hover .activity-row__words,
 .agent-note--waiting[data-in-panel] {
   color: var(--text-muted);
 }
+
+/* A small dot that breathes while anyone in the panel is working: the panel's
+   live state at a glance. Stops for reduced motion (the dot stays, still). */
+@keyframes activity-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.activity-breath {
+  display: inline-block;
+  width: var(--spacing-tight);
+  height: var(--spacing-tight);
+  margin-right: var(--spacing-xs);
+  border-radius: var(--radius-pill);
+  background: var(--status-running);
+  vertical-align: middle;
+  animation: activity-breathe var(--motion-breathe) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-breath {
+    animation: none;
+  }
+}

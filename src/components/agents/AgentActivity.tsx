@@ -578,7 +578,12 @@ export function ActivityPanel({
         <div className="agent-activity__title">
           <h3>{name}</h3>
           {/* The clock ticks every second: read when asked, never announced. */}
-          <p aria-live="off">{status}</p>
+          <p aria-live="off">
+            {(live || (team && working.length > 0)) && (
+              <span className="activity-breath" aria-hidden="true" />
+            )}
+            {status}
+          </p>
         </div>
         {live && agent && <WorkMenu agent={agent} />}
         {stop && (
@@ -609,7 +614,7 @@ export function ActivityPanel({
         <div className="agent-activity__body" ref={bodyRef}>
           {/* Only a panel with nothing else in it says so. */}
           {team && needs.length === 0 && working.length === 0 && done.length === 0 && (
-            <p className="activity-quiet">Nothing needs you, and nobody is working.</p>
+            <p className="activity-quiet">All quiet. Nothing needs you, and nobody is working.</p>
           )}
           <ActivityNeeds
             items={needs}
