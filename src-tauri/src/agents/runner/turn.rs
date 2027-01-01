@@ -1189,11 +1189,18 @@ async fn run_attempt(
                                     || super::blocks::restates_shown(agent_id, &text))
                             {
                                 said_anything = true;
-                                let fold = super::narration::Fate::Fold(super::narration::Held {
-                                    draft_id,
-                                    text,
-                                });
-                                settle_narration(app, agent_id, Some(fold), &mut said_anything).await;
+                                // Into the timeline here, not through
+                                // `settle_narration`: that keeps progress
+                                // lines in the chat, and this isn't one.
+                                super::work::on_step(
+                                    agent_id,
+                                    super::work::StepKind::Note,
+                                    &super::narration::note_label(&text),
+                                    store::now_ms(),
+                                );
+                                if let Some(id) = &draft_id {
+                                    emit_draft(app, agent_id, id, "");
+                                }
                                 continue;
                             }
                             if !text.is_empty() && !quiet {
