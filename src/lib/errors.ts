@@ -9,56 +9,6 @@
 
 import { THIS_COMPUTER } from './computer';
 
-/**
- * Stringify a non-{@link CommandError} rejection for error toasts and
- * telemetry. Handles circular references and BigInt; falls back to a
- * prototype tag plus own-key names when JSON still cannot walk the value
- * (issue #87).
- */
-function serializeUnknownCommandRejection(value: unknown): string {
-  const seen = new WeakSet<object>();
-  try {
-    const serialized = JSON.stringify(value, (_key, val: unknown) => {
-      if (typeof val === 'bigint') {
-        return `${val}n`;
-      }
-      if (typeof val === 'object' && val !== null) {
-        if (seen.has(val)) {
-          return '[Circular]';
-        }
-        seen.add(val);
-      }
-      return val;
-    });
-    if (typeof serialized === 'string') {
-      return serialized;
-    }
-  } catch {
-    // fall through to describeUnknownCommandRejection
-  }
-  return describeUnknownCommandRejection(value);
-}
-
-function describeUnknownCommandRejection(value: unknown): string {
-  const tag = Object.prototype.toString.call(value);
-  let keys = '';
-  try {
-    if (typeof value === 'object' && value !== null) {
-      keys = Object.keys(value).join(', ');
-    }
-  } catch {
-    // ignore — some exotic objects reject key enumeration
-  }
-  if (keys) {
-    return `${tag} (keys: ${keys})`;
-  }
-  try {
-    return String(value);
-  } catch {
-    return tag;
-  }
-}
-
 export type CommandError =
   | { type: 'Timeout'; cmd: string; secs: number }
   | { type: 'Process'; cmd: string; exit_code: number; stderr: string }
@@ -85,28 +35,150 @@ export type CommandError =
  * Error instance.
  */
 export function asCommandError(value: unknown): CommandError {
-  if (typeof value === 'object' && value !== null && 'type' in value) {
+  // Only a real variant counts as tagged: a DOM `ErrorEvent` or a plugin's
+  // `{ type: 'error', … }` also has `type`, and passed through as-is it
+  // formatted to nothing (#87).
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    COMMAND_ERROR_TYPES.has((value as { type?: unknown }).type as string)
+  ) {
     return value as CommandError;
   }
   if (typeof value === 'string') {
     return { type: 'Other', message: value };
   }
   if (value instanceof Error) {
-    return { type: 'Other', message: value.message };
+    return { type: 'Other', message: value.message || value.name || 'Error' };
   }
-  // Anything else that reaches here is a plain object with no `type` tag (a
-  // rejected non-CommandError payload, a DOM/plugin error bag, …). `String()`
-  // renders those as the literal "[object Object]", which defeats every call
-  // site that dutifully routes through this helper — the real cause becomes
-  // unrecoverable from telemetry (issue #790). Serialize instead, falling
-  // back to a descriptive fallback for values JSON can't represent (undefined,
-  // symbols, functions) or refuses to walk (throwing getters) — circular refs
-  // and BigInt are handled inside serializeUnknownCommandRejection (issue #87).
-  return { type: 'Other', message: serializeUnknownCommandRejection(value) };
+  return { type: 'Other', message: describeUnknown(value) };
+}
+
+const COMMAND_ERROR_TYPES = new Set<string>([
+  'Timeout',
+  'Process',
+  'Validation',
+  'NotAuthenticated',
+  'Io',
+  'MergeConflict',
+  'Other',
+]);
+
+/**
+ * Words for a rejection that is neither a CommandError, a string nor an
+ * Error: never the literal "[object Object]", which reached people and
+ * telemetry with nothing to go on (#790, then #87). Its own `message` or
+ * `error` string first, then JSON that survives circular references, throwing
+ * getters and BigInts, then its kind ("ErrorEvent").
+ */
+/** When JSON cannot walk an object, name its kind and enumerable keys (issue #87). */
+function describeUnknownWithKeys(value: object): string | null {
+  let keys = '';
+  try {
+    keys = Object.keys(value).join(', ');
+  } catch {
+    // some exotic objects reject key enumeration
+  }
+  if (!keys) return null;
+  return `${Object.prototype.toString.call(value)} (keys: ${keys})`;
+}
+
+function describeUnknown(value: unknown): string {
+  if (typeof value === 'object' && value !== null) {
+    for (const key of ['message', 'error', 'reason'] as const) {
+      try {
+        const said = (value as Record<string, unknown>)[key];
+        if (typeof said === 'string' && said.trim()) return said;
+        if (said instanceof Error && said.message) return said.message;
+      } catch {
+        // a throwing getter: try the next
+      }
+    }
+  }
+  const seen = new WeakSet<object>();
+  try {
+    const serialized = JSON.stringify(value, (_key, v: unknown) => {
+      if (typeof v === 'bigint') return v.toString();
+      if (typeof v === 'object' && v !== null) {
+        if (seen.has(v)) return '[circular]';
+        seen.add(v);
+      }
+      return v;
+    });
+    if (typeof serialized === 'string' && serialized !== '{}') return serialized;
+  } catch {
+    // a getter that throws while walking: fall through to key names or kind
+  }
+  if (typeof value === 'object' && value !== null) {
+    const keyDescription = describeUnknownWithKeys(value);
+    if (keyDescription) return keyDescription;
+    const kind = value.constructor?.name;
+    return kind && kind !== 'Object' ? `Unexpected ${kind}` : 'Unexpected error';
+  }
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value);
+  }
+  if (typeof value === 'symbol') return value.toString();
+  return 'Unexpected error';
+}
+
+/**
+ * The words of Expected errors formatted in the last `EXPECTED_FOR_MS`. A
+ * toast gets only words, never the error, so twenty call sites each had to
+ * pass `{ expected: true }` by hand, and the ones that forgot filed every
+ * by-design refusal as a bug ("That routine no longer exists.", "… is a
+ * folder", "That import has already ended.": #129 #110 #105 #99 #98 #97 #86
+ * #78). Formatting one remembers its words; `showToast` asks
+ * `wasExpectedMessage` before it reports an error toast.
+ */
+const recentExpected = new Map<string, number>();
+const EXPECTED_FOR_MS = 30_000;
+const EXPECTED_KEEP = 50;
+
+function rememberExpected(message: string, now = Date.now()) {
+  if (!message.trim()) return;
+  recentExpected.delete(message);
+  recentExpected.set(message, now);
+  while (recentExpected.size > EXPECTED_KEEP) {
+    const oldest = recentExpected.keys().next().value;
+    if (oldest === undefined) break;
+    recentExpected.delete(oldest);
+  }
+}
+
+/**
+ * True when `text` carries the words of an Expected error formatted in the
+ * last 30 s, whole or inside a call site's own framing ("Failed to remove
+ * project: <its words>").
+ */
+export function wasExpectedMessage(text: string, now = Date.now()): boolean {
+  for (const [message, at] of recentExpected) {
+    if (now - at > EXPECTED_FOR_MS) {
+      recentExpected.delete(message);
+      continue;
+    }
+    if (text.includes(message)) return true;
+  }
+  return false;
+}
+
+/** For tests: forget every remembered Expected message. */
+export function forgetExpectedMessages() {
+  recentExpected.clear();
+}
+
+/**
+ * Any caught value in words, for a log line or a toast. Never `String(error)`:
+ * a rejected Tauri command is a plain object, and that wrote
+ * "[object Object]" in place of the cause (#63, #87).
+ */
+export function errorText(value: unknown): string {
+  return formatCommandError(asCommandError(value));
 }
 
 /** Render a `CommandError` to a user-facing string. */
 export function formatCommandError(err: CommandError): string {
+  if (err.type === 'Other' && err.expected === true) rememberExpected(err.message);
   switch (err.type) {
     case 'Timeout':
       return `\`${err.cmd}\` timed out after ${err.secs}s`;

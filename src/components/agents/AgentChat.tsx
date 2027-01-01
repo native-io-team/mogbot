@@ -224,7 +224,7 @@ import {
   useAgentsSelector,
   useLiveAgent,
 } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, errorText } from '../../lib/errors';
 import { ImportTalkBar } from './ImportTalkBar';
 import { ImportGuideAsk, ImportGuideProvider, useImportGuide } from './ImportGuide';
 import { ChiefPhoneOffer, reachedFirstResult } from './ChiefPhoneOffer';
@@ -900,7 +900,7 @@ export const AgentChat = memo(function AgentChat({
   );
   const { pick } = attachments;
   const pickFiles = useCallback(() => {
-    pick().catch((error: unknown) => toastError(String(error)));
+    pick().catch((error: unknown) => toastError(errorText(error)));
   }, [pick, toastError]);
 
   // Quotes wait above the text as chips; each ⌘L adds one. They're sent as

@@ -229,12 +229,27 @@ describe('opening the preview', () => {
 });
 
 describe('Test it', () => {
+  it('tests the link the pane was opened from, not the card (#72)', async () => {
+    const s = server({ status: 'ready', address: 'localhost:4311' });
+    render(
+      <AgentPreviewPane
+        agent={agent}
+        request={{ ...request, link: 2 }}
+        server={s}
+        onClose={vi.fn()}
+      />
+    );
+    await screen.findByTitle('Preview of harbor-bakery');
+    fireEvent.click(screen.getByRole('button', { name: 'Test it' }));
+    await waitFor(() => expect(api.startPreviewTest).toHaveBeenCalledWith('site', 'm1', 2));
+  });
+
   it('asks the agent, then shows each step live beside the frame', async () => {
     const s = server({ status: 'ready', address: 'localhost:4311' });
     render(<AgentPreviewPane agent={agent} request={request} server={s} onClose={vi.fn()} />);
     await screen.findByTitle('Preview of harbor-bakery');
     fireEvent.click(screen.getByRole('button', { name: 'Test it' }));
-    await waitFor(() => expect(api.startPreviewTest).toHaveBeenCalledWith('site', 'm1'));
+    await waitFor(() => expect(api.startPreviewTest).toHaveBeenCalledWith('site', 'm1', undefined));
     act(() => {
       for (const h of api.handlers) {
         h(

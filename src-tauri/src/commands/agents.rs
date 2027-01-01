@@ -308,8 +308,20 @@ fn put_chief_on_a_ready_engine(engines: &[engine::EngineInfo]) -> Result<bool, C
     if has_run || ready(chief.engine) || !ready(target) || target == chief.engine {
         return Ok(false);
     }
+    // OpenCode's default may be anyone's: the model chosen for new agents, or
+    // (it's gone) not moved until the user picks.
+    let model = if target == Engine::OpenCode {
+        let view = agents::defaults::view_of(&agents::defaults::saved(), engines);
+        match view.model_for_new(target) {
+            Ok(model) => model,
+            Err(_) => return Ok(false),
+        }
+    } else {
+        None
+    };
     store::update(&chief.id, |a| {
         a.switch_engine(target);
+        a.model = model;
         // Nothing to carry over: it has never had a conversation.
         a.new_engine = false;
     })?;
@@ -987,7 +999,7 @@ pub async fn agents_create(
     engine::require_ready(engine).await?;
     let model = match (input.model.as_deref(), &defaults) {
         (Some(m), _) => engine::normalize_model(engine, m)?,
-        (None, Some(d)) => d.model_for(engine),
+        (None, Some(d)) => d.model_for_new(engine)?,
         (None, None) => None,
     };
     let project = match input.project.as_deref() {
@@ -3974,6 +3986,31 @@ pub async fn agents_agent_browser_status() -> Result<crate::agent_browser::Statu
     tokio::task::spawn_blocking(crate::agent_browser::status)
         .await
         .map_err(agents::err_other)
+}
+
+/// Settings → Chrome: the browser all the agents shared, and the sites it may
+/// still be signed in to (`agent_browser::leftover`).
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_shared_browser(
+) -> Result<crate::agent_browser::leftover::Leftover, CommandError> {
+    tokio::task::spawn_blocking(crate::agent_browser::leftover::look)
+        .await
+        .map_err(agents::err_other)
+}
+
+/// Deletes it, sign-ins and all: the button on the confirm that said
+/// whether there was one (`existed`) and listed `seen`.
+#[tauri::command]
+#[tracing::instrument(skip(seen))]
+pub async fn agents_shared_browser_clear(
+    existed: bool,
+    seen: Option<Vec<String>>,
+) -> Result<crate::agent_browser::leftover::Leftover, CommandError> {
+    tokio::task::spawn_blocking(move || crate::agent_browser::leftover::clear(existed, seen))
+        .await
+        .map_err(agents::err_other)?
+        .map_err(CommandError::expected)
 }
 
 /// Settings → Agents → "Your Chrome": the switch, the host, the extension

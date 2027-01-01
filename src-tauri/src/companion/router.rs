@@ -1285,6 +1285,9 @@ fn report_phone_crashes(p: ReportCrashesParams) -> usize {
 #[serde(rename_all = "camelCase")]
 struct SetPushParams {
     token: Option<String>,
+    /// Switched off in the phone's settings: the token it gave is kept.
+    #[serde(default)]
+    off: bool,
     #[serde(default)]
     environment: Option<super::push::PushEnvironment>,
 }
@@ -2366,6 +2369,10 @@ async fn run(
         }
         "devices.setPush" => {
             let p: SetPushParams = parse(params)?;
+            if p.off {
+                let status = super::push::set_off(c, &caller.device_id)?;
+                return Ok(json!({ "status": status }));
+            }
             let status = super::push::set_push(
                 c,
                 &caller.device_id,
@@ -3061,6 +3068,12 @@ async fn run(
         }
         m if SELF_AUDITED_METHODS.contains(&m) => {
             let op = signin_op(m, params)?;
+            // Refused here, before anything on this computer is asked.
+            if matches!(op, crate::agents::phone_signin::Op::Begin { .. }) {
+                crate::agents::phone_signin::may_begin(
+                    crate::agents::connections::AGENTS_BROWSER_FOR_TURNS,
+                )?;
+            }
             Ok(b.phone_signin(&caller.device_id, &caller.device_name, op)
                 .await?)
         }

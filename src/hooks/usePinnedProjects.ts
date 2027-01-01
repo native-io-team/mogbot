@@ -39,6 +39,7 @@ import { trackEvent } from '../lib/analytics';
 import { getProjectId } from '../lib/projectIdentity';
 import { basename } from '../lib/paths';
 import { worktreeDisplayName } from '../lib/worktrees';
+import { errorText } from '../lib/errors';
 
 /** A pinned project as the rail wants to render it. */
 export interface PinnedProjectRow {
@@ -167,7 +168,7 @@ export function usePinnedProjects(currentProjectPath: string | null): UsePinnedP
       }
       applyPinnedPaths(list, true);
     } catch (err) {
-      logger.warn('[usePinnedProjects] Failed to list pinned projects', { error: String(err) });
+      logger.warn('[usePinnedProjects] Failed to list pinned projects', { error: errorText(err) });
     }
   }, [applyPinnedPaths]);
 
@@ -223,7 +224,7 @@ export function usePinnedProjects(currentProjectPath: string | null): UsePinnedP
       } catch (err) {
         logger.error('[usePinnedProjects] Failed to pin project', {
           projectPath,
-          error: String(err),
+          error: errorText(err),
         });
         throw err;
       }
@@ -245,7 +246,7 @@ export function usePinnedProjects(currentProjectPath: string | null): UsePinnedP
       } catch (err) {
         logger.error('[usePinnedProjects] Failed to unpin project', {
           projectPath,
-          error: String(err),
+          error: errorText(err),
         });
         throw err;
       }
@@ -282,7 +283,7 @@ export function usePinnedProjects(currentProjectPath: string | null): UsePinnedP
           } else {
             confirmPinnedPaths(confirmedBeforeCommit);
           }
-          logger.error('[usePinnedProjects] Failed to reorder pins', { error: String(err) });
+          logger.error('[usePinnedProjects] Failed to reorder pins', { error: errorText(err) });
           throw err;
         } finally {
           activeReordersRef.current -= 1;

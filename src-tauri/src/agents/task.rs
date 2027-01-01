@@ -2039,6 +2039,9 @@ mod tests {
     }
 
     async fn copy_of(repo: &Path, root: &Path, agent: &str, ask: &str) -> TaskCopy {
+        // As `start` makes one: under the repository's lock. Two at once without it
+        // can trip git on the other's half-written records.
+        let _one_at_a_time = lock(&repo.to_string_lossy()).await;
         create(repo, root, &format!("id-{agent}"), agent, ask)
             .await
             .unwrap()

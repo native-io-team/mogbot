@@ -22,6 +22,7 @@ import { isWindows, needsCmdExeWrapper, resolveCliPath, type ResolvedCli } from 
 import { attachedLibraryDirs } from './attached-libraries';
 import { agentPromptArgs, type AgentConfig } from './agent';
 import { logger } from './logger';
+import { errorText } from './errors';
 
 export interface AgentSpawnOptions {
   agent: AgentConfig;
@@ -53,7 +54,10 @@ async function terminalModel(agentId: string): Promise<string | null> {
   try {
     return (await invoke<string | null>('agents_terminal_model', { agentId })) ?? null;
   } catch (err) {
-    logger.warn('[agentSpawn] No model for the terminal', { agent: agentId, error: String(err) });
+    logger.warn('[agentSpawn] No model for the terminal', {
+      agent: agentId,
+      error: errorText(err),
+    });
     return null;
   }
 }
@@ -135,7 +139,7 @@ export async function buildAgentSpawn({
     } catch (err) {
       logger.warn('[agentSpawn] Failed to load attached libraries', {
         agent: agent.id,
-        error: String(err),
+        error: errorText(err),
       });
     }
   }
@@ -182,7 +186,7 @@ export async function buildAgentSpawn({
       resolved = undefined;
       logger.warn('[agentSpawn] resolveCliPath failed — spawning bare name', {
         binary: agent.binaryName,
-        error: String(err),
+        error: errorText(err),
       });
     }
   }

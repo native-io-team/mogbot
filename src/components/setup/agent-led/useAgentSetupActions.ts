@@ -36,7 +36,7 @@ import { mockMarkSetupItemReady } from '../../../lib/agentOnboarding';
 import { trackEvent } from '../../../lib/analytics';
 import { withTimeout } from '../../../lib/withTimeout';
 import { extractTerminalError } from '../../../lib/terminalDiagnostics';
-import { asCommandError, formatCommandError } from '../../../lib/errors';
+import { asCommandError, formatCommandError, errorText } from '../../../lib/errors';
 import {
   describeFailure,
   isAuthItem,
@@ -169,7 +169,7 @@ export function useAgentSetupActions({
           try {
             await mockMarkSetupItemReady(itemId);
           } catch (err) {
-            logger.warn('Mock setup action failed', { itemId, error: String(err) });
+            logger.warn('Mock setup action failed', { itemId, error: errorText(err) });
           }
           if (!live(t)) return;
           const status = await fetchStatus();

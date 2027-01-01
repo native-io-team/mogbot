@@ -133,19 +133,28 @@ export const fullDate = (ts: number) =>
   new Date(ts).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' });
 
 /**
- * "Ran on Claude Code · work@acme.com · Opus": the record of one turn, in the
- * panel's body. Only what was recorded for that turn; nothing when nothing
- * was. The header's menu is the next turn's settings, not this.
+ * "Ran on Claude Code · Opus": the record of one turn, in the panel's body.
+ * Only what was recorded for that turn; nothing when nothing was. The
+ * account it ran on is on hover and keyboard focus (and in the turn's own
+ * details), not on the line: an address beside every turn read as clutter
+ * (panel critique 8). The header's menu is the next turn's settings, not this.
  */
 export function RanOnRecord({
   work,
 }: {
   work: Pick<TurnWork, 'engine' | 'account' | 'model'> | null | undefined;
 }) {
-  const line = ranOnLine(work);
-  if (!line) return null;
+  const full = ranOnLine(work, true);
+  if (!full || !work) return null;
+  // With nothing but an account recorded, the account is the line.
+  const line = ranOnLine({ engine: work.engine, model: work.model }) ?? ranOnLine(work);
   return (
-    <p className="activity-ran-on" title={`Ran on ${ranOnLine(work, true)}`}>
+    <p
+      className="activity-ran-on"
+      title={`Ran on ${full}`}
+      aria-label={`This turn ran on ${full}`}
+      tabIndex={0}
+    >
       Ran on {line}
     </p>
   );

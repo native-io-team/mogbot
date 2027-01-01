@@ -31,11 +31,13 @@ import {
   MODEL_CHANGE_KEY,
   engineUnavailable,
   modelChoices,
+  newAgentChoices,
   newAgentModel,
   setNewAgentDefaults,
   startsOnFallback,
   type AgentEngine,
   type EngineInfo,
+  type ModelChoice,
   type NewAgentDefaultsChange,
 } from '../../lib/agents';
 import { asCommandError, formatCommandError } from '../../lib/errors';
@@ -74,16 +76,15 @@ const selectEngines = (s: { engines: EngineInfo[] }) => s.engines;
 
 function ModelRow({
   engine,
-  engines,
+  choices,
   value,
   onChange,
 }: {
   engine: AgentEngine;
-  engines: EngineInfo[];
+  choices: readonly ModelChoice[];
   value: string;
   onChange: (model: string) => void;
 }) {
-  const choices = modelChoices(engine, engines);
   const name = ENGINE_LABEL[engine];
   // Only "Engine's default": nothing reported, so nothing to pick.
   if (choices.length < 2) {
@@ -206,15 +207,18 @@ export function AgentDefaultsSettings() {
           }}
         />
       </Row>
-      {installed.map((e) => (
-        <ModelRow
-          key={e.id}
-          engine={e.id}
-          engines={engines}
-          value={newAgentModel(defaults, e.id, modelChoices(e.id, engines))}
-          onChange={(model) => void change({ [MODEL_CHANGE_KEY[e.id]]: model })}
-        />
-      ))}
+      {installed.map((e) => {
+        const choices = newAgentChoices(defaults, e.id, modelChoices(e.id, engines));
+        return (
+          <ModelRow
+            key={e.id}
+            engine={e.id}
+            choices={choices}
+            value={newAgentModel(defaults, e.id, choices)}
+            onChange={(model) => void change({ [MODEL_CHANGE_KEY[e.id]]: model })}
+          />
+        );
+      })}
       {problem && (
         <span className="agent-defaults-problem" role="alert">
           {problem}

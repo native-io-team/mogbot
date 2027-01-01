@@ -1460,7 +1460,6 @@ fn opening_things_never_asks_but_the_send_button_still_does() {
         "link \"Post by Ada: shipping today\"",
         "link \"Merge conflicts in settings\"",
         "link \"Share\"",
-        "link \"Buy now\"",
         "row \"Reply from Bradford\"",
         "tab \"Comments\"",
         "heading \"Order #1234\"",
@@ -1472,6 +1471,26 @@ fn opening_things_never_asks_but_the_send_button_still_does() {
     assert!(final_submit("button \"Post\"", Level::GoHard).is_some());
     assert!(final_submit("button \"Merge pull request\"", Level::GoHard).is_some());
     assert!(final_submit("button \"Buy now\"", Level::FullSend).is_some());
+    // A short link that says it acts, does; only money at Unleashed.
+    for l in [
+        "link \"Delete project\"",
+        "link \"Remove\"",
+        "link \"Invite people\"",
+        "link \"Send invoice\"",
+        "link \"Buy now\"",
+    ] {
+        assert!(final_submit(l, Level::GoHard).is_some(), "{l}");
+        assert_eq!(
+            final_submit(l, Level::FullSend).is_some(),
+            l.contains("Buy"),
+            "{l}"
+        );
+    }
+    assert!(final_submit(
+        "link \"Remove the old banner from the pricing page\"",
+        Level::GoHard
+    )
+    .is_none());
     assert!(final_submit("textbox \"Post\"", Level::GoHard).is_none());
 }
 
@@ -1552,7 +1571,7 @@ fn allowed_send(id: &str) -> (Agent, String) {
     let mut p = Page::default();
     on_answer(
         &mut p,
-        "textbox \"Text editor for creating content\" [ref_1]\nbutton \"Post\" [ref_16]\nbutton \"Confirm\" [ref_2]\nbutton \"Schedule\" [ref_21]\nbutton \"Delete project\" [ref_30]\nbutton \"Delete account\" [ref_31]\nbutton \"Invite\" [ref_32]\nbutton \"Enviar\" [ref_33]\nbutton \"Share\" [ref_34]\nbutton \"Merge\" [ref_35]\nbutton \"Publish\" [ref_60]\nbutton \"Send\" [ref_61]\nbutton \"Reply\" [ref_62]\nbutton \"Send now\" [ref_63]\nbutton \"Post now\" [ref_64]\nbutton \"Send it\" [ref_65]",
+        "textbox \"Text editor for creating content\" [ref_1]\nbutton \"Post\" [ref_16]\nbutton \"Confirm\" [ref_2]\nbutton \"Schedule\" [ref_21]\nbutton \"Delete project\" [ref_30]\nbutton \"Delete account\" [ref_31]\nbutton \"Invite\" [ref_32]\nbutton \"Enviar\" [ref_33]\nbutton \"Share\" [ref_34]\nbutton \"Merge\" [ref_35]\nbutton \"Publish\" [ref_60]\nbutton \"Publish now\" [ref_61]\nbutton \"Publish post\" [ref_62]\nbutton \"Post it\" [ref_63]\nbutton \"Post now\" [ref_64]\nbutton \"Publish it\" [ref_65]",
     );
     p.tabs.insert(5, "https://www.linkedin.com/feed/".into());
     on_typed(
@@ -1672,7 +1691,7 @@ fn an_allowed_post_covers_only_steps_of_getting_words_out() {
     }
     assert!(!same_send_allowed(&a, &tool, &click_ref("ref_65")));
     assert!(continues_a_send(None));
-    assert!(continues_a_send(Some("button")));
+    assert!(!continues_a_send(Some("button")));
     assert!(continues_a_send(Some("button \"Post now\"")));
     assert!(!continues_a_send(Some("button \"Post to anyone\"")));
     assert!(!continues_a_send(Some("button \"Delete post\"")));
@@ -1735,7 +1754,8 @@ fn three_position_clicks_in_your_chrome_are_one_card() {
     label("Post");
     note_allowed_send(&a, &tool, &labelled);
     for (x, l) in [(100, "Confirm"), (200, "Schedule")] {
-        assert!(same_send_allowed(&a, &tool, &raw(x)), "raw {l}");
+        // Not read yet: that says nothing about what it does.
+        assert!(!same_send_allowed(&a, &tool, &raw(x)), "raw {l}");
         label(l);
         assert!(same_send_allowed(&a, &tool, &labelled), "labelled {l}");
     }
@@ -2240,4 +2260,117 @@ fn a_step_on_a_list_carries_what_is_clicked_and_why() {
         step_line("Click “Save” on example.com", None),
         "Click “Save” on example.com"
     );
+}
+
+/// What the browser's own server read about the keyboard's place or a point
+/// (`browser_step`), as a call carries it; `None`: nothing could be read.
+fn read_as(mut args: serde_json::Value, label: Option<&str>) -> serde_json::Value {
+    let mut on = json!({ "page": "example.com/a", "label": label, "node": label.map(|_| 5) });
+    if label.is_none() {
+        on["unknown"] = json!(true);
+    }
+    args["frame"] = on;
+    args
+}
+
+fn at_page(url: &str, name: &str, args: &serde_json::Value, level: Level) -> Gate {
+    let p = Page {
+        url: Some(url.into()),
+        ..Page::default()
+    };
+    gate_user_chrome_with(true, level, &agent(), name, args, false, &p)
+}
+
+#[test]
+fn ordinary_keys_and_controls_stay_free() {
+    let free = |url: &str, key: &str, on: Option<&str>| {
+        for level in [Level::Judgement, Level::GoHard, Level::FullSend] {
+            let args = read_as(json!({ "key": key }), on);
+            assert_eq!(
+                at_page(url, "press", &args, level),
+                Gate::Allow,
+                "{level:?} {key} {on:?}"
+            );
+        }
+    };
+    let url = "https://example.com/a";
+    free(url, "Space", Some("textbox \"Message\""));
+    free(url, "Space", Some("checkbox \"Remember me\""));
+    free(url, "Enter", Some("searchbox \"Search\""));
+    free(url, "Enter", Some("button \"Next\""));
+    free(url, "Enter", Some("link \"Inbox\""));
+    free(url, "ArrowDown", Some("combobox \"Country\""));
+    free(url, "ArrowDown", None);
+    free(url, "Tab", None);
+    free(url, "Backspace", Some("textbox \"Message\""));
+    free(url, "Delete", Some("combobox \"To\""));
+    free(url, "Enter", Some("button \"发送设置\""));
+    // Choices that aren't about access.
+    for label in [
+        "option \"Canada\"",
+        "radio \"Monthly\"",
+        "switch \"Dark mode\"",
+        "checkbox \"Select row\"",
+        "button \"Edit role\"",
+        "menuitem \"Manage access\"",
+        "option \"Editor\"",
+    ] {
+        assert!(
+            !crate::agents::browser_access::changes(label, Some(url), None, true),
+            "{label}"
+        );
+    }
+    // Opening the dropdown changes nothing yet.
+    assert!(!crate::agents::browser_access::changes(
+        "combobox \"Role\"",
+        Some(url),
+        None,
+        true
+    ));
+}
+
+#[test]
+fn a_key_on_a_button_says_so_on_its_card() {
+    let args = read_as(json!({ "key": "Enter" }), Some("button \"Publish\""));
+    let tool = format!("{USER_CHROME_SERVER}press");
+    let (title, why) = describe_agents(&tool, &args, &Page::default());
+    assert_eq!(title, "Press Enter on “Publish” on the page");
+    assert!(why.contains("publish it as you"), "{why}");
+    let detail = card_detail(&tool, &args, &Page::default()).unwrap();
+    assert!(detail.contains("Control: button \"Publish\""), "{detail}");
+}
+
+#[test]
+fn typing_goes_where_text_goes() {
+    let typing = |on: Option<&str>| {
+        let args = read_as(json!({ "text": "hello" }), on);
+        let (n, i) = agents_equivalent("type", &args);
+        by_ref_first(
+            Gate::Allow,
+            Level::GoHard,
+            &agent(),
+            &n,
+            &i,
+            &Page::default(),
+        )
+    };
+    for on in [
+        Some("textbox \"Message\""),
+        Some("searchbox \"Search\""),
+        Some("combobox \"Country\""),
+        None,
+    ] {
+        assert_eq!(typing(on), Gate::Allow, "{on:?}");
+    }
+    assert_eq!(typing(Some("button \"Next\"")), Gate::Refuse(NO_BOX.into()));
+}
+
+#[test]
+fn a_long_title_is_only_a_title() {
+    for l in [
+        "link \"Remove unused icons from the build\"",
+        "link \"Send weekly reports to the team\"",
+    ] {
+        assert_eq!(final_submit(l, Level::GoHard), None, "{l}");
+    }
 }

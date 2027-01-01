@@ -274,6 +274,26 @@ function onListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 /**
+ * When the open chat changes while a row of the list has focus, the focus
+ * moves to the open agent's row (or leaves the list when that row isn't
+ * shown), never staying on another agent's row for Space or Enter to click.
+ * Focus anywhere else (the message box, a menu) is left alone.
+ */
+export function moveRowFocusTo(list: HTMLElement | null, selectedId: string | null | undefined) {
+  const focused = document.activeElement as HTMLElement | null;
+  if (!list || !focused || !list.contains(focused)) return;
+  const row = focused.closest<HTMLElement>('[data-agent-id]');
+  if (!row || row.dataset.agentId === selectedId) return;
+  const open = selectedId
+    ? Array.from(list.querySelectorAll<HTMLElement>('[data-agent-id]')).find(
+        (r) => r.dataset.agentId === selectedId
+      )
+    : undefined;
+  if (open) open.focus({ preventScroll: true });
+  else focused.blur();
+}
+
+/**
  * Needs you, beside the sidebar toggle (it opens What's in flight, whose
  * first section is Needs you): the one place the sidebar
  * counts what waits on you. Each waiting row says so once more in its pill;
@@ -410,6 +430,11 @@ export function AgentsSidebar({
     }),
     [sorted, selectedId]
   );
+  // Focus follows the open chat. A chat opened any way but a click on its row
+  // (its key, ⌘J, ⌘], a notification, a search hit) left focus on the row you
+  // last clicked, and Space, which clicks a focused button, opened that row's
+  // agent again: "Space switches to a different agent's chat" (#146).
+  useEffect(() => moveRowFocusTo(listRef.current, selectedId), [selectedId]);
   // An agent that just did something slides into place instead of jumping.
   const shown = showHidden ? [...visible, ...hidden] : visible;
   useFlipReorder(listRef, '[data-agent-id]', shown.map((a) => a.id).join(' '));

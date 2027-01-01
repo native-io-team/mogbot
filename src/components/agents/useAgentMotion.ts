@@ -25,6 +25,18 @@ const END_BACKSTOP_MS = 3 * MOTION_DURATION.exitScreen;
 export { prefersReducedMotion };
 
 /**
+ * Nobody can be watching: the window is behind others, the app is hidden or
+ * the screen is locked. WebKit suspends CSS animations then, and an entrance
+ * that starts at opacity 0 holds its element invisible until the page is seen
+ * again (20 Dec: a chat driven from the phone was blank on the desk, every
+ * line in the DOM). So what arrives unseen is simply there, the same rule as
+ * a chat opening (`fadeOnOpen`).
+ */
+function unseen(): boolean {
+  return typeof document === 'undefined' || !fadeOnOpen(document);
+}
+
+/**
  * Which items arrived while this chat was open. The ids present when the
  * conversation first loads are the baseline and never animate, so opening or
  * switching to an agent shows its history still; anything after that is new.
@@ -48,6 +60,8 @@ export function useArrivals(ids: readonly string[] | undefined): (id: string) =>
       seen.add(id);
     }
     setBaseline({ first: ids[0], seen });
+  } else if (ids && baseline && unseen() && ids.some((id) => !baseline.seen.has(id))) {
+    setBaseline({ first: baseline.first, seen: new Set([...baseline.seen, ...ids]) });
   }
   return useCallback((id: string) => baseline !== null && !baseline.seen.has(id), [baseline]);
 }
@@ -65,6 +79,9 @@ export function useArrivals(ids: readonly string[] | undefined): (id: string) =>
 export function useNewKeys(keys: readonly string[], ready = true): (key: string) => boolean {
   const [baseline, setBaseline] = useState<ReadonlySet<string> | null>(null);
   if (ready && baseline === null) setBaseline(new Set(keys));
+  else if (ready && baseline && unseen() && keys.some((key) => !baseline.has(key))) {
+    setBaseline(new Set([...baseline, ...keys]));
+  }
   return useCallback((key: string) => baseline !== null && !baseline.has(key), [baseline]);
 }
 
@@ -77,7 +94,9 @@ type Phase = 'static' | 'entering' | 'leaving' | 'hidden';
  */
 export function usePresence(visible: boolean) {
   const [phase, setPhase] = useState<Phase>(visible ? 'static' : 'hidden');
-  if (visible && (phase === 'hidden' || phase === 'leaving')) setPhase('entering');
+  if (visible && (phase === 'hidden' || phase === 'leaving')) {
+    setPhase(unseen() ? 'static' : 'entering');
+  }
   if (!visible && (phase === 'static' || phase === 'entering')) {
     setPhase(prefersReducedMotion() ? 'hidden' : 'leaving');
   }

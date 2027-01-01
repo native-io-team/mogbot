@@ -207,7 +207,7 @@ button.activity-row:hover .activity-row__words,
   color: var(--text-primary);
 }
 
-:is(.activity-row, .activity-more, .activity-turn, .activity-h):focus-visible {
+:is(.activity-row, .activity-more, .activity-turn, .activity-h, .activity-ran-on):focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--spacing-2xs);
 }

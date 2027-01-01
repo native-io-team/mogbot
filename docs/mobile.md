@@ -135,7 +135,12 @@ tried again by itself, and the bar says what it said (`LinkState.macSaid`)
 instead of "can't reach"; `other_account` waits at least 15 s between tries. As
 its app exits (a quit or an update's restart) the Mac closes every socket
 with 1001 "going away" (`CLOSE_MAC_CLOSING`, `HubItem::AppClosing`), and the
-phone says "Waiting for the app on your Mac" for up to 2 minutes. A socket
+phone says "Waiting for the app on your Mac" for up to 2 minutes. A close over
+the relay arrives without the Mac's own code, so the Mac also says it in a frame
+first (`bye`, `why: closing`). Going to sleep is the same frame (`why: sleep`,
+macOS only, `companion/sleep_watch.rs`): the connection is kept, and if nothing
+more is heard within 20 s the phone says "Your Mac went to sleep"
+(`LinkState.macAsleep`) until it hears from it again. A socket
 that opens and then says nothing, or a request that times out while the
 heartbeat still comes, marks the app as stuck rather than the Mac as away
 (see "The connection bar").
@@ -756,7 +761,8 @@ request, the diff and the photo viewer push over them. At
   goes (`cardTitle`, `packages/companion-protocol/src/approvalTitle.ts`, a copy of the desk's
   `src/lib/approvalTitle.ts`, which can't import the package); ⋯ · Deny · Allow, with Always allow (with
   `describeScope`'s sentence) and Deny with a note… behind ⋯. The answers are
-  inert for 400 ms after the card lands, the desk's anti-misclick; Allow is
+  inert for 400 ms after the card lands and after every change of its
+  shape (2 s at most while it keeps changing), the desk's anti-misclick; Allow is
   the one tap the app must never take by accident. A pending card's detail
   (a command, a connector's fields, a task's diff) shows `DETAIL_LINES` (8;
   6 at large text) with "Show all", so the question and the answers fit
@@ -1542,6 +1548,23 @@ that asks for one meanwhile moves it up. Over the relay replies arrive one
 after another, and ten 40 KB pages read ahead as soon as the agents list
 landed held missions, rooms and team setup 2.4-2.6 s behind them (21 Nov).
 
+**Pictures over the relay come a few at a time** (`lib/relayImages.ts`): three
+at once, at most 24 in line, those near the screen now first (`useNear`), then the
+newest draw's; one dropped from the line is asked for again if it is still drawn. The photo viewer fetches the picture
+shown, then the one either side. It used to ask for every picture in the chat,
+full size plus a thumbnail each (95 pictures, 190 files).
+A picture in a chat isn't asked for until its row is within four of the ones on
+screen (`lib/nearScreen.ts`); the list keeps many more rows than that.
+
+**When iOS says memory is low** (`lib/lowMemory.ts`), the phone notes the time,
+the open chat's agent (the first eight characters of its id) and how many
+pictures were drawn and coming: never a word of a message. It goes in the trail
+below, and in `low-memory.json`, so the last day's reach the Mac even when iOS
+ended the app. Then, and on coming back from the background, the words of the
+agent replies near the screen are drawn again, and others as they come near
+(`lib/redraw.ts`): one reply was seen as its panel with no words (22 Dec, cause
+not proven). Cards, rows and the scroll position are left alone. iOS only.
+
 **Timings in the trail** (`lib/readTimings.ts`). After each welcome the link's
 trail (sent to the Mac with the next hello, and in its log as "phone connected
 … trail") also says when the snapshot and "caught up" came, how long the first
@@ -1572,7 +1595,8 @@ the person (not paired any more, "This isn't your Mac") has its own card at once
 The words below are what the bar says once that time is up.
 
 What it says, in order: this phone offline; the Mac's app said it was closing
-("Waiting for the app on your Mac", up to 2 minutes); the first 15 s of
+("Waiting for the app on your Mac", up to 2 minutes); the Mac said it was
+going to sleep ("Your Mac went to sleep"); the first 15 s of
 trying (counted again from when the app comes forward), and a reconnect
 under 2 minutes old, read "Reconnecting to your Mac…" (`CALM_MS`), held back
 until `QUIET_MS`; past that, **"The app on your Mac isn't responding"** when

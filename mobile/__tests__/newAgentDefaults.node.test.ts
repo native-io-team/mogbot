@@ -71,10 +71,14 @@ describe('new agents’ defaults, as Settings shows them', () => {
     expect(startsOnLine({ ...NONE, engine: 'codex' })).toBe(
       'Codex isn’t ready, so new agents start on Claude Code for now. Tap Claude Code to keep them there. Agents you already have keep theirs.'
     );
-    expect(chosenModel({ ...NONE, models: { claude: 'opus', codex: null, opencode: null } }, 'claude')).toBe(
-      'opus'
-    );
+    expect(
+      chosenModel({ ...NONE, models: { claude: 'opus', codex: null, opencode: null } }, 'claude')
+    ).toBe('opus');
     expect(modelChange('codex', '')).toEqual({ codexModel: '' });
+    // An OpenCode model that's gone isn't Default: Default stays there to tap.
+    const gone = { ...NONE, missingOpencode: 'ollama/private' };
+    expect(chosenModel(gone, 'opencode')).toBe('ollama/private');
+    expect(chosenModel(gone, 'codex')).toBe('');
   });
 
   it('lets the engine new agents start on for now become the choice', () => {

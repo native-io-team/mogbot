@@ -160,6 +160,7 @@ import {
   discardPending,
   holdTidying,
   isHeld,
+  letGoHeld,
   send,
   sendEdited,
   setHeldText,
@@ -377,6 +378,17 @@ export function Composer({
     setDictated(true);
     refocus.current = input.current?.isFocused() ?? false;
     Keyboard.dismiss();
+    // A message still held for the last dictation's better words goes now,
+    // as it is: the new start ends that wait, so nothing would ever let it go
+    // (it sat until the app's 20 s timer), the field stayed in its held state
+    // with no listening line, and the new words were written into the held
+    // message instead of a new one: no second voice message (issue 77).
+    const waiting = heldSend.current;
+    if (waiting) {
+      heldSend.current = null;
+      setHolding(false);
+      letGoHeld(agent.id, waiting.clientId);
+    }
     void dictation.start({ held: hold, record: hold && keepRecording });
     return true;
   };

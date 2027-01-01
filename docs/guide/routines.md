@@ -25,7 +25,8 @@ doesn't have (the 31st in November) runs on that month's last day. Routines can'
 than every 30 minutes.
 
 Each routine can be paused, edited, cancelled, or run now with **Run now** (which doesn't move its
-next time). **Past runs** shows what came of the last 10.
+next time). **Past runs** shows what came of the last 10. When you stop a run, it shows
+**Stopped**. The app skips the failure alert and leaves the next scheduled time in place.
 
 In the chat, each run starts with one quiet line naming the routine ("Routine · Services health
 check"); **Show** opens the full instruction you gave it. When a routine runs several times in a row

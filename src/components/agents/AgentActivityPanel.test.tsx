@@ -189,7 +189,7 @@ describe('the team, on the Chief’s chat', () => {
     // The header says who is working; what needs you is counted once, by its list.
     expect(within(panel).getByText('1 working')).toBeTruthy();
     // Two things wait, from one agent the bell counts (the other is a result to look at).
-    expect(headers()).toEqual(['Needs you21 agent', 'Now1', 'Done']);
+    expect(headers()).toEqual(['Needs you21 agent · 1 to review', 'Now1', 'Done']);
     // One open card, with the chat card's own answers; the rest are lines.
     const openCard = panel.querySelector('[data-open-card]')!;
     expect(openCard.textContent).toContain('Push branch site/footer-links');
@@ -232,7 +232,7 @@ describe('the team, on the Chief’s chat', () => {
     });
     const sent = calls.find((c) => c.cmd === 'agents_answer_approval');
     expect(sent?.args).toMatchObject({ agentId: 'sites', requestId: 'r-push', allow: true });
-    await waitFor(() => expect(headers()[0]).toBe('Needs you1to review'));
+    await waitFor(() => expect(headers()[0]).toBe('To review1'));
     // The next one is the open card now: a result, with no Allow or Deny.
     const next = document.querySelector('[data-open-card]')!;
     expect(next.getAttribute('data-kind')).toBe('result');
@@ -313,7 +313,10 @@ describe('one agent, on its own chat', () => {
       // Settings changed since: the next turn's, not this one's.
       engine: 'claude',
       model: 'opus',
-      status: { ...live, work: { ...live.work, engine: 'Codex', model: 'custom-v2' } },
+      status: {
+        ...live,
+        work: { ...live.work, engine: 'Codex', account: 'work@acme.com', model: 'custom-v2' },
+      },
     });
     await open({ agents: [CHIEF, onCodex], lines: {} }, onCodex, {
       agentId: 'native',
@@ -322,8 +325,13 @@ describe('one agent, on its own chat', () => {
     });
     // In the body, above its steps: the header keeps to the state and the time.
     const ranOn = document.querySelector('.activity-ran-on')!;
+    // The account is on hover and focus, never on the line (panel critique 8).
     expect(ranOn.textContent).toBe('Ran on Codex · custom-v2');
-    expect(ranOn.getAttribute('title')).toBe('Ran on Codex · custom-v2');
+    expect(ranOn.getAttribute('title')).toBe('Ran on Codex · work@acme.com · custom-v2');
+    expect(ranOn.getAttribute('aria-label')).toBe(
+      'This turn ran on Codex · work@acme.com · custom-v2'
+    );
+    expect(ranOn.getAttribute('tabindex')).toBe('0');
     expect(document.querySelector('.agent-activity__title p')!.textContent).toMatch(/^Working · /);
   });
 

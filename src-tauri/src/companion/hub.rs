@@ -203,6 +203,9 @@ pub enum HubItem {
     /// closes with "going away" ([`CLOSE_APP_CLOSING`]), so a phone waits for
     /// it calmly instead of saying it can't reach the Mac.
     AppClosing,
+    /// This Mac is going to sleep (`sleep_watch`): each phone is told, and
+    /// its connection is left as it is, for a sleep that ends in seconds.
+    GoingToSleep,
 }
 
 /// RFC 6455's "going away"; `CLOSE_MAC_CLOSING` in frames.ts.

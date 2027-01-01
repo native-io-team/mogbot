@@ -7,6 +7,7 @@ import {
   capped,
   needsItems,
   needsLayout,
+  needsLabel,
   needsNote,
   nowRows,
   teamArrivals,
@@ -212,14 +213,24 @@ describe('the header and what opens the panel', () => {
   it('says what the Needs you number counts when it could be read another way', () => {
     const item = (kind: 'card' | 'result', key: string) => ({ kind, key }) as never;
     const five = ['a', 'b', 'c', 'd'].map((k) => item('card', k)).concat(item('result', 'e'));
-    // Five items from three agents: the bell's number, named.
-    expect(needsNote(five, 3)).toBe('3 agents');
+    // Five items from three agents: the bell's number, named, and the result among them.
+    expect(needsNote(five, 3)).toBe('3 agents · 1 to review');
     expect(needsNote([item('card', 'a'), item('card', 'b')], 1)).toBe('1 agent');
     // One each: the number already says it.
     expect(needsNote([item('card', 'a'), item('card', 'b')], 2)).toBe('');
-    // Results hold nobody up, and the bell doesn't count them.
-    expect(needsNote([item('result', 'a')], 0)).toBe('to review');
+    // One agent's own panel: its card, and the result the bell doesn't count.
+    expect(needsNote([item('card', 'a'), item('result', 'b')], 0)).toBe('1 to review');
+    // Only results: the heading says so, and nothing is added.
+    expect(needsNote([item('result', 'a')], 0)).toBe('');
     expect(needsNote([], 0)).toBe('');
+  });
+
+  it('heads results alone “To review”, as the sidebar’s Needs you doesn’t count them', () => {
+    const item = (kind: 'card' | 'result' | 'failed', key: string) => ({ kind, key }) as never;
+    expect(needsLabel([item('result', 'a'), item('result', 'b')])).toBe('To review');
+    expect(needsLabel([item('card', 'a'), item('result', 'b')])).toBe('Needs you');
+    expect(needsLabel([item('failed', 'a')])).toBe('Needs you');
+    expect(needsLabel([])).toBe('Needs you');
   });
 
   it('counts a turn starting or a new request, never one going away', () => {

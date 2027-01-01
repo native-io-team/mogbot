@@ -37,6 +37,7 @@ import { queueHandoff } from '@/lib/promptHandoff';
 import { getDevServerPort } from '@/lib/project';
 import { logger } from '@/lib/logger';
 import { useOptionalToast } from '../../contexts/ToastContext';
+import { errorText } from '../../lib/errors';
 
 interface FidelityPanelProps {
   /** The open project. Everything shown is read out of its `.shipstudio/`. */
@@ -85,7 +86,7 @@ export function FidelityPanel({ projectPath }: FidelityPanelProps) {
       await initMigration(projectPath, status.sourceUrl);
     } catch (err) {
       logger.warn('[Migration] Could not refresh the measuring tools', {
-        error: String(err),
+        error: errorText(err),
       });
     }
     // The port the project is configured to serve on, so the agent is not

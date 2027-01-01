@@ -260,6 +260,8 @@ export const MAC_FEATURES = {
    * audio until that answers.
    */
   dictation: 'dictation.transcribe',
+  /** `devices.setPush` takes `off`: notifications switched off on the phone, its token kept. */
+  pushOff: 'push.off',
 } as const;
 export type MacFeature = (typeof MAC_FEATURES)[keyof typeof MAC_FEATURES];
 
@@ -325,13 +327,24 @@ export interface PongFrame {
   t: 'pong';
 }
 
+/**
+ * The Mac is about to go quiet, and why: its app is closing, or it's going to
+ * sleep. A frame as well as a close code, since a close over the relay arrives
+ * without the Mac's own code. An older phone ignores it.
+ */
+export interface ByeFrame {
+  t: 'bye';
+  why: 'closing' | 'sleep';
+}
+
 export type ServerFrame =
   | IdentityFrame
   | WelcomeFrame
   | RefusedFrame
   | ResponseFrame
   | EventFrame
-  | PongFrame;
+  | PongFrame
+  | ByeFrame;
 
 /** The Mac sends a heartbeat `pong` every 15 s; no frame for this long means the link is dead. */
 export const HEARTBEAT_MS = 15_000;

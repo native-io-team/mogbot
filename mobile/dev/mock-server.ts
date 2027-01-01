@@ -1929,6 +1929,29 @@ export function createMockServer(opts: MockOptions = {}) {
     }
     const ops = agents.find((a) => a.id === 'ops');
     if (ops) ops.muted = true;
+    // A site in the user's Chrome that needs them signed in.
+    messages.get('ops')?.push({
+      id: 'sb_chrome',
+      agentId: 'ops',
+      ts: t - 5 * 60_000,
+      kind: 'approval',
+      text: '',
+      approval: {
+        requestId: 'req_sb_chrome',
+        title: 'Sign in to acme.com in your Chrome',
+        detail: 'Add the 2 approved experts in Acme’s Studio',
+        status: 'pending',
+        login: {
+          service: 'other',
+          title: 'Sanity Studio',
+          site: 'acme.com',
+          chromeSignIn: true,
+          why: 'Add the 2 approved experts in Acme’s Studio',
+          abilities: [],
+          options: [{ id: 'browser', method: 'browser', label: 'Open it', detail: '' }],
+        },
+      },
+    });
     const design = messages.get('design') ?? [];
     design.push(
       {
@@ -5309,6 +5332,12 @@ export function createMockServer(opts: MockOptions = {}) {
           if (key.startsWith(`${agentId}:`)) inherited.delete(key);
       }
       res.writeHead(200, { 'Content-Type': 'text/plain' }).end('unrewound');
+      return;
+    }
+    // The Mac going to sleep: every phone is told, and its socket is left open.
+    if (req.method === 'GET' && req.url === '/dev/sleep') {
+      conns.forEach((c) => c.ws.send(JSON.stringify({ t: 'bye', why: 'sleep' })));
+      res.writeHead(200).end();
       return;
     }
     if (req.method === 'GET' && req.url === '/dev/link') {

@@ -703,6 +703,8 @@ pub fn run() {
             commands::agents_page::agents_page_version,
             commands::agents_page::agents_page_pin,
             commands::agents::agents_agent_browser_permission,
+            commands::agents::agents_shared_browser,
+            commands::agents::agents_shared_browser_clear,
             commands::agents::agents_browser_open_install,
             commands::agents::agents_access_check,
             commands::agents::agents_team_setup_later,

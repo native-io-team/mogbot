@@ -111,6 +111,8 @@ export const relayReady = (r: RelayStatus | undefined) =>
 export interface PushView {
   available: boolean;
   enabled: boolean;
+  /** Phones on the official app that can't show a push, by name: no token, or switched off there. */
+  withoutToken: string[];
 }
 
 export interface PairingCode {
@@ -396,6 +398,19 @@ export const PUSH_COPY = {
   officialOnly:
     'Needs the official app from TestFlight or the App Store. A self-built app can’t receive push.',
 } as const;
+
+/** Said while a phone can't be woken, or null. Why is the phone's to say. */
+export function noPushLine(push: PushView): string | null {
+  const names = push.withoutToken;
+  if (!push.enabled || names.length === 0) return null;
+  const who =
+    names.length === 1
+      ? names[0]
+      : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return names.length === 1
+    ? `${who} hears nothing while its app is closed. Open the app on it, then Settings: Notifications says what’s missing.`
+    : `${who} hear nothing while their app is closed. Open the app on each, then Settings: Notifications says what’s missing.`;
+}
 
 /** How long the phone's Tailscale step looks quietly before it says how to fix it. */
 export const PHONE_TAILNET_PATIENCE_MS = 15_000;

@@ -49,6 +49,7 @@ import {
   zoomOffset,
   type Size,
 } from '../lib/zoom';
+import { PictureCount } from '../lib/lowMemory';
 
 export interface ZoomPage {
   key: string;
@@ -486,6 +487,7 @@ function Page({
       testID="viewer-page"
       accessibilityLabel={page.label}
     >
+      {!!uri && <PictureCount />}
       {page.source && (
         <Image
           key={attempt}

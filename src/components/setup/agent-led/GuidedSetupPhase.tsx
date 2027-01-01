@@ -30,6 +30,7 @@ import {
 import { logger } from '../../../lib/logger';
 import { useCopyToClipboard } from '../../../hooks/useCopyToClipboard';
 import { trackEvent } from '../../../lib/analytics';
+import { errorText } from '../../../lib/errors';
 
 interface GuidedSetupPhaseProps {
   /** Binary id of the chosen agent (e.g. "claude"), or null for "Other". */
@@ -78,7 +79,7 @@ export function GuidedSetupPhase({
       .then(setWorkdir)
       .catch((err: unknown) => {
         logger.error('Could not prepare an agent working folder', {
-          error: String(err),
+          error: errorText(err),
         });
       });
   }, []);

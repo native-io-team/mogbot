@@ -410,7 +410,7 @@ export function wayLine(option: LoginOption, title: string): string {
     case 'browser':
       return `Uses your Chrome on ${THIS_COMPUTER}. It asks before anything it sends.`;
     case 'agent_browser':
-      return `You sign in to ${title} in the agents’ own Chrome here. It never sees your password.`;
+      return `You sign in to ${title} in a Chrome all your agents share here, so every one of them is signed in. None sees your password.`;
     case 'oauth':
       return `Opens ${title}’s sign-in in your browser. The token stays on ${THIS_COMPUTER}.`;
     case 'claude_ai':

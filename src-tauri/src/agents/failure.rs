@@ -238,6 +238,9 @@ fn plain_other(engine: Engine, detail: &str) -> String {
         "socket hang up",
         "stream disconnected",
         "request timed out",
+        // Codex, when it can't reach OpenAI at all (a VPN, a firewall, an
+        // outage): its reconnects end on this line and nothing else.
+        "workspace routing discovery failed",
     ]) {
         return format!(
             "{who} couldn't reach {by} over the network. Retry once this Mac is back online."
@@ -386,8 +389,14 @@ pub fn cli_failure(who: &str, detail: &str) -> Option<String> {
     }
     let text = if has(&["usage credits", "usage-credits"]) {
         format!("{who} needs usage credits for the model this agent uses. Add credits to your account, or pick another model in Edit agent, then send this again.")
-    } else if has(&["not supported when using codex with a chatgpt account"]) {
-        format!("{who} is set to a model your ChatGPT plan doesn't include. Pick another model in Edit agent, then send this again.")
+    } else if let Some(refused) = super::model_gone::refusal(detail) {
+        // The plan is blamed only when the engine blames it: Codex says the
+        // same words for a model it retired (`model_gone`).
+        if refused.plan {
+            format!("{who} says your plan doesn't include the model this agent uses. Pick another model in Edit agent, then send this again.")
+        } else {
+            format!("{who} wouldn't run the model this agent uses. It may have been retired. Pick another model in Edit agent, then send this again.")
+        }
     } else if has(&["selected model is at capacity"]) {
         "The model this agent uses is at capacity right now. Try again in a few minutes, or pick another model in Edit agent.".to_string()
     } else if has(&["failed to load skill"]) {
@@ -482,6 +491,8 @@ pub fn is_temporary(detail: &str, failure: &Failure) -> bool {
                     "temporarily unavailable",
                     // Codex, when its connection to OpenAI drops mid-turn.
                     "stream disconnected",
+                    // Codex, when it can't reach OpenAI at all.
+                    "workspace routing discovery failed",
                     // `cli_failure`'s own sentence for a slow cold start.
                     "started too slowly",
                 ]
@@ -833,6 +844,14 @@ mod tests {
             "exceeded retry limit, last status: 503 Service Unavailable"
         ));
         assert!(codex("unexpected status 502 Bad Gateway"));
+        // Seen three times in a real chat on 23 Dec, shown as it came.
+        assert!(codex("workspace routing discovery failed"));
+        assert!(retry_once("workspace routing discovery failed"));
+        let (text, _) = turn_failure(Engine::Codex, "workspace routing discovery failed");
+        assert_eq!(
+            text,
+            "Codex couldn't reach OpenAI over the network. Retry once this Mac is back online."
+        );
         assert!(!codex(
             "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header"
         ));

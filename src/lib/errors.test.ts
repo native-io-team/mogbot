@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   asCommandError,
+  errorText,
   describeAccountsLoadError,
   describeProcessError,
   formatCommandError,
@@ -750,24 +751,60 @@ describe('asCommandError fallback (issue #790)', () => {
     expect(formatCommandError(err)).not.toContain('[object Object]');
   });
 
-  it('falls back to String() for primitives JSON does not emit as a string', () => {
-    expect(asCommandError(undefined)).toEqual({ type: 'Other', message: 'undefined' });
+  it('never says "[object Object]" for values JSON cannot walk (#87)', () => {
+    const circular: Record<string, unknown> = { code: 'EPIPE' };
+    circular.self = circular;
+    expect(formatCommandError(asCommandError(circular))).toBe(
+      '{"code":"EPIPE","self":"[circular]"}'
+    );
+    expect(formatCommandError(asCommandError({ n: BigInt(5) }))).toBe('{"n":"5"}');
+    const throwing = {
+      get boom(): string {
+        throw new Error('nope');
+      },
+    };
+    expect(formatCommandError(asCommandError(throwing))).toBe('[object Object] (keys: boom)');
+    class PluginFailure {
+      get detail(): string {
+        throw new Error('nope');
+      }
+    }
+    expect(formatCommandError(asCommandError(new PluginFailure()))).toBe(
+      'Unexpected PluginFailure'
+    );
+    expect(asCommandError(undefined)).toEqual({ type: 'Other', message: 'Unexpected error' });
+    expect(asCommandError({})).toEqual({ type: 'Other', message: 'Unexpected error' });
+  });
+
+  it("uses a bag's own message, and an event's type is not a CommandError tag (#87)", () => {
+    expect(asCommandError({ message: 'Network down', request: {} }).type).toBe('Other');
+    expect(formatCommandError(asCommandError({ message: 'Network down' }))).toBe('Network down');
+    expect(formatCommandError(asCommandError({ error: 'denied by plugin' }))).toBe(
+      'denied by plugin'
+    );
+    const event = { type: 'error', message: 'Script error.' };
+    const err = asCommandError(event);
+    expect(err).toEqual({ type: 'Other', message: 'Script error.' });
+    expect(formatCommandError(err)).toBe('Script error.');
+    // A real tagged CommandError still passes through untouched.
+    const tagged = { type: 'Io', message: 'disk full' } as const;
+    expect(asCommandError(tagged)).toBe(tagged);
   });
 });
 
 describe('asCommandError fallback (issue #87)', () => {
   it('serializes circular references instead of "[object Object]"', () => {
-    const circular: Record<string, unknown> = { code: 'ERR', message: 'failed' };
+    const circular: Record<string, unknown> = { code: 'ERR', detail: 'failed' };
     circular.request = circular;
     const message = formatCommandError(asCommandError(circular));
     expect(message).toContain('ERR');
-    expect(message).toContain('[Circular]');
+    expect(message).toContain('[circular]');
     expect(message).not.toContain('[object Object]');
   });
 
   it('serializes BigInt-valued properties', () => {
     const err = asCommandError({ errno: -1n, detail: 'big' });
-    expect(formatCommandError(err)).toBe('{"errno":"-1n","detail":"big"}');
+    expect(formatCommandError(err)).toBe('{"errno":"-1","detail":"big"}');
     expect(formatCommandError(err)).not.toContain('[object Object]');
   });
 
@@ -1135,5 +1172,13 @@ describe('isRecognizedGitFailure — trusts the backend flag and switch_branch w
     expect(isRecognizedGitFailure('error: you need to resolve your current index first')).toBe(
       true
     );
+  });
+});
+
+describe('errorText (#63)', () => {
+  it('says the cause of a rejected command, an Error and a string', () => {
+    expect(errorText({ type: 'Io', message: 'disk full' })).toBe('I/O error: disk full');
+    expect(errorText(new Error('boom'))).toBe('boom');
+    expect(errorText('plain')).toBe('plain');
   });
 });

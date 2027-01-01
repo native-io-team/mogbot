@@ -10,7 +10,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as snapshots from '../lib/snapshots';
 import { logger } from '../lib/logger';
-import { asCommandError, formatCommandError, isProjectFolderGoneError } from '../lib/errors';
+import {
+  asCommandError,
+  formatCommandError,
+  isProjectFolderGoneError,
+  errorText,
+} from '../lib/errors';
 import { usePolling } from './usePolling';
 import { useWindowFocused } from './useWindowFocused';
 import type { ToastAction, ToastOptions, ToastType } from './useToasts';
@@ -78,7 +83,7 @@ export function useSnapshots(
       .then(() => snapshots.getStatus(projectPath))
       .then(setStatus)
       .catch((err) => {
-        logger.warn('snapshots.startWatching failed', { projectPath, err: String(err) });
+        logger.warn('snapshots.startWatching failed', { projectPath, err: errorText(err) });
       });
   }, [projectPath]);
 

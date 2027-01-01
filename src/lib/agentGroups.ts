@@ -24,7 +24,7 @@ import { useSyncExternalStore } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { Agent, AgentFolder, AgentFolders, PinnedPlacement } from './agents';
 import { logger } from './logger';
-import { asCommandError, formatCommandError } from './errors';
+import { asCommandError, formatCommandError, errorText } from './errors';
 
 export type GroupMode = 'off' | 'project' | 'custom';
 
@@ -218,7 +218,7 @@ export function syncFolders(view: AgentFolders | undefined, agents: readonly Age
   invoke('agents_folders_bring_in', { groups: local.legacyGroups, assign: local.legacyAssign })
     .then(() => saveLocal({ ...local, legacyGroups: [], legacyAssign: {} }))
     .catch((error) =>
-      logger.warn('[Agents] bringing groups to the Mac failed', { error: String(error) })
+      logger.warn('[Agents] bringing groups to the Mac failed', { error: errorText(error) })
     )
     .finally(() => {
       bringingIn = false;

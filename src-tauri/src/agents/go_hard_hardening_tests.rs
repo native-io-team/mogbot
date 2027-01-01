@@ -488,3 +488,55 @@ fn a_heredoc_body_the_shell_runs_is_still_judged() {
         assert!(!card("Bash", &bash(script)), "{script:?}");
     }
 }
+
+/// A push or a delete inside a `case` branch, a `sed` or `grep` pattern, or a
+/// string of a script asks, as it does on a line of its own.
+#[test]
+fn a_push_or_a_delete_inside_those_shapes_still_asks() {
+    for cmd in [
+        "case \"$s\" in success*|failure*) git push origin main;; esac",
+        "case \"$s\" in a) :;; b|c) rm -rf ~/Documents;; esac",
+        "case \"$s\" in a) :;; b|c) rm -rf ~/Documents",
+        "case x in $(git push origin main)) echo ok;; esac",
+        "case x in `git push origin main`) echo ok;; esac",
+        "case x in a) echo ok;; esac; git push origin main",
+        "echo case in a) git push origin main ;; esac",
+        "sed -n \"$(git push origin main | cut -d: -f1),+4p\" a.txt",
+        "sed -n \"$(rm -rf ~/Documents),+4p\" a.txt",
+        "grep \"`git push origin main`\" a.txt",
+        "python3 - <<'E'\nimport subprocess\nsubprocess.run(\"(?:; git push origin main)\", shell=True)\nE",
+        "python3 - <<'E'\nimport os\nos.system(\"(?<!x) && git push origin main\")\nE",
+        "python3 - <<'E'\nimport os\nos.system(\"(?; rm -rf ~/Documents)\")\nE",
+    ] {
+        assert!(card("Bash", &bash(cmd)), "{cmd}");
+    }
+}
+
+/// Looking a deployment up through Vercel's own API reads, as `gh api`
+/// does; a write, a body, or a path about protection, the environment,
+/// domains, tokens or settings still asks.
+#[test]
+fn a_vercel_api_lookup_reads_and_a_write_through_it_asks() {
+    for cmd in [
+        "vercel api /v13/deployments/fictional-site.vercel.app 2>&1 | head -c 600",
+        "vercel api \"/v13/deployments/fictional-site.vercel.app?teamId=team_fictional\"",
+        "cd /tmp && timeout 60 vercel api /v6/deployments --scope fictional-team",
+        "vercel api /v9/projects/fictional-site -X GET",
+    ] {
+        assert!(!card("Bash", &bash(cmd)), "{cmd}");
+    }
+    for cmd in [
+        "vercel api /v13/deployments/dpl_fictional -X DELETE",
+        "vercel api /v13/deployments -X POST --input body.json",
+        "vercel api /v9/projects/fictional-site -F name=other",
+        "vercel api /v9/projects/fictional-site --method=PATCH -f framework=nextjs",
+        "vercel api /v10/projects/fictional-site/env",
+        "vercel api /v1/projects/fictional-site/protection-bypass",
+        "vercel api /v5/domains/fictional.example",
+        "vercel api /v3/user/tokens",
+        "vercel deploy --prod",
+        "vercel alias set a.vercel.app b.example",
+    ] {
+        assert!(card("Bash", &bash(cmd)), "{cmd}");
+    }
+}

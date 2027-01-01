@@ -237,3 +237,10 @@ $5 a month. APNs and FCM are free.
   (the Mac logs `[Companion] push outcome sent` and the phone shows it).
 - The phone side on a device: getting the token and opening the chat from a
   real push. These are covered by unit tests only.
+
+**Switched off on the phone.** With notifications off for the app in the phone's
+own settings, a phone tells a Mac that lists `push.off`
+(`devices.setPush {token: null, off: true}`), on connect and as the app comes
+back to the front. The Mac keeps the token, so switching them back on works at
+once with the app closed, and the Phone panel names the phone until it registers
+again (`DeviceRecord.push_off`, `PushView.without_token`).

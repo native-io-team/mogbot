@@ -25,6 +25,7 @@ pub mod axtree;
 pub mod cdp;
 pub mod chrome;
 pub mod keys;
+pub mod leftover;
 pub mod live;
 pub mod macos;
 pub mod page;
@@ -142,6 +143,23 @@ mod tests {
     #[cfg(all(target_os = "macos", not(feature = "no-agent-browser")))]
     fn every_build_has_it_unless_opted_out() {
         assert!(COMPILED);
+    }
+
+    /// Sign-ins live in Chrome's own profile and nowhere else: the app never
+    /// reads its cookies out, keeps them, or puts them into another Chrome.
+    #[test]
+    fn the_app_never_reads_or_sets_cookies() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/agent_browser");
+        let mut read = 0;
+        for f in std::fs::read_dir(dir).unwrap().flatten() {
+            let code = std::fs::read_to_string(f.path()).unwrap();
+            for part in ["getCook", "getAllCook", "setCook"] {
+                let call = format!("{part}ie");
+                assert!(!code.contains(&call), "{:?} calls {call}", f.path());
+            }
+            read += 1;
+        }
+        assert!(read > 10, "looked in the wrong place: {read} files");
     }
 
     #[test]

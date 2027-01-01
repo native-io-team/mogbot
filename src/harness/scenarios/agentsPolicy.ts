@@ -7,7 +7,16 @@
  */
 
 import type { Scenario } from '../types';
-import { AGENTS_TAB, DEFAULTS, ENGINES, messagesFor, msg, overview, TEAM } from './agents';
+import {
+  AGENTS_TAB,
+  chiefWaiting,
+  DEFAULTS,
+  ENGINES,
+  messagesFor,
+  msg,
+  overview,
+  TEAM,
+} from './agents';
 import { BALANCED_LINES, BALANCED_TEAM, BALANCED_VIEW } from '../fixtures/policy';
 
 const SUMMARY =
@@ -239,7 +248,7 @@ export const agentsPolicyScenarios: Scenario[] = [
     requires: '.agent-plan',
     clipSelector: '.agent-approval',
     commands: {
-      agents_overview: overview(TEAM),
+      agents_overview: chiefWaiting(),
       agents_messages: planChat('pending'),
     },
   },
@@ -247,7 +256,7 @@ export const agentsPolicyScenarios: Scenario[] = [
     id: 'agents-plan-card-allowed',
     title: 'Agents — a plan card once allowed',
     looksRightWhen:
-      'The same card folded to one quiet line: “Do these under your name? · Allowed · each step runs without asking for an hour”. No buttons.',
+      'The same card folded to one quiet line: “Do these under your name? · Allowed · each step runs without asking for an hour after the last step, 8 hours at most”. No buttons.',
     openSelector: AGENTS_TAB,
     requires: '.agent-chat__row--agent',
     commands: {
@@ -264,7 +273,7 @@ export const agentsPolicyScenarios: Scenario[] = [
     requires: '.agent-settings-change',
     clipSelector: '.agent-approval',
     commands: {
-      agents_overview: overview(TEAM),
+      agents_overview: chiefWaiting(),
       agents_messages: chat('pending'),
     },
   },

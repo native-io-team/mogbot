@@ -1,7 +1,7 @@
 //! The outward hold (child of mcp.rs, `hold`): started with it, an
 //! Unleashed agent's pushes, `gh` writes, sends and production deploys ask
-//! even past a remembered rule; local work still runs; without it nothing
-//! changes. A plan the user allowed still covers what it lists (`under_plan`).
+//! even past a remembered rule or a plan; local work still runs; without it
+//! nothing changes.
 use super::*;
 use crate::agents::independence::{self, Level};
 use crate::agents::permissions::{Rule, RuleKind, Scope};
@@ -105,10 +105,10 @@ fn with_the_hold_an_unleashed_agents_outward_actions_ask() {
         );
         assert!(!always_allowed(&agent, tool, &input), "{tool} {input}");
     }
-    // On the ask list all the same: only the plan's own Allow covers it.
+    // Plans included.
     let push = json!({ "command": "git push origin main" });
-    assert!(plan_grant::holds(&agent.id, store::now_ms()));
     assert!(hold::holds(&agent, "Bash", &push));
+    assert!(plan_blocked(&agent, "Bash", &push, false));
     // Local work still runs on its own.
     for (tool, input) in local() {
         assert!(!hold::holds(&agent, tool, &input), "{tool} {input}");
@@ -156,4 +156,20 @@ fn the_variable_is_named_from_the_brand() {
         )
     );
     assert!(hold::LINE.contains("until the app is restarted"));
+}
+
+/// A plan never covers a turn answering outside text, hold or not; without
+/// the hold and outside text, nothing blocks it here (the plan decides).
+#[test]
+fn a_turn_answering_outside_text_is_never_under_a_plan() {
+    let _serial = store::tests_lock();
+    let root = tempfile::tempdir().unwrap();
+    store::set_root_for_tests(Some(root.path().to_path_buf()));
+    let agent = unleashed(root.path());
+    hold::set_for_tests(Some(false));
+    let push = json!({ "command": "git push origin main" });
+    assert!(plan_blocked(&agent, "Bash", &push, true));
+    assert!(!plan_blocked(&agent, "Bash", &push, false));
+    hold::set_for_tests(None);
+    store::set_root_for_tests(None);
 }

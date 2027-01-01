@@ -237,7 +237,7 @@ pub(crate) fn classify_agent_cli_failure(agent_name: &str, detail: &str) -> Opti
         return Some(CommandError::expected(format!(
             "{agent_name} is set to a model your ChatGPT account can't use, so AI generation \
              isn't available right now. Open an agent terminal and run /model to pick one \
-             your plan supports (or change the model in ~/.codex/config.toml), then try again."
+             (or change the model in ~/.codex/config.toml), then try again."
         )));
     }
     if lower.contains("please run /login")

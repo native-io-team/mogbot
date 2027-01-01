@@ -2,8 +2,8 @@
    under "Needs you", and a result's tiny picture on a row.
 
    The glance: title, one line of summary (two lines at most), one strip
-   (a picture in a 16:10 box, a before and after, or chips; nothing when the
-   result has none), one trust line. The details open in the same card. The
+   (a picture in a 16:10 box, a before and after in two square boxes, or
+   chips; nothing when the result has none), one trust line. The details open in the same card. The
    card's surface, edge and type are the panel's (agents-activity.css); a
    picture has a hairline and nothing else does. Everything is on a 4/8 grid. */
 
@@ -63,6 +63,17 @@
   margin: var(--spacing-sm) 0 0;
   padding: 0;
   list-style: none;
+}
+
+/* A before and after side by side: two boxes of one shape, taller than a
+   single picture's 16:10 and cropped from the same top, so the pair shows
+   the page under its header and not two headlines (panel critique 7). */
+:root {
+  --agents-result-pair-ratio: 1 / 1; /* css-ok: a square thumbnail's shape */
+}
+
+.activity-strip[data-kind='pair'] .activity-shot {
+  aspect-ratio: var(--agents-result-pair-ratio);
 }
 
 /* A picture: its box is there before it is, so nothing moves when it lands. */

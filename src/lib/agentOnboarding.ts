@@ -21,6 +21,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { SetupItem, isSetupItemReady, isWindows, TerminalCommand } from './setup';
 import { getAgentsOverview, updateAgent } from './agents';
 import { logger } from './logger';
+import { errorText } from './errors';
 
 // ============ Engines ============
 
@@ -62,7 +63,7 @@ export async function putChiefOnEngine(defaultAgentId: string | null): Promise<v
       await updateAgent(chief.id, { engine });
     }
   } catch (err) {
-    logger.warn(`Could not move the Chief of Staff onto ${engine}`, { error: String(err) });
+    logger.warn(`Could not move the Chief of Staff onto ${engine}`, { error: errorText(err) });
   }
 }
 

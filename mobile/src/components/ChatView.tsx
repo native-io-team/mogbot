@@ -97,6 +97,7 @@ import {
   loadOlder,
   loadUntil,
   openConversation,
+  agentStillThere,
   send,
   setOpenChat,
 } from '../lib/session';
@@ -143,6 +144,7 @@ import {
   toEnd,
   type Follow,
 } from '../lib/follow';
+import { createNearRows, NearRowsContext, RowKeyContext } from '../lib/nearScreen';
 import { makeStyles, useColors } from '../lib/appearance';
 import { Spinner } from './agent';
 import { AgentKey } from './AgentKey';
@@ -275,6 +277,7 @@ export function ChatView({
   const draft = elsewhere ? undefined : liveDraft;
   const pending = useApp((s) => s.pending[id] ?? NONE);
   const connected = useApp((s) => s.link.kind === 'connected');
+  const goneFor = useFreshGone(id, !agent && hasOverview && connected);
   // What the screen shows and enables: a short drop changes nothing here.
   const live = useLinkLive();
   const macName = useApp((s) => s.credentials?.name) ?? comp.your;
@@ -306,6 +309,9 @@ export function ChatView({
   const onViewable = useRef<NonNullable<FlatListProps<Item>['onViewableItemsChanged']>>(
     ({ viewableItems }) => setInView(new Set(viewableItems.map((v) => v.key)))
   ).current;
+
+  // Rows near the screen: what a picture waits for, and what a redraw covers.
+  const [nearRows] = useState(createNearRows);
 
   // On screen: the Mac clears its unread and holds this agent's alerts.
   useFocusEffect(
@@ -385,6 +391,7 @@ export function ChatView({
   // What came in while this chat was open rises in; the chat as it loads,
   // and older history fetched by scrolling back, hold still.
   const itemKeys = useMemo(() => items.map((i) => i.key), [items]);
+  useEffect(() => nearRows.update(itemKeys, inView), [nearRows, itemKeys, inView]);
   const arrived = useArrivedKeys(itemKeys, !!chat?.loaded);
   // In a pane too short for a whole card, the question it's asking stays
   // pinned at the top, so the answers at the bottom never stand alone. Only
@@ -775,8 +782,9 @@ export function ChatView({
   useEffect(() => onJumpToFirstCard(id, reviewNeeds), [id, reviewNeeds]);
 
   if (!agent) {
-    // Only a live overview can say an agent is gone; a saved one may predate it.
-    if (hasOverview && connected) {
+    // Only the Mac, asked just now, can say an agent is gone: a saved list may
+    // predate it, and a live one may have missed the event that added it.
+    if (hasOverview && connected && goneFor === id) {
       return <Gone embedded={embedded} macName={macName} onBack={() => router.back()} />;
     }
     // Opened from an alert with nothing saved: say why it's empty, never a bare spinner.
@@ -860,158 +868,162 @@ export function ChatView({
               <BlockRepliesContext.Provider value={blockReplies}>
                 <PathContext.Provider value={openPath}>
                   <GalleryContext.Provider value={gallery}>
-                    <PaneContext.Provider value={pane}>
-                      <Animated.FlatList
-                        ref={list}
-                        inverted
-                        data={items}
-                        keyExtractor={(i) => i.key}
-                        // No itemLayoutAnimation: on iOS a row's glide left the pictures
-                        // inside it unpainted (result cards drew as blank space, never
-                        // on the web build, where it was always off). docs/mobile.md.
-                        onLayout={(e: LayoutChangeEvent) =>
-                          setListHeight(e.nativeEvent.layout.height)
-                        }
-                        // Let go to read back: the rows on screen hold still while the
-                        // newest grows or arrives below them. Following: none, so the
-                        // inverted list keeps the newest line on the composer.
-                        maintainVisibleContentPosition={holdFor(follow)}
-                        renderItem={({ item, index }) => (
-                          <ItemView
-                            item={item}
-                            // Lines one after another sit at the Line gap, not a paragraph apart.
-                            afterLine={
-                              index + 1 < items.length
-                                ? isLineItem(items[index + 1])
-                                : !!chat?.loaded && !chat.more
-                            }
-                            agent={agent}
-                            liveCopyCard={liveCopyCard}
-                            newestResult={newestResult}
-                            latestFailure={latestFailure}
-                            onError={showError}
-                            onLongPress={onMessageAction}
-                            onToggleFold={toggleFold}
-                            onReview={reviewNeeds}
-                            lit={!!target && isRowFor(item, target)}
-                            arrived={arrived.has(item.key)}
-                          />
-                        )}
-                        onScrollToIndexFailed={(info) => {
-                          // Not measured yet: get near it, then try again once it's laid out,
-                          // where it was wanted. Always centring here put a tall card's
-                          // Deny · Allow below the pane: the chat "scrolled above the card".
-                          const viewPosition = wantedPosition.current;
-                          list.current?.scrollToOffset({
-                            offset: info.averageItemLength * info.index,
-                            animated: false,
-                          });
-                          setTimeout(
-                            () =>
-                              list.current?.scrollToIndex({
-                                index: info.index,
-                                viewPosition,
-                                animated: true,
-                              }),
-                            120
-                          );
-                        }}
-                        renderScrollComponent={renderScroll}
-                        contentContainerStyle={[
-                          styles.content,
-                          {
-                            paddingLeft: space.lg + side.left,
-                            paddingRight: space.lg + side.right,
-                          },
-                        ]}
-                        keyboardDismissMode="interactive"
-                        keyboardShouldPersistTaps="handled"
-                        onEndReached={older}
-                        onEndReachedThreshold={0.6}
-                        onViewableItemsChanged={onViewable}
-                        viewabilityConfig={VIEWABILITY}
-                        onScrollBeginDrag={() => {
-                          scrollGuard.moving.set(true);
-                          touch.current = touched(touch.current, 'dragStart');
-                        }}
-                        onScrollEndDrag={() => {
-                          scrollGuard.moving.set(false);
-                          scrollGuard.movedAt.set(Date.now());
-                          touch.current = touched(touch.current, 'dragEnd');
-                        }}
-                        onMomentumScrollBegin={() => {
-                          scrollGuard.moving.set(true);
-                          touch.current = touched(touch.current, 'momentumStart');
-                        }}
-                        onMomentumScrollEnd={() => {
-                          scrollGuard.moving.set(false);
-                          scrollGuard.movedAt.set(Date.now());
-                          touch.current = touched(touch.current, 'momentumEnd');
-                        }}
-                        onScroll={(e) => {
-                          scrollGuard.movedAt.set(Date.now());
-                          // The offset and its inset from the same instant (lib/follow).
-                          const inset = insetFor(
-                            e.nativeEvent.contentInset?.top,
-                            insetTop.current,
-                            Platform.OS === 'ios'
-                          );
-                          insetTop.current = inset;
-                          const d = fromEnd(e.nativeEvent.contentOffset.y, inset);
-                          distance.current = d;
-                          const byUser = byFinger(touch.current);
-                          // Bail-outs keep these from re-rendering on every event.
-                          setFollow((now) => scrolled(now, d, newestRef.current, byUser));
-                          setFar(d > FAR);
-                        }}
-                        scrollEventThrottle={32}
-                        initialNumToRender={16}
-                        maxToRenderPerBatch={12}
-                        windowSize={13}
-                        // Inverted: the header sits at the newest end, under the welcome.
-                        ListHeaderComponent={
-                          firstOpen && agent.starters ? (
-                            <Starters
-                              starters={agent.starters}
-                              onSend={(text) => {
-                                haptic.light();
-                                send(agent.id, text).catch((e: unknown) =>
-                                  showError(describeError(e))
-                                );
-                              }}
-                            />
-                          ) : chiefFirst ? (
-                            <ChiefStarters
-                              onPick={(idea) => {
-                                haptic.select();
-                                // Typed in for you to finish: nothing goes until you press Send.
-                                setComposer(agent.id, { text: idea.text });
-                                setFocusKey((k) => k + 1);
-                              }}
-                            />
-                          ) : undefined
-                        }
-                        ListFooterComponent={
-                          chat?.loaded && !chat.more ? (
-                            <Line text={`Start of your conversation with ${agent.name}`} />
-                          ) : chat?.loaded ? (
-                            <View style={styles.start}>{loadingOlder && <Spinner />}</View>
-                          ) : undefined
-                        }
-                        ListEmptyComponent={
-                          chat?.loaded ? undefined : (
-                            <View style={[styles.start, { transform: [{ scaleY: -1 }] }]}>
-                              {live ? (
-                                <Spinner />
-                              ) : (
-                                // Nothing saved for this chat and the Mac away: why, and what to do.
-                                <LinkProblem what="Your conversations" macName={macName} />
-                              )}
-                            </View>
-                          )
-                        }
-                      />
-                    </PaneContext.Provider>
+                    <NearRowsContext.Provider value={nearRows}>
+                      <PaneContext.Provider value={pane}>
+                        <Animated.FlatList
+                          ref={list}
+                          inverted
+                          data={items}
+                          keyExtractor={(i) => i.key}
+                          // No itemLayoutAnimation: on iOS a row's glide left the pictures
+                          // inside it unpainted (result cards drew as blank space, never
+                          // on the web build, where it was always off). docs/mobile.md.
+                          onLayout={(e: LayoutChangeEvent) =>
+                            setListHeight(e.nativeEvent.layout.height)
+                          }
+                          // Let go to read back: the rows on screen hold still while the
+                          // newest grows or arrives below them. Following: none, so the
+                          // inverted list keeps the newest line on the composer.
+                          maintainVisibleContentPosition={holdFor(follow)}
+                          renderItem={({ item, index }) => (
+                            <RowKeyContext.Provider value={item.key}>
+                              <ItemView
+                                item={item}
+                                // Lines one after another sit at the Line gap, not a paragraph apart.
+                                afterLine={
+                                  index + 1 < items.length
+                                    ? isLineItem(items[index + 1])
+                                    : !!chat?.loaded && !chat.more
+                                }
+                                agent={agent}
+                                liveCopyCard={liveCopyCard}
+                                newestResult={newestResult}
+                                latestFailure={latestFailure}
+                                onError={showError}
+                                onLongPress={onMessageAction}
+                                onToggleFold={toggleFold}
+                                onReview={reviewNeeds}
+                                lit={!!target && isRowFor(item, target)}
+                                arrived={arrived.has(item.key)}
+                              />
+                            </RowKeyContext.Provider>
+                          )}
+                          onScrollToIndexFailed={(info) => {
+                            // Not measured yet: get near it, then try again once it's laid out,
+                            // where it was wanted. Always centring here put a tall card's
+                            // Deny · Allow below the pane: the chat "scrolled above the card".
+                            const viewPosition = wantedPosition.current;
+                            list.current?.scrollToOffset({
+                              offset: info.averageItemLength * info.index,
+                              animated: false,
+                            });
+                            setTimeout(
+                              () =>
+                                list.current?.scrollToIndex({
+                                  index: info.index,
+                                  viewPosition,
+                                  animated: true,
+                                }),
+                              120
+                            );
+                          }}
+                          renderScrollComponent={renderScroll}
+                          contentContainerStyle={[
+                            styles.content,
+                            {
+                              paddingLeft: space.lg + side.left,
+                              paddingRight: space.lg + side.right,
+                            },
+                          ]}
+                          keyboardDismissMode="interactive"
+                          keyboardShouldPersistTaps="handled"
+                          onEndReached={older}
+                          onEndReachedThreshold={0.6}
+                          onViewableItemsChanged={onViewable}
+                          viewabilityConfig={VIEWABILITY}
+                          onScrollBeginDrag={() => {
+                            scrollGuard.moving.set(true);
+                            touch.current = touched(touch.current, 'dragStart');
+                          }}
+                          onScrollEndDrag={() => {
+                            scrollGuard.moving.set(false);
+                            scrollGuard.movedAt.set(Date.now());
+                            touch.current = touched(touch.current, 'dragEnd');
+                          }}
+                          onMomentumScrollBegin={() => {
+                            scrollGuard.moving.set(true);
+                            touch.current = touched(touch.current, 'momentumStart');
+                          }}
+                          onMomentumScrollEnd={() => {
+                            scrollGuard.moving.set(false);
+                            scrollGuard.movedAt.set(Date.now());
+                            touch.current = touched(touch.current, 'momentumEnd');
+                          }}
+                          onScroll={(e) => {
+                            scrollGuard.movedAt.set(Date.now());
+                            // The offset and its inset from the same instant (lib/follow).
+                            const inset = insetFor(
+                              e.nativeEvent.contentInset?.top,
+                              insetTop.current,
+                              Platform.OS === 'ios'
+                            );
+                            insetTop.current = inset;
+                            const d = fromEnd(e.nativeEvent.contentOffset.y, inset);
+                            distance.current = d;
+                            const byUser = byFinger(touch.current);
+                            // Bail-outs keep these from re-rendering on every event.
+                            setFollow((now) => scrolled(now, d, newestRef.current, byUser));
+                            setFar(d > FAR);
+                          }}
+                          scrollEventThrottle={32}
+                          initialNumToRender={16}
+                          maxToRenderPerBatch={12}
+                          windowSize={13}
+                          // Inverted: the header sits at the newest end, under the welcome.
+                          ListHeaderComponent={
+                            firstOpen && agent.starters ? (
+                              <Starters
+                                starters={agent.starters}
+                                onSend={(text) => {
+                                  haptic.light();
+                                  send(agent.id, text).catch((e: unknown) =>
+                                    showError(describeError(e))
+                                  );
+                                }}
+                              />
+                            ) : chiefFirst ? (
+                              <ChiefStarters
+                                onPick={(idea) => {
+                                  haptic.select();
+                                  // Typed in for you to finish: nothing goes until you press Send.
+                                  setComposer(agent.id, { text: idea.text });
+                                  setFocusKey((k) => k + 1);
+                                }}
+                              />
+                            ) : undefined
+                          }
+                          ListFooterComponent={
+                            chat?.loaded && !chat.more ? (
+                              <Line text={`Start of your conversation with ${agent.name}`} />
+                            ) : chat?.loaded ? (
+                              <View style={styles.start}>{loadingOlder && <Spinner />}</View>
+                            ) : undefined
+                          }
+                          ListEmptyComponent={
+                            chat?.loaded ? undefined : (
+                              <View style={[styles.start, { transform: [{ scaleY: -1 }] }]}>
+                                {live ? (
+                                  <Spinner />
+                                ) : (
+                                  // Nothing saved for this chat and the Mac away: why, and what to do.
+                                  <LinkProblem what="Your conversations" macName={macName} />
+                                )}
+                              </View>
+                            )
+                          }
+                        />
+                      </PaneContext.Provider>
+                    </NearRowsContext.Provider>
                   </GalleryContext.Provider>
                 </PathContext.Provider>
               </BlockRepliesContext.Provider>
@@ -1564,6 +1576,29 @@ function Header({ agent, buttons, onOpen }: { agent: Agent; buttons: number; onO
 }
 
 /** A chat for an agent the Mac no longer has (deleted, or a stale alert). */
+/**
+ * The id the Mac, read fresh, doesn't list: until then the chat waits on its
+ * "Loading" face, never "This agent was removed" for an agent the phone's
+ * list missed (issue 124). A failed read says nothing: it asks again next time.
+ */
+export function useFreshGone(id: string, missing: boolean): string | null {
+  const [gone, setGone] = useState<string | null>(null);
+  useEffect(() => {
+    if (!missing || gone === id) return;
+    let live = true;
+    agentStillThere(id).then(
+      (there) => {
+        if (live && !there) setGone(id);
+      },
+      () => {}
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, missing, gone]);
+  return gone;
+}
+
 function Gone({
   embedded,
   macName,

@@ -54,7 +54,7 @@ const status = (over: Partial<PhoneStatus> = {}): PhoneStatus => ({
   pairing: { active: false },
   activity: {},
   methods: [],
-  push: { available: false, enabled: false },
+  push: { available: false, enabled: false, withoutToken: [] },
   relay: { state: 'off', account: null },
   ...over,
 });

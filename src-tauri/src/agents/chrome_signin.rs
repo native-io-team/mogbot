@@ -110,6 +110,19 @@ pub fn asked_reply(r: &LoginRequest) -> String {
     format!("Asked the user to sign in to {site} in their own Chrome, on one card. Stop here and tell them in one short line what it's for. You're woken the moment they're signed in, and carry on in that same tab. Never type a password or a code, and never ask for an API key for it.")
 }
 
+/// A page that asked for a sign-in has an address. When the ask names a
+/// service nothing here knows and no site ("Instagram", its tab closed
+/// since), a card could only offer an API key, so the agent is told to ask
+/// again with the address instead. Nothing here guesses it.
+pub fn name_the_site(r: &LoginRequest, signed_out: bool) -> Option<String> {
+    (signed_out && r.service == "other" && r.site.is_none()).then(|| {
+        format!(
+            "Not asked yet: which site is {}? Call request_login again with the same details and, in service, the address of the page that asked you to sign in, e.g. \"Acme (acme.com)\". The user then gets one sign-in card for it, never an API key.",
+            r.title
+        )
+    })
+}
+
 /// The line a turn starts with once the user is signed in.
 pub fn carry_on(r: &LoginRequest) -> String {
     let site = r.site.as_deref().unwrap_or(&r.title);

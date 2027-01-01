@@ -76,6 +76,7 @@ import {
   describeProcessError,
   formatCommandError,
   isExpectedProjectImportRefusal,
+  errorText,
 } from '../lib/errors';
 import { describeExitStatus, extractTerminalError } from '../lib/terminalDiagnostics';
 import { getProjectId } from '../lib/projectIdentity';
@@ -469,7 +470,7 @@ export function useProjectLifecycle({
       }).catch((err) => {
         logger.warn('[OpenProject] Failed to save outgoing terminal state', {
           project: outgoingPath,
-          error: String(err),
+          error: errorText(err),
         });
       });
     }
@@ -1080,7 +1081,7 @@ export function useProjectLifecycle({
           logger.info('[BackToProjects] Saved terminal state', { tabCount: terminalTabs.length });
         })
         .catch((err) => {
-          logger.warn('[BackToProjects] Failed to save terminal state', { error: String(err) });
+          logger.warn('[BackToProjects] Failed to save terminal state', { error: errorText(err) });
         });
     }
 

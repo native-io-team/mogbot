@@ -167,6 +167,8 @@ function Files() {
           )}
         </View>
       }
+      // Rows near the screen only: each picture's is fetched as it's drawn.
+      windowSize={5}
       renderItem={({ item, index }) => (
         <Pressable
           accessibilityRole="button"

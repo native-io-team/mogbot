@@ -5598,11 +5598,20 @@ fn program(prog: &str, args: &[&str], ctx: &Ctx, outside: bool, known: bool) -> 
                 "help", "project", "projects", "domains", "login", "switch", "teams", "certs",
                 "dns", "git", "init", "bisect",
             ];
+            // `vercel api /v13/deployments/…` and `vercel curl`: a GET that
+            // isn't about protection, the environment, domains, tokens or
+            // settings only reads, as `gh api` does (`vercel_request_asks`;
+            // observed Dec 2026: fifteen cards for looking up a deployment).
+            let reads_api = vercel_words(args)
+                .first()
+                .is_some_and(|s| matches!(*s, "curl" | "api"))
+                && !vercel_request_asks(args);
             vercel_prod(args)
                 || (args
                     .iter()
                     .all(|a| !matches!(*a, "--version" | "-v" | "--help" | "-h"))
-                    && pos.first().is_none_or(|s| !READS.contains(s)))
+                    && pos.first().is_none_or(|s| !READS.contains(s))
+                    && !reads_api)
                 || vercel_settings(args)
         }
         "netlify" | "ntl" => {

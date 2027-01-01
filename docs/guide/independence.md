@@ -33,7 +33,12 @@ the level as it was. Lowering a level never asks.
 
 At Bold and Unleashed, opening something in your browser (a LinkedIn post, a Slack message, a GitHub
 issue, a tab) never asks, even when its name has a word like "Post" or "Merge" in it. Only the
-button that does the send asks, and only at Bold.
+button that does the send asks, and only at Bold. A short link that says it deletes, removes, invites,
+buys or sends counts as a button. Changing someone's role or access asks at Bold too, and so do
+a button with no words on it and the Delete key outside a text box.
+
+If the page changes between the agent reading it and taking the step, nothing is done and it reads
+the page again.
 
 A card for a click says what is clicked and where: "Click “Send” on mail.google.com". When the
 button has no name it says its kind and the form or dialog it is in ("Click the unnamed button in
@@ -170,11 +175,16 @@ far back it is. When more than one waits in a chat, they don't stack: the chat s
   message box never answers a card.
 
 **One yes for a whole plan.** When an agent has several outward steps ahead (say, a redeploy, an
-issue and two comments), it can list them on one card, "Do these under your name?". One Allow
-covers exactly those steps for an hour, and a listed deploy covers redeploying that project while
-the hour lasts. It never covers money, credentials, deleting or force pushes.
+issue and two comments), it can list them on one card, "Do these under your name?". When the
+agent says why, the card leads with that ("The footer fix, live on northwind.studio") and "3 steps ·
+one OK covers them for an hour after the last step, 8 hours at most" under it, then each step and
+where it happens. One Allow covers exactly those steps for an hour after the last step, 8 hours at most, and a listed
+deploy covers redeploying that project for as long. It never covers money, credentials, deleting or force pushes.
 When one card collects steps from several agents, each step goes back to the agent that prepared
 it. Showing the card gives the Chief no extra permission to run a teammate's steps.
+The words in brackets after a step are the place it touches: the project folder, the site or the
+repository. Before a deploy reaches a card, the agent has to say which folder it puts online, so
+the card names it and your one Allow fits the step the agent then runs.
 
 Every action taken without a card leaves a line in **What it did**, under the agent's reply. At
 Unleashed, the turn also ends with one line listing what was sent or pushed without asking.

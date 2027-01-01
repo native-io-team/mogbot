@@ -19,6 +19,23 @@ interface LogEntry {
   timestamp: string;
 }
 
+/**
+ * A log line's context with every `Error` in it spelled out. `message` isn't
+ * enumerable, so JSON dropped it: a boot timeout arrived as
+ * `{"error":{"name":"TimeoutError"}}`, without which step hung (#118).
+ */
+export function plainContext(
+  context: Record<string, unknown> | undefined
+): Record<string, unknown> | undefined {
+  if (!context) return context;
+  return Object.fromEntries(
+    Object.entries(context).map(([key, value]) => [
+      key,
+      value instanceof Error ? { ...value, name: value.name, message: value.message } : value,
+    ])
+  );
+}
+
 class Logger {
   private buffer: LogEntry[] = [];
   private maxBuffer = 50;
@@ -75,7 +92,7 @@ class Logger {
     const entry: LogEntry = {
       level,
       message,
-      context,
+      context: plainContext(context),
       timestamp: new Date().toISOString(),
     };
 

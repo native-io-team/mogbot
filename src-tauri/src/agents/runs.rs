@@ -6,7 +6,7 @@
 //! leaves a [`Ticket`] whose id rides on the queued wake, and when a turn
 //! ends (`runner::drain` → [`turn_ended`]) the tickets that turn carried are
 //! settled by id, by how it ended: stopped (by the user, or dropped by a
-//! Stop before it started) is a failure, "Stopped"; otherwise its newest
+//! Stop before it started) ends quietly as "Stopped". Otherwise its newest
 //! chat line is a failed turn's error, or it isn't. An interrupted turn's
 //! tickets carry over to the turn that replaces it.
 //!
@@ -65,7 +65,7 @@ pub enum Outcome {
     /// A routine in steps, waiting for the user's OK before its next one
     /// (`routine_steps`).
     Waiting,
-    /// A routine in steps the user stopped between two steps, or whose OK
+    /// A run the user stopped, or a routine in steps whose OK
     /// never came before its next run.
     Declined,
     /// Waiting for a usage limit to refill instead of running: every account
@@ -201,6 +201,24 @@ pub struct Settled {
     /// `None`: notifications as the chat would have them. `Some(None)`:
     /// silent (a retry failing again). `Some(Some(text))`: say this instead.
     pub alert: Option<Option<String>>,
+}
+
+impl Settled {
+    /// Only the runner can identify a Stop. An engine error with the same
+    /// text, a timeout or a hung command must still reach the user.
+    fn with_stop(mut self, stopped: Option<&str>) -> Self {
+        if stopped == Some("Stopped") {
+            self.run.outcome = Outcome::Declined;
+            // The interrupted step did not finish. Both clients use zero
+            // for "Stopped" without claiming a step was completed.
+            self.run.step = 0;
+            self.run.detail = None;
+            self.run.retry_at = None;
+            self.retry = None;
+            self.alert = None;
+        }
+        self
+    }
 }
 
 fn short(text: &str, max: usize) -> String {
@@ -409,7 +427,7 @@ pub fn charged_to(tickets: &[Ticket], spent: Option<&UsageTotals>) -> Option<Str
 
 /// A turn ended, or the wakes it would have answered were dropped. Settle
 /// the scheduled runs `ids` it answered. `stopped`: it was stopped (or
-/// never started), so they failed with these words; otherwise a failure is
+/// never started). Only an explicit Stop is quiet. Otherwise a failure is
 /// the turn's newest line, when that's an error after it fired. `spent`:
 /// what the turn cost, when it finished having run nothing but routines.
 pub fn turn_ended(
@@ -466,7 +484,7 @@ pub fn turn_ended(
             |at| failure::clock_phrase(&tz, at, now),
         );
         // A routine in steps that ended a step well goes on (or asks first).
-        let mut settled = settled;
+        let mut settled = settled.with_stop(stopped);
         if settled.run.outcome == Outcome::Ran {
             let current = store::get(agent_id)
                 .ok()
@@ -738,6 +756,27 @@ mod tests {
 
     fn at(ms: i64) -> String {
         format!("at +{}m", (ms - NOW) / MIN)
+    }
+
+    #[test]
+    fn stop_is_quiet_but_a_timeout_or_an_engine_error_is_still_a_failure() {
+        let failure = |text: &str| settle(&ticket(1), Some((text, &other())), &[], NOW, None, at);
+        let mut interrupted = failure("Stopped");
+        interrupted.run.step = 2;
+        let s = interrupted.with_stop(Some("Stopped"));
+        assert_eq!(s.run.outcome, Outcome::Declined);
+        assert_eq!(
+            (s.run.step, s.run.detail, s.retry, s.alert),
+            (0, None, None, None)
+        );
+        let timeout = "Stopped after 3 hours.";
+        for error in [
+            failure("Stopped").with_stop(None),
+            failure(timeout).with_stop(Some(timeout)),
+        ] {
+            assert_eq!(error.run.outcome, Outcome::Failed);
+            assert!(error.alert.flatten().is_some());
+        }
     }
 
     #[test]

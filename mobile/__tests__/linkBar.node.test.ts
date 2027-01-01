@@ -186,6 +186,22 @@ describe('the connection bar', () => {
     );
     expect(b).toMatchObject({ kind: 'closing', title: 'Waiting for the app on your computer' });
   });
+
+  it('a Mac that said it was going to sleep: said as that, never a guess or Tailscale advice', () => {
+    const b = bar(
+      {
+        kind: 'reconnecting',
+        lastSeenAt: now - 200_000,
+        nextTryAt: now + 1000,
+        since: now - 180_000,
+        macAsleep: true,
+        relaySaid: 'mac_offline',
+      },
+      now
+    );
+    expect(b).toMatchObject({ kind: 'asleep', title: 'Your computer went to sleep' });
+    expect(b?.checks.join(' ')).not.toMatch(/Tailscale|may be/);
+  });
 });
 
 // docs/relay.md: the relay knows whether the Mac is there and signed in; the bar says that.

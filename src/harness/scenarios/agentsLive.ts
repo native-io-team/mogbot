@@ -416,6 +416,20 @@ export const agentsLiveScenarios: Scenario[] = [
     commands: doneCommands,
   },
   {
+    id: 'agents-live-browser-ended',
+    title: 'Agents — the pane after the turn, its page still there to open',
+    looksRightWhen:
+      'The same pane with the turn over: “Last seen” instead of Live, a solid “Open in Chrome” in the header, and under the picture “The last page Lead Gen showed. If it needs you to sign in, open it in Chrome, then tell Lead Gen you’re in.”',
+    requires: '.agent-browser-pane .agent-browser-pane__screen img',
+    openSelector: AGENTS_TAB,
+    steps: [
+      openLeadgen,
+      { click: '[data-message-ids="browser-finished"] .agent-work__toggle' },
+      { click: '.agent-browser-card--still' },
+    ],
+    commands: doneCommands,
+  },
+  {
     id: 'agents-live-chrome-allow',
     title: 'Agents — a Claude in Chrome step that sits on Chrome’s Allow window',
     looksRightWhen:

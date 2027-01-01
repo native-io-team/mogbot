@@ -432,6 +432,10 @@ pub const MAC_FEATURE_IMPORT_EXPORT: &str = "import.export";
 /// out again on this computer (Whisper, then the names pass), as the desk's.
 pub const MAC_FEATURE_DICTATION: &str = "dictation.transcribe";
 
+/// `welcome.features`: `devices.setPush` takes `off`: notifications were
+/// switched off on the phone, which keeps its token (`push::set_off`).
+pub const MAC_FEATURE_PUSH_OFF: &str = "push.off";
+
 /// Everything `welcome.features` lists.
 pub const MAC_FEATURES: &[&str] = &[
     MAC_FEATURE_REVISE_RESULTS,
@@ -453,6 +457,7 @@ pub const MAC_FEATURES: &[&str] = &[
     MAC_FEATURE_IMPORT_EXPORT,
     MAC_FEATURE_ALERTS,
     MAC_FEATURE_DICTATION,
+    MAC_FEATURE_PUSH_OFF,
 ];
 
 /// What one connected app said it shows (`hello.features`).
@@ -638,6 +643,21 @@ pub enum ServerFrame {
         event: Event,
     },
     Pong,
+    /// The Mac is about to go quiet, and why. A frame, not only a close code:
+    /// over the relay a close reaches the phone as the relay's, without ours.
+    Bye {
+        why: ByeWhy,
+    },
+}
+
+/// Why the Mac is about to go quiet (`ByeFrame` in frames.ts).
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ByeWhy {
+    /// The app is closing: a quit, or an update's restart.
+    Closing,
+    /// The Mac is going to sleep.
+    Sleep,
 }
 
 impl ServerFrame {

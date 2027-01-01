@@ -127,6 +127,30 @@ fn the_route_is_what_the_agent_uses() {
     });
 }
 
+/// "Instagram", signed out, its tab closed: no site to open, so a card could
+/// only offer a key. The agent names the page's address and asks again.
+#[test]
+fn a_signed_out_page_with_no_address_is_asked_for_its_address() {
+    with_root(|| {
+        let a = agent("Ops");
+        let bare = build(&a, &ask("Instagram", "Read the comments")).unwrap();
+        assert!(bare.site.is_none() && !bare.chrome_sign_in);
+        let told = name_the_site(&bare, true).unwrap();
+        assert!(
+            told.contains("Instagram") && told.contains("address"),
+            "{told}"
+        );
+        // Not from a sign-in page: a service that only has keys keeps its card.
+        assert!(name_the_site(&bare, false).is_none());
+        // Named, or a service known here: the card.
+        let named = build(&a, &ask("Instagram (instagram.com)", "Read the comments")).unwrap();
+        assert_eq!(named.site.as_deref(), Some("instagram.com"));
+        assert!(name_the_site(&named, true).is_none());
+        let known = build(&a, &ask("gmail", "Read the thread")).unwrap();
+        assert!(name_the_site(&known, true).is_none());
+    });
+}
+
 #[test]
 fn the_site_comes_from_the_name_or_the_tab_it_names() {
     assert_eq!(

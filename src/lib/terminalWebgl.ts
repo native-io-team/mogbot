@@ -18,11 +18,40 @@
  * before this guard existed. Context loss drops the addon immediately rather
  * than riding out the addon's restore attempt, whose re-initialization can
  * throw uncaught from a native event listener (issue #716).
+ *
+ * Layout isn't the only way a draw can throw: WebKit also refuses
+ * `getImageData` when it can't back the glyph canvas. So a draw that throws
+ * (`guardDraws`) drops WebGL for that terminal and the text is drawn again
+ * without it, instead of an uncaught error on every frame (#81).
  */
 
 import type { Terminal } from '@xterm/xterm';
 import { WebglAddon } from '@xterm/addon-webgl';
+import { asCommandError, formatCommandError } from './errors';
 import { logger } from './logger';
+
+type Draw = (start: number, end: number) => void;
+
+/**
+ * Call `onThrow` once when `addon`'s renderer throws while drawing. xterm
+ * calls `renderRows` on the renderer the addon keeps; a build of the addon
+ * without that field is left as it is.
+ */
+export function guardDraws(addon: WebglAddon, onThrow: (error: unknown) => void): void {
+  const renderer = (addon as unknown as { _renderer?: { renderRows?: Draw } })._renderer;
+  const draw = renderer?.renderRows;
+  if (!renderer || typeof draw !== 'function') return;
+  let failed = false;
+  renderer.renderRows = (start, end) => {
+    if (failed) return;
+    try {
+      draw.call(renderer, start, end);
+    } catch (error) {
+      failed = true;
+      onThrow(error);
+    }
+  };
+}
 
 /**
  * Keep a WebGL renderer attached to `term` only while `container` has
@@ -68,6 +97,17 @@ export function attachWebglRenderer(term: Terminal, container: HTMLElement): () 
       });
       term.loadAddon(webgl);
       addon = webgl;
+      guardDraws(webgl, (error) => {
+        unavailable = true;
+        observer.disconnect();
+        logger.warn('[Terminal] WebGL could not draw, using the plain renderer', {
+          error: formatCommandError(asCommandError(error)),
+        });
+        // Not from inside its own draw.
+        setTimeout(() => {
+          if (addon === webgl) disposeAddon();
+        }, 0);
+      });
     } catch {
       unavailable = true;
       observer.disconnect();

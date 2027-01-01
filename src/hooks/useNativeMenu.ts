@@ -25,6 +25,7 @@ import { menuNumber, onMenuAction, reportMenuContext, resendMenuContext } from '
 import { requestAgentsIntent } from '../commands/useAgentsCommands';
 import type { AppView } from '../lib/types';
 import { projectShortcutOrder } from './useProjectNumberShortcuts';
+import { errorText } from '../lib/errors';
 
 interface Params {
   view: AppView;
@@ -80,7 +81,7 @@ export function useNativeMenu({ view, currentProjectName, pinnedPaths }: Params)
   const title = windowTitleFor(view, currentProjectName);
   useEffect(() => {
     void setWindowTitle(title).catch((error: unknown) =>
-      logger.warn('[useNativeMenu] set title failed', { error: String(error) })
+      logger.warn('[useNativeMenu] set title failed', { error: errorText(error) })
     );
   }, [title]);
 

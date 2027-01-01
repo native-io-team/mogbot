@@ -108,10 +108,12 @@ export interface Methods {
    * Hand the Mac this phone's APNs (or FCM) token, or `null` to stop. The Mac
    * registers it with Ship Studio's content-free push relay when its owner
    * has push on, and says where that leaves this phone (docs/push-relay.md).
-   * Call on every connect: an unchanged token costs nothing.
+   * Call on every connect: an unchanged token costs nothing. `off` (a Mac
+   * with `MAC_FEATURES.pushOff`; an older one would forget the token):
+   * notifications are off in the phone's settings; what it gave is kept.
    */
   'devices.setPush': {
-    params: { token: string | null; environment?: PushEnvironment };
+    params: { token: string | null; environment?: PushEnvironment; off?: true };
     result: { status: PushStatus };
   };
   /**

@@ -47,6 +47,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 use super::browser::ChromeMcp;
+use super::connections::AGENTS_BROWSER_FOR_TURNS;
 use crate::errors::CommandError;
 
 /// No input from the phone for this long and the session ends.
@@ -844,6 +845,26 @@ pub fn choose(
     }
 }
 
+/// What a phone that asks to sign in through a window here is told while the
+/// agents' browser is off.
+pub const AT_THE_COMPUTER: &str = concat!(
+    "You can't sign in to this from your phone. Open this card on your ",
+    crate::computer::noun!(),
+    " and sign in from there."
+);
+
+/// Refuses every new sign-in from the phone, whichever way it asks for,
+/// while agents don't get their browser (`on`:
+/// `connections::AGENTS_BROWSER_FOR_TURNS`). An older phone app still asks;
+/// without this, one that named no way would be handed the user's own Chrome.
+pub fn may_begin(on: bool) -> Result<(), CommandError> {
+    if on {
+        Ok(())
+    } else {
+        Err(CommandError::expected(AT_THE_COMPUTER))
+    }
+}
+
 pub const NO_AGENTS_BROWSER: &str = concat!(
     "The agents' browser isn't on on this ",
     crate::computer::noun!(),
@@ -874,6 +895,7 @@ pub async fn begin(
     asked: Option<Via>,
 ) -> Result<Begun, CommandError> {
     tracing::info!(?asked, "[Agents] phone sign-in: begin asked");
+    may_begin(AGENTS_BROWSER_FOR_TURNS)?;
     let r = super::logins::pending_login(agent_id, request_id).inspect_err(|e| {
         tracing::info!(error = %e, "[Agents] phone sign-in: card not pending");
     })?;
@@ -1010,6 +1032,7 @@ pub async fn begin_connect(
     option_id: &str,
 ) -> Result<Begun, CommandError> {
     use super::logins::{self, Connector, Method};
+    may_begin(AGENTS_BROWSER_FOR_TURNS)?;
     let r = logins::pending_login(agent_id, request_id)?;
     let option = r
         .option(option_id)

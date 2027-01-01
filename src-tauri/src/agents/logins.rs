@@ -1318,7 +1318,7 @@ async fn agents_browser_at_desk(run: Run, r: LoginRequest, site: &'static str, u
     };
     run.set(
         FlowState::Waiting,
-        Some(format!("Sign in to {site} in the window that opened on this Mac (the agents' own Chrome). This card finishes on its own once you're in.")),
+        Some(format!("Sign in to {site} in the window that opened on this Mac (a Chrome all your agents share, so each of them is signed in there). This card finishes on its own once you're in.")),
     );
     let probe = super::browser::probe_url(&r.service)
         .map(str::to_string)
@@ -1567,12 +1567,9 @@ async fn start_marked(
             )
         }
         Method::AgentBrowser => {
-            // From the phone it's the phone's own sign-in screen
-            // (`agents.signinBegin`), never a window on an empty desk.
+            // Never a window on an empty desk.
             if origin.from_phone {
-                return Err(CommandError::expected(
-                    "Use Sign in from here on this card: the sign-in opens on your phone.",
-                ));
+                return Err(CommandError::expected(super::phone_signin::AT_THE_COMPUTER));
             }
             let site = service(&r.service)
                 .and_then(|s| s.site)

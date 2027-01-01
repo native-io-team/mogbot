@@ -7,10 +7,9 @@
 //! production deploys, sending mail or messages, payments and network writes
 //! off this Mac ask on an ordinary card, whatever the agent's own level, for
 //! every engine and every path that decides (`policy::chosen_level`, so
-//! routines and hand-offs too). A remembered "you can always do those"
-//! doesn't get past it for those actions; a plan the user allowed on its
-//! card (`ask_plan`) does, for exactly what it lists: the hold stops what
-//! nobody approved, not what they did. Local edits and commits still run.
+//! routines and hand-offs too). Neither a plan grant (`ask_plan`) nor a
+//! remembered "you can always do those" gets past it for those actions
+//! (`mcp::plan_blocked`). Local edits and commits still run.
 //!
 //! Nothing on disk changes: no agent's stored level, no setting. A launch
 //! without the variable is exactly as before. While it's on, the Chief's chat
@@ -74,7 +73,7 @@ pub fn cap(level: Level) -> Level {
     }
 }
 
-/// Whether the hold keeps this call on a card even past a
+/// Whether the hold keeps this call on a card even past a plan grant or a
 /// remembered permission: what Bold itself would ask for (its ask list).
 /// Off, never.
 pub fn holds(caller: &store::Agent, tool: &str, input: &Value) -> bool {

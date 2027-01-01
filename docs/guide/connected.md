@@ -63,13 +63,24 @@ From a project tab or your Terminal, anything that sends, posts, pays, deletes o
 first on a card in the Chief of Staff's chat (and on your phone). These follow your team's
 Independence, but never past Bold: even on Unleashed, a send from a tab or the Terminal asks.
 
+### The browser your agents used to share
+
+Agents work in your own Chrome. Earlier versions gave them one Chrome of their own, shared by all of
+them, and its sign-ins are still on your computer. **Settings → Chrome → Shared agents' browser**
+lists the sites it may be signed in to. **Delete it and its sign-ins…** shows the list once more and
+deletes it for good, with everything in it (there may be sites it couldn't list); your own Chrome
+isn't touched. If a delete stops partway, the section says so and **Finish deleting it…** ends it; if agents have had a new shared browser since, deleting that one
+takes what was left too. Deleting an agent doesn't sign that browser out,
+and says so. The section isn't there once the browser is gone, or if you never had one.
+
 ### When a site asks you to sign in
 
 If an agent working in your Chrome reaches a site's sign-in page, it stops and shows one small
 card: **Sign in to example.com in your Chrome**, with what it needs it for. **Open it** brings that
 tab to the front in Chrome on your Mac; you sign in there yourself (two-step codes included). The
 card closes by itself once the page shows you're in, and the agent carries on; **I'm signed in**
-says so by hand. It never asks for a password, or for an API key for a site you can sign in to.
+says so by hand. On your phone the card has two buttons: **Go to your Mac and sign in**, which keeps
+it waiting for you there, and **Tell me how to get in**, which asks the agent for the steps. It never asks for a password, or for an API key for a site you can sign in to.
 Before asking at all, an agent checks what it already has, including a key already saved in its
 project's `.env.local` or `.env`. When the key is in a teammate's project instead, the step goes to
 that teammate rather than to you.

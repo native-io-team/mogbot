@@ -37,7 +37,7 @@ import { asCommandError, formatCommandError } from '../../lib/errors';
 import { formatAge } from '../../lib/formatAgo';
 import { canAnimateExit } from '../../lib/motion';
 import { MOTION_DURATION } from '../../../packages/companion-protocol/src/motion';
-import { needsLayout, type PanelItem } from '../../lib/teamPanel';
+import { needsLabel, needsLayout, type PanelItem } from '../../lib/teamPanel';
 import { ApprovalCard } from './AgentChatItems';
 import { ActivityResult } from './ActivityResult';
 import { RowThumb } from './ActivityResultParts';
@@ -147,18 +147,20 @@ export function ActivityNeeds({ items, team, note, now, onGone, onOpen }: NeedsP
   );
   // Its place among what waits: said only when there is more than one.
   const at = items.length > 1 ? `${position} of ${items.length}` : '';
+  // Results alone are "To review": Needs you is what the sidebar counts.
+  const label = needsLabel(items);
   const place = at ? <span className="activity-card__at">{at}</span> : null;
   return (
     <section
       ref={section}
-      aria-label={`Needs you: ${items.length}`}
+      aria-label={`${label}: ${items.length}`}
       className="activity-needs"
       data-settle="needs"
     >
       <p className="sr-only" role="status">
         {said}
       </p>
-      <SectionHead label="Needs you" count={items.length} right={note || undefined} />
+      <SectionHead label={label} count={items.length} right={note || undefined} />
       <div
         className="agent-card activity-card"
         data-kind={open.kind}

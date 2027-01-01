@@ -48,6 +48,24 @@ export function loginPhase(approval: Pick<Approval, 'status'>, login: LoginReque
   }
 }
 
+/** The name a sign-in card goes by: the service, or the site for one nothing here knows. */
+const signInName = (login: LoginRequest) =>
+  login.service === 'other' ? (login.site ?? login.title) : login.title;
+
+/**
+ * A sign-in in the user's Chrome can't be done from the phone, so its card
+ * here is two choices: go to the computer, or ask the agent for the steps.
+ * Neither opens a window on the computer while they're away from it.
+ */
+export const HOW_TO_GET_IN = 'Tell me how to get in';
+export const goAndSignIn = () => `Go to your ${pairedComputer().noun} and sign in`;
+export const howToGetInMessage = (login: LoginRequest) =>
+  `How do I get in to ${signInName(login)}?`;
+
+/** What the card says once they've chosen to do it at the computer. */
+export const waitingOnMacLine = () =>
+  `Waiting for you on ${pairedComputer().your}. This card is there too: click Open it, then sign in.`;
+
 /** The option the card leads with: the first way in that isn't typing a key. */
 export const primaryOption = (login: LoginRequest): LoginOption | undefined =>
   login.options.find((o) => o.method !== 'key') ?? login.options[0];

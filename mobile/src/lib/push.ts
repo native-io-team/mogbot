@@ -153,10 +153,13 @@ const noteWhy = (why: PhonePush) => {
  * A failed token refresh can be temporary. Keep the last registration until
  * a new token replaces it or the provider reports the old token as invalid.
  * Notifications turned off in Settings keep the token at the Mac: turning
- * them back on there works at once, with no connect needed.
+ * them back on there works at once, with no connect needed. The Mac is told
+ * they're off (`sayOff`), so its Phone panel says so.
  */
 export async function registerPush(
-  call: (token: string | null, environment?: PushEnvironment) => Promise<{ status: PushStatus }>
+  call: (token: string | null, environment?: PushEnvironment) => Promise<{ status: PushStatus }>,
+  /** Tells a Mac that takes it that notifications are off here (`devices.setPush {off}`). */
+  sayOff?: () => Promise<unknown>
 ): Promise<void> {
   if (!isOfficialBuild()) return setApp({ push: 'self_build' });
   // An official Android build without Firebase has no token to give.
@@ -164,10 +167,13 @@ export async function registerPush(
   // iOS simulators have no APNs token; Android emulators with Google Play do get FCM ones.
   if (Platform.OS === 'ios' && !Device.isDevice) return;
   const { granted, status: permission } = await Notifications.getPermissionsAsync();
-  if (!granted)
-    return noteWhy(
-      permission === Notifications.PermissionStatus.UNDETERMINED ? 'not_asked' : 'denied'
-    );
+  if (!granted) {
+    const asked = permission !== Notifications.PermissionStatus.UNDETERMINED;
+    noteWhy(asked ? 'denied' : 'not_asked');
+    // So the Mac's Phone panel can say it too, and not look healthy (#66).
+    if (asked) await sayOff?.().catch(() => null);
+    return;
+  }
   const env = await environment();
   const token: unknown = env
     ? await Notifications.getDevicePushTokenAsync()

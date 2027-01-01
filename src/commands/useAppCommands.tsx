@@ -20,7 +20,7 @@ import { logger } from '../lib/logger';
 import { kbd } from '../lib/shortcuts';
 import { basename } from '../lib/paths';
 import { requestPairOnOpen, sendTestPush, testPushLine, TEST_PUSH_COPY } from '../lib/companion';
-import { asCommandError, formatCommandError } from '../lib/errors';
+import { asCommandError, formatCommandError, errorText } from '../lib/errors';
 import { COMPANION_INSTALL_ENABLED, requestInstallOnOpen } from '../lib/companionInstall';
 import { fileManagerName } from '../lib/setup';
 import { BRAND } from '../lib/brand';
@@ -120,7 +120,7 @@ export function useAppCommands({
         if (!cancelled) setIde(r);
       })
       .catch((err) =>
-        logger.warn('[useAppCommands] checkIdeAvailability failed', { error: String(err) })
+        logger.warn('[useAppCommands] checkIdeAvailability failed', { error: errorText(err) })
       );
     return () => {
       cancelled = true;
@@ -134,7 +134,7 @@ export function useAppCommands({
         await openInIde(currentProject.path, which);
       } catch (err) {
         showToast(`Could not open in ${which === 'vscode' ? 'VS Code' : 'Cursor'}`, 'error');
-        logger.warn('[useAppCommands] openInIde failed', { ide: which, error: String(err) });
+        logger.warn('[useAppCommands] openInIde failed', { ide: which, error: errorText(err) });
       }
     },
     [currentProject, showToast]
@@ -146,7 +146,7 @@ export function useAppCommands({
       await openInFinder(currentProject.path);
     } catch (err) {
       showToast(`Could not reveal in ${fileManagerName()}`, 'error');
-      logger.warn('[useAppCommands] openInFinder failed', { error: String(err) });
+      logger.warn('[useAppCommands] openInFinder failed', { error: errorText(err) });
     }
   }, [currentProject, showToast]);
 
@@ -196,7 +196,7 @@ export function useAppCommands({
         if (!cancelled) setAllProjects(list);
       })
       .catch((err) =>
-        logger.warn('[useAppCommands] getDashboardProjects failed', { error: String(err) })
+        logger.warn('[useAppCommands] getDashboardProjects failed', { error: errorText(err) })
       );
     return () => {
       cancelled = true;

@@ -262,7 +262,7 @@ export const agentsPanelResultScenarios: Scenario[] = [
     id: 'agents-panel-result-shots',
     title: 'Agents — a result with screenshots, at a glance',
     looksRightWhen:
-      'The team panel, “Needs you 1”, one card. Native App’s key and name, an amber dot and “Waiting 2m”. The title “Sremski GTA · Mobile controls”. ONE summary sentence cut to two lines with an ellipsis (no markdown stars, no second paragraph). Under it one 16:10 picture the card’s full width, rounded, with a hairline edge and a small “+2” in its top-right corner. Then one quiet line: “Says it checked 2” and, with a small question-mark icon, “1 not verified”. The foot: “View details” and a neutral “Looks good” at the right, and no “1 of 1”. Nothing glows; no second border inside the card.',
+      'The team panel, “To review 1” (a result holds nobody up, so it isn’t “Needs you”, as the sidebar’s row says “Nothing right now”), one card. Native App’s key and name, an amber dot and “Waiting 2m”. The title “Sremski GTA · Mobile controls”. ONE summary sentence cut to two lines with an ellipsis (no markdown stars, no second paragraph). Under it one 16:10 picture the card’s full width, rounded, with a hairline edge and a small “+2” in its top-right corner. Then one quiet line: “Says it checked 2” and, with a small question-mark icon, “1 not verified”. The foot: “View details” and a neutral “Looks good” at the right, and no “1 of 1”. Nothing glows; no second border inside the card.',
     requires: LOADED,
     openSelector: AGENTS_TAB,
     steps: [openChief],
@@ -367,7 +367,7 @@ export const agentsPanelResultScenarios: Scenario[] = [
     id: 'agents-panel-result-rows',
     title: 'Agents — results as rows: a tiny picture where there is one',
     looksRightWhen:
-      '“Needs you 5”. The open card is Research’s words-only result (the oldest). “Show 2 more” was clicked, so under it are four rows, each key · “<title>, ready to review” over the agent’s name · how long it has waited: Finance (no picture), QA (no picture), Client Sites with a SMALL 16:10 picture, two lines tall, before its age, and Native App with one too. Under Done, Social Posts’ “Homepage hero, tightened” has a small picture too, and the time it ended. Rows with and without a picture are the same height and their times line up on the right.',
+      '“To review 5” (all results). The open card is Research’s words-only result (the oldest). “Show 2 more” was clicked, so under it are four rows, each key · “<title>, ready to review” over the agent’s name · how long it has waited: Finance (no picture), QA (no picture), Client Sites with a SMALL 16:10 picture, two lines tall, before its age, and Native App with one too. Under Done, Social Posts’ “Homepage hero, tightened” has a small picture too, and the time it ended. Rows with and without a picture are the same height and their times line up on the right.',
     requires: `${PANEL} .activity-row .activity-shot[data-loaded]`,
     openSelector: AGENTS_TAB,
     steps: [openChief, { click: `${PANEL} .activity-needs .activity-more` }],

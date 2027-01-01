@@ -62,6 +62,7 @@ export default function Connection() {
           !state.credentials || state.credentials.routes.some((r) => r.kind === 'tailscale'),
         paired: { kind: 'yes', since: state.credentials?.pairedAt ?? 0 },
         lastSeenAt,
+        saidAsleep: state.link.kind === 'reconnecting' && !!state.link.macAsleep,
         likelyAsleep: !!power && !power.keepAwake && power.onBattery === 'yes',
         now,
       })

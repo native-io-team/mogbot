@@ -765,3 +765,30 @@
 .dictation-words__empty {
   color: var(--text-secondary);
 }
+
+/* Settings → Chrome → "Shared agents' browser", and its confirm: the sites, a few to a row. */
+.shared-browser {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md) 0;
+}
+
+.shared-browser__sites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs) var(--spacing-lg);
+  max-height: 160px; /* css-ok: about seven rows, then it scrolls */
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: var(--font-size-body-sm);
+  color: var(--text-primary);
+}
+
+/* In the confirm it sits between two sentences. */
+[role='dialog'] .shared-browser__sites {
+  margin-block: var(--spacing-sm);
+}

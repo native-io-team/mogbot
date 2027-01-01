@@ -22,6 +22,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { isMac } from './setup';
 import { logger } from './logger';
+import { errorText } from './errors';
 
 export const MENU_ACTION_EVENT = 'menu://action';
 
@@ -63,7 +64,7 @@ export function onMenuAction(handler: (action: string) => void): () => void {
       if (done) fn();
       else off = fn;
     })
-    .catch((err: unknown) => logger.warn('[nativeMenu] listen failed', { error: String(err) }));
+    .catch((err: unknown) => logger.warn('[nativeMenu] listen failed', { error: errorText(err) }));
   return () => {
     local.delete(handler);
     done = true;
@@ -102,7 +103,7 @@ function flush() {
   if (body === sent) return;
   sent = body;
   invoke('set_menu_context', { context }).catch((err: unknown) =>
-    logger.warn('[nativeMenu] set_menu_context failed', { error: String(err) })
+    logger.warn('[nativeMenu] set_menu_context failed', { error: errorText(err) })
   );
 }
 

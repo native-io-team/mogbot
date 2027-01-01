@@ -32,7 +32,8 @@ few seconds and keeps whichever answers first.
 
 A picture that can't be fetched says "Image not available"; tap it to try again. Opened full
 screen, a picture starts from the thumbnail you tapped, shows a spinner while the full one comes,
-and if it doesn't load says so and keeps trying while it's on screen.
+and if it doesn't load says so and keeps trying while it's on screen. The pictures either side are fetched
+once the one you're looking at is here, never the whole chat's at once.
 
 ## Pair your phone
 
@@ -49,7 +50,7 @@ yours and stops.
 
 A short drop is silent: the phone reconnects in the background, keeps showing what it had, and holds what you send until your computer answers. Through the relay the conversation itself carries on across the drop: when the connection comes back it picks up the same session, so nothing you or your agent sent is lost or repeated, and you aren't asked to sign in again. Only after about three minutes without a connection does it say so. Then it shows a short checklist of what to look at: the computer awake
 with the app open, Tailscale on with the same account (when you use Tailscale), and the phone
-paired.
+paired. When a Mac told the phone it was going to sleep, it says that instead: **Your Mac went to sleep**.
 
 Agents work on your computer, not on the phone: closing the app never stops them.
 
@@ -111,6 +112,8 @@ asks once whether it may show notifications; if you said Not now, **Settings →
 phone** says **Not asked yet** and tapping it asks. Its **When the app is closed** row says whether your
 computer has a registration (**On**) or shows a reason such as **This build can’t register**,
 **No token from Apple**, or **Off on your Mac**. Registration alone does not confirm delivery.
+While a phone hasn't registered, or has notifications switched off for the app, your computer's **Settings → Phone** names it and says it hears nothing
+with its app closed.
 To check it without waiting for a real approval, close the app on the phone, then on your computer
 open **Settings → Phone** and click **Send a test notification** under **Phone notifications** (or
 run it from ⌘K). It sends one "New message from an agent" alert to each paired phone and shows one

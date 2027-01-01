@@ -40,6 +40,8 @@ use crate::agent_browser::axtree::{self, RefTarget};
 use crate::agent_browser::keys::Key;
 use crate::agent_browser::page::{scroll_step_js, Focus, PageCdp, Scrolled};
 use crate::agents::browser_gate::{self, Gate, USER_CHROME_SERVER};
+use crate::agents::browser_step::{self, By};
+use crate::agents::egress::{scrub_address, scrub_text};
 
 /// The server's name in a turn's MCP config (tools are `mcp__user_chrome__*`).
 pub const SERVER_KEY: &str = "user_chrome";
@@ -356,22 +358,61 @@ fn conn_for(agent: &str) -> Result<Arc<Conn>, String> {
     }
 }
 
+/// The one named; else the one used last, if it's still open; else the
+/// newest.
+fn pick_tab(mine: &[Owned], active: Option<i64>, id: Option<i64>) -> Option<Owned> {
+    match id {
+        Some(id) => mine.iter().find(|t| t.tab_id == id),
+        None => active
+            .and_then(|a| mine.iter().find(|t| t.tab_id == a))
+            .or(mine.last()),
+    }
+    .cloned()
+}
+
+/// The tab a call will act in, from memory alone.
+fn acting_in(agent: &str, id: Option<i64>) -> Option<Owned> {
+    with(|s| {
+        let mine = s.tabs.get(agent).map(Vec::as_slice).unwrap_or_default();
+        pick_tab(mine, s.active.get(agent).copied(), id)
+    })
+}
+
+/// The arguments with the tab they will act on named, so the check, the
+/// card, a one-time pass and the call itself all mean the same one. Tools
+/// that take no tab, and `close_tab` (it must be told), stay as they are.
+pub fn pinned(agent: &str, name: &str, args: &Value) -> Value {
+    let takes_one = name != "close_tab"
+        && TOOLS
+            .iter()
+            .find(|t| t.name == name)
+            .is_some_and(|t| (t.schema)().pointer("/properties/tab").is_some());
+    let mut args = args.clone();
+    if takes_one && tab_arg(&args).is_none() {
+        if let (Some(tab), Some(o)) = (
+            acting_in(agent, None).map(|t| t.tab_id),
+            args.as_object_mut(),
+        ) {
+            o.insert("tab".into(), json!(tab));
+        }
+    }
+    args
+}
+
+/// Tell the gate which tab a call will act in, named or not, before it is
+/// judged: here, and where the engine asks first (`mcp::decide`).
+pub fn note_acting(agent: &str, args: &Value) {
+    let tab = acting_in(agent, tab_arg(args));
+    browser_gate::note_user_chrome_page(agent, |p| {
+        browser_gate::note_acting_in(p, tab.map(|t| t.tab_id as u64));
+    });
+}
+
 /// One of the agent's tabs: the one named, else the one it used last.
 fn tab_for(agent: &str, conn: &Conn, id: Option<i64>) -> Result<Owned, String> {
     with(|s| {
         let mine = s.tabs.get(agent).cloned().unwrap_or_default();
-        // The one named; else the one used last, if it's still open; else
-        // the newest.
-        let found = match id {
-            Some(id) => mine.iter().find(|t| t.tab_id == id).cloned(),
-            None => s
-                .active
-                .get(agent)
-                .and_then(|a| mine.iter().find(|t| t.tab_id == *a))
-                .or(mine.last())
-                .cloned(),
-        };
-        match found {
+        match pick_tab(&mine, s.active.get(agent).copied(), id) {
             Some(t) if t.profile == conn.profile_id => Ok(t),
             Some(_) => Err("That tab is in another Chrome profile. Call browsers, or use one of this profile's tabs.".into()),
             None if mine.is_empty() => Err("You have no tabs open in the user's Chrome. Use `open` with a URL.".into()),
@@ -432,6 +473,7 @@ fn set_refs(
         .collect();
     with(|s| s.refs.insert((agent.to_string(), tab), refs));
     browser_gate::note_user_chrome_page(agent, |p| {
+        browser_gate::look_at(p, Some(tab as u64));
         p.refs = labels;
         p.places = places;
     });
@@ -488,15 +530,17 @@ fn refreshed(conn: &Conn, agent: &str, tab: &Owned) -> Owned {
 
 /// The gate's memory of where the agent's tabs are.
 fn note_where(agent: &str, active: Option<&Owned>) {
+    // Closing the default tab makes another one the default.
+    let active = active.cloned().or_else(|| acting_in(agent, None));
     let tabs = with(|s| s.tabs.get(agent).cloned().unwrap_or_default());
     browser_gate::note_user_chrome_page(agent, |p| {
-        p.tabs = tabs
-            .iter()
-            .map(|t| (t.tab_id as u64, t.url.clone()))
-            .collect();
-        if let Some(a) = active {
-            p.url = Some(a.url.clone());
-        }
+        browser_gate::note_tabs(
+            p,
+            tabs.iter()
+                .map(|t| (t.tab_id as u64, t.url.clone()))
+                .collect(),
+            active.map(|a| (a.tab_id as u64, a.url.clone())),
+        );
     });
 }
 
@@ -553,111 +597,86 @@ pub fn where_line(t: &Owned) -> String {
 /// found under the point ([`label_at`]).
 pub const AT_POINT_REF: &str = "@point";
 
-/// The label of the control under a click by position (`button "Next"`,
-/// `radio "Yes"`), read from the page's controls and their boxes. `None`
-/// when the click names a ref, has no point, or nothing is under it. Lets
-/// the gate judge a click by what it clicks: Julian, 2026-11-17, at Bold,
-/// clicks on radios and Next raised "goes out under your name" cards
-/// because they were made by position after typing.
-fn label_at(agent: &str, args: &Value) -> Option<String> {
-    if args.get("ref").is_some() {
-        return None;
-    }
-    let (x, y) = xy(args)?;
-    let why = |step: &str, e: &str| {
+/// What a call would act on, read before it is judged, and the arguments it
+/// is judged by: its tab named, the control's own ref for a click by
+/// position (`button "Next"`; Julian, 2026-11-17, at Bold: clicks on radios
+/// and Next raised "goes out under your name" cards because they were made
+/// by position after typing), and what the app read about the control
+/// (`browser_step`). Returns the arguments to act with, then those.
+/// Blocking: a position or a key is looked up on the page.
+pub fn judged(agent: &str, name: &str, args: &Value) -> (Value, Value) {
+    let args = pinned(agent, name, &browser_step::with(args, None));
+    note_acting(agent, &args);
+    let Some(by) = browser_step::by(name, &args) else {
+        return (args.clone(), args);
+    };
+    let key = browser_gate::user_chrome_key(agent);
+    let live = conn_for(agent).ok().and_then(|conn| {
+        let tab = tab_for(agent, &conn, tab_arg(&args)).ok()?;
+        let tab = refreshed(&conn, agent, &tab);
+        note_where(agent, Some(&tab));
+        Some((conn, tab))
+    });
+    let tab = acting_in(agent, tab_arg(&args)).map(|t| t.tab_id);
+    let url = live
+        .as_ref()
+        .map(|(_, t)| t.url.clone())
+        .or_else(|| browser_gate::url_in(&key, tab? as u64));
+    let found = match &by {
+        By::Ref(r) => tab
+            .filter(|t| {
+                url.as_deref()
+                    .is_none_or(|u| browser_step::as_read(&key, *t as u64, u))
+            })
+            .and_then(|t| ref_of(agent, t, r).ok()),
+        By::Unnamed => None,
+        By::Point(..) | By::Focus => live
+            .as_ref()
+            .and_then(|(conn, tab)| browser_step::look(&page(conn, agent, tab), &by)),
+    };
+    if let By::Point(x, y) = by {
         tracing::info!(
             agent,
-            step,
-            error = e,
             x,
             y,
-            "[UserChrome] point lookup failed"
+            found = found.as_ref().map_or("-", |t| t.label.as_str()),
+            "[UserChrome] point lookup"
         );
-    };
-    let conn = conn_for(agent)
-        .map_err(|e| why("conn", &e.to_string()))
-        .ok()?;
-    let tab = tab_for(agent, &conn, tab_arg(args))
-        .map_err(|e| why("tab", &e.to_string()))
-        .ok()?;
-    let p = page(&conn, agent, &tab);
-    let nodes = p.ax_nodes().map_err(|e| why("ax", &e)).ok()?;
-    let r = axtree::render(&nodes, true);
-    let mut failed = 0usize;
-    let boxes: Vec<(String, Vec<f64>)> = r
-        .refs
-        .values()
-        .take(MAX_POINT_LOOKUPS)
-        .filter_map(|t| {
-            let bm = match p.cdp(
-                "DOM.getBoxModel",
-                json!({ "backendNodeId": t.backend_node_id }),
-            ) {
-                Ok(v) => v,
-                Err(e) => {
-                    if failed == 0 {
-                        why("box", &e);
-                    }
-                    failed += 1;
-                    return None;
-                }
-            };
-            let q: Vec<f64> = bm["model"]["border"]
-                .as_array()?
-                .iter()
-                .filter_map(Value::as_f64)
-                .collect();
-            Some((t.label.clone(), q))
-        })
-        .collect();
-    let found = smallest_under(&boxes, x, y);
-    tracing::info!(
-        agent,
-        nodes = nodes.len(),
-        refs = r.refs.len(),
-        boxes = boxes.len(),
-        failed,
-        x,
-        y,
-        found = found.as_deref().unwrap_or("-"),
-        sample = ?boxes.iter().take(3).collect::<Vec<_>>(),
-        "[UserChrome] point lookup"
+    }
+    let place = url.as_deref().and_then(browser_step::address);
+    let at = matches!(by, By::Point(..))
+        .then(|| found.as_ref().map(|t| t.label.clone()))
+        .flatten();
+    let on = browser_step::describe(
+        &by,
+        place.as_deref(),
+        found.as_ref(),
+        browser_gate::words_mark(&key),
     );
-    found
+    let seen = browser_step::with(&gated_args(agent, name, &args, at.as_deref()), Some(on));
+    (args, seen)
 }
 
-/// The roles a click by position may be named by.
-const POINT_ROLES: &[&str] = &[
-    "button",
-    "link",
-    "radio",
-    "checkbox",
-    "switch",
-    "tab",
-    "menuitem",
-    "menuitemradio",
-    "menuitemcheckbox",
-    "option",
-    "combobox",
-    "textbox",
-    "searchbox",
-    "listbox",
-    "slider",
-    "spinbutton",
-    "treeitem",
-];
-
-/// Controls looked at for one click by position.
-const MAX_POINT_LOOKUPS: usize = 400;
-
-/// The label of the smallest box (a CDP quad) holding the point. Pure.
-pub fn smallest_under(boxes: &[(String, Vec<f64>)], x: f64, y: f64) -> Option<String> {
-    // Only controls: a dialog or group holding the point says nothing about
-    // an unlabelled button inside it, which stays unknown.
-    axtree::under_point(boxes, x, y, |label| {
-        let role = label.split_whitespace().next().unwrap_or("");
-        POINT_ROLES.contains(&role)
-    })
+/// Right before a step on `tab` runs: it is still the one that was judged.
+/// `on`: what it was judged by; `None` for a step that acts on no control.
+fn same_step(
+    conn: &Conn,
+    agent: &str,
+    p: &ExtPage,
+    tab: &Owned,
+    (name, args): (&str, &Value),
+    on: Option<&Value>,
+) -> Result<(), String> {
+    let (Some(on), Some(by)) = (on, browser_step::by(name, args)) else {
+        return Ok(());
+    };
+    let node = match &by {
+        By::Ref(r) => Some(ref_of(agent, tab.tab_id, r)?.backend_node_id),
+        _ => None,
+    };
+    let url = refreshed(conn, agent, tab).url;
+    let words = browser_gate::words_mark(&browser_gate::user_chrome_key(agent));
+    browser_step::still_there(p, &by, &url, node, on, words)
 }
 
 /// For a click by position that no control was found under and that is
@@ -678,6 +697,7 @@ fn note_point_text(agent: &str, args: &Value) {
         "[UserChrome] point text for a card"
     );
     browser_gate::note_user_chrome_page(agent, |p| {
+        browser_gate::look_at(p, tab_arg(args).map(|t| t as u64));
         p.at_point = found.map(|t| (x.round() as i64, y.round() as i64, t));
     });
 }
@@ -689,6 +709,7 @@ fn gated_args(agent: &str, name: &str, args: &Value, at: Option<&str>) -> Value 
         ("click", Some(label)) => {
             let label = label.to_string();
             browser_gate::note_user_chrome_page(agent, |p| {
+                browser_gate::look_at(p, tab_arg(args).map(|t| t as u64));
                 p.refs.insert(AT_POINT_REF.into(), label);
             });
             let mut a = args.clone();
@@ -795,7 +816,15 @@ pub fn attachable(agent: &str, raw: &str) -> Result<std::path::PathBuf, String> 
 
 /// Run one tool, blocking. `label`: the agent's name, for its tab group.
 /// `Err` is told to the agent as an error result.
-pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Value>, String> {
+/// `on`: what the step was judged by ([`judged`]), read again right before
+/// it acts.
+pub fn run(
+    agent: &str,
+    label: &str,
+    name: &str,
+    args: &Value,
+    on: Option<&Value>,
+) -> Result<Vec<Value>, String> {
     match name {
         "browsers" => return Ok(vec![text(browsers_text(agent))]),
         "use_browser" => {
@@ -920,6 +949,12 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
         "read_page" | "find" => {
             let tab = tab_for(agent, &conn, tab_arg(args))?;
             let p = page(&conn, agent, &tab);
+            let tab = refreshed(&conn, agent, &tab);
+            browser_step::note_read(
+                &browser_gate::user_chrome_key(agent),
+                tab.tab_id as u64,
+                &tab.url,
+            );
             let interactive = name == "read_page"
                 && args.get("interactive").and_then(Value::as_bool) == Some(true);
             let r = axtree::render(&p.ax_nodes()?, interactive);
@@ -976,11 +1011,13 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
                 })?;
             let got: Logged = serde_json::from_value(v)
                 .map_err(|_| "Chrome answered, but not with its logs.".to_string())?;
+            let known = crate::agents::egress::known();
             Ok(vec![text(if console {
                 console_text(
                     &got,
                     args.get("level").and_then(Value::as_str),
                     limit as usize,
+                    &known,
                 )
             } else {
                 network_text(
@@ -989,6 +1026,7 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
                     limit as usize,
+                    &known,
                 )
             })])
         }
@@ -1015,6 +1053,7 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
             let tab = tab_for(agent, &conn, tab_arg(args))?;
             to_front(&conn, agent, &tab)?;
             let p = page(&conn, agent, &tab);
+            same_step(&conn, agent, &p, &tab, (name, args), on)?;
             let (x, y) = match args.get("ref").and_then(Value::as_str) {
                 Some(r) => {
                     let node = ref_of(agent, tab.tab_id, r)?;
@@ -1063,6 +1102,7 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
                 if p.node_is_secret(node.backend_node_id) {
                     return Err(crate::agent_browser::tools::NO_PASSWORDS.into());
                 }
+                same_step(&conn, agent, &p, &tab, (name, args), on)?;
                 let (x, y) = p.center_of(node.backend_node_id)?;
                 click(&p, x, y)?;
             }
@@ -1116,6 +1156,7 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
             let tab = tab_for(agent, &conn, tab_arg(args))?;
             let p = page(&conn, agent, &tab);
             let node = ref_of(agent, tab.tab_id, r)?;
+            same_step(&conn, agent, &p, &tab, (name, args), on)?;
             let got = p.select_option(node.backend_node_id, want).map_err(|e| {
                 refused_means_update(e, &conn.extension_version, "choose from a dropdown")
             })?;
@@ -1144,6 +1185,7 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "file".into());
+            same_step(&conn, agent, &p, &tab, ("upload", args), on)?;
             let got = p
                 .upload_file(node.backend_node_id, &bytes, &name, file_mime(&name))
                 .map_err(|e| refused_means_update(e, &conn.extension_version, "upload a file"))?;
@@ -1173,6 +1215,7 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
                 Some(r) => Some(ref_of(agent, tab.tab_id, r)?.backend_node_id),
                 None => None,
             };
+            same_step(&conn, agent, &p, &tab, (name, args), on)?;
             // First as a file, the way the site's own upload takes it
             // (LinkedIn ignores a pasted picture); then as a paste. An
             // extension from before this refuses the file route.
@@ -1221,6 +1264,7 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
             let tab = tab_for(agent, &conn, tab_arg(args))?;
             to_front(&conn, agent, &tab)?;
             let p = page(&conn, agent, &tab);
+            same_step(&conn, agent, &p, &tab, (name, args), on)?;
             p.key(key)?;
             if key == Key::Enter {
                 p.settle(Duration::from_secs(5));
@@ -1602,8 +1646,10 @@ pub struct Logged {
 
 const NOTHING_YET: &str = "Nothing recorded yet: the extension starts recording a tab the first time you read or act on it, and it has now. Use navigate to load the page again, then read again.";
 
-/// `read_console`'s answer: `[level] text (source)`, newest last.
-pub fn console_text(got: &Logged, level: Option<&str>, limit: usize) -> String {
+/// `read_console`'s answer: `[level] text (source)`, newest last. Every
+/// line is scrubbed first (`egress::scrub_text`): a page's console is where
+/// tokens, OAuth codes and magic links get logged, and the agent needs none.
+pub fn console_text(got: &Logged, level: Option<&str>, limit: usize, known: &[String]) -> String {
     let want = level.map(|l| match l.trim().to_lowercase().as_str() {
         "warning" => "warn".to_string(),
         other => other.to_string(),
@@ -1613,11 +1659,11 @@ pub fn console_text(got: &Logged, level: Option<&str>, limit: usize) -> String {
         .iter()
         .filter(|e| want.as_deref().is_none_or(|w| w.is_empty() || e.level == w))
         .map(|e| {
-            let text = e.text.replace('\n', " ");
+            let text = scrub_text(&e.text.replace('\n', " "), known);
             if e.source.is_empty() {
                 format!("[{}] {text}", e.level)
             } else {
-                format!("[{}] {text} ({})", e.level, e.source)
+                format!("[{}] {text} ({})", e.level, scrub_text(&e.source, known))
             }
         })
         .collect();
@@ -1627,8 +1673,10 @@ pub fn console_text(got: &Logged, level: Option<&str>, limit: usize) -> String {
     })
 }
 
-/// `read_network`'s answer: `METHOD status address`, newest last.
-pub fn network_text(got: &Logged, failed_only: bool, limit: usize) -> String {
+/// `read_network`'s answer: `METHOD status address`, newest last. Each
+/// address keeps scheme, host, path and query names only
+/// (`egress::scrub_address`).
+pub fn network_text(got: &Logged, failed_only: bool, limit: usize, known: &[String]) -> String {
     let lines: Vec<String> = got
         .entries
         .iter()
@@ -1639,7 +1687,7 @@ pub fn network_text(got: &Logged, failed_only: bool, limit: usize) -> String {
                 (None, Some(s)) => s.to_string(),
                 (None, None) => "pending".into(),
             };
-            format!("{} {status} {}", e.method, e.url)
+            format!("{} {status} {}", e.method, scrub_address(&e.url, known))
         })
         .collect();
     finish(lines, limit, got.started, || {
@@ -1874,32 +1922,33 @@ pub async fn dispatch_as(
             if !TOOLS.iter().any(|t| t.name == name) {
                 return fail(-32602, &format!("Unknown tool: {name}"));
             }
+            if let Some(why) = browser_step::unpressable(&name, &args) {
+                return ok(result(vec![text(why)], true));
+            }
             if let Err(why) = precheck(&name, &args) {
                 return ok(result(vec![text(why)], true));
             }
             let tool = format!("{USER_CHROME_SERVER}{name}");
+            let (a, n) = (agent_id.to_string(), name.clone());
+            let Ok((args, judged)) =
+                tokio::task::spawn_blocking(move || judged(&a, &n, &args)).await
+            else {
+                return ok(result(vec![text("Chrome didn't answer.")], true));
+            };
             // A session is the user at the keyboard: never outside text.
             let outside = asker != Asker::Session && crate::agents::runner::from_outside(agent_id);
-            // A click by position: judged by the control under it.
-            let at = if name == "click" && args.get("ref").is_none() {
-                let (a, g) = (agent_id.to_string(), args.clone());
-                tokio::task::spawn_blocking(move || label_at(&a, &g))
-                    .await
-                    .ok()
-                    .flatten()
-            } else {
-                None
-            };
-            let judged = gated_args(agent_id, &name, &args, at.as_deref());
             let gate = match asker {
                 Asker::Session => browser_gate::gate_session(agent, &tool, &judged),
                 Asker::Turn(_) => browser_gate::gate(agent, &tool, &judged, outside),
             };
             // Decided. A click by position on no control that asks: its
             // card says what the page shows there, when that can be read.
-            if gate == Gate::Ask && name == "click" && at.is_none() && args.get("ref").is_none() {
+            if gate == Gate::Ask && name == "click" && judged.get("ref").is_none() {
                 let (a, g) = (agent_id.to_string(), args.clone());
                 let _ = tokio::task::spawn_blocking(move || note_point_text(&a, &g)).await;
+            }
+            if !matches!(gate, Gate::Refuse(_)) && browser_step::gone(&name, &judged) {
+                return ok(result(vec![text(browser_step::CHANGED)], true));
             }
             match gate {
                 Gate::Allow | Gate::NotBrowser => {}
@@ -1942,9 +1991,20 @@ pub async fn dispatch_as(
                     }
                 }
             }
-            browser_gate::note_typed_user_chrome(agent_id, &name, &args);
+            let noted = browser_step::noting_words(
+                &browser_gate::user_chrome_key(agent_id),
+                &name,
+                &judged,
+                || browser_gate::note_typed_user_chrome(agent_id, &name, &args),
+            );
+            let on = match noted {
+                Ok(on) => on,
+                Err(why) => return ok(result(vec![text(why)], true)),
+            };
             let (a, label) = (agent_id.to_string(), agent.name.clone());
-            let done = tokio::task::spawn_blocking(move || run(&a, &label, &name, &args)).await;
+            let done =
+                tokio::task::spawn_blocking(move || run(&a, &label, &name, &args, on.as_ref()))
+                    .await;
             match done {
                 Ok(Ok(content)) => ok(result(content, false)),
                 Ok(Err(why)) => ok(result(vec![text(why)], true)),

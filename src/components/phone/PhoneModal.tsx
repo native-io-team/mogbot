@@ -19,7 +19,7 @@ import { Spinner } from '../primitives/Spinner';
 import { Checkbox } from '../primitives/Checkbox';
 import { TextButton } from '../primitives/TextButton';
 import { useOpenModal } from '../../contexts/ModalContext';
-import { CheckIcon, CloseIcon, ExternalLinkIcon } from '@/components/icons';
+import { CheckIcon, CloseIcon, ExternalLinkIcon, WarningIcon } from '@/components/icons';
 import { useAsyncState } from '../../hooks/useAsyncState';
 import { usePolling } from '../../hooks/usePolling';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
@@ -36,6 +36,7 @@ import {
   getPhoneStatus,
   phoneCapabilities,
   phoneStep,
+  noPushLine,
   PUSH_COPY,
   relayReady,
   removePhone,
@@ -638,6 +639,7 @@ function PhonePush({
   busy: string | null;
   onChange: (on: boolean) => void;
 }) {
+  const missing = noPushLine(push);
   return (
     <section className="phone-section">
       <h3 className="phone-section__title">Notifications</h3>
@@ -654,6 +656,12 @@ function PhonePush({
           <span className="phone-toggle__hint">{PUSH_COPY.officialOnly}</span>
         </span>
       </label>
+      {missing && (
+        <p className="phone-confirm__warning">
+          <WarningIcon size={13} />
+          {missing}
+        </p>
+      )}
       <PhoneTestPush disabled={busy !== null} />
     </section>
   );

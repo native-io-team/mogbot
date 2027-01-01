@@ -57,6 +57,43 @@ pub fn models() -> Vec<ModelChoice> {
         .unwrap_or_default()
 }
 
+/// Every model in that list, the ones it hides from pickers too: what Codex
+/// can still run. Empty when there is no list, or it can't be read.
+pub fn known_models() -> Vec<String> {
+    codex_home()
+        .and_then(|home| std::fs::read_to_string(home.join("models_cache.json")).ok())
+        .map(|raw| known_from(&raw))
+        .unwrap_or_default()
+}
+
+fn known_from(raw: &str) -> Vec<String> {
+    let value = serde_json::from_str::<Value>(raw).unwrap_or_default();
+    let models = value.get("models").and_then(Value::as_array);
+    models
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m.get("slug")?.as_str().map(str::to_string))
+        .collect()
+}
+
+/// The model the user's own `config.toml` sets: Codex's default here.
+pub fn configured_model() -> Option<String> {
+    let raw = std::fs::read_to_string(codex_home()?.join("config.toml")).ok()?;
+    configured_from(&raw)
+}
+
+fn configured_from(raw: &str) -> Option<String> {
+    let config = raw.parse::<toml::Table>().ok()?;
+    let model = config.get("model")?.as_str()?.trim();
+    // It becomes an argument: a plain model name or nothing.
+    let plain = !model.is_empty()
+        && !model.starts_with('-')
+        && model
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+    plain.then(|| model.to_string())
+}
+
 fn models_from(raw: &str) -> Vec<ModelChoice> {
     let Ok(value) = serde_json::from_str::<Value>(raw) else {
         return Vec::new();
@@ -782,6 +819,28 @@ mod tests {
         assert!(!version_at_least("codex-cli 0.165.9", (0, 166)));
         assert!(!version_at_least("codex-cli", (0, 166)));
         assert!(!version_at_least("", (0, 166)));
+    }
+
+    #[test]
+    fn known_models_include_the_hidden_ones_and_a_bad_list_is_none() {
+        let raw = r#"{"models":[{"slug":"gpt-b","visibility":"hide"},{"slug":"gpt-a","visibility":"list"}]}"#;
+        assert_eq!(known_from(raw), ["gpt-b", "gpt-a"]);
+        for bad in ["", "{", "{}", r#"{"models":[]}"#, r#"{"models":7}"#] {
+            assert!(known_from(bad).is_empty(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_configured_model_is_the_top_level_one() {
+        let raw = "model = \"gpt-6.3-astra\"\n[profiles.x]\nmodel = \"gpt-5\"\n";
+        assert_eq!(configured_from(raw).as_deref(), Some("gpt-6.3-astra"));
+        for none in [
+            "[profiles.x]\nmodel = \"gpt-5\"",
+            "model = \"-x\"",
+            "model =",
+        ] {
+            assert_eq!(configured_from(none), None, "{none}");
+        }
     }
 
     #[test]

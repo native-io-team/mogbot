@@ -89,7 +89,9 @@ pub fn browser_verb(label: &str) -> &'static str {
             .split(|c: char| !c.is_ascii_alphanumeric())
             .any(|x| x == w)
     };
-    if has("schedule") {
+    if has("delete") || has("remove") || has("trash") {
+        "deleted"
+    } else if has("schedule") {
         "scheduled"
     } else if has("post") || has("tweet") || has("repost") {
         "posted"
@@ -101,8 +103,6 @@ pub fn browser_verb(label: &str) -> &'static str {
         "shared"
     } else if has("send") || has("forward") {
         "sent"
-    } else if has("delete") || has("remove") || has("trash") {
-        "deleted"
     } else {
         "submitted"
     }
@@ -547,6 +547,8 @@ mod tests {
         assert_eq!(browser_verb("button \"Post\""), "posted");
         assert_eq!(browser_verb("button \"Schedule post\""), "scheduled");
         assert_eq!(browser_verb("button \"Send\""), "sent");
+        assert_eq!(browser_verb("button \"Delete post\""), "deleted");
+        assert_eq!(browser_verb("button \"Remove comment\""), "deleted");
     }
 
     fn said(command: &str) -> String {

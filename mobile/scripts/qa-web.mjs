@@ -33,6 +33,7 @@
  *   pnpm qa:web --phases tasks           # the task line, the ⋯ menu's Tasks row, the list sheet
  *   pnpm qa:web --phases dictation-words # Settings → Dictation words: the list, and Remove (not in the default run)
  *   pnpm qa:web --phases quiet-drops     # a short drop shows nothing; a 4-minute one shows the bar (not in the default run)
+ *   pnpm qa:web --phases mac-asleep      # the Mac said it was going to sleep: the bar (not in the default run)
  *   pnpm qa:web --phases link-down       # the connection bar: away, back, the Mac's app stuck or closing (not in the default run)
  *   pnpm qa:web --out /tmp/shots
  *   pnpm qa:web --font-scale 3.1         # Dynamic Type stand-in (AX5 ≈ 3.1): every T at min(scale, its clamp)
@@ -1364,7 +1365,10 @@ const LIVE = [
     act: async (page) => {
       await scrollToText('Conversation length')(page);
       const text = (await page.text()).toLowerCase();
-      if (text.includes('ideas for leftover usage') || text.includes('how agents use your limits')) {
+      if (
+        text.includes('ideas for leftover usage') ||
+        text.includes('how agents use your limits')
+      ) {
         throw new Error('Usage still shows removed plan controls');
       }
     },
@@ -2918,6 +2922,29 @@ async function quietDropShots(page) {
   }
 }
 
+/** The Mac said it was going to sleep, then went (`--phases mac-asleep`): the bar once it's due. */
+async function macAsleepShots(page) {
+  for (const theme of THEMES) {
+    await setTheme(page, theme);
+    await startMock();
+    await page.goto(WEB + '/chat/chief');
+    await sleep(5000);
+    await fetch(`http://127.0.0.1:${MOCK_PORT}/dev/sleep`);
+    await sleep(300);
+    await killMock();
+    await sleep(1000);
+    await page.eval(
+      `(() => { window.__realNow = Date.now.bind(Date); Date.now = () => window.__realNow() + 4 * 60000; })()`
+    );
+    await sleep(9000);
+    await screen(page, theme, {
+      name: 'mac-asleep-chat',
+      check: 'The bar: “Your Mac went to sleep” and when it was last heard; no guess, no Tailscale',
+    });
+    await page.eval(`(() => { Date.now = window.__realNow; })()`);
+  }
+}
+
 async function reconnectingShots(page) {
   for (const theme of THEMES) {
     await setTheme(page, theme);
@@ -3248,7 +3275,8 @@ const LIVE_WORK = [
       await page.clickText('Show output');
       await sleep(600);
     },
-    check: 'The same sheet with the running step’s output open: Cypress’s last lines in mono on a quiet panel',
+    check:
+      'The same sheet with the running step’s output open: Cypress’s last lines in mono on a quiet panel',
   },
   {
     name: 'live-finished',
@@ -3335,7 +3363,8 @@ const JUST_STARTED = [
       await page.clickTestId('live-step');
       await sleep(1200);
     },
-    check: 'Its sheet before any step: “Working · …s”, Stop, and “No steps yet. They appear here as it works.”',
+    check:
+      'Its sheet before any step: “Working · …s”, Stop, and “No steps yet. They appear here as it works.”',
   },
 ];
 
@@ -5292,6 +5321,30 @@ async function main() {
         check:
           'QA 2’s Gmail card: “The sign-in window was closed before it finished.” in red, Try again on that way',
       });
+      // A sign-in in their Chrome: two choices here, then waiting for them there.
+      await page.goto(`${WEB}/chat/ops`);
+      await sleep(5000);
+      await scrollToText('Tell me how to get in')(page).catch(() => {});
+      await sleep(700);
+      await screen(page, theme, {
+        name: 'login-chrome-choose',
+        check:
+          '“Sign in to acme.com in your Chrome”: why, then exactly two buttons, stacked: Go to your Mac and sign in (neutral filled), Tell me how to get in (outline); no key, no Other ways',
+      });
+      await page.clickText('Go to your Mac and sign in');
+      await sleep(700);
+      await screen(page, theme, {
+        name: 'login-chrome-waiting',
+        check:
+          'The same card: “Waiting for you on your Mac…”, then Tell me how to get in and Not now',
+      });
+      await page.clickText('Tell me how to get in');
+      await sleep(3000);
+      await screen(page, theme, {
+        name: 'login-chrome-how',
+        check:
+          'Your message “How do I get in to acme.com?” under the card, which stays open; the answer is a normal reply',
+      });
       // A Slack post draft, and an email already sent (its answered line).
       await page.goto(`${WEB}/chat/design`);
       await sleep(5000);
@@ -5577,6 +5630,7 @@ async function main() {
 
   if (phase('reconnecting')) await reconnectingShots(page);
   if (phase('quiet-drops')) await quietDropShots(page);
+  if (phase('mac-asleep')) await macAsleepShots(page);
   if (phase('link-down')) await linkDownShots(page);
 
   if (phase('perf')) {

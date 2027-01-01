@@ -33,7 +33,7 @@ import {
   type AgentIndependence,
   type ImportChoice,
 } from './agents';
-import { asCommandError, formatCommandError } from './errors';
+import { asCommandError, formatCommandError, errorText } from './errors';
 import { initDefaultAgent, terminalIdOf } from './agent';
 import { logger } from './logger';
 import { countEvent, noteOverview, watchShown } from './shownTiming';
@@ -165,7 +165,7 @@ export async function refreshAgents(): Promise<void> {
     });
     syncFolders(overview.folders, state.agents);
   } catch (error) {
-    logger.error('[Agents] overview failed', { error: String(error) });
+    logger.error('[Agents] overview failed', { error: errorText(error) });
     if (mine < refreshLanded) return;
     refreshLanded = mine;
     emit({ ...state, loaded: true, error: formatCommandError(asCommandError(error)) });
@@ -219,7 +219,7 @@ export async function refreshRooms(): Promise<void> {
       rooms.every((r, i) => JSON.stringify(r) === JSON.stringify(state.rooms[i]));
     if (!same || !state.roomsLoaded) emit({ ...state, rooms, roomsLoaded: true });
   } catch (error) {
-    logger.error('[Agents] rooms failed', { error: String(error) });
+    logger.error('[Agents] rooms failed', { error: errorText(error) });
   }
 }
 
@@ -251,7 +251,7 @@ export async function loadOlderRoomMessages(roomId: string): Promise<void> {
     const fresh = page.filter((m) => !have.has(m.id));
     setMessages(key, [...fresh, ...current], fresh.length > 0 && page.length >= MESSAGE_PAGE);
   } catch (error) {
-    logger.error('[Agents] older room messages failed', { roomId, error: String(error) });
+    logger.error('[Agents] older room messages failed', { roomId, error: errorText(error) });
   }
 }
 
@@ -393,7 +393,7 @@ function loadNewest(
       return true;
     })
     .catch((error: unknown) => {
-      logger.error('[Agents] messages failed', { ...context, error: String(error) });
+      logger.error('[Agents] messages failed', { ...context, error: errorText(error) });
       // Whatever arrived while it failed is still worth showing.
       const { messages } = mergeNewest(state.messages[key], [], arriving.get(key) ?? []);
       newestFailed.add(key);
@@ -511,7 +511,7 @@ export function loadOlderMessages(agentId: string, through?: string): Promise<vo
       setMessages(agentId, [...fresh, ...current], fresh.length > 0 && page.length >= MESSAGE_PAGE);
     })
     .catch((error: unknown) => {
-      logger.error('[Agents] older messages failed', { agentId, error: String(error) });
+      logger.error('[Agents] older messages failed', { agentId, error: errorText(error) });
     })
     .finally(() => loadingOlder.delete(agentId));
   loadingOlder.set(agentId, request);
@@ -731,7 +731,7 @@ const RESYNC_MS = 300;
 function resync(kind: string, error?: Error | string) {
   logger.error('[Agents] an event couldn’t be applied; reading again', {
     kind,
-    error: error === undefined ? 'unreadable payload' : String(error),
+    error: error === undefined ? 'unreadable payload' : errorText(error),
   });
   if (resyncTimer !== null) return;
   resyncTimer = setTimeout(readEverythingAgain, RESYNC_MS);
@@ -1004,7 +1004,7 @@ export async function refreshConversations(agentId: string): Promise<Conversatio
     setConversations(list);
     return list;
   } catch (error) {
-    logger.error('[Agents] conversations failed', { agentId, error: String(error) });
+    logger.error('[Agents] conversations failed', { agentId, error: errorText(error) });
     return null;
   }
 }
@@ -1058,7 +1058,7 @@ export async function openConversation(agentId: string, conversation: string): P
   try {
     setConversations(await selectConversation(agentId, conversation));
   } catch (error) {
-    logger.error('[Agents] couldn’t open the conversation', { agentId, error: String(error) });
+    logger.error('[Agents] couldn’t open the conversation', { agentId, error: errorText(error) });
   }
 }
 

@@ -1994,6 +1994,8 @@ fn tick(app: &AppHandle) -> Result<(), CommandError> {
     }
     // Sign-ins looked at again, and one warning per window when nearly out.
     super::saver::tick(app);
+    // A model an engine dropped: said once for everyone, before a turn fails on it.
+    super::model_gone::tick(app);
     // The morning brief: prepared ahead, posted at the user's time (`brief`).
     super::brief::tick(app);
     Ok(())

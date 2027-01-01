@@ -64,11 +64,19 @@ export function turnPeerLines<L extends TurnLine>(
     out.hidden.add(line.id);
     into.push(line);
   };
+  // Walk back only through this turn in chronological logs. If the clock
+  // went backwards, retain the full search and original message order.
+  const ordered = lines.every((line, i) => i === 0 || lines[i - 1].ts <= line.ts);
   lines.forEach((anchor, i) => {
     const work = anchor.work;
     if (!work || work.endedAt == null || work.stepCount === 0) return;
     const moved: L[] = [];
-    for (let j = 0; j < i; j++) {
+    let first = 0;
+    if (ordered) {
+      first = i;
+      while (first > 0 && lines[first - 1].ts >= work.startedAt) first--;
+    }
+    for (let j = first; j < i; j++) {
       const line = lines[j];
       if (line.ts >= work.startedAt && line.ts <= work.endedAt) take(line, moved);
     }

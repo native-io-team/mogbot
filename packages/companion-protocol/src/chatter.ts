@@ -150,10 +150,10 @@ export function turnChatter<L extends ChatterLine>(
     const moved = take(i - 1, work.startedAt, last);
     if (moved.length === 0) return;
     // Nothing written after the last step: its newest line is the answer.
-    const answered = lines
-      .slice(0, i + 1)
-      .some((l) => l.ts >= work.startedAt && l.ts > last && movable(l));
-    const said = answered || line.kind === 'agent' ? moved : moved.slice(0, -1);
+    const answered =
+      line.kind === 'agent' ||
+      lines.slice(0, i + 1).some((l) => l.ts >= work.startedAt && l.ts > last && movable(l));
+    const said = answered ? moved : moved.slice(0, -1);
     if (said.length === 0) return;
     for (const l of said) hidden.add(l.id);
     byAnchor.set(line.id, said);

@@ -46,6 +46,18 @@ pub fn say_goodbye_sync() {
     std::thread::sleep(std::time::Duration::from_millis(200));
 }
 
+/// This Mac is going to sleep: tell every connected phone, so it says so
+/// instead of guessing. False when there was nobody to tell.
+#[cfg(target_os = "macos")]
+pub(super) fn say_going_to_sleep() -> bool {
+    let Some(c) = get().filter(|c| c.hub.listeners() > 0) else {
+        return false;
+    };
+    tracing::info!("[Companion] Mac going to sleep; telling the phones");
+    c.hub.signal(super::hub::HubItem::GoingToSleep);
+    true
+}
+
 /// Create the companion (once) and subscribe it to the agents' events. The
 /// journal starts here, so its epoch is this run's.
 pub fn ensure(app: &AppHandle) -> Arc<Companion> {
@@ -1545,6 +1557,9 @@ impl Backend for DesktopBackend {
         room_id: Option<String>,
     ) -> Result<super::dictation::Transcribed, CommandError> {
         use super::dictation::{self as words, Transcribed};
+        // Answered before the request is given up on as busy (#74).
+        let due =
+            std::time::Instant::now() + super::server::DICTATION_DEADLINE - Duration::from_secs(2);
         // The model is fetched once, in the background; nothing better this time.
         if crate::voice::model::ready_path().is_none() {
             crate::voice::model::ensure(&self.app);
@@ -1593,7 +1608,7 @@ impl Backend for DesktopBackend {
         })
         .await
         .map_err(crate::agents::err_other)?;
-        let improved = crate::voice::improve(samples_16k, names, context).await;
+        let improved = crate::voice::improve(samples_16k, names, context, Some(due)).await;
         // What it wrote, so the message the phone sends can teach a fix.
         if let (Some(chat), Some(i)) = (&chat, &improved) {
             crate::voice::words::phone_dictated(chat, &i.text);
@@ -1879,6 +1894,8 @@ pub async fn bring_up(app: &AppHandle) -> Result<(), CommandError> {
     c.backend.changed();
     hold_awake_for_phone(&c);
     start_keeper(c);
+    #[cfg(target_os = "macos")]
+    super::sleep_watch::start();
     Ok(())
 }
 
@@ -1981,7 +1998,7 @@ fn start_keeper(c: Arc<Companion>) {
     tauri::async_runtime::spawn(async move {
         let mut checked = std::time::Instant::now();
         loop {
-            let before = std::time::SystemTime::now();
+            let (before, started) = (std::time::SystemTime::now(), std::time::Instant::now());
             tokio::time::sleep(KEEP_TICK).await;
             let wall = std::time::SystemTime::now()
                 .duration_since(before)
@@ -1989,10 +2006,16 @@ fn start_keeper(c: Arc<Companion>) {
             if !keep_due(checked.elapsed(), wall) {
                 continue;
             }
-            if wall >= KEEP_TICK + WOKE_AFTER {
+            let ran = started.elapsed();
+            if super::relay::client::slept(KEEP_TICK, wall, ran) {
                 tracing::info!(
-                    slept_s = wall.as_secs(),
+                    slept_s = wall.saturating_sub(ran).as_secs(),
                     "[Companion] Mac woke; checking the phone route now"
+                );
+            } else if wall >= KEEP_TICK + WOKE_AFTER {
+                tracing::info!(
+                    held_s = wall.as_secs(),
+                    "[Companion] held up, not asleep; checking the phone route now"
                 );
             }
             checked = std::time::Instant::now();

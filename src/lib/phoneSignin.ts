@@ -35,7 +35,7 @@ export function phoneSigninTitle(s: PhoneSignin): string {
 export function phoneSigninDetail(s: PhoneSignin): string {
   switch (s.via) {
     case 'agents_browser':
-      return `It’s using a window of the agents’ own browser on ${THIS_COMPUTER}. What’s typed there isn’t kept, and the agent it’s for waits until it’s done.`;
+      return `It’s using a window of the Chrome all your agents share on ${THIS_COMPUTER}. What’s typed there isn’t kept, and the agent it’s for waits until it’s done.`;
     case 'mac_window':
       return `It’s using a plain Chrome window on ${THIS_COMPUTER}, shown on the phone. What’s typed there isn’t kept; the agents’ browser is closed until it’s done.`;
     default:
