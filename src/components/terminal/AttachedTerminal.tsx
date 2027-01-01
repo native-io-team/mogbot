@@ -21,7 +21,7 @@ import { useEffect, useRef } from 'react';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
-import { attachWebglRenderer } from '../../lib/terminalWebgl';
+import { attachWebglRenderer, guardTerminalRender } from '../../lib/terminalWebgl';
 import { createWebLinksAddon } from '../../lib/terminalLinks';
 import {
   attachPtySession,
@@ -107,6 +107,7 @@ export function AttachedTerminal({
     term.loadAddon(createWebLinksAddon());
     term.unicode.activeVersion = '11';
     term.open(container);
+    disposers.push(guardTerminalRender(term, container));
     termRef.current = term;
 
     const safeFit = () => {

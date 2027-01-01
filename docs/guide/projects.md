@@ -45,6 +45,8 @@ agent or a terminal in the sidebar switches between them.
 - **Sessions:** Claude Code, Codex or OpenCode working in the project, in tabs or side by side.
   Sessions stay running when you switch between projects. A new session opens on the engine and model your
   agents run on (Settings → Agents); changing them there changes them here too.
+- **Hidden terminals:** when a terminal pane is hidden or collapsed, it pauses drawing while its session
+  keeps running. Drawing resumes when you show the pane again.
 - **Find in a terminal:** ⌘F (or ⌘K → "Find in terminal") opens a small find bar at the top right
   of the terminal. Type to find as you go: every match is marked, with how many there are ("3 of
   12"). Enter and ⇧Enter (or the arrows) go to the next and previous, and Esc closes it and puts

@@ -18,7 +18,7 @@ import { createWebLinksAddon } from '../../lib/terminalLinks';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
-import { attachWebglRenderer } from '../../lib/terminalWebgl';
+import { attachWebglRenderer, guardTerminalRender } from '../../lib/terminalWebgl';
 import {
   assertPromptReady,
   bracketedPrompt,
@@ -468,6 +468,7 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(function Termi
 
     // Open terminal in container
     term.open(container);
+    const disposeRenderGuard = guardTerminalRender(term, container);
 
     // Use WebGL renderer for GPU-accelerated rendering (reduces flickering).
     // Gated by a user setting — some macOS beta / GPU-driver combinations render corrupted
@@ -1252,6 +1253,7 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(function Termi
       attachedRef.current = false;
       webglTornDown = true;
       disposeWebgl?.();
+      disposeRenderGuard();
       resizeObserver.disconnect();
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       if (startupTimer) clearTimeout(startupTimer);
