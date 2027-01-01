@@ -13,7 +13,13 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { AgentChat } from '../agents/AgentChat';
 import { PaneBoundary } from '../agents/AgentsErrorBoundary';
 import { Spinner } from '../primitives/Spinner';
-import { focusAgent, markAgentUnread, updateAgent, type Agent } from '../../lib/agents';
+import {
+  focusAgent,
+  markAgentUnread,
+  updateAgent,
+  type Agent,
+  type MuteFor,
+} from '../../lib/agents';
 import { agentIn, readChat, startConversation, useAgentsList } from '../../lib/agentsStore';
 import { asCommandError, formatCommandError } from '../../lib/errors';
 import { conversationForProject } from '../../lib/agentConversations';
@@ -76,7 +82,7 @@ export function SessionAgentChat({
     () => ({
       onTogglePin: (a: Agent) => run(() => updateAgent(a.id, { pinned: !a.pinned })),
       onToggleHidden: (a: Agent) => run(() => updateAgent(a.id, { hidden: !a.hidden })),
-      onToggleMuted: (a: Agent) => run(() => updateAgent(a.id, { muted: !a.muted })),
+      onMute: (a: Agent, muteFor: MuteFor) => run(() => updateAgent(a.id, { muteFor })),
       onMarkUnread: (a: Agent) => run(() => markAgentUnread(a.id)),
       onEdit: (a: Agent) => inAgents(a.id),
       onDelete: (a: Agent) => inAgents(a.id),

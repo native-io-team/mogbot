@@ -26,13 +26,13 @@ import {
 } from '@/components/icons';
 import { ContextMenuItem, ContextMenuSeparator } from '../primitives/ContextMenu';
 import { DropdownDivider, DropdownItem } from '../primitives/Dropdown';
-import { contextPercent, type Agent } from '../../lib/agents';
+import { contextPercent, type Agent, type MuteFor } from '../../lib/agents';
 import { ON_ITS_OWN_MENU } from '../../lib/agentOnItsOwn';
 
 export interface AgentActions {
   onTogglePin: (agent: Agent) => void;
   onToggleHidden: (agent: Agent) => void;
-  onToggleMuted: (agent: Agent) => void;
+  onMute: (agent: Agent, mute: MuteFor) => void;
   onMarkUnread: (agent: Agent) => void;
   onEdit: (agent: Agent) => void;
   /** The editor open on its memory (the ⌄ panel's "Instructions and memory"). */
@@ -63,7 +63,7 @@ export function AgentActionItems({
   kind,
   onTogglePin,
   onToggleHidden,
-  onToggleMuted,
+  onMute,
   onMarkUnread,
   onEdit,
   onDelete,
@@ -122,11 +122,7 @@ export function AgentActionItems({
       divider: true,
     },
     { label: 'Mark as unread', icon: <CommentIcon size={12} />, run: () => onMarkUnread(agent) },
-    {
-      label: agent.muted ? 'Unmute notifications' : 'Mute notifications',
-      icon: agent.muted ? <BellIcon size={12} /> : <BellOffIcon size={12} />,
-      run: () => onToggleMuted(agent),
-    },
+    ...muteItems(agent, onMute),
     {
       label: agent.hidden ? 'Show in sidebar' : 'Hide from sidebar',
       icon: agent.hidden ? <EyeIcon size={12} /> : <EyeOffIcon size={12} />,
@@ -190,6 +186,44 @@ export function AgentActionItems({
 }
 
 /** A group, set off by a divider above its first item (none when it's empty). */
+/** Muted now: open-ended, or a timed mute that hasn't run out. */
+export function isMutedNow(agent: Agent): boolean {
+  return agent.muted || (agent.mutedUntil ?? 0) > Date.now();
+}
+
+/**
+ * The mute entries: three ways to mute while it is on, and one unmute while
+ * it is off (naming when a timed mute ends).
+ */
+function muteItems(agent: Agent, onMute: (a: Agent, mute: MuteFor) => void): Item[] {
+  if (isMutedNow(agent)) {
+    const until =
+      !agent.muted && agent.mutedUntil
+        ? ` · until ${new Date(agent.mutedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+        : '';
+    return [
+      {
+        label: `Unmute notifications${until}`,
+        icon: <BellIcon size={12} />,
+        run: () => onMute(agent, 'off'),
+      },
+    ];
+  }
+  return [
+    { label: 'Mute for 8 hours', icon: <BellOffIcon size={12} />, run: () => onMute(agent, '8h') },
+    {
+      label: 'Mute for 24 hours',
+      icon: <BellOffIcon size={12} />,
+      run: () => onMute(agent, '24h'),
+    },
+    {
+      label: 'Mute until I unmute',
+      icon: <BellOffIcon size={12} />,
+      run: () => onMute(agent, 'always'),
+    },
+  ];
+}
+
 function withDivider(group: Item[]): Item[] {
   return group.map((item, i) => (i === 0 ? { ...item, divider: true } : item));
 }

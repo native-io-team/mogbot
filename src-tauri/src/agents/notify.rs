@@ -101,7 +101,7 @@ impl Limiter {
 
 /// What a message would say as a notification, if it should be one at all.
 pub fn alert_for(agent: &Agent, message: &AgentMessage) -> Option<Alert> {
-    if !message.kind.wants_user() || agent.muted {
+    if !message.kind.wants_user() || agent.is_muted_at(store::now_ms()) {
         return None;
     }
     Some(Alert {
@@ -321,7 +321,9 @@ pub fn turn_ended(app: &AppHandle, agent_id: &str) {
     let Some(alert) = pending().turn_ended(agent_id) else {
         return;
     };
-    let muted = store::get(agent_id).map(|a| a.muted).unwrap_or(true);
+    let muted = store::get(agent_id)
+        .map(|a| a.is_muted_at(store::now_ms()))
+        .unwrap_or(true);
     if muted
         || (on_screen(app, agent_id)
             && alert
@@ -699,6 +701,7 @@ mod tests {
             reach: Default::default(),
             conversations: Default::default(),
             muted,
+            muted_until: None,
             paused: false,
             check_ins: Vec::new(),
             usage: Default::default(),
@@ -831,6 +834,17 @@ mod tests {
             found: None,
         });
         assert_eq!(alert_for(&agent(false), &line).unwrap().body, "Routine");
+    }
+
+    #[test]
+    fn a_timed_mute_silences_until_it_runs_out() {
+        let reply = new_message("fin", MessageKind::Agent, "Done.");
+        let now = store::now_ms();
+        let mut timed = agent(false);
+        timed.muted_until = Some(now + 3_600_000);
+        assert!(alert_for(&timed, &reply).is_none());
+        timed.muted_until = Some(now - 1);
+        assert!(alert_for(&timed, &reply).is_some());
     }
 
     #[test]
