@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MogBot: today's changes, clickable mock (matches the real Agents screen)</title>
+<style>
+  :root { --bg:#151413; --panel:#1c1b19; --card:#252422; --line:#292725; --line2:#31302d; --text:#d6d2ca; --muted:#948f88; --sec:#a29d95;
+          --run:#6bb5ff; --wait:#e0a24a; --ok:#8fcf9f; --bubble:#252422; --me:#2e2d2a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; font-size:13.5px; }
+  .note { background:#241f14; color:#f3d6a4; font-size:12px; padding:7px 14px; border-bottom:1px solid #3a3020; }
+  .app { flex:1; display:flex; min-height:0; }
+  .side { width:300px; background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; min-width:0; }
+  .top { display:flex; align-items:center; gap:10px; padding:12px 14px; border-bottom:1px solid var(--line); color:var(--sec); }
+  .badge { background:var(--wait); color:#1c1b19; border-radius:999px; font-size:11px; padding:1px 6px; margin-left:-6px; margin-top:-12px; }
+  .seg { display:flex; margin:12px 14px 8px; background:#1a1917; border:1px solid var(--line); border-radius:10px; padding:3px; }
+  .seg button { flex:1; background:none; border:0; color:var(--muted); padding:6px; border-radius:8px; font:inherit; font-size:12.5px; cursor:pointer; }
+  .seg button.on { background:#34332f; color:var(--text); }
+  .search { margin:0 14px 10px; background:#1a1917; border:1px solid var(--line); border-radius:10px; padding:8px 10px; color:var(--muted); font-size:12.5px; }
+  .list { flex:1; overflow:auto; padding:0 6px; }
+  .grp { display:flex; justify-content:space-between; color:var(--muted); font-size:11.5px; padding:12px 10px 4px; }
+  .row { display:flex; align-items:center; gap:11px; padding:9px 10px; border-radius:10px; cursor:pointer; }
+  .row:hover { background:#201f1c; }
+  .row.sel { background:#2a2926; }
+  .avatar { width:34px; height:34px; border-radius:10px; display:grid; place-items:center; font-size:12px; font-weight:600; flex:0 0 auto; color:#151413; }
+  .who { min-width:0; flex:1; }
+  .who b { display:block; font-weight:500; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .who small { display:block; color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pill { display:inline-flex; align-items:center; gap:6px; font-size:11.5px; padding:2px 8px; border-radius:999px; background:#2b2a27; color:var(--text); margin-top:3px; }
+  .pill i { width:7px; height:7px; border-radius:50%; display:inline-block; }
+  .ago { color:var(--muted); font-size:11.5px; }
+  .breathe { animation:breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 0%,100% { opacity:.45; transform:scale(.85); } 50% { opacity:1; transform:scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .breathe { animation:none; } }
+  .foot { display:flex; gap:8px; padding:10px; border-top:1px solid var(--line); }
+  .btn { background:var(--card); border:1px solid var(--line2); color:var(--text); border-radius:10px; padding:8px 12px; font:inherit; font-size:12.5px; cursor:pointer; }
+  .btn:hover { border-color:#45433e; }
+  .btn.primary { background:#ece8df; color:#151413; border-color:#ece8df; }
+  .btn.ghost { background:none; border-color:transparent; color:var(--muted); }
+  .chat { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .chead { display:flex; align-items:center; gap:10px; padding:12px 18px; border-bottom:1px solid var(--line); }
+  .chead h2 { font-size:15px; font-weight:500; margin:0; }
+  .body { flex:1; overflow:auto; padding:22px 26px; }
+  .day { text-align:center; color:var(--muted); font-size:12px; margin:4px 0 16px; }
+  .bub { max-width:620px; background:var(--bubble); border-radius:14px; padding:12px 14px; margin:0 0 12px; line-height:1.55; font-size:14px; }
+  .bub.me { margin-left:auto; background:var(--me); }
+  .bub ol { margin:6px 0 0 18px; padding:0; }
+  .bub code { background:#1a1917; padding:1px 5px; border-radius:5px; font-size:12.5px; }
+  .fold { text-align:center; color:var(--muted); font-size:12px; margin:8px 0 14px; }
+  .qr { display:flex; gap:8px; margin:-4px 0 12px; }
+  .composer { margin:0 18px 16px; background:var(--card); border:1px solid var(--line2); border-radius:14px; padding:12px 14px; display:flex; align-items:center; gap:10px; color:var(--muted); }
+  .composer input { flex:1; background:none; border:0; outline:none; color:var(--text); font:inherit; }
+  .send { width:32px; height:32px; border-radius:10px; background:#34332f; display:grid; place-items:center; color:var(--text); border:0; cursor:pointer; }
+  .right { width:340px; background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; min-width:0; }
+  .right .rh { display:flex; align-items:center; gap:10px; padding:14px 16px; border-bottom:1px solid var(--line); }
+  .sec-h { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; padding:14px 16px 8px; }
+  .card { margin:0 12px 10px; background:var(--card); border:1px solid var(--line2); border-radius:14px; padding:12px; }
+  .card .ch { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:12.5px; }
+  .card .ch b { color:var(--text); font-weight:500; flex:1; }
+  .card .what { font-size:13.5px; margin:10px 0 8px; }
+  .draft { background:#1a1917; border-radius:10px; padding:10px 12px; font-size:12.5px; color:var(--sec); }
+  .draft div { display:grid; grid-template-columns:60px 1fr; gap:6px; margin-bottom:4px; }
+  .draft span { color:var(--muted); }
+  .card .acts { display:flex; justify-content:flex-end; gap:8px; margin-top:10px; align-items:center; }
+  .now-row { display:flex; gap:10px; align-items:center; padding:8px 16px; }
+  .now-row small { display:block; color:var(--muted); font-size:12px; }
+  .corner { position:absolute; right:370px; bottom:18px; width:300px; background:var(--card); border:1px solid var(--line2); border-radius:14px; padding:12px 14px; box-shadow:0 12px 30px #0007; font-size:12.5px; }
+  .corner b { display:block; font-weight:500; margin-bottom:4px; }
+  .app { position:relative; }
+  .notes { position:absolute; top:58px; left:300px; width:330px; background:var(--panel); border:1px solid var(--line2); border-radius:14px; box-shadow:0 12px 40px #0008; display:none; z-index:5; }
+  .notes.open { display:block; }
+  .notes .n { padding:11px 14px; border-bottom:1px solid #22211e; font-size:12.5px; }
+  .notes .n small { color:var(--muted); display:block; margin-top:2px; }
+  .picker { position:absolute; top:58px; left:50%; transform:translateX(-50%); width:320px; background:var(--panel); border:1px solid var(--line2); border-radius:14px; padding:8px; display:none; z-index:6; box-shadow:0 12px 40px #0008; }
+  .picker.open { display:block; }
+  .picker h5 { margin:8px 8px 4px; font-size:11px; color:var(--muted); font-weight:500; }
+  .picker .m { padding:8px; border-radius:8px; font-size:13px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; }
+  .picker .m:hover { background:#22211e; }
+  .tag { font-size:10.5px; padding:2px 7px; border-radius:999px; background:#22302a; color:var(--ok); }
+  .tag.cloud { background:#232a36; color:var(--run); }
+  .modal-bg { position:fixed; inset:0; background:#0009; display:none; place-items:center; z-index:10; }
+  .modal-bg.open { display:grid; }
+  .modal { width:420px; background:var(--panel); border:1px solid var(--line2); border-radius:16px; padding:20px; }
+  .modal h3 { margin:0 0 4px; font-size:16px; font-weight:500; }
+  .modal p { color:var(--muted); font-size:12.5px; margin:0 0 14px; line-height:1.5; }
+  .field { display:flex; flex-direction:column; gap:5px; margin-bottom:10px; }
+  .field label { font-size:12px; color:var(--muted); }
+  .field input, .field select { background:#1a1917; border:1px solid var(--line2); color:var(--text); border-radius:10px; padding:9px 11px; font:inherit; font-size:13px; }
+  .status { font-size:12.5px; margin:8px 0 12px; padding:9px 11px; border-radius:10px; display:none; }
+  .status.ok { display:block; background:#1d2a22; color:var(--ok); }
+  .status.err { display:block; background:#2a1e1c; color:#e7887f; }
+  .acts2 { display:flex; gap:8px; justify-content:flex-end; }
+</style>
+</head>
+<body>
+<div class="note">Mock, not the app. Layout copied from the real Agents screen in the UI harness. Nothing here runs MogBot.</div>
+
+<div class="app" id="app">
+  <aside class="side">
+    <div class="top"><span>◧</span><span>🔔</span><span class="badge" id="badge">1</span></div>
+    <div class="seg"><button class="on" id="segA">Agents</button><button id="segP">Projects</button></div>
+    <div class="search">🔍 Search conversations <span style="float:right">⌘F</span></div>
+    <div class="list" id="list"></div>
+    <div class="foot">
+      <button class="btn" style="flex:1;text-align:left" id="newAgent">＋ New agent</button>
+      <button class="btn ghost" id="btnNotes" title="Notifications">🔔</button>
+      <button class="btn ghost" id="btnPicker" title="Models">◉</button>
+    </div>
+  </aside>
+
+  <section class="chat">
+    <div class="chead">
+      <div class="avatar" style="background:#e9e4d8">M</div>
+      <h2 id="cName">Chief of Staff</h2>
+      <span style="color:var(--muted);font-size:12px">▾</span>
+      <span style="flex:1"></span>
+      <button class="btn ghost">⋯</button>
+    </div>
+    <div class="body" id="body"></div>
+    <div class="composer"><span>＋</span><input id="input" placeholder="Message Chief of Staff"><span>🎙</span><button class="send" id="send">↑</button></div>
+  </section>
+
+  <aside class="right">
+    <div class="rh"><div class="avatar" style="background:#e9e4d8">T</div><div><b style="font-weight:500">Team</b><div style="color:var(--muted);font-size:12px"><span class="breathe" style="color:var(--run)">●</span> 1 working</div></div><span style="flex:1"></span><span style="color:var(--muted)">▯</span></div>
+    <div class="sec-h"><span>Needs you</span><span>1</span></div>
+    <div class="card" id="appr">
+      <div class="ch"><div class="avatar" style="width:24px;height:24px;background:#3d6e6a;font-size:10px">→</div><b>Lead Gen</b><span style="color:var(--wait)">● Waiting 14m</span></div>
+      <div class="what">Send an email · Gmail</div>
+      <div class="draft">
+        <div><span>To</span>hello@northwind.example</div>
+        <div><span>Subject</span>Your site, faster</div>
+        <div><span>Body</span>Hi Sam — I build marketing sites for studios like yours…</div>
+      </div>
+      <div class="acts"><button class="btn ghost">⋯</button><button class="btn" id="deny">Deny</button><button class="btn primary" id="allow">Allow</button></div>
+    </div>
+    <div class="sec-h" style="padding-top:14px"><span>Now</span><span>1</span></div>
+    <div class="now-row"><div class="avatar" style="width:26px;height:26px;background:#5e7b4a;font-size:10px">◍</div><div style="flex:1"><div>Working on the pricing table</div><small>Acme Site</small></div><span style="color:var(--run);font-size:12px">● 2m 1s</span></div>
+    <div class="sec-h" style="padding-top:18px"><span>Done today</span><span></span></div>
+    <div class="now-row" style="color:var(--sec)"><div style="flex:1">Outreach: 4 replies sorted</div><span style="color:var(--muted);font-size:12px">2h</span></div>
+  </aside>
+
+  <div class="notes" id="notes">
+    <div class="n">Outreach finished its run<small>2 min ago · Growth</small></div>
+    <div class="n">Mockup Factory needs a yes on a deck<small>8 min ago · Building</small></div>
+    <div class="n">Lead Radar: 3 leads ready<small>1 h ago · Growth</small></div>
+  </div>
+
+  <div class="corner" id="corner" style="display:none"><b>Lead Radar finished</b>3 leads are ready to review.<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="cornerX">Dismiss</button><button class="btn primary" id="cornerOpen">Open</button></div></div>
+
+  <div class="picker" id="pickerBox">
+    <h5>Cloud</h5>
+    <div class="m">Claude Sonnet 5 <span class="tag cloud">cloud</span></div>
+    <div class="m">Claude Opus 5 <span class="tag cloud">cloud</span></div>
+    <h5>On your Macs</h5>
+    <div class="m">Qwen 3.5 9B <span class="tag">on M1 · 9 GB</span></div>
+    <div class="m">Llama 3.2 3B <span class="tag">on M1 · 2 GB</span></div>
+    <div class="m" id="connectLink" style="color:#8ab4ff">+ Connect a Mac…</div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modalBg">
+  <div class="modal">
+    <h3>Connect a Mac</h3>
+    <p>Ollama or LM Studio on a Mac you own, over your home network or Tailscale. Only a private address works. Text sent to it leaves this Mac unencrypted over that network, so the first setup asks you once.</p>
+    <div class="field"><label>Name</label><input value="M1 · Qwen"></div>
+    <div class="field"><label>Address</label><input id="mAddr" value="http://100.101.102.103:11434"></div>
+    <div class="field"><label>Kind</label><select><option>Ollama</option><option>LM Studio</option></select></div>
+    <div class="status" id="mStatus"></div>
+    <div class="acts2">
+      <button class="btn" id="mCancel">Cancel</button>
+      <button class="btn" id="mTest">Test connection</button>
+      <button class="btn primary" id="mSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const agents = [
+  { n:'Needs you', special:true, sub:'Lead Gen', pill:'1 needs you', c:'#e0a24a' },
+  { n:'Chief of Staff', sub:'Acme’s staging deploy is green…', ago:'3m', c:'#e9e4d8', sel:true, pin:true },
+  { g:'Pinned', count:1 },
+  { n:'Native App', sub:'Build 42 is on TestFlight.', ago:'3h', c:'#c99a3a' },
+  { g:'Website', count:1 },
+  { n:'Acme Site', sub:'Working on the pricing table', ago:'2m', c:'#5e7b4a', run:true },
+  { g:'SEO', count:1 },
+  { n:'Social Posts', sub:'Three drafts for Thursday are…', ago:'2d', c:'#b04b3a', muted:true },
+  { g:'Outreach', count:1 },
+  { n:'Lead Gen', sub:'', ago:'1h', c:'#3d6e6a', pill:'Needs your OK', pc:'#e0a24a' },
+  { g:'Not in a folder', count:2 },
+  { n:'Finance', sub:'Two invoices are overdue…', ago:'40m', c:'#c4612e', run:true },
+  { n:'Hiring', sub:'Here are three replies you co…', ago:'1d', c:'#8a4a4a', muted:true },
+];
+let selected = 1;
+function renderList() {
+  const el = document.getElementById('list'); el.innerHTML = '';
+  agents.forEach((a, i) => {
+    if (a.g) { const d = document.createElement('div'); d.className = 'grp'; d.innerHTML = `<span>⌄ ${a.g}</span><span>${a.count}</span>`; el.appendChild(d); return; }
+    const r = document.createElement('div'); r.className = 'row' + (i === selected ? ' sel' : '');
+    if (a.special) { r.innerHTML = `<div class="avatar" style="background:#2a2926">👥</div><div class="who"><b>Needs you</b><span class="pill"><i style="background:${a.c}"></i>${a.pill}</span> <small style="display:inline">${a.sub}</small></div>`; }
+    else {
+      const pill = a.pill ? `<span class="pill"><i style="background:${a.pc||a.c}"></i>${a.pill}</span>` : '';
+      const dot = a.run ? '<span class="breathe" style="color:var(--run)">●</span>' : '';
+      r.innerHTML = `<div class="avatar" style="background:${a.c};opacity:${a.muted?.5:1}">${a.n[0]}</div><div class="who"><b style="opacity:${a.muted?.6:1}">${a.n}${a.pin?' ⊿':''}</b>${pill || `<small>${a.sub}</small>`}</div>${dot}<span class="ago">${a.ago||''}</span>`;
+      r.onclick = () => { selected = i; renderAll(); };
+    }
+    el.appendChild(r);
+  });
+}
+function renderChat() {
+  const body = document.getElementById('body');
+  body.innerHTML = `
+    <div class="day">Today 2:22 PM</div>
+    <div class="bub me">Morning. What’s on fire?</div>
+    <div class="bub">Nothing’s on fire. Three things need you today:
+      <ol>
+        <li><b>Finance</b> found two overdue invoices, $5,350 total. It has reminder emails drafted.</li>
+        <li><b>Acme Site</b> is fixing the pricing table on mobile; the client flagged it yesterday.</li>
+        <li><b>Lead Gen</b> wants to email 12 new leads and is waiting for your OK on the first one.</li>
+      </ol></div>
+    <div class="bub me" style="max-width:600px">Get <b>@Acme Site</b> to also check the footer links, the client said a couple are dead.</div>
+    <div class="bub" style="max-width:380px">On it. I’ve added the footer to Acme Site’s list.</div>
+    <div class="fold">› 4 messages with Acme Site · working on the pricing table</div>
+    <div class="bub">Acme’s staging deploy is green, with the pricing table fixed on mobile and the two dead footer links (<code>/careers</code> and the old Twitter URL) repaired. Want me to have Acme Site open the PR?</div>
+    <div class="qr"><button class="btn" id="qy">Yes</button><button class="btn" id="qn">No</button></div>`;
+  document.getElementById('qy').onclick = () => addMe('Yes');
+  document.getElementById('qn').onclick = () => addMe('No');
+}
+function addMe(t) { const b = document.createElement('div'); b.className = 'bub me'; b.textContent = t; document.getElementById('body').appendChild(b); }
+function renderAll() { renderList(); document.getElementById('cName').textContent = agents[selected].n; renderChat(); }
+document.getElementById('allow').onclick = () => { document.getElementById('appr').innerHTML = '<div style="color:var(--muted);font-size:13px;padding:6px 2px">Allowed. Lead Gen is sending the first email.</div>'; document.getElementById('badge').textContent = '0'; };
+document.getElementById('deny').onclick = () => { document.getElementById('appr').innerHTML = '<div style="color:var(--muted);font-size:13px;padding:6px 2px">Denied. Lead Gen will wait for you.</div>'; document.getElementById('badge').textContent = '0'; };
+document.getElementById('send').onclick = () => { const i = document.getElementById('input'); if (i.value.trim()) { addMe(i.value); i.value = ''; } };
+document.getElementById('btnNotes').onclick = () => document.getElementById('notes').classList.toggle('open');
+document.getElementById('btnPicker').onclick = () => document.getElementById('pickerBox').classList.toggle('open');
+document.getElementById('connectLink').onclick = () => { document.getElementById('pickerBox').classList.remove('open'); document.getElementById('modalBg').classList.add('open'); };
+document.getElementById('mCancel').onclick = () => document.getElementById('modalBg').classList.remove('open');
+document.getElementById('mSave').onclick = () => document.getElementById('modalBg').classList.remove('open');
+document.getElementById('mTest').onclick = () => {
+  const s = document.getElementById('mStatus'); const a = document.getElementById('mAddr').value;
+  if (/^http:\/\/(100\.|192\.168\.|10\.|127\.)/.test(a)) { s.className = 'status ok'; s.textContent = 'Connected · 2 models listed'; }
+  else { s.className = 'status err'; s.textContent = 'Refused: use a private address (this Mac, your home network or Tailscale), not a name or a public IP.'; }
+};
+document.getElementById('cornerX').onclick = () => document.getElementById('corner').style.display = 'none';
+document.getElementById('cornerOpen').onclick = () => document.getElementById('corner').style.display = 'none';
+setTimeout(() => document.getElementById('corner').style.display = 'block', 900);
+renderAll();
+</script>
+</body>
+</html>
