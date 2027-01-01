@@ -61,6 +61,8 @@ A card never stops the work. If you don't answer within about 20 seconds, the ag
 
 Each agent is a row: its key, its name, one line under it and, at the right, when it last moved (`12m`, `1h`, `Mon`) with a small blue dot under the time while there's something unread. A row that needs your OK shows the amber **Needs your OK** tag and nothing else on its line. A working row shows a small grey dot and what it's doing, with how long it's been at it in the time column. Pinned agents carry a small pin and muted ones a bell with a line through it. When the **Needs you** count passes 99 it reads `99+`.
 
+The split button beside the bell keeps Agents on the left and the project on the right, and shows as pressed while it is on. Click it again to go back to one side.
+
 The foot of the sidebar has two rows: **New agent**, then the usage line and a **gear**. The gear's menu holds **Pair your phone**, **Routines** and **All settings**. An empty folder shows a place to **Drag an agent here**; dragging over it says **Drop to move here**.
 
 Drag the sidebar's edge to change its width. Narrower than 240 px the one-line previews go and an amber dot stands in for the tag, "Search" has no shortcut hint and **New agent** keeps its whole name (New folder and New room are in ⌘K and the list's menu). Collapse the sidebar to a rail of keys: a Needs you tile with an amber count, an amber dot on an agent that needs you, a blue dot on unread ones, and the usage icon at the foot. With only the Chief (the first run), a short note, "Your team starts here", and one **New agent** button sit under it.
