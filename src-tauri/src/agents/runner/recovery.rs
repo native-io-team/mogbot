@@ -65,6 +65,10 @@ pub fn prepare_recovery() {
         let marked =
             mark_path(&agent.id).is_some_and(|p| p.exists()) || takeover_left_over(&agent.id);
         let mut queued = take_inbox(&agent.id);
+        // Shown in the chat as sent, never queued: the app went in between.
+        let taken = read_mark(&agent.id).map(|m| m.batch).unwrap_or_default();
+        let unsent = super::sending::take_unsent(&agent.id, &queued, &taken);
+        queued.extend(unsent);
         for message in queued.iter_mut().filter(|m| m.id.is_empty()) {
             message.id = store::new_id();
         }

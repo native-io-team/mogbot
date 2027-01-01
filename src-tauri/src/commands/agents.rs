@@ -680,6 +680,15 @@ pub(crate) async fn send_in(
         // unrelated push or send, nor grant the last reply's plan.
         && message.reply_to.is_none()
         && agents::typed_answer::fresh(written, store::now_ms());
+    // Until it is queued (or answers a question), a note says it was sent:
+    // an app that dies in between queues it at the next launch (`sending`).
+    let _sending = runner::sending(
+        &agent_id,
+        &message.id,
+        &prompt,
+        typed.then_some(said.as_str()),
+        &conversation,
+    );
     let message = runner::record(&app, message)?;
     crate::timing::send_stored(&agent_id, &message.id, began.elapsed());
     // The answer to the engine's own question its turn waits on

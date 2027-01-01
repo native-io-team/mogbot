@@ -107,6 +107,9 @@ pub(in crate::agents) use mark::*;
 mod recovery;
 pub use recovery::*;
 
+mod sending;
+pub use sending::{sending, Sending};
+
 mod recap;
 pub(in crate::agents) use recap::*;
 
