@@ -20,6 +20,7 @@
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -134,6 +135,10 @@ pub enum PushStatus {
 pub struct PushView {
     pub available: bool,
     pub enabled: bool,
+    /// Official-build phones that never gave this Mac a push token, or said
+    /// notifications are switched off on them, by name: with the app closed
+    /// they show nothing, and their own Settings say why (#66).
+    pub without_token: Vec<String>,
 }
 
 /// One alert for one phone, before it is sent.
@@ -199,8 +204,56 @@ pub enum RelayError {
     UnknownDevice,
     /// The installation secret was refused (the relay forgot this Mac).
     Unauthorized,
-    /// Anything else: offline, rate limited, not configured, a provider error.
+    /// The push service said slow down (HTTP 429).
+    RateLimited(String),
+    /// Anything else: offline, not configured, a provider error.
     Unavailable(String),
+}
+
+/// Reply and message pushes one phone may attempt in a rolling hour. The relay allows
+/// 60 sends per phone per clock hour, approvals included
+/// (services/push-relay/src/index.ts, SEND_PER_DEVICE), and counts a send before it
+/// tries Apple or Google, so a reply that fails still uses one. Capping replies at 20
+/// leaves at least 40 for approvals, which never count against this cap. Ported from
+/// fc6bbe965 / 34c98f3ce, which never reached this branch.
+pub const REPLY_PUSHES_PER_HOUR: usize = 20;
+
+/// The per-phone hourly budget for reply and message pushes: the ones attempted, sent or
+/// refused, in the last hour.
+#[derive(Default)]
+pub struct PhoneBudget {
+    attempted: HashMap<String, Vec<Instant>>,
+}
+
+impl PhoneBudget {
+    fn recent(&mut self, device: &str, now: Instant) -> &mut Vec<Instant> {
+        let hour = Duration::from_secs(3600);
+        let times = self.attempted.entry(device.to_string()).or_default();
+        times.retain(|t| now.saturating_duration_since(*t) < hour);
+        times
+    }
+
+    /// Takes one of this phone's reply attempts for the hour if one is left, and counts
+    /// it, under one lock. An attempt that then fails still counts (the relay counted it).
+    pub fn take(&mut self, device: &str, now: Instant) -> bool {
+        let times = self.recent(device, now);
+        if times.len() < REPLY_PUSHES_PER_HOUR {
+            times.push(now);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// When this phone next has room, if it has none now.
+    pub fn free_in(&mut self, device: &str, now: Instant) -> Option<Duration> {
+        let times = self.recent(device, now);
+        if times.len() < REPLY_PUSHES_PER_HOUR {
+            return None;
+        }
+        let oldest = *times.first()?;
+        Some(Duration::from_secs(3600).saturating_sub(now.saturating_duration_since(oldest)))
+    }
 }
 
 /// The relay's HTTP API, as a seam for tests.
@@ -255,21 +308,37 @@ impl Notifier for ApnsPush<'_> {
     }
 
     async fn deliver(&self, device: &DeviceRecord, alert: &PushAlert) -> Delivery {
+        let result = self.send(device, alert).await;
+        if let (Err(RelayError::RateLimited(why)), PushKind::NeedsYou) = (&result, alert.kind) {
+            tracing::warn!(device = %device.id, "[Companion] an approval was refused with 429: {why}");
+        }
+        if let Err(RelayError::RateLimited(why) | RelayError::Unavailable(why)) = &result {
+            tracing::info!("[Companion] push not delivered: {why}");
+        }
+        delivery_of(&result)
+    }
+}
+
+impl ApnsPush<'_> {
+    /// One send, with the relay's own answer kept (the test push reads it out).
+    pub async fn send(&self, device: &DeviceRecord, alert: &PushAlert) -> Result<(), RelayError> {
         let body = SendBody {
             device: &device.id,
             kind: alert.kind,
             agent: opaque(&alert.agent_id),
             badge: alert.badge,
         };
-        match self.relay.send(self.installation, &body).await {
-            Ok(()) => Delivery::Sent,
-            Err(RelayError::Gone | RelayError::UnknownDevice) => Delivery::TokenGone,
-            Err(RelayError::Unauthorized) => Delivery::Forgotten,
-            Err(RelayError::Unavailable(why)) => {
-                tracing::info!("[Companion] push not delivered: {why}");
-                Delivery::NotReachable
-            }
-        }
+        self.relay.send(self.installation, &body).await
+    }
+}
+
+/// What the relay's answer to a send means for this Mac's records.
+fn delivery_of(result: &Result<(), RelayError>) -> Delivery {
+    match result {
+        Ok(()) => Delivery::Sent,
+        Err(RelayError::Gone | RelayError::UnknownDevice) => Delivery::TokenGone,
+        Err(RelayError::Unauthorized) => Delivery::Forgotten,
+        Err(RelayError::RateLimited(_) | RelayError::Unavailable(_)) => Delivery::NotReachable,
     }
 }
 
@@ -279,6 +348,10 @@ fn classify(code: u16, body: &str) -> RelayError {
         401 => RelayError::Unauthorized,
         404 => RelayError::UnknownDevice,
         410 => RelayError::Gone,
+        429 => RelayError::RateLimited(format!(
+            "push service answered {}",
+            refusal_words(code, body)
+        )),
         _ => RelayError::Unavailable(format!(
             "push service answered {}",
             refusal_words(code, body)
@@ -471,6 +544,48 @@ pub struct Push {
     relay: Mutex<Option<Arc<dyn Relay>>>,
     /// Bursts across agents, as at the desk: a few pushes, then quiet a while.
     limiter: Mutex<Limiter>,
+    /// Reply and message pushes per phone per hour (approvals are not counted).
+    budget: Mutex<PhoneBudget>,
+    /// The latest reply push a cap held back, sent once there is room again.
+    trailing: Mutex<Trailing>,
+}
+
+/// A held reply push is never just dropped: the latest one held is kept,
+/// and one push goes when the cap that held it has room again, with the
+/// badge as it is then. The relay's words are fixed and carry no count, so
+/// "and N more" is said only in the log.
+#[derive(Default)]
+pub struct Trailing {
+    alert: Option<PushAlert>,
+    held: u32,
+    wait: Duration,
+    armed: bool,
+}
+
+impl Trailing {
+    /// Keep `alert` (the newest replaces the last) to send in `wait`.
+    pub fn hold(&mut self, alert: &PushAlert, wait: Duration) {
+        self.alert = Some(alert.clone());
+        self.held += 1;
+        self.wait = self.wait.max(wait);
+    }
+
+    /// How long to wait before sending what is held, once: `None` when
+    /// nothing is held or a send is already waiting.
+    pub fn arm(&mut self) -> Option<Duration> {
+        if self.alert.is_none() || self.armed {
+            return None;
+        }
+        self.armed = true;
+        Some(std::mem::take(&mut self.wait))
+    }
+
+    /// What to send now, and how many pushes it stands for.
+    pub fn take(&mut self) -> Option<(PushAlert, u32)> {
+        self.armed = false;
+        let alert = self.alert.take()?;
+        Some((alert, std::mem::take(&mut self.held)))
+    }
 }
 
 impl Default for Push {
@@ -480,6 +595,8 @@ impl Default for Push {
                 relay_url().map(|url| Arc::new(HttpRelay::new(url)) as Arc<dyn Relay>),
             ),
             limiter: Mutex::new(Limiter::default()),
+            budget: Mutex::new(PhoneBudget::default()),
+            trailing: Mutex::new(Trailing::default()),
         }
     }
 }
@@ -498,6 +615,13 @@ impl Push {
         PushView {
             available: self.relay().is_some(),
             enabled: c.registry.read(|s| s.push.on()),
+            without_token: c.registry.read(|s| {
+                s.devices
+                    .iter()
+                    .filter(|d| d.build == BuildKind::Official && (d.push.is_none() || d.push_off))
+                    .map(|d| d.name.clone())
+                    .collect()
+            }),
         }
     }
 }
@@ -539,17 +663,24 @@ fn forgotten(c: &Companion) {
 
 /// Make sure the relay has this phone's current token.
 async fn register(c: &Companion, relay: &dyn Relay, device: &DeviceRecord) -> bool {
-    let Some(token) = &device.push else {
-        return false;
-    };
+    matches!(try_register(c, relay, device).await, Some(Ok(())))
+}
+
+/// [`register`], with the relay's reason kept. `None`: the phone has no token.
+async fn try_register(
+    c: &Companion,
+    relay: &dyn Relay,
+    device: &DeviceRecord,
+) -> Option<Result<(), RelayError>> {
+    let token = device.push.as_ref()?;
     if token.registered {
-        return true;
+        return Some(Ok(()));
     }
     let result = match installation(c, relay).await {
         Ok(i) => relay.register(&i, &device.id, device.platform, token).await,
         Err(e) => Err(e),
     };
-    match result {
+    match &result {
         Ok(()) => {
             set_registered(c, &device.id, true);
             tracing::info!(
@@ -557,17 +688,11 @@ async fn register(c: &Companion, relay: &dyn Relay, device: &DeviceRecord) -> bo
                 environment = ?token.environment,
                 "[Companion] push token registered with the push service"
             );
-            true
         }
-        Err(RelayError::Unauthorized) => {
-            forgotten(c);
-            false
-        }
-        Err(e) => {
-            tracing::info!("[Companion] push registration failed: {e:?}");
-            false
-        }
+        Err(RelayError::Unauthorized) => forgotten(c),
+        Err(e) => tracing::info!("[Companion] push registration failed: {e:?}"),
     }
+    Some(result)
 }
 
 fn status_for(c: &Companion, device: &DeviceRecord, registered: bool) -> PushStatus {
@@ -612,11 +737,31 @@ pub async fn set_push(
         Some(t) if valid_token(&t) => Some(t),
         Some(_) => return Err(CommandError::expected("That isn't a push token.")),
     };
+    let was_off = before.push_off;
     let unchanged = match (&before.push, &next) {
         (Some(old), Some(new)) => old.token == *new && old.environment == environment,
         (None, None) => true,
         _ => false,
     };
+    // Every one, so "the phone never sent its token" can be read from the
+    // log. Never the token itself.
+    tracing::info!(
+        device = %device_id,
+        environment = ?environment,
+        has_token = next.is_some(),
+        had_token = before.push.is_some(),
+        previous_environment = ?before.push.as_ref().map(|t| t.environment),
+        changed = !unchanged,
+        "[Companion] devices.setPush"
+    );
+    if was_off {
+        c.registry.write(|s| {
+            if let Some(d) = s.devices.iter_mut().find(|d| d.id == device_id) {
+                d.push_off = false;
+            }
+        })?;
+        c.backend.changed();
+    }
     if !unchanged {
         let clearing = next.is_none();
         c.registry.write(|s| {
@@ -631,6 +776,8 @@ pub async fn set_push(
         if clearing {
             forget_device(c, &before).await;
         }
+        // The Phone panel, if it's open, names phones with no token.
+        c.backend.changed();
     }
     let device = c.registry.get(device_id).unwrap_or(before);
     let enabled = c.registry.read(|s| s.push.on());
@@ -639,6 +786,26 @@ pub async fn set_push(
         _ => false,
     };
     Ok(status_for(c, &device, registered))
+}
+
+/// `devices.setPush` with `off`: the phone's own settings have notifications
+/// off for the app. Its token stays, so switching them back on works at once,
+/// app closed; the Phone panel names the phone meanwhile.
+pub fn set_off(c: &Companion, device_id: &str) -> Result<PushStatus, CommandError> {
+    let Some(before) = c.registry.get(device_id) else {
+        return Err(CommandError::expected("This phone isn't paired any more."));
+    };
+    if !before.push_off {
+        tracing::info!(device = %device_id, "[Companion] notifications are off on the phone");
+        c.registry.write(|s| {
+            if let Some(d) = s.devices.iter_mut().find(|d| d.id == device_id) {
+                d.push_off = true;
+            }
+        })?;
+        c.backend.changed();
+    }
+    let registered = before.push.as_ref().is_some_and(|t| t.registered);
+    Ok(status_for(c, &before, registered))
 }
 
 /// The Phone panel's toggle. On: create the installation and register every
@@ -730,7 +897,12 @@ pub async fn deliver_all(c: &Companion, alert: &PushAlert, now: u64) -> Vec<Stri
             .unwrap_or_else(|e| e.into_inner())
             .allow(Instant::now())
     {
-        tracing::info!(kind = ?alert.kind, "[Companion] no push: held back (three in 20 seconds)");
+        tracing::info!(kind = ?alert.kind, "[Companion] no push yet: held back (three in 20 seconds); one goes when there is room");
+        c.push
+            .trailing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .hold(alert, crate::agents::notify::BURST_WINDOW);
         return Vec::new();
     }
     let mut sent = Vec::new();
@@ -746,6 +918,26 @@ pub async fn deliver_all(c: &Companion, alert: &PushAlert, now: u64) -> Vec<Stri
         let Some(i) = c.registry.read(|s| s.push.installation.clone()) else {
             continue;
         };
+        if alert.kind != PushKind::NeedsYou {
+            let full = {
+                let mut budget = c.push.budget.lock().unwrap_or_else(|e| e.into_inner());
+                let now = Instant::now();
+                (!budget.take(&device.id, now)).then(|| budget.free_in(&device.id, now))
+            };
+            if let Some(free_in) = full {
+                tracing::info!(
+                    device = %device.id,
+                    kind = ?alert.kind,
+                    "[Companion] no push yet: this phone's reply pushes for the hour are used up; one goes when there is room"
+                );
+                c.push
+                    .trailing
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .hold(alert, free_in.unwrap_or(Duration::from_secs(60)));
+                continue;
+            }
+        }
         let notifier = ApnsPush {
             relay: relay.as_ref(),
             installation: &i,
@@ -763,20 +955,169 @@ pub async fn deliver_all(c: &Companion, alert: &PushAlert, now: u64) -> Vec<Stri
             },
             "[Companion] push"
         );
-        match delivery {
-            Delivery::Sent => sent.push(device.id.clone()),
-            Delivery::NotReachable => {}
-            Delivery::TokenGone => {
-                let _ = c.registry.write(|s| {
-                    if let Some(d) = s.devices.iter_mut().find(|d| d.id == device.id) {
-                        d.push = None;
-                    }
-                });
-            }
-            Delivery::Forgotten => forgotten(c),
+        settle(c, &device.id, &delivery);
+        if delivery == Delivery::Sent {
+            sent.push(device.id.clone());
         }
     }
     sent
+}
+
+/// What a send's answer changes here: a dead token is dropped until the phone
+/// sends a new one; a forgotten installation starts over.
+fn settle(c: &Companion, device_id: &str, delivery: &Delivery) {
+    match delivery {
+        Delivery::Sent | Delivery::NotReachable => {}
+        Delivery::TokenGone => {
+            let _ = c.registry.write(|s| {
+                if let Some(d) = s.devices.iter_mut().find(|d| d.id == device_id) {
+                    d.push = None;
+                }
+            });
+        }
+        Delivery::Forgotten => forgotten(c),
+    }
+}
+
+// ============================================================================
+// "Send a test notification"
+// ============================================================================
+
+/// How a test push to one phone went, as far as this Mac can know. `Accepted`
+/// is the push service taking it, never the phone showing it: nothing tells
+/// this Mac whether Apple or Google delivered.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TestOutcome {
+    /// Nothing left this Mac; `reason` says what is missing.
+    NotSent,
+    /// The push service was asked and didn't take it; `reason` is its answer.
+    NotAccepted,
+    /// The push service took it.
+    Accepted,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TestPush {
+    pub device_id: String,
+    pub name: String,
+    pub outcome: TestOutcome,
+    /// A plain sentence for `NotSent` and `NotAccepted`. Never a token.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Why nothing would be sent to this phone, before the relay is asked.
+fn not_sent_reason(
+    has_relay: bool,
+    access_on: bool,
+    push_on: bool,
+    device: &DeviceRecord,
+) -> Option<&'static str> {
+    if device.build != BuildKind::Official {
+        Some("It runs a self-built app, which can't get notifications while closed.")
+    } else if !has_relay {
+        Some("This build of the app has no notification service.")
+    } else if !access_on {
+        Some("Phone access is off here.")
+    } else if !push_on {
+        Some("Phone notifications are turned off here.")
+    } else if device.push.is_none() {
+        Some("This phone hasn't handed over a notification token. Open the app on it and allow notifications, then try again.")
+    } else {
+        None
+    }
+}
+
+/// The relay's answer in a sentence. `RateLimited` and `Unavailable` already
+/// carry plain words only ([`refusal_words`]), so they are passed on as they are.
+fn refusal_reason(registering: bool, e: &RelayError) -> String {
+    let why = match e {
+        RelayError::Gone => {
+            "This phone's token is no longer valid. Open the app on the phone so it sends a new one"
+        }
+        RelayError::UnknownDevice => {
+            "The notification service doesn't have this phone. Open the app on the phone so it registers again"
+        }
+        RelayError::Unauthorized => {
+            "The notification service no longer knows this computer. It signs up again on the next try"
+        }
+        RelayError::RateLimited(why) | RelayError::Unavailable(why) => why.as_str(),
+    };
+    let mut chars = why.chars();
+    let why: String = chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default();
+    if registering {
+        format!("Couldn't register this phone's token. {why}.")
+    } else {
+        format!("{why}.")
+    }
+}
+
+/// One test push to each paired phone (or the one named), whether or not the
+/// app is in front on it, through the same registration and send as a real
+/// alert. It goes as `Message` with no agent: the relay has no test kind and
+/// its words are fixed there. Not counted against the reply caps here; the
+/// relay counts it like any send.
+pub async fn send_test(c: &Companion, device_id: Option<&str>, badge: u32) -> Vec<TestPush> {
+    let relay = c.push.relay();
+    let (access_on, push_on) = c.registry.read(|s| (s.enabled, s.push.on()));
+    let alert = PushAlert {
+        agent_id: String::new(),
+        kind: PushKind::Message,
+        badge,
+    };
+    let mut out = Vec::new();
+    for device in c.registry.devices() {
+        if device_id.is_some_and(|id| id != device.id) {
+            continue;
+        }
+        let (outcome, reason) = match (
+            not_sent_reason(relay.is_some(), access_on, push_on, &device),
+            relay.as_deref(),
+        ) {
+            (Some(why), _) => (TestOutcome::NotSent, Some(why.to_string())),
+            (None, None) => continue,
+            (None, Some(relay)) => test_one(c, relay, &device, &alert).await,
+        };
+        tracing::info!(device = %device.id, ?outcome, why = ?reason, "[Companion] test push");
+        out.push(TestPush {
+            device_id: device.id.clone(),
+            name: device.name.clone(),
+            outcome,
+            reason,
+        });
+    }
+    out
+}
+
+async fn test_one(
+    c: &Companion,
+    relay: &dyn Relay,
+    device: &DeviceRecord,
+    alert: &PushAlert,
+) -> (TestOutcome, Option<String>) {
+    if let Some(Err(e)) = try_register(c, relay, device).await {
+        let why = refusal_reason(true, &e);
+        return (TestOutcome::NotAccepted, Some(why));
+    }
+    let Some(i) = c.registry.read(|s| s.push.installation.clone()) else {
+        let why = "This computer isn't signed up with the notification service.";
+        return (TestOutcome::NotAccepted, Some(why.to_string()));
+    };
+    let notifier = ApnsPush {
+        relay,
+        installation: &i,
+    };
+    let result = notifier.send(device, alert).await;
+    settle(c, &device.id, &delivery_of(&result));
+    match result {
+        Ok(()) => (TestOutcome::Accepted, None),
+        Err(e) => (TestOutcome::NotAccepted, Some(refusal_reason(false, &e))),
+    }
 }
 
 /// The hook in `agents::notify`: an alert the desk decided on. Pushed in the
@@ -798,7 +1139,46 @@ pub fn raise(agent_id: &str, kind: PushKind) {
     };
     tauri::async_runtime::spawn(async move {
         deliver_all(&c, &alert, super::now_ms()).await;
+        send_held(&c, || {
+            crate::agents::store::list()
+                .map(|agents| crate::agents::notify::badge_now(&agents))
+                .ok()
+                .and_then(|b| u32::try_from(b).ok())
+        })
+        .await;
     });
+}
+
+/// What a cap held back goes as one push once there is room (`Trailing`),
+/// with the badge as it is then. One waiter at a time; a push held while it
+/// waits rides on the same one.
+pub async fn send_held(c: &Companion, badge: impl Fn() -> Option<u32>) {
+    loop {
+        let Some(wait) = c
+            .push
+            .trailing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .arm()
+        else {
+            return;
+        };
+        tokio::time::sleep(wait).await;
+        let Some((mut alert, held)) = c
+            .push
+            .trailing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        else {
+            return;
+        };
+        if let Some(b) = badge() {
+            alert.badge = b;
+        }
+        tracing::info!(held, kind = ?alert.kind, "[Companion] sending one push for what the cap held back");
+        deliver_all(c, &alert, super::now_ms()).await;
+    }
 }
 
 #[cfg(test)]
@@ -889,6 +1269,166 @@ mod tests {
             )
             .unwrap();
         (c, relay, record.id)
+    }
+
+    /// The panel must not look healthy while a phone can't be woken.
+    #[tokio::test]
+    async fn a_phone_with_no_token_is_named_until_it_gives_one() {
+        let (c, _, id) = setup(BuildKind::Official);
+        assert_eq!(c.push.view(&c).without_token, ["Phone"]);
+        set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production)
+            .await
+            .unwrap();
+        assert!(c.push.view(&c).without_token.is_empty());
+        // Taken back (no entitlement any more): named again.
+        set_push(&c, &id, None, PushEnvironment::Production)
+            .await
+            .unwrap();
+        assert_eq!(c.push.view(&c).without_token, ["Phone"]);
+        // Registered, then switched off in the phone's settings: named, its
+        // token kept, until it says otherwise with the very same token.
+        let on = || set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production);
+        on().await.unwrap();
+        set_off(&c, &id).unwrap();
+        assert_eq!(c.push.view(&c).without_token, ["Phone"]);
+        assert_eq!(c.registry.get(&id).unwrap().push.unwrap().token, TOKEN);
+        on().await.unwrap();
+        assert!(c.push.view(&c).without_token.is_empty());
+        // A self-built app can't have one, and the panel says that already.
+        let (c, _, _) = setup(BuildKind::SelfBuilt);
+        assert!(c.push.view(&c).without_token.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_test_push_says_why_nothing_was_sent() {
+        let (c, relay, id) = setup(BuildKind::Official);
+        // No token from the phone yet.
+        let got = send_test(&c, None, 0).await;
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].device_id, id);
+        assert_eq!(got[0].outcome, TestOutcome::NotSent);
+        assert!(got[0]
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("hasn't handed over"));
+        assert!(relay.calls().is_empty(), "the relay is never asked");
+
+        set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production)
+            .await
+            .unwrap();
+        let before = relay.calls().len();
+        set_enabled(&c, false).await.unwrap();
+        let off = send_test(&c, None, 0).await;
+        assert_eq!(off[0].outcome, TestOutcome::NotSent);
+        assert!(off[0].reason.as_deref().unwrap().contains("turned off"));
+        assert!(!relay.calls()[before..]
+            .iter()
+            .any(|l| l.starts_with("send")));
+
+        let (c, relay, _) = setup(BuildKind::SelfBuilt);
+        let own = send_test(&c, None, 0).await;
+        assert_eq!(own[0].outcome, TestOutcome::NotSent);
+        assert!(own[0].reason.as_deref().unwrap().contains("self-built"));
+        assert!(relay.calls().is_empty());
+    }
+
+    #[test]
+    fn why_nothing_is_sent_in_the_order_the_user_can_fix() {
+        let (c, _relay, id) = setup(BuildKind::Official);
+        let d = c.registry.get(&id).unwrap();
+        let r = |relay, access, push| not_sent_reason(relay, access, push, &d).unwrap_or("");
+        assert!(r(false, true, true).contains("no notification service"));
+        assert!(r(true, false, true).contains("Phone access is off"));
+        assert!(r(true, true, false).contains("turned off"));
+        assert!(r(true, true, true).contains("token"));
+    }
+
+    #[tokio::test]
+    async fn a_test_push_the_relay_takes_is_accepted_and_goes_as_a_plain_message() {
+        let (c, relay, id) = setup(BuildKind::Official);
+        set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production)
+            .await
+            .unwrap();
+        // In front or not: the test is sent either way.
+        let got = send_test(&c, Some(&id), 4).await;
+        assert_eq!(
+            got,
+            vec![TestPush {
+                device_id: id.clone(),
+                name: "Phone".into(),
+                outcome: TestOutcome::Accepted,
+                reason: None,
+            }]
+        );
+        let bodies = relay.bodies.lock().unwrap().clone();
+        assert_eq!(
+            bodies,
+            vec![serde_json::json!({ "device": id, "kind": "message", "badge": 4 })]
+        );
+        assert_eq!(
+            serde_json::to_value(&got[0]).unwrap(),
+            serde_json::json!({ "deviceId": id, "name": "Phone", "outcome": "accepted" })
+        );
+        // Another phone's id sends nothing.
+        assert!(send_test(&c, Some("dev_other"), 0).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_test_push_the_relay_refuses_carries_its_reason() {
+        let (c, relay, id) = setup(BuildKind::Official);
+        set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production)
+            .await
+            .unwrap();
+        *relay.send_error.lock().unwrap() = Some(classify(
+            502,
+            r#"{"error":"provider","reason":"ExpiredProviderToken"}"#,
+        ));
+        let got = send_test(&c, None, 0).await;
+        assert_eq!(got[0].outcome, TestOutcome::NotAccepted);
+        assert_eq!(
+            got[0].reason.as_deref(),
+            Some("Push service answered 502 provider (provider: ExpiredProviderToken).")
+        );
+        assert!(
+            c.registry.get(&id).unwrap().push.is_some(),
+            "the token is kept"
+        );
+
+        // A dead token is dropped, as for a real alert, and the reason says what to do.
+        *relay.send_error.lock().unwrap() = Some(RelayError::Gone);
+        let got = send_test(&c, None, 0).await;
+        assert_eq!(got[0].outcome, TestOutcome::NotAccepted);
+        assert!(got[0]
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("no longer valid"));
+        assert!(c.registry.get(&id).unwrap().push.is_none());
+        assert_eq!(
+            send_test(&c, None, 0).await[0].outcome,
+            TestOutcome::NotSent
+        );
+    }
+
+    #[test]
+    fn a_refusal_while_registering_says_so_and_never_claims_delivery() {
+        let why = refusal_reason(
+            true,
+            &RelayError::Unavailable("push service unreachable: offline".into()),
+        );
+        assert_eq!(
+            why,
+            "Couldn't register this phone's token. Push service unreachable: offline."
+        );
+        assert!(refusal_reason(false, &RelayError::Unauthorized).contains("no longer knows"));
+        assert!(
+            refusal_reason(false, &RelayError::UnknownDevice).contains("doesn't have this phone")
+        );
+        assert_eq!(
+            serde_json::to_value(TestOutcome::NotAccepted).unwrap(),
+            serde_json::json!("not_accepted")
+        );
     }
 
     fn alert(kind: PushKind) -> PushAlert {
@@ -1182,5 +1722,136 @@ mod tests {
                 "needs you {i}"
             );
         }
+    }
+
+    #[test]
+    fn a_phone_gets_a_capped_number_of_reply_pushes_an_hour_and_each_phone_its_own() {
+        let mut budget = PhoneBudget::default();
+        let now = Instant::now();
+        for _ in 0..REPLY_PUSHES_PER_HOUR {
+            assert!(budget.take("dev_a", now));
+        }
+        assert!(!budget.take("dev_a", now), "the next reply push is held");
+        assert_eq!(
+            budget.free_in("dev_a", now),
+            Some(Duration::from_secs(3600))
+        );
+        assert!(
+            budget.take("dev_b", now),
+            "another phone has its own budget"
+        );
+    }
+
+    #[test]
+    fn replies_leave_the_relays_hourly_room_for_approvals() {
+        // The relay's real limit, read from its source, so a change there fails this.
+        let relay_src = include_str!("../../../services/push-relay/src/index.ts");
+        let relay_per_device: usize = relay_src
+            .lines()
+            .find_map(|l| {
+                l.trim()
+                    .strip_prefix("export const SEND_PER_DEVICE = ")
+                    .and_then(|rest| rest.trim_end_matches(';').trim().parse().ok())
+            })
+            .expect("services/push-relay/src/index.ts declares SEND_PER_DEVICE");
+        assert!(REPLY_PUSHES_PER_HOUR + 40 <= relay_per_device);
+    }
+
+    #[tokio::test]
+    async fn reply_pushes_stop_at_the_hourly_cap_and_an_approval_still_goes() {
+        let (c, relay, id) = setup(BuildKind::Official);
+        set_enabled(&c, true).await.unwrap();
+        set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production)
+            .await
+            .unwrap();
+        for n in 0..REPLY_PUSHES_PER_HOUR {
+            *c.push.limiter.lock().unwrap() = Limiter::default();
+            assert_eq!(
+                deliver_all(&c, &alert(PushKind::Finished), 10 + n as u64).await,
+                vec![id.clone()]
+            );
+        }
+        *c.push.limiter.lock().unwrap() = Limiter::default();
+        assert!(
+            deliver_all(&c, &alert(PushKind::Finished), 99)
+                .await
+                .is_empty(),
+            "the 21st reply push is held"
+        );
+        assert_eq!(
+            deliver_all(&c, &alert(PushKind::NeedsYou), 100).await,
+            vec![id.clone()],
+            "an approval after the cap still goes"
+        );
+        let sends = relay
+            .calls()
+            .iter()
+            .filter(|x| x.starts_with("send "))
+            .count();
+        assert_eq!(sends, REPLY_PUSHES_PER_HOUR + 1);
+        // The held one is kept to go when the hour has room, not dropped.
+        let wait = c.push.trailing.lock().unwrap().arm();
+        assert!(
+            wait.is_some_and(|w| w > Duration::from_secs(3000)),
+            "{wait:?}"
+        );
+    }
+
+    #[test]
+    fn a_429_is_its_own_kind_of_refusal() {
+        assert_eq!(
+            classify(429, r#"{"error":"rate_limited"}"#),
+            RelayError::RateLimited("push service answered 429 rate_limited".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn pushes_a_burst_held_go_as_one_when_there_is_room_with_the_badge_then() {
+        let (c, relay, id) = setup(BuildKind::Official);
+        set_enabled(&c, true).await.unwrap();
+        set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production)
+            .await
+            .unwrap();
+        for _ in 0..3 {
+            assert_eq!(
+                deliver_all(&c, &alert(PushKind::Finished), 10).await,
+                vec![id.clone()]
+            );
+        }
+        let mut later = alert(PushKind::Message);
+        later.agent_id = "later".into();
+        assert!(deliver_all(&c, &alert(PushKind::Finished), 10)
+            .await
+            .is_empty());
+        assert!(deliver_all(&c, &later, 10).await.is_empty());
+        // The burst window is real time (`Instant`): as if it had passed.
+        *c.push.limiter.lock().unwrap() = Limiter::default();
+        assert_eq!(
+            c.push.trailing.lock().unwrap().wait,
+            crate::agents::notify::BURST_WINDOW
+        );
+        c.push.trailing.lock().unwrap().wait = Duration::ZERO;
+        send_held(&c, || Some(7)).await;
+        let bodies = relay.bodies.lock().unwrap().clone();
+        assert_eq!(bodies.len(), 4, "three, then one for the two held");
+        assert_eq!(bodies[3]["agent"], "later", "the newest held");
+        assert_eq!(bodies[3]["badge"], 7, "the badge as it is when it goes");
+        assert!(
+            c.push.trailing.lock().unwrap().arm().is_none(),
+            "nothing left held"
+        );
+    }
+
+    #[test]
+    fn one_waiter_at_a_time_and_nothing_held_arms_nothing() {
+        let mut t = Trailing::default();
+        assert!(t.arm().is_none());
+        t.hold(&alert(PushKind::Finished), Duration::from_secs(20));
+        assert_eq!(t.arm(), Some(Duration::from_secs(20)));
+        t.hold(&alert(PushKind::Finished), Duration::from_secs(20));
+        assert!(t.arm().is_none(), "a send is already waiting");
+        let (_, held) = t.take().unwrap();
+        assert_eq!(held, 2);
+        assert!(t.take().is_none());
     }
 }

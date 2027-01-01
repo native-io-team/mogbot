@@ -139,7 +139,6 @@ fn what_an_agent_is_served_never_names_ship_studio() {
     texts.push(super::mcp::initialize_result(None).to_string());
     texts.push(super::prompts::CHIEF_INSTRUCTIONS.into());
     texts.push(super::prompts::CHIEF_GREETING.into());
-    texts.push(super::admin::PROMPT_SECTION.into());
     use super::independence::{prompt_section, Level};
     for level in [Level::Often, Level::Judgement, Level::GoHard] {
         texts.push(prompt_section(level));

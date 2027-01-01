@@ -203,6 +203,21 @@ impl From<std::io::Error> for CommandError {
         if err.kind() == std::io::ErrorKind::NotFound {
             return CommandError::expected(format!("I/O error: {err}"));
         }
+        // macOS privacy (TCC) refusing a folder: the same case, and the same
+        // fix, as `classify_fs_error`, for a `?` that has no path to name (#83).
+        if cfg!(target_os = "macos") && err.raw_os_error() == Some(1) {
+            return CommandError::expected(format!(
+                "macOS didn't let {} do that ({err}). Grant access in System Settings → \
+                 Privacy & Security → Files & Folders (or Full Disk Access), then try again.",
+                crate::brand::NAME
+            ));
+        }
+        // Refused by the system (Windows' "Access is denied", a file with no
+        // permission): another program or the user's own setting, as
+        // `classify_fs_error` and `map_spawn_io_error` have it (#64).
+        if err.kind() == std::io::ErrorKind::PermissionDenied {
+            return CommandError::expected(format!("I/O error: {err}"));
+        }
         CommandError::Io {
             message: err.to_string(),
         }
@@ -247,6 +262,35 @@ mod tests {
         assert!(json.contains("\"type\":\"Timeout\""));
         assert!(json.contains("\"cmd\":\"git fetch\""));
         assert!(json.contains("\"secs\":30"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_bare_macos_privacy_refusal_says_where_to_allow_it() {
+        let denied = CommandError::from(std::io::Error::from_raw_os_error(1));
+        assert!(
+            matches!(denied, CommandError::Expected { .. }),
+            "{denied:?}"
+        );
+        assert!(denied.to_string().contains("Full Disk Access"));
+        // Any other failure is still a fault to report.
+        let broken = CommandError::from(std::io::Error::from_raw_os_error(5));
+        assert!(matches!(broken, CommandError::Io { .. }), "{broken:?}");
+    }
+
+    /// Windows' "Access is denied. (os error 5)" reached the bug reports
+    /// through a bare `?` (#64).
+    #[test]
+    fn a_refused_file_is_expected_and_says_what_the_system_said() {
+        let code = if cfg!(windows) { 5 } else { 13 };
+        let os = std::io::Error::from_raw_os_error(code);
+        let said = format!("I/O error: {os}");
+        let refused = CommandError::from(os);
+        assert!(
+            matches!(refused, CommandError::Expected { .. }),
+            "{refused:?}"
+        );
+        assert_eq!(refused.to_string(), said);
     }
 
     #[test]

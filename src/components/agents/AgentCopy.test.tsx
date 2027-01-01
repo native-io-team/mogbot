@@ -121,18 +121,6 @@ describe('a change card for a copy of the project', () => {
     expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled();
   });
 
-  it('waits while you drive it by hand: the copy may be mid-edit in the terminal', async () => {
-    backend();
-    const driven = agent();
-    driven.takeover = { ptySession: 'p', cli: 'claude', since: 1 } as unknown as Agent['takeover'];
-    show({ agent: driven, live: true });
-    await act(() => Promise.resolve());
-    expect(screen.getByRole('button', { name: 'Keep changes' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled();
-    // Looking is fine; only keeping and throwing away wait for the hand-back.
-    expect(screen.getByRole('button', { name: 'Review changes' })).toBeEnabled();
-  });
-
   it('asks before discarding, then discards that copy', async () => {
     const calls = backend();
     show({ agent: agent(), live: true });

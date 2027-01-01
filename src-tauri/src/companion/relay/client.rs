@@ -30,6 +30,12 @@ pub const PING_EVERY: Duration = Duration::from_millis(100);
 pub const DEAD_AFTER: Duration = Duration::from_secs(25);
 #[cfg(test)]
 pub const DEAD_AFTER: Duration = Duration::from_millis(450);
+/// A tick this late means this loop wasn't running (the process was busy or
+/// held), not that the relay went quiet: the relay's answer may be waiting
+/// unread, so its silence is counted again from now.
+fn stalled(scheduled: tokio::time::Instant) -> bool {
+    scheduled.elapsed() >= PING_EVERY
+}
 /// Connecting and each step of signing in must take no longer than this.
 const STEP_TIMEOUT: Duration = Duration::from_secs(6);
 /// The backoff between attempts, doubling from the first to the last.
@@ -168,13 +174,51 @@ async fn sleep_or_wake(d: Duration) -> bool {
     }
 }
 
-/// Sleep `d` and say whether the wall clock moved far more than that (the
-/// monotonic clock stops while the Mac sleeps).
+/// Whether the computer slept during a wait meant to take `meant`: `wall`
+/// went by on the clock, `ran` on the monotonic one, which stops in sleep.
+/// Both moving on together is this process held up (a busy Mac deep in swap),
+/// not a sleep: taken for one, it cut a healthy link every time, and phones
+/// lost the Mac (#149; 46 of one day's 48 drops said "Woke"). Windows'
+/// monotonic clock runs on through sleep, so there the late tick is all
+/// there is to go by.
+pub(in crate::companion) fn slept(meant: Duration, wall: Duration, ran: Duration) -> bool {
+    let awake = if cfg!(windows) { meant } else { ran.max(meant) };
+    wall >= awake + WOKE_AFTER
+}
+
+/// Wait `d` and say whether the computer slept meanwhile.
 async fn woke_during(d: Duration) -> bool {
-    let before = SystemTime::now();
+    let (before, started) = (SystemTime::now(), Instant::now());
     tokio::time::sleep(d).await;
     let wall = SystemTime::now().duration_since(before).unwrap_or_default();
-    wall >= d + WOKE_AFTER
+    slept(d, wall, started.elapsed())
+}
+
+#[cfg(test)]
+mod slept_tests {
+    use super::*;
+
+    const fn s(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    #[test]
+    fn the_clock_running_on_without_us_is_a_sleep() {
+        assert!(slept(WAKE_TICK, s(600), s(5)));
+        assert!(!slept(WAKE_TICK, s(5), s(5)));
+        assert!(!slept(WAKE_TICK, s(9), s(5)));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_busy_mac_did_not_sleep() {
+        // 20 Dec: ticks 22 to 80 s late with the Mac awake.
+        for late in [22, 51, 80] {
+            assert!(!slept(WAKE_TICK, s(late), s(late)), "{late}");
+        }
+        // Held up for 30 s, and asleep for a minute within the same tick.
+        assert!(slept(WAKE_TICK, s(90), s(30)));
+    }
 }
 
 /// The desk and the phones hear the routes changed.
@@ -438,9 +482,12 @@ async fn session(
     let mut last_heard = Instant::now();
     let up_since = Instant::now();
     let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + PING_EVERY, PING_EVERY);
+    // Missed pings aren't fired in a burst after a stall: one at a time, so
+    // what the relay sent meanwhile is read before the next dead check.
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut wake = tokio::time::interval(WAKE_TICK);
     wake.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut wall = SystemTime::now();
+    let (mut wall, mut ticked) = (SystemTime::now(), Instant::now());
     let mut pending_delete: Option<oneshot::Sender<Result<(), String>>> = None;
 
     let ended = loop {
@@ -703,7 +750,13 @@ async fn session(
                     break Ended::WasUp;
                 }
             }
-            _ = ping.tick() => {
+            at = ping.tick() => {
+                // 29 Nov: a 1.5 MB reply trimmed in a debug build held the
+                // loop past DEAD_AFTER, and the link was dropped with the
+                // relay's pong unread (the payload-limit test, ~1 in 100).
+                if stalled(at) {
+                    last_heard = Instant::now();
+                }
                 if last_heard.elapsed() >= DEAD_AFTER {
                     tracing::info!("[Relay] nothing from the relay for {:?}; reconnecting", DEAD_AFTER);
                     break Ended::WasUp;
@@ -712,11 +765,15 @@ async fn session(
                     break Ended::WasUp;
                 }
             }
-            _ = wake.tick() => {
+            at = wake.tick() => {
+                if stalled(at) {
+                    last_heard = Instant::now();
+                }
                 let now = SystemTime::now();
                 let gap = now.duration_since(wall).unwrap_or_default();
-                wall = now;
-                if gap >= WAKE_TICK + WOKE_AFTER {
+                let ran = ticked.elapsed();
+                (wall, ticked) = (now, Instant::now());
+                if slept(WAKE_TICK, gap, ran) {
                     break Ended::Woke;
                 }
                 if last_heard.elapsed() >= DEAD_AFTER {

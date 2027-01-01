@@ -6,7 +6,6 @@
 
 import type { Scenario } from '../types';
 import { agentsBubbleScenarios, agentsWideScenario } from './agentsBubbles';
-import { agentsCatchUpScenarios } from './agentsCatchUp';
 import { agentsNewAgentScenarios } from './agentsNewAgent';
 import { agentsReplyScenarios } from './agentsReply';
 import { agentsTasksScenarios } from './agentsTasks';
@@ -92,12 +91,6 @@ export const agentsQaScenarios: Scenario[] = [
     agentsWideScenario,
     'At 1600px the messages, the cards in the chat and the box all share the same 720px column.',
     { viewport: { width: 1600, height: 900 } }
-  ),
-  // Catch up
-  as(
-    'agents-catchup2-kinds',
-    find(agentsCatchUpScenarios, 'agents-catchup-one'),
-    'A card for a turn that didn’t finish: the eyebrow “DIDN’T FINISH” over the ask itself as its title (the “Needs your input” eyebrow is the same card for a question or a sign-in).'
   ),
   // Full pages (What's in flight here) keep a centred 960 column when wide.
   as(

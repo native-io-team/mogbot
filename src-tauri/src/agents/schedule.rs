@@ -1147,6 +1147,12 @@ pub fn plan_with<Tz: TimeZone>(
     let mut plan = Plan::default();
     for agent in agents {
         for check_in in &agent.check_ins {
+            // Follow-ups the app recorded before 16 Dec 2026 never run: the
+            // app no longer adds work after a turn ends (the update's
+            // migration drops them).
+            if check_in.follow_up {
+                continue;
+            }
             let due = due(tz, check_in, now);
             if due.is_some() && waits(agent, check_in) {
                 continue;
@@ -1222,6 +1228,40 @@ pub fn is_nothing_new(text: &str) -> bool {
         .trim_matches(|c: char| c == '.' || c == '`' || c == '"' || c.is_whitespace())
         .to_ascii_lowercase();
     t == NOTHING_NEW || t == "nothing new" || t.ends_with(NOTHING_NEW) || t.starts_with(NOTHING_NEW)
+}
+
+/// Whether a reply is the marker alone ([`is_nothing_new`] without words
+/// around it): what may never be drawn as a bubble.
+pub fn is_bare_nothing_new(text: &str) -> bool {
+    let t = text
+        .trim()
+        .trim_matches(|c: char| c == '.' || c == '`' || c == '"' || c.is_whitespace())
+        .to_ascii_lowercase();
+    t == NOTHING_NEW || t == "nothing new"
+}
+
+/// A reply with the marker taken off its start or end, for a turn that may
+/// not go quiet (the user waits on it): the words around it are its answer.
+/// Empty when the marker was all it said.
+pub fn without_marker(text: &str) -> String {
+    if is_bare_nothing_new(text) {
+        return String::new();
+    }
+    let t = text.trim();
+    let lower = t.to_ascii_lowercase();
+    let n = NOTHING_NEW.len();
+    let rest = if lower.starts_with(NOTHING_NEW) {
+        &t[n..]
+    } else if let Some(at) = lower.rfind(NOTHING_NEW).filter(|at| {
+        lower[at + n..]
+            .chars()
+            .all(|c| c == '.' || c == '`' || c == '"' || c.is_whitespace())
+    }) {
+        &t[..at]
+    } else {
+        t
+    };
+    rest.trim().to_string()
 }
 
 /// The questions the agent put to the user that are still unanswered: its
@@ -1355,6 +1395,12 @@ pub struct Created {
     pub summary: String,
 }
 
+/// What `schedule_check_in` answers for a routine identical to one the agent
+/// already has (same note, same time): nothing new is made, and it isn't an
+/// error, so a model that asks twice just hears it is set.
+pub const ALREADY_SET: &str =
+    "Already set: that exact routine (same note, same time) is already scheduled, so nothing new was made. list_check_ins shows it.";
+
 /// Why a check-in wasn't added.
 #[derive(Debug)]
 pub enum Refused {
@@ -1377,9 +1423,7 @@ impl Refused {
             Refused::Full => CommandError::expected(format!(
                 "You already have {MAX_PER_AGENT} check-ins. Cancel one you don't need first (list_check_ins)."
             )),
-            Refused::Duplicate => CommandError::expected(
-                "That check-in is already scheduled. list_check_ins shows it.",
-            ),
+            Refused::Duplicate => CommandError::expected(ALREADY_SET),
             Refused::Store(e) => e,
         }
     }
@@ -1926,10 +1970,7 @@ fn tick(app: &AppHandle) -> Result<(), CommandError> {
     super::notify::release_quiet(app);
     let changed = plan.fire.is_some();
 
-    if let Some(firing) = plan
-        .fire
-        .filter(|f| !skip_while_driven(app, f) && !skip_over_cap(&agents, f, today))
-    {
+    if let Some(firing) = plan.fire.filter(|f| !skip_over_cap(&agents, f, today)) {
         // Move it on before waking anyone, so a crash mid-turn can't fire it twice.
         store::update(&firing.agent_id, |a| match firing.next {
             Some(next) => {
@@ -1951,47 +1992,13 @@ fn tick(app: &AppHandle) -> Result<(), CommandError> {
     if changed {
         let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
     }
-    // "Use it all before the refill": capacity about to expire wakes the Chief.
-    super::usage_tools::maybe_nudge(app);
     // Sign-ins looked at again, and one warning per window when nearly out.
     super::saver::tick(app);
+    // A model an engine dropped: said once for everyone, before a turn fails on it.
+    super::model_gone::tick(app);
     // The morning brief: prepared ahead, posted at the user's time (`brief`).
     super::brief::tick(app);
-    // Asks that sit open on an agent's list are nudged (`tasks`).
-    super::tasks::tick(app);
-    // The end-of-day check-in at the user's time (`eod`).
-    super::eod::tick(app);
-    // Live missions: read their engines and pause at a share (`missions_run`).
-    super::missions_run::tick(app);
     Ok(())
-}
-
-/// A routine coming due while the user drives its agent's session
-/// (`takeover`) doesn't run: it moves on to its next time, with a note in
-/// the chat and in its past runs. A one-time check-in isn't skipped; it
-/// waits in the queue like a message and runs once the agent is handed back.
-/// True when `firing` was skipped.
-fn skip_while_driven(app: &AppHandle, firing: &Firing) -> bool {
-    if firing.manual || firing.check_in.repeat.is_none() || !runner::driven(&firing.agent_id) {
-        return false;
-    }
-    let now = store::now_ms();
-    let name = store::get(&firing.agent_id)
-        .map(|a| a.name)
-        .unwrap_or_default();
-    let detail = format!("Skipped: you were driving {name} in a terminal.");
-    if !move_on_skipped(firing, now, detail) {
-        // Not moved on: firing it is better than skipping it every tick.
-        return false;
-    }
-    let line = runner::new_message(
-        &firing.agent_id,
-        MessageKind::Note,
-        skipped_line(&firing.check_in.note, &name),
-    );
-    let _ = runner::record(app, line);
-    tracing::info!(agent = %firing.agent_id, check_in = %firing.check_in.id, "routine skipped: taken over");
-    true
 }
 
 /// A skipped routine moves on to its next time, with a "Skipped" row saying
@@ -2082,22 +2089,6 @@ fn skipped_run(firing: &Firing, now: i64, detail: String) -> runs::Run {
         detail: Some(detail),
         ..running(firing, now)
     }
-}
-
-/// "Skipped “Morning brief” · you were driving Finance".
-fn skipped_line(note: &str, name: &str) -> String {
-    let mut what: String = note
-        .lines()
-        .next()
-        .unwrap_or("")
-        .trim()
-        .chars()
-        .take(60)
-        .collect();
-    if what.chars().count() < note.trim().chars().count() {
-        what.push('…');
-    }
-    format!("Skipped “{what}” · you were driving {name}")
 }
 
 /// Queue the turn and leave the "Scheduled check-in" line above its answer.
@@ -2195,20 +2186,6 @@ mod tests {
         let utc = FixedOffset::east_opt(0).unwrap();
         let next = advance(&utc, &Repeat::Every { minutes: 0 }, 0, 10 * MINUTE_MS).unwrap();
         assert_eq!(next, MIN_EVERY_MINUTES as i64 * MINUTE_MS);
-    }
-
-    #[test]
-    fn a_routine_skipped_while_driven_says_which_and_why() {
-        assert_eq!(
-            skipped_line("Morning brief\nwith the calendar", "Finance"),
-            "Skipped “Morning brief…” · you were driving Finance"
-        );
-        assert_eq!(
-            skipped_line("Triage email", "Inbox"),
-            "Skipped “Triage email” · you were driving Inbox"
-        );
-        let long = "x".repeat(80);
-        assert!(skipped_line(&long, "A").contains(&format!("{}…", "x".repeat(60))));
     }
 
     /// US Eastern for 2026, by hand (chrono has no tz database here):
@@ -2721,6 +2698,29 @@ mod tests {
         assert!(prompt.contains("Mon 2 Nov 2026, 9:00 AM (UTC-05:00)"));
         assert!(prompt.contains("late"));
         assert!(prompt.contains("[Also missed, due Mon 2 Nov 2026, 10:00 AM (UTC-05:00): note x2]"));
+    }
+
+    /// The marker alone is never a bubble; the words around it are.
+    #[test]
+    fn the_marker_comes_off_and_the_words_stay() {
+        assert!(is_bare_nothing_new("[nothing new]"));
+        assert!(is_bare_nothing_new(" `[Nothing new]`. "));
+        assert!(!is_bare_nothing_new(
+            "[nothing new] Quiet hours, holding until 7."
+        ));
+        assert_eq!(without_marker("[nothing new]"), "");
+        assert_eq!(
+            without_marker("[Nothing new] Quiet hours, holding until 7."),
+            "Quiet hours, holding until 7."
+        );
+        assert_eq!(
+            without_marker("Holding until morning. [nothing new]."),
+            "Holding until morning."
+        );
+        assert_eq!(
+            without_marker("The invoice bounced; [nothing new] otherwise."),
+            "The invoice bounced; [nothing new] otherwise."
+        );
     }
 
     /// The hourly sweep: nothing new may end with no post, and a question

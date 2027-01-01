@@ -95,26 +95,6 @@
   width: var(--agents-work-icon);
 }
 
-/* Height animates by grid rows (0fr ↔ 1fr): no measuring, no fixed height. */
-.agent-work__body {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows var(--transition-interaction-slow),
-    opacity var(--transition-interaction-slow);
-}
-
-.agent-work[data-open] > .agent-work__body {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-
-.agent-work__inner {
-  min-height: 0;
-  overflow: hidden;
-}
-
 /* The times sit on the column's right edge: the edge your messages and the
    composer end on, and where the working line's actions sit. */
 .agent-work__steps {
@@ -134,7 +114,7 @@
   display: grid;
   grid-template-columns: var(--agents-work-icon) minmax(0, 1fr) auto;
   column-gap: var(--spacing-sm);
-  align-items: center;
+  align-items: start;
   font-size: var(--font-size-body-sm);
   line-height: var(--line-height-compact);
   color: var(--text-secondary);
@@ -142,8 +122,83 @@
 
 .agent-work__icon {
   display: inline-flex;
+  align-items: center;
   justify-content: center;
+  /* One line tall whatever it holds (an icon, a key, the spinner), so a step
+     that wraps or carries a thumbnail keeps its icon on its first line. */
+  align-self: start;
+  height: calc(1em * var(--line-height-compact));
   color: var(--text-muted);
+}
+
+/* Failed: the warning mark as well as the hue. */
+.agent-work__icon[data-failed] {
+  color: var(--text-error);
+}
+
+/* The step running now: a dot in the running hue in the icon column, bold
+   brighter words, a timer that ticks. Every other row is calm. The same on
+   the phone's sheet. */
+.agent-work__step[data-current] {
+  color: var(--text-primary);
+}
+
+.agent-work__step[data-current] > .agent-work__label,
+.agent-work__step[data-current] > .text-button.button.agent-work__asked {
+  font-weight: var(--font-weight-label);
+}
+
+.agent-work__dot {
+  width: var(--spacing-sm);
+  height: var(--spacing-sm);
+  border-radius: var(--radius-pill);
+  background: var(--status-running);
+}
+
+/* What it waits on you for: the warning hue, with words and Review beside it. */
+.agent-work__dot[data-waiting] {
+  background: var(--accent-warning);
+}
+
+.agent-work__step[data-current] > .agent-work__time {
+  color: var(--text-secondary);
+}
+
+/* Held for your OK: what it needs, and the way to its card. */
+.agent-work__step[data-waiting] {
+  color: var(--text-primary);
+}
+
+.agent-work__step[data-waiting] > .text-button.button {
+  font-size: inherit;
+}
+
+/* Whose steps follow: a teammate's key, its name, and that it is on it. */
+.agent-work__who {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin: var(--spacing-xs) 0 0;
+  font-size: var(--font-size-body-sm);
+  line-height: var(--line-height-compact);
+  color: var(--text-muted);
+}
+
+.agent-work__who > .agent-key {
+  flex: 0 0 auto;
+}
+
+.agent-work__who-status {
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-work__who-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--font-weight-label);
+  color: var(--text-primary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .agent-work__label {
@@ -170,6 +225,100 @@
 .agent-work__step[data-kind='note'] .agent-work__label {
   color: var(--text-secondary);
   font-style: italic;
+}
+
+/* A step that asked a teammate: its words open that teammate's chat. */
+.text-button.button.agent-work__asked {
+  justify-content: flex-start;
+  min-width: 0;
+  text-align: left;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-default);
+  text-underline-offset: 0.2em;
+}
+
+/* Under the call waiting on a teammate: the teammate's own steps, one
+   column in, so whose work is whose stays plain. */
+.agent-work__nested {
+  grid-column: 2 / -1;
+  min-width: 0;
+  margin-top: var(--spacing-xs);
+  padding-left: var(--spacing-md);
+  border-left: var(--border-width-default) solid var(--border-subtle);
+}
+
+.agent-work__nested .agent-work__steps {
+  padding: var(--spacing-2xs) 0 0;
+}
+
+/* What it said on the way: its words in full, wrapping, a shade brighter
+   than the steps' labels so they read as its voice, not one more step. */
+.agent-work__step--said {
+  align-items: start;
+}
+
+.agent-work__said {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.agent-work__said p {
+  margin: 0;
+}
+
+/* Two lines in the list; "Show all" opens the rest in place. */
+.agent-work__said-words[data-clamped] p:first-of-type {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.agent-work__said-words[data-clamped] p:first-of-type ~ * {
+  display: none;
+}
+
+.text-button.button.agent-work__said-more {
+  color: var(--text-muted);
+}
+
+/* A run of steps that read the same: one row, its words open it to each. */
+.text-button.button.agent-work__run {
+  justify-content: flex-start;
+  gap: var(--spacing-tight);
+  min-width: 0;
+  font-weight: inherit;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+.text-button.button.agent-work__run:hover .agent-work__run-words {
+  text-decoration: underline;
+  text-decoration-color: var(--border-default);
+  text-underline-offset: 0.2em;
+}
+
+.agent-work__run-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-work__run-count {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.agent-work__said-to {
+  display: block;
+  color: var(--text-muted);
 }
 
 .agent-work__shot {
@@ -237,7 +386,8 @@
   content-visibility: visible;
 }
 
-/* 10px under the last bubble or card, never a paragraph apart (more specific than
+/* The dock's clear gap under the last bubble or card: it belongs to the composer
+   below it, not to the turn above (more specific than
    the rule that gives a reply following a reply its 16px). */
 .agent-chat__messages > .agent-chat__row.agent-chat__row--agent.agent-chat__row--working {
   margin-top: var(--agents-working-gap);
@@ -291,42 +441,80 @@
   white-space: nowrap;
 }
 
-/* The whole line opens the steps; it reads as text, never as a link, so it
-   carries no underline (an underline 2px under 11px words looked cramped,
-   and the words' own clip cut it in half). Hover and keyboard focus give it
-   a ghost button's fill, bled 4px round the words with a box-shadow so
-   nothing moves, and brighten the words: the affordance. */
-.text-button.button.agent-working__toggle {
-  flex: 0 1 auto;
-  justify-content: flex-start;
+/* The row is one button: it opens the activity panel beside the chat. It
+   reads as a control at rest (a hairline, the bubble's corners, "View ›" at
+   its end), not as a caption: a faint line of text was never clicked. */
+.agent-working__toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--spacing-sm);
   min-width: 0;
+  /* The line's whole height, so the gaps above and below it are the row's. */
+  min-height: var(--agents-working-height);
+  margin: 0;
+  padding: 0 var(--spacing-md);
+  font: inherit;
   color: inherit;
-  text-decoration-line: none;
-  border-radius: var(--radius-sm);
+  text-align: left;
+  cursor: pointer;
+  background: var(--surface-panel);
+  /* The composer's own edge and corners: the two read as one stack. */
+  border: var(--border-width-default) solid var(--border-default);
+  border-radius: var(--agents-composer-radius);
   transition:
-    background var(--transition-interaction),
-    box-shadow var(--transition-interaction);
+    background var(--motion-hover),
+    border-color var(--motion-hover);
 }
 
-.text-button.button.agent-working__toggle:is(:hover:not(:disabled), :focus-visible) {
+/* Hover only: with the panel open the row is the same row, its word says
+   Hide. A filled "on" state made the stack's top heavier than the composer. */
+.agent-working__toggle:hover {
   background: var(--button-surface-hover);
-  box-shadow: 0 0 0 var(--spacing-xs) var(--button-surface-hover);
+  border-color: var(--border-strong);
 }
 
-.agent-working__toggle:hover .agent-working__meta,
-.agent-working__toggle[aria-expanded='true'] .agent-working__meta {
+.agent-working__toggle:focus-visible {
+  outline: var(--border-width-emphasis) solid var(--focus-ring);
+  outline-offset: var(--border-width-emphasis);
+}
+
+.agent-working__toggle > .agent-working__text {
+  flex: 1 1 auto;
+}
+
+.agent-working__view {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  /* Quiet: the row is the control, this only says which way it goes. */
+  font-size: var(--font-size-body-sm);
+  color: var(--text-muted);
+}
+
+.agent-working__toggle:hover .agent-working__view {
+  color: var(--text-primary);
+}
+
+/* On the raised surface the muted ink is under 4.5:1: the count steps up. */
+.agent-working__toggle:hover .agent-working__meta {
   color: var(--text-secondary);
 }
 
 .agent-working__text {
   display: flex;
+  align-items: baseline;
+  gap: var(--spacing-sm);
   min-width: 0;
   white-space: nowrap;
 }
 
+/* What it's doing now, in the chat's own body text. */
 .agent-working__activity {
   overflow: hidden;
-  color: var(--text-secondary);
+  font-size: var(--font-size-body-lg);
+  color: var(--text-primary);
   text-overflow: ellipsis;
 }
 
@@ -444,11 +632,6 @@
   flex-shrink: 0;
 }
 
-/* The ⋯ sits in the actions; the gap is theirs. */
-.agent-working__actions .agent-working__more {
-  margin-left: 0;
-}
-
 /* Hints, what a check found, its browser: on the words' edge. */
 .agent-working__under {
   display: flex;
@@ -466,15 +649,6 @@
   margin-top: var(--spacing-xs);
 }
 
-.agent-work--live {
-  flex: 0 0 auto;
-  width: 100%;
-}
-
-.agent-work--live .agent-work__steps {
-  padding: var(--spacing-2xs) 0 var(--spacing-sm);
-}
-
 /* The step it's on: present tense, the time ticking. */
 .agent-work__step[data-current] .agent-work__label {
   color: var(--text-primary);
@@ -482,7 +656,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .agent-work__toggle svg,
-  .agent-work__body,
+  .agent-working__toggle,
   .agent-working__meta {
     transition: none;
   }
@@ -725,4 +899,140 @@
   border-radius: var(--radius-bubble);
   border-bottom-left-radius: var(--radius-bubble-tail);
   background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+
+/* ------------------------------------------------ the activity panel */
+
+/* components/agents/AgentActivity.tsx: what a turn is doing, beside the chat.
+   A docked pane like the tasks one (agents-chat-reply.css): its header is the
+   chat header's height, its hairline its own left edge. */
+:root {
+  --agents-activity-width: 400px; /* css-ok: a step label and its time on one line */
+  --agents-activity-dock-min: 860px; /* css-ok: narrower, the panel lies over the chat */
+}
+
+.agent-chat-dock {
+  position: relative;
+  container: agent-chat-dock / inline-size;
+}
+
+.agent-activity {
+  /* A step's icon sits in the rows' key column (agents-activity.css). */
+  --agents-work-icon: var(--agent-key-size-sm);
+  display: flex;
+  flex: 0 0 var(--agents-activity-width);
+  flex-direction: column;
+  width: var(--agents-activity-width);
+  max-width: 100%;
+  min-height: 0;
+  background: var(--surface-app);
+  border-left: var(--border-width-default) solid var(--border-default);
+  /* Arrives and leaves as a whole: opacity and 8px, never its width, so no
+     line in the chat or in it rewraps on the way. Transitions, not keyframes:
+     closed and opened again mid-way, it turns back from where it is. */
+  transition:
+    opacity var(--motion-arrive),
+    transform var(--motion-arrive);
+}
+
+@starting-style {
+  .agent-activity {
+    opacity: 0;
+    transform: translateX(var(--motion-travel-rise));
+  }
+}
+
+.agent-activity[data-leaving] {
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(var(--motion-travel-rise));
+  transition:
+    opacity var(--motion-exit),
+    transform var(--motion-exit);
+}
+
+.agent-activity:focus {
+  outline: none;
+}
+
+/* A window too narrow for both: the panel lies over the chat's right side,
+   and the chat keeps its width under it. */
+@container agent-chat-dock (max-width: 860px) {
+  .agent-activity {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-dropdown);
+    box-shadow: var(--shadow-lg);
+  }
+}
+
+.agent-activity__head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-height: var(--agents-header-height);
+  padding: 0 var(--spacing-md) 0 var(--spacing-lg);
+  border-bottom: var(--border-width-default) solid var(--border-subtle);
+}
+
+.agent-activity__title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.agent-activity__title > h3,
+.agent-activity__title > p {
+  margin: 0;
+  line-height: var(--line-height-compact);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.agent-activity__title > h3 {
+  font-size: var(--font-size-body-lg);
+  font-weight: var(--font-weight-label);
+  color: var(--text-primary);
+}
+
+.agent-activity__title > p {
+  font-size: var(--font-size-body-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.agent-activity__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.agent-activity__body {
+  padding: var(--spacing-sm) var(--spacing-lg) var(--spacing-xl);
+}
+
+/* The scrolling parts take keyboard focus (arrow keys scroll them): a
+   neutral ring inside their own edge, only for the keyboard. */
+.agent-activity__scroll:focus,
+.agent-live__output:focus,
+.agent-work__exact-text:focus {
+  outline: none;
+}
+
+.agent-activity__scroll:focus-visible,
+.agent-live__output:focus-visible,
+.agent-work__exact-text:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-activity,
+  .agent-activity[data-leaving] {
+    transform: none;
+    transition: none;
+  }
 }

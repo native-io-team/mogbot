@@ -755,7 +755,7 @@ export const keyColorways: Record<string, KeyColors> = {
 /**
  * A key's light (the site's keys; the desk's agent-key.css): the warm white
  * of a lit legend (working, live) and its glow; the amber-gold of Needs your
- * OK, the loudest state, and its spill; the light breathing in a working
+ * OK, the loudest state; the light breathing in a working
  * face; the washes that light a cap from above and shade its foot.
  */
 export const keyLit = {
@@ -763,17 +763,15 @@ export const keyLit = {
   glow: '#ffd47a',
   ask: '#ffc94a',
   askGlow: '#ffaa28',
-  askSpill: '#ffb02e',
   askFace: '#ffc450',
   breath: '#ffe3a0',
-  spillWarm: '#ffe9b0',
   white: '#ffffff',
   black: '#000000',
   /** The hairline of light along a face's top edge. */
   shine: 'rgba(255, 255, 255, 0.22)',
 } as const;
 
-/** What follows the theme under a key: its soft ambient shadow, the empty socket and its stem, the spill's strength, a paused cap's fade. */
+/** What follows the theme under a key: its soft ambient shadow, the empty socket and its stem, a paused cap's fade. */
 export interface KeyNeutrals {
   ambient: string;
   ambientOpacity: number;
@@ -783,9 +781,6 @@ export interface KeyNeutrals {
   socketRim: string;
   stem: string;
   stemDepth: string;
-  spill: number;
-  /** How much of the key's face colours its spill (the desk's `--agent-key-spill-face`): a spill is light, so on the light theme a dark cap only tints it, never smudges a dark halo. */
-  spillFace: number;
   pausedOpacity: number;
 }
 
@@ -799,8 +794,6 @@ export const keyNeutrals: Record<'dark' | 'light', KeyNeutrals> = {
     socketRim: 'rgba(255, 255, 255, 0.1)',
     stem: '#6e6a61',
     stemDepth: '#45423c',
-    spill: 0.42,
-    spillFace: 0.75,
     pausedOpacity: 0.5,
   },
   light: {
@@ -812,8 +805,6 @@ export const keyNeutrals: Record<'dark' | 'light', KeyNeutrals> = {
     socketRim: 'rgba(255, 255, 255, 0.63)',
     stem: '#bdb4a2',
     stemDepth: '#968c78',
-    spill: 0.5,
-    spillFace: 0.15,
     pausedOpacity: 0.55,
   },
 };

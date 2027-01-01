@@ -118,8 +118,11 @@ fn overview_cost() {
             .map(|a| runner::status_with_work(&a.id))
             .count()
     });
-    time("per agent: tasks::counts_of (all)", runs, || {
-        agents.iter().map(|a| tasks::counts_of(&a.id, None)).count()
+    time("per agent: handoffs::counts (all)", runs, || {
+        agents
+            .iter()
+            .map(|a| crate::agents::runner::handoffs::counts(&a.id, None))
+            .count()
     });
     time("per agent: ran_on (all)", runs, || {
         agents.iter().map(|a| ran_on(a, &counts)).count()
@@ -168,10 +171,5 @@ fn own_writes_are_kept_and_outside_writes_still_read() {
     let raw = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, raw.replace("\"Renamed\"", "\"Outside\"")).unwrap();
     assert_eq!(store::get(&id).unwrap().name, "Outside");
-    // Its task counts follow the file too.
-    tasks::add(&id, "One more", tasks::Source::User, None);
-    let before = tasks::counts_of(&id, None);
-    tasks::add(&id, "And another", tasks::Source::User, None);
-    assert_ne!(tasks::counts_of(&id, None), before);
     store::set_root_for_tests(None);
 }

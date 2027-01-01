@@ -59,9 +59,9 @@ function getAgentShortcuts(quickMessage: string | null): HelpShortcut[] {
   const mac = isMac();
   return [
     {
-      id: 'catch-up',
-      label: 'Catch up',
-      description: 'Go through what needs you, one at a time (⌃⌥⇧C if an agent’s key is C)',
+      id: 'needs-you',
+      label: 'Needs you',
+      description: 'Everything waiting on you, one card at a time (⌃⌥⇧C if an agent’s key is C)',
       keys: [kbd('ctrl', 'alt', 'C')],
     },
     {

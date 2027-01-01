@@ -135,7 +135,12 @@ tried again by itself, and the bar says what it said (`LinkState.macSaid`)
 instead of "can't reach"; `other_account` waits at least 15 s between tries. As
 its app exits (a quit or an update's restart) the Mac closes every socket
 with 1001 "going away" (`CLOSE_MAC_CLOSING`, `HubItem::AppClosing`), and the
-phone says "Waiting for the app on your Mac" for up to 2 minutes. A socket
+phone says "Waiting for the app on your Mac" for up to 2 minutes. A close over
+the relay arrives without the Mac's own code, so the Mac also says it in a frame
+first (`bye`, `why: closing`). Going to sleep is the same frame (`why: sleep`,
+macOS only, `companion/sleep_watch.rs`): the connection is kept, and if nothing
+more is heard within 20 s the phone says "Your Mac went to sleep"
+(`LinkState.macAsleep`) until it hears from it again. A socket
 that opens and then says nothing, or a request that times out while the
 heartbeat still comes, marks the app as stuck rather than the Mac as away
 (see "The connection bar").
@@ -253,7 +258,7 @@ makes two of `result-many`'s ten fail (404) and hang.
 - `agents.watch.options|create|update|checkNow` ("When…" routines),
   `agents.conversations|conversationNew|conversationSelect|conversationRename|conversationRewind|conversationFork|conversationRoutine`,
   `agents.page|pageVersion|pagePin`, `agents.skills|skillEdit|skillRemove`,
-  usage (`agents.quota|accounts|accounts.use|accounts.reorder|usagePlan|usage.setMode|spare.add|spare.spendNow`),
+  usage (`agents.quota|accounts|accounts.use|accounts.reorder|usagePlan`; `usage.setMode|spare.add|spare.spendNow` refused since 17 Dec 2026),
   `agents.quietHours|setQuietHours|morningBrief|setMorningBrief`; the full list is
   `router::METHODS`
 - `projects.list`, `sessions.read|send|key|start`, `preview.screenshot`
@@ -306,8 +311,8 @@ remembers for 24 h and echoes on the message, so a retried send returns the
 original. A page from `agents.messages` carries `asOf`, and only rows whose
 last-applied `seq` ≤ `asOf.seq` are overwritten, so a fetch can't undo an
 event that beat it. The phone asks for pages with `work: 'summary'`: each
-"What it did" comes as its folded line (`stepsOmitted`) and its steps are read
-with `agents.workSteps` when it opens. An older Mac ignores the field and sends
+"Worked …" line comes without its steps (`stepsOmitted`) and they are read
+with `agents.workSteps` when its sheet opens. An older Mac ignores the field and sends
 steps inline, which the phone shows as they are; an older phone never asks.
 
 **Drafts** are appends, `{id, from, text}`, throttled to 50 ms per socket and
@@ -651,14 +656,13 @@ request, the diff and the photo viewer push over them. At
   engine in the order turns try them (keycap numbered within its engine, the
   heading names it; name, plan, room, pill, refill chip). An account opens its own screen, the desk's account page: its place
   and state, **Use for new work** and the ↑/↓ for its place (where the Mac
-  takes `agents.accounts.use|reorder`), then **Limits | Tokens**: each limit a
+  takes `agents.accounts.use|reorder`), then **Limits**: each limit a
   card (countdown chip, big "% left", the pace-marked bar, the Mac's run-out
-  estimate between now and the refill, said as one, the pace sentence), or
-  who used it this week with their keys and share; then "Where it went".
-  On a Mac that serves `agents.usage.setMode`, the Usage screen also has
-  "How agents use your limits" (Normal, Save my limits, Use it all before
-  the refill) and "Ideas for leftover usage" (Add, and "Give agents
-  something to do"; `components/usagePlanControls.tsx`). A Mac with no accounts list falls back to the per-account sheet
+  estimate between now and the refill, said as one, the pace sentence).
+  (Usage modes, the list of ideas for leftover usage, who used it this week
+  and "Where it went" were removed on 17 Dec 2026; a Mac refuses
+  `agents.usage.setMode|spare.add|spare.spendNow` as no longer available.)
+  A Mac with no accounts list falls back to the per-account sheet
   (`usageSheet`, shared with the desk's popover). ↻ reads it all again.
   Adding and signing in to accounts stay on the Mac.
 - **One at a time** (`app/one-at-a-time.tsx`, `lib/catchUp.ts`), from
@@ -724,7 +728,7 @@ request, the diff and the photo viewer push over them. At
   `AgentCard.tsx`; docs/agents.md "Lines, cards and bars"). Everything in a
   chat that isn't something someone said is one of three. A **Line** is one
   quiet centred sentence that wraps, never cut: a note ("Started fresh · memory
-  kept", a take-over that closed), a routine's run, a time between messages
+  kept"), a routine's run, a time between messages
   (consecutive Lines sit at the Line gap), "Start of your conversation", a
   usage limit, an answered card's outcome ("✓ Allowed · …", a tap unfolds what
   it was about), "Started a task in …" and what changed (a tap opens them), an
@@ -757,7 +761,8 @@ request, the diff and the photo viewer push over them. At
   goes (`cardTitle`, `packages/companion-protocol/src/approvalTitle.ts`, a copy of the desk's
   `src/lib/approvalTitle.ts`, which can't import the package); ⋯ · Deny · Allow, with Always allow (with
   `describeScope`'s sentence) and Deny with a note… behind ⋯. The answers are
-  inert for 400 ms after the card lands, the desk's anti-misclick; Allow is
+  inert for 400 ms after the card lands and after every change of its
+  shape (2 s at most while it keeps changing), the desk's anti-misclick; Allow is
   the one tap the app must never take by accident. A pending card's detail
   (a command, a connector's fields, a task's diff) shows `DETAIL_LINES` (8;
   6 at large text) with "Show all", so the question and the answers fit
@@ -787,7 +792,9 @@ request, the diff and the photo viewer push over them. At
 - **Retired Step-in cards** (`approval.stepIn`): Step in went with the agents' own
   browser. An old stored card arrives closed and is drawn as one muted line,
   "This sign-in used the old browser; ask again" (`STEP_IN_RETIRED_LINE`),
-  with nothing to answer.
+  with nothing to answer. An older phone's `agents.stepInBegin` is refused in one
+  line ("Step in is no longer available: sign in in your own browser, then ask
+  the agent again").
 - **Secret cards** (`SecretCard`): masked fields straight to the Mac's
   Keychain via `agents.saveSecret`. Only over HTTPS on Tailscale, and only on
   a socket where the Mac proved the pinned identity (refused on the
@@ -853,24 +860,59 @@ request, the diff and the photo viewer push over them. At
   ("new agents: engine codex"), and answers with an `agents.registry` event.
   On a Mac without the method the choice shows but isn't tappable. Existing
   agents keep theirs ([agents.md](agents.md), "Defaults for new agents").
-- **What it's doing right now** (`LiveStep` in `components/work.tsx`): the
-  working row is the desk's one line: the agent's key, pressed while it
-  works (`AgentKey`, as the desk's working line; still, no clock),
-  what it's doing in plain words (gently breathing while it's live,
-  `Shimmer`), then muted "· 5 steps · 6:02" (the turn's time). Tapping the
-  line opens the steps so far under it, ending on the call it's on (the
-  call's `status.work.current`) with its own timer, when it last showed life
-  ("Last activity 4s ago · using the CPU") and "Show output" (the last lines
-  the command printed; Codex streams them, under Claude Code it says "Output
-  appears when it finishes"). Under the line, on the words' edge: after a
-  minute on a known slow tool a quiet "Test runs usually take a few
-  minutes". Quiet text actions sit at the right edge on a row of their own:
-  after ten minutes "Stop this step" (`agents.stopStep`, the turn carries
-  on); once the Mac reports no progress (`quietSince`) the line reads "No
-  progress for 5 min · …", stops breathing, and offers "Check on it"
-  (`agents.checkOn`: what the Mac can see, one line, never interrupting)
-  and Stop. Finished steps read "Ran the Cypress tests · 6m 12s
-  · 42 passed, 3 failed", and a long or failed command keeps "Show output".
+- **What it's doing right now** (`LiveStep` in `components/work.tsx`,
+  `lib/activity.ts`): while a turn runs, one row sits above the composer,
+  never a line of the conversation: the agent's key, pressed while it works
+  (`AgentKey`), what it's doing in plain words (gently breathing while it's
+  live, `Shimmer`), muted "· 8 steps · 3m 1s", a chevron. Waiting on a
+  teammate it asked, the row says whose step it is ("Ops: Deploying to
+  staging") under that teammate's key and counts that teammate's steps. The
+  row is one 44pt button that opens the **activity sheet** (`app/activity.tsx`,
+  a route sheet like the agent's own); it never opens by itself. Once the Mac
+  reports no progress (`quietSince`) the row reads "No progress for 5 min ·
+  …", the key rests and the words hold still. "Needs your OK on N" with its
+  Review stays a row of the chat, as do the wordless dots mid-import, and a
+  room keeps its line under the speaker's name (it opens the same sheet).
+- **The activity sheet**: titled with the agent's key and name over
+  "Working · 3m 1s", "Waiting for you", or "Finished · 26s · 4 steps"
+  ("Stopped · …" for a turn you stopped, "Didn’t finish · …" for one that
+  failed), then one muted line with what that turn ran on ("Codex ·
+  work@acme.com · gpt-5", `ranOnLine`: only what the Mac recorded for the
+  turn, absent from an older Mac), with Stop while the chat's own Stop
+  would show, and ×. The turn's
+  steps, oldest first on one grid (icon, words, time into the turn at the
+  right edge), following the newest unless you scroll up, and staying open
+  when the turn ends (it then shows the finished turn, whose steps are read
+  with `agents.workSteps` when its page left them out). In it:
+  what the agent said on the way and sent teammates, at its moment, led by
+  its own small key (its voice; steps are actions, led by an icon); a failed
+  step by a red warning triangle and a declined one by a ✕, as well as the
+  words; a teammate's own turn grouped behind a rule under that teammate's
+  key, name and "Working · 1m 40s" (`helperGroups`: under the newest step
+  that asked it, or under the call waiting on it); last the step it's on: a
+  breathing blue dot, strong ink, its own timer, when it last showed life
+  ("Last activity 4s ago · busy"), after a minute on a known slow tool "Test
+  runs usually take a few minutes", "Show output" (Codex streams it, under
+  Claude Code it says "Output appears when it finishes"), after ten minutes
+  "Stop this step" (`agents.stopStep`), and once quiet "Check on it"
+  (`agents.checkOn`: what the Mac can see, one line, never interrupting). A
+  turn stopped at a card ends on an amber dot, "Needs your OK on 1 request"
+  and Review, which closes the sheet and scrolls the chat to the card. Before
+  any step: "No steps yet. They appear here as it works." A long turn shows
+  its newest 40 rows behind "Show N earlier steps"; steps the Mac no longer
+  keeps are counted ("42 earlier steps"), never offered. Finished steps read
+  "Ran the Cypress tests · 6m 12s · 42 passed, 3 failed", and a long or
+  failed command keeps "Show output". "Worked 6 min · 14 steps" under a
+  reply (`WorkLine`) opens the same sheet for that turn; nothing unfolds
+  inside the chat.
+- **The chat is what was asked and what came back**
+  (`companion-protocol/src/turnLines.ts`, `turnSideLines`): a short remark an
+  agent made on the way (`turnChatter`) and a line it sent a teammate
+  mid-turn (`turnPeerLines`) are drawn in the sheet among that turn's steps,
+  not as bubbles or lines of the chat. The stored log is unchanged. Anything
+  that needs you stays in the chat exactly as before: a question, a card,
+  "needs your OK", a result, blocks, files, a draft or a list, what a
+  teammate sent back, and a line a search jumped to.
   On the list a working agent's key (see "Agent keys" below) sits pressed
   in place of the spinner (never a ring around it), and
   its line says the step and how long ("Running the Cypress tests · 5m");
@@ -896,9 +938,9 @@ which the theme test holds to `agent-keys.json`.
 
 States come from `agentKeyState` (lib/agents.ts, the desk's) and look as
 on the desk and the site (`keyPose`, `keyPaint` in lib/agentKey.ts): Needs
-your OK, the loudest, sits proud with an amber-gold legend, an amber light in
-its face and an amber spill under it, pulsing; Working is pressed and
-warm-lit, its light breathing and spilling under it in its own colour; Live
+your OK, the loudest, sits proud with an amber-gold legend and an amber light
+in its face, the legend pulsing; Working is pressed and warm-lit, the light in
+its face breathing; nothing glows under or round a key, only its face; Live
 (you drive it at the desk) is lit and still; Paused (a usage limit) keeps its
 cap, drained of colour, faded and sunk; a new agent is an empty socket that
 fades in. A lit face deepens in its own hue (`KEY_LIT_MIX`). A row's key goes
@@ -1506,6 +1548,23 @@ that asks for one meanwhile moves it up. Over the relay replies arrive one
 after another, and ten 40 KB pages read ahead as soon as the agents list
 landed held missions, rooms and team setup 2.4-2.6 s behind them (21 Nov).
 
+**Pictures over the relay come a few at a time** (`lib/relayImages.ts`): three
+at once, at most 24 in line, those near the screen now first (`useNear`), then the
+newest draw's; one dropped from the line is asked for again if it is still drawn. The photo viewer fetches the picture
+shown, then the one either side. It used to ask for every picture in the chat,
+full size plus a thumbnail each (95 pictures, 190 files).
+A picture in a chat isn't asked for until its row is within four of the ones on
+screen (`lib/nearScreen.ts`); the list keeps many more rows than that.
+
+**When iOS says memory is low** (`lib/lowMemory.ts`), the phone notes the time,
+the open chat's agent (the first eight characters of its id) and how many
+pictures were drawn and coming: never a word of a message. It goes in the trail
+below, and in `low-memory.json`, so the last day's reach the Mac even when iOS
+ended the app. Then, and on coming back from the background, the words of the
+agent replies near the screen are drawn again, and others as they come near
+(`lib/redraw.ts`): one reply was seen as its panel with no words (22 Dec, cause
+not proven). Cards, rows and the scroll position are left alone. iOS only.
+
 **Timings in the trail** (`lib/readTimings.ts`). After each welcome the link's
 trail (sent to the Mac with the next hello, and in its log as "phone connected
 … trail") also says when the snapshot and "caught up" came, how long the first
@@ -1536,7 +1595,8 @@ the person (not paired any more, "This isn't your Mac") has its own card at once
 The words below are what the bar says once that time is up.
 
 What it says, in order: this phone offline; the Mac's app said it was closing
-("Waiting for the app on your Mac", up to 2 minutes); the first 15 s of
+("Waiting for the app on your Mac", up to 2 minutes); the Mac said it was
+going to sleep ("Your Mac went to sleep"); the first 15 s of
 trying (counted again from when the app comes forward), and a reconnect
 under 2 minutes old, read "Reconnecting to your Mac…" (`CALM_MS`), held back
 until `QUIET_MS`; past that, **"The app on your Mac isn't responding"** when
@@ -1715,6 +1775,17 @@ Phone, and **live** since 12 Nov 2026 for iPhone (`links.pushRelay` in
 brand.json, from Mac 1.0.6). Android has no FCM yet. Design, threat model and
 deploy steps are in [push-relay.md](push-relay.md).
 
+**Send a test notification** (Settings → Phone, under the toggle, and ⌘K;
+`companion_test_push` → `push::send_test`) sends one `message` push with no
+agent to each paired phone, in front or not, through the same registration and
+send as a real alert; the relay has no test kind and wasn't changed. Each phone
+gets one line: `not_sent` with what is missing here (self-built app, no push
+service, phone access or notifications off, no token from the phone),
+`not_accepted` with the relay's plain-word answer (also when registering the
+token failed), or `accepted`. Accepted is the relay's 2xx, never delivery: the
+Mac can't see that, and no line says "delivered". A dead token is dropped as
+for a real alert. Not counted against the Mac's reply caps; the relay counts it.
+
 **The live notifier** (`companion/alerts.rs`, `lib/liveAlerts.ts`). Every
 alert the desk decides on (`agents::notify::post`: a reply or failure at the
 end of a turn, a fired routine, and at once every card that needs you:
@@ -1725,6 +1796,19 @@ hours (approvals still go), "on screen" anywhere and the per-turn coalescing;
 non-approval alerts are capped at 3 per 20 s, as on the desk. An alert carries
 ids, the agent's name and one line through `secrets::redact` and
 `work::scrub`, and the phone runs `redact` again. It is never journaled.
+
+The relay's push (`companion/push.rs`) has two caps on non-approval pushes:
+the same 3 per 20 s, and **20 per phone per rolling hour**
+(`REPLY_PUSHES_PER_HOUR`, ported from fc6bbe965), because the relay allows 60
+sends per phone per hour *approvals included* and counts a refused send too;
+the 20 leave 40 for approvals, which no cap on the Mac holds. A push either cap
+holds is **not dropped**: the newest held is kept (`Trailing`) and one push
+goes when the cap has room again, with the badge as it is then, so the phone
+hears that something finished and its icon badge is right. The relay's words
+are fixed, so "and N more" is only in the log ("sending one push for what the
+cap held back", with the count). Most pushes were "Finished" for turns the
+user never asked for; those no longer notify at all (docs/agents.md,
+"Notifications").
 
 - **Where the user is.** The desk's rule is "on screen": a focused window, or
   a phone in front, showing that agent; then nothing notifies anywhere. On top
@@ -1940,9 +2024,12 @@ counts, and an 8-frame close-up of the typing dots 150 ms apart with each dot's
 opacity per frame in the report), and an account in daily use
 (`--heavy`: 17 agents, ~40 cards waiting with logins and keys among them,
 paused routines, long chats, an import an hour in), live and offline, and
-what agents are doing (`--live-work`: QA 2 five minutes into a Cypress run
-with its output open, Finance gone quiet with "Check on it" answered, a
-finished Cypress step with its time, counts and output), and the states the
+what agents are doing (`--live-work`: QA 2 on a Cypress run with the row
+above the composer, its sheet and output, a failed step and what it said on
+the way; a finished turn's sheet; Finance gone quiet with "Check on it"
+answered; the Chief waiting on Designer and Ops, each grouped under its key;
+Acme Site stopped at a card; then `--just-started`: Finance two seconds in,
+no steps yet), and the states the
 others miss (`--probe`: fifty agents, a very long name, an old step-in card as one muted line, a card answered on the desk while open here, an agent deleted
 on the desk while its card is open, three Claude accounts with one out of
 usage and one signed out, Runs on, quiet hours, and a turn cut off by the Mac

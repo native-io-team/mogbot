@@ -28,6 +28,8 @@ fn agent(name: &str) -> store::Agent {
 
 fn user(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: String::new(),
         text: text.into(),
         from: From::User,

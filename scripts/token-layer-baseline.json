@@ -267,6 +267,12 @@
       "reason": "Transitional migration-alias consumer; replace with the canonical semantic role."
     },
     {
+      "path": "src/styles/features/agents-chat.css",
+      "token": "--font-size-12",
+      "count": 1,
+      "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
+    },
+    {
       "path": "src/styles/features/agents-dialogs.css",
       "token": "--font-weight-medium",
       "count": 1,
@@ -276,30 +282,6 @@
       "path": "src/styles/features/agents-dialogs.css",
       "token": "--font-weight-semibold",
       "count": 1,
-      "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
-    },
-    {
-      "path": "src/styles/features/agents-mission.css",
-      "token": "--font-size-12",
-      "count": 10,
-      "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
-    },
-    {
-      "path": "src/styles/features/agents-mission.css",
-      "token": "--font-size-14",
-      "count": 7,
-      "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
-    },
-    {
-      "path": "src/styles/features/agents-mission.css",
-      "token": "--font-size-18",
-      "count": 1,
-      "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
-    },
-    {
-      "path": "src/styles/features/agents-mission.css",
-      "token": "--font-weight-semibold",
-      "count": 2,
       "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
     },
     {
@@ -328,45 +310,45 @@
     },
     {
       "path": "src/styles/features/agents-requests.css",
-      "token": "--font-size-11",
-      "count": 1,
-      "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
-    },
-    {
-      "path": "src/styles/features/agents-requests.css",
       "token": "--font-size-12",
-      "count": 6,
+      "count": 1,
       "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
     },
     {
       "path": "src/styles/features/agents-requests.css",
       "token": "--font-size-13",
-      "count": 1,
+      "count": 2,
       "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
     },
     {
       "path": "src/styles/features/agents-requests.css",
       "token": "--font-size-14",
-      "count": 3,
+      "count": 1,
       "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
     },
     {
       "path": "src/styles/features/agents-requests.css",
-      "token": "--radius-6",
+      "token": "--font-size-16",
+      "count": 1,
+      "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
+    },
+    {
+      "path": "src/styles/features/agents-requests.css",
+      "token": "--font-weight-medium",
+      "count": 1,
+      "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
+    },
+    {
+      "path": "src/styles/features/agents-requests.css",
+      "token": "--font-weight-semibold",
       "count": 1,
       "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
     },
     {
       "path": "src/styles/features/agents-requests.css",
       "token": "--radius-8",
-      "count": 2,
+      "count": 1,
       "reason": "Transitional primitive consumer; replace with an owner-appropriate semantic or component role."
-    },
-    {
-      "path": "src/styles/features/agents-requests.css",
-      "token": "--radius-full",
-      "count": 2,
-      "reason": "Transitional migration-alias consumer; replace with the canonical semantic role."
     },
     {
       "path": "src/styles/features/assets-panel.css",

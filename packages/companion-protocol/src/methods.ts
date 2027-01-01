@@ -108,10 +108,12 @@ export interface Methods {
    * Hand the Mac this phone's APNs (or FCM) token, or `null` to stop. The Mac
    * registers it with Ship Studio's content-free push relay when its owner
    * has push on, and says where that leaves this phone (docs/push-relay.md).
-   * Call on every connect: an unchanged token costs nothing.
+   * Call on every connect: an unchanged token costs nothing. `off` (a Mac
+   * with `MAC_FEATURES.pushOff`; an older one would forget the token):
+   * notifications are off in the phone's settings; what it gave is kept.
    */
   'devices.setPush': {
-    params: { token: string | null; environment?: PushEnvironment };
+    params: { token: string | null; environment?: PushEnvironment; off?: true };
     result: { status: PushStatus };
   };
   /**
@@ -376,6 +378,11 @@ export interface Methods {
    * Screen Recording and Accessibility.
    */
   'agents.signinFallback': { params: { sessionId: string }; result: SigninBegun };
+  /**
+   * @deprecated Step in was removed: a Mac refuses it in one line ("Step in is
+   * no longer available…"). Kept so an older phone's call is still typed.
+   */
+  'agents.stepInBegin': { params: { agentId: string; requestId: string }; result: SigninBegun };
   'agents.loginCancel': { params: { agentId: string; requestId: string }; result: null };
   'agents.loginDecline': {
     params: { agentId: string; requestId: string; note?: string };
@@ -590,15 +597,16 @@ export interface Methods {
    */
   'agents.morningBrief': { params: Record<string, never>; result: MorningBrief };
   /**
-   * Every mission's record (`agents::missions`): goal, criteria, shares, state,
-   * agents and asks. The phone draws the page from the shared rules in
-   * `missions.ts`. Newer Macs only.
+   * Every mission's record: goal, criteria, shares, state, agents and asks.
+   * @deprecated Missions were removed (17 Dec 2026): the Mac answers an empty
+   * list. Kept so older phones still get an answer.
    */
   'agents.missions': { params: Record<string, never>; result: Mission[] };
   /**
    * The set-up screen's own calls: `save` a draft (a `MissionDraft`, `id` to
    * save over one), `start` it (`{ id }`, or a whole draft), or `discard` one.
-   * Audited. Newer Macs only.
+   * @deprecated Missions were removed (17 Dec 2026): refused with "Missions
+   * are no longer available."
    */
   'agents.missions.setup': {
     params: {
@@ -610,7 +618,8 @@ export interface Methods {
   /**
    * The user's own call on a mission: pause, resume, stop, add_more (an
    * `engine` and `points`, 10 by default) or accept. Starting one is the Chief's.
-   * Audited. Newer Macs only.
+   * @deprecated Missions were removed (17 Dec 2026): refused with "Missions
+   * are no longer available."
    */
   'agents.missions.act': {
     params: {
@@ -659,13 +668,12 @@ export interface Methods {
   };
   'agents.taskDrop': { params: { agentId: string; taskId: string }; result: boolean };
   /**
-   * `agents_end_of_day`: the end-of-day check-in's settings (Settings →
-   * Notifications). Read-only. Newer Macs only.
+   * Deprecated: the end-of-day check-in was removed (17 Dec 2026). Kept so
+   * older phones still parse: a Mac answers it as off.
    */
   'agents.endOfDay': { params: Record<string, never>; result: EndOfDay };
   /**
-   * `agents_set_end_of_day`: on or off and its time (minutes after
-   * midnight). Audited. Newer Macs only.
+   * Deprecated (removed with the check-in): a Mac refuses it in one line.
    */
   'agents.setEndOfDay': { params: { on: boolean; at: number }; result: EndOfDay };
   /**
@@ -682,6 +690,8 @@ export interface Methods {
    * `agents_set_admin`: the user's own "Admin — can manage and approve for
    * other agents" switch, per agent. No agent can set it. Audited. Newer
    * Macs only.
+   * @deprecated Admin agents were removed (17 Dec 2026): a current Mac
+   * refuses it in one line ("no longer available").
    */
   'agents.setAdmin': {
     params: { agentId: string; admin: boolean };
@@ -730,12 +740,16 @@ export interface Methods {
    * The usage mode, chosen by the user on the phone: applies at once, as in
    * the desk's Settings (an agent asking for it gets a card instead).
    * Answers the inventory as `agents.usagePlan` does. Audited. Newer Macs only.
+   * @deprecated Removed 17 Dec 2026: a Mac answers "Usage modes and the list of
+   * ideas for leftover usage are no longer available." (refused).
    */
   'agents.usage.setMode': { params: { mode: UsageMode }; result: UsageInventory };
   /**
    * Something for the list of ideas for leftover usage, added by "you" (at most 600
    * characters), optionally for one agent. Answers the inventory. Audited.
    * Newer Macs only.
+   * @deprecated Removed 17 Dec 2026: a Mac answers "Usage modes and the list of
+   * ideas for leftover usage are no longer available." (refused).
    */
   'agents.spare.add': {
     params: { text: string; agentId?: string };
@@ -745,6 +759,8 @@ export interface Methods {
    * "Give agents something to do": the Chief starts the list of ideas for leftover usage
    * on a limit near its reset with room left, on any account (the one turns
    * run on next first). Answers the line to show. Audited. Newer Macs only.
+   * @deprecated Removed 17 Dec 2026: a Mac answers "Usage modes and the list of
+   * ideas for leftover usage are no longer available." (refused).
    */
   'agents.spare.spendNow': { params: Record<string, never>; result: { line: string } };
   /**

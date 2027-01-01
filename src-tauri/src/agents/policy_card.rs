@@ -1,7 +1,7 @@
 //! "Change this agent's settings?": the card behind `propose_settings_change`.
 //!
-//! Any agent may propose a change to what it may do; an admin
-//! (`policy::is_admin`, the Chief by default) may propose one for other
+//! Any agent may propose a change to what it may do; the Chief of Staff
+//! (`policy::is_admin`) may propose one for other
 //! agents and for the team's defaults. Only the user applies it: the tool
 //! puts a card in the proposer's chat with the change in plain words, one
 //! group of sentences per set of agents it changes the same way ("Hiring:
@@ -176,7 +176,10 @@ pub fn mac_proposal(
     version: u64,
 ) -> Result<Proposal, String> {
     if !admin {
-        return Err("Only an admin (the Chief of Staff) can propose this Mac's settings. Ask it with message_agent.".into());
+        return Err(
+            "Only the Chief of Staff can propose this Mac's settings. Ask it with message_agent."
+                .into(),
+        );
     }
     if want.keep_awake.is_some() && !now.stay_on_supported {
         return Err("This computer can't be held awake by the app (on Linux it needs systemd-inhibit). Nothing changed.".into());
@@ -582,7 +585,7 @@ pub fn schema() -> Value {
             "agents": {
                 "type": "array",
                 "items": { "type": "string" },
-                "description": "Who it's for: agent names, \"team\" for the team's defaults, or \"everyone\" (the team's defaults, and every agent's own setting for what changes goes). Left out: yourself. Only admins may name others."
+                "description": "Who it's for: agent names, \"team\" for the team's defaults, or \"everyone\" (the team's defaults, and every agent's own setting for what changes goes). Left out: yourself. Only the Chief of Staff may name others."
             },
             "changes": {
                 "type": "object",
@@ -618,7 +621,6 @@ pub fn schema() -> Value {
                     },
                     "browser": { "type": "boolean", "description": "May use the user's signed-in browser." },
                     "independence": { "type": "string", "enum": ["careful", "steady", "bold", "unleashed", "often", "judgement", "go_hard", "full_send", "team"], "description": "How much it does on its own, for the agents named (each may have its own; \"team\" puts one back on the team's level). Shown to the user as a slider: Careful, Steady, Bold, Unleashed (often, judgement, go_hard, full_send are the same stops); say those names, and read the old ones they may type (\"check with me often\", \"good judgement\", \"go hard\", \"full send\") as the same levels. Name the agent for one (\"put Social Posts on Unleashed\": agents [\"Social Posts\"]), \"team\" for everyone's default. full_send when the user says \"unleashed\", \"go full send\", \"let it rip\" or \"stop asking me\". Raising needs the user's card; lowering (\"make Finance careful\": often) applies at once." },
-                    "admin": { "type": "boolean", "description": "Admins may propose changes for other agents." },
                     "outward_text_needs_ok": { "type": "boolean", "description": "Nothing goes out under the user's name (message, post, comment, email, issue, pull request) until they OK its exact text on a card, at every level including Unleashed. On when the user says \"nothing goes out unless I approve the exact text\" or \"word for word\": the app enforces it, unlike a rule. On applies at once." },
                     "fix_previews": { "type": "boolean", "description": "This Mac's \"Fix stopped previews\" switch: agents fix a preview that stopped by itself." },
                     "keep_awake": { "type": "boolean", "description": "This Mac's \"Keep this Mac awake\": agents pause while it sleeps (\"keep going overnight\")." },
@@ -648,7 +650,7 @@ pub fn schema() -> Value {
     })
 }
 
-pub const DESCRIPTION: &str = "Propose a change to what an agent may do (projects and how it works in them, folders on this Mac, apps, an app already connected here, the user's browser, independence, admin, rules, whether sends wait for the exact text's OK), to the team's defaults, or to this Mac's switches (“Fix stopped previews”, keep awake, keep running when closed, open at login, Your Chrome; on their own, with no agents; off applies at once). Use it whenever the user says an agent should or shouldn't be able to do something, or asks to reset settings or make one agent like another. The user gets a card showing the change in plain words and applies it with Allow; nothing changes before. It returns at once: say in one line what you proposed and stop; you're told when they answer. Never tell the user to go to Settings.";
+pub const DESCRIPTION: &str = "Propose a change to what an agent may do (projects and how it works in them, folders on this Mac, apps, an app already connected here, the user's browser, independence, rules, whether sends wait for the exact text's OK), to the team's defaults, or to this Mac's switches (“Fix stopped previews”, keep awake, keep running when closed, open at login, Your Chrome; on their own, with no agents; off applies at once). Use it whenever the user says an agent should or shouldn't be able to do something, or asks to reset settings or make one agent like another. The user gets a card showing the change in plain words and applies it with Allow; nothing changes before. It returns at once: say in one line what you proposed and stop; you're told when they answer. Never tell the user to go to Settings.";
 
 fn text(message: impl Into<String>) -> Value {
     json!({ "content": [{ "type": "text", "text": message.into() }] })
@@ -820,10 +822,10 @@ pub fn may_propose(
         .iter()
         .all(|t| matches!(t, Target::Agent { agent_id } if *agent_id == caller.id));
     if !only_self {
-        return Err("Only an admin (the Chief of Staff) can propose changes for other agents or the team. Ask it with message_agent, or tell the user it's the Chief's to propose.".into());
+        return Err("Only the Chief of Staff can propose changes for other agents or the team. Ask it with message_agent, or tell the user it's the Chief's to propose.".into());
     }
     if change.admin.is_some() {
-        return Err("Only an admin can propose who's an admin.".into());
+        return Err("There are no admins any more. Leave `admin` out.".into());
     }
     Ok(())
 }

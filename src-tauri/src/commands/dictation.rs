@@ -200,7 +200,8 @@ pub(crate) fn finish_listening(
             .unwrap_or_default(),
             None => (String::new(), samples_16k.clone(), samples_16k),
         };
-        let improved = crate::voice::improve_rest(said, rest, names.clone(), context.clone()).await;
+        let improved =
+            crate::voice::improve_rest(said, rest, names.clone(), context.clone(), None).await;
         let still_wanted = IMPROVING
             .lock()
             .map(|mut list| {

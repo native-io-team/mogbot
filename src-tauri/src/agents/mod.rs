@@ -34,7 +34,7 @@
 //! - [`task`]: a copy of the project (a git worktree) per task, kept or discarded
 //! - [`procs`]: a turn's whole process tree, so Stop and quit leave nothing running
 //! - [`prompts`]: voice and role
-//! - [`rooms`]: group conversations of 2–6 agents, @one or @everyone
+//! - [`rooms`]: one thread with 2–6 agents, a thin layer on the runner
 //! - [`search`]: find a message across every conversation
 //! - [`secrets`]: credentials an agent asked for, kept in the Keychain, never shown to it
 //! - [`mac_apps`]: this Mac's Calendar, Reminders, Contacts, Notes and Messages as tools, one Allow per app
@@ -49,7 +49,6 @@
 //! - [`team_setup`]: "Setting up your team" after an import: one checklist, quiet agents, the fan-out cap
 //! - [`on_its_own`]: "What can this agent do without asking me?", from the app's own stores; narrowing only
 //! - [`team_reach`]: who on the team can reach an app, from what the app knows (`who_can_reach`)
-//! - [`follow_up`]: a reply that promised work and stopped gets run as a follow-up
 //! - [`quiet`]: the team's quiet hours: scheduled work waits, notifications are held
 //! - [`templates`]: ready-made agents (role templates) the Chief and the New agent dialog offer
 //! - [`stream`]: a reply while it is being written (drafts)
@@ -63,6 +62,7 @@ pub mod access_check;
 pub mod account_reach;
 pub mod admin;
 pub mod agency;
+pub mod agents_update;
 pub mod answer_gate;
 pub mod app_connect;
 pub mod approval_claim;
@@ -75,8 +75,10 @@ pub mod brief;
 pub mod briefing;
 pub mod broker;
 pub mod browser;
+pub mod browser_access;
 pub mod browser_gate;
 pub mod browser_profiles;
+pub mod browser_step;
 pub mod capabilities;
 pub mod capacity;
 pub mod chrome_health;
@@ -85,6 +87,7 @@ pub mod claude;
 pub mod clock;
 pub mod codex;
 pub mod codex_app;
+pub mod codex_pins;
 pub mod compute;
 pub mod conn_relay;
 pub mod connections;
@@ -106,19 +109,18 @@ pub mod driver;
 pub mod e2e_alias;
 pub mod egress;
 pub mod engine;
-pub mod eod;
 pub mod expiry;
 pub mod exposure;
 pub mod failure;
 pub mod files;
 pub mod folders;
-pub mod follow_up;
 pub mod forecast;
 pub mod full_send;
 pub mod go_hard;
 pub mod guide;
 pub mod handoff;
 pub mod harvest;
+pub mod hold;
 pub mod identity;
 pub mod import;
 pub mod import_choice;
@@ -138,12 +140,11 @@ pub mod logins;
 pub mod mac_apps;
 pub mod mcp;
 pub mod memory;
-pub mod missions;
-pub mod missions_judge;
-pub mod missions_run;
+pub mod model_gone;
 pub mod narration;
 pub mod notify;
 pub mod oauth;
+pub mod old_todos;
 pub mod on_its_own;
 pub mod opencode;
 pub mod other_app;
@@ -162,20 +163,20 @@ pub mod procs;
 pub mod project;
 pub mod project_tools;
 pub mod prompts;
+pub mod question;
 pub mod quick_entry;
 pub mod quiet;
 pub mod quota;
 pub mod reach;
-pub mod recipe;
 pub mod remember;
 pub mod reply;
 pub mod repo_trust;
 pub mod results;
 pub mod review;
+pub mod reviewed;
 pub mod rewind;
 pub mod rewind_code;
 pub mod risk_note;
-pub mod room_tools;
 pub mod rooms;
 pub mod routine_cap;
 pub mod routine_steps;
@@ -184,6 +185,7 @@ pub mod runner;
 pub mod runs;
 pub mod saver;
 pub mod schedule;
+pub mod scrub;
 pub mod search;
 pub mod secrets;
 pub mod sessions;
@@ -191,17 +193,13 @@ pub mod settings_tools;
 pub mod share_text;
 pub mod sign_in_change;
 pub mod skills_learn;
-pub mod slack;
-pub mod slack_api;
 pub mod starters;
 pub mod store;
 pub mod stream;
 pub mod survive;
 pub mod tab_accounts;
-pub mod takeover;
 pub mod task;
 pub mod tasks;
-pub mod tasks_keep;
 pub mod team_reach;
 pub mod team_record;
 pub mod team_setup;
@@ -215,7 +213,6 @@ pub mod typed_answer;
 pub mod usage;
 pub mod usage_plan;
 pub mod usage_read;
-pub mod usage_story;
 pub mod usage_tools;
 pub mod wallet;
 pub mod watch;
@@ -326,12 +323,13 @@ pub fn as_shown(agent_id: &str, page: &mut [store::AgentMessage]) {
     admin::apply(page);
     // A remembered rule's line: still in force, or undone.
     remember::apply(agent_id, page);
+    // A result the user said "Looks good" to.
+    reviewed::apply(agent_id, page);
 }
 
 /// The Chief of Staff exists from the first time anyone looks.
 pub fn ensure_main() -> Result<store::Agent, CommandError> {
     if let Some(main) = store::list()?.into_iter().find(|a| a.is_main) {
-        admin::note_upgrade(&main);
         if let Err(e) = upgrade_chief(&main) {
             tracing::warn!("[Agents] Couldn't bring the Chief's instructions up to date: {e}");
         }
@@ -354,14 +352,17 @@ pub fn ensure_main() -> Result<store::Agent, CommandError> {
                 tracing::warn!("[Agents] Couldn't set a new install's independence: {e}");
             }
             greet(&agent.id);
-            admin::mark_noted(&agent.id);
             Ok(agent)
         }
-        // Two callers raced; the other one made it.
-        Err(_) => store::list()?
-            .into_iter()
-            .find(|a| a.is_main)
-            .ok_or_else(|| err_other("Couldn't create the Chief of Staff.")),
+        // Two callers raced and the other one made it; or it really failed,
+        // and then the reason is the error, not a line that hides it (#62).
+        Err(e) => match store::list()?.into_iter().find(|a| a.is_main) {
+            Some(main) => Ok(main),
+            None => {
+                tracing::error!("[Agents] Couldn't create the Chief of Staff: {e}");
+                Err(e)
+            }
+        },
     }
 }
 
@@ -553,3 +554,44 @@ mod team_record_tests;
 
 #[cfg(test)]
 mod unleashed_cards_tests;
+
+/// Delete an agent, for the editor and the Chief's `delete_agent` alike:
+/// its turn is stopped first (its queue cleared), so nothing can start a
+/// turn for it on the way out.
+pub async fn delete_agent(
+    app: &tauri::AppHandle,
+    agent_id: &str,
+) -> Result<store::Agent, crate::errors::CommandError> {
+    // Refused before anything is stopped.
+    if store::get(agent_id).is_ok_and(|a| a.is_main) {
+        return Err(crate::errors::CommandError::expected(
+            "The Chief of Staff can't be deleted.",
+        ));
+    }
+    // Closes its queue too: nothing sent to it while the delete waits below
+    // starts a turn (whoever sent it is told it won't be done).
+    runner::stop_for_delete(app, agent_id);
+    // What its dying turn records lands before its folder goes (and a line
+    // recorded after that is refused: `store::append_message`).
+    runner::wait_until_idle(agent_id, std::time::Duration::from_secs(3)).await;
+    // The registry, the Keychain and its folder: off the async workers.
+    let id = agent_id.to_string();
+    let deleted = tokio::task::spawn_blocking(move || store::delete(&id))
+        .await
+        .map_err(err_other)
+        .and_then(|r| r);
+    let removed = match deleted {
+        Ok(removed) => removed,
+        Err(e) => {
+            runner::undelete(agent_id);
+            return Err(e);
+        }
+    };
+    runner::forget(agent_id);
+    // Its windows in the agents' browser close with it.
+    let id = agent_id.to_string();
+    let _ =
+        tokio::task::spawn_blocking(move || crate::agent_browser::tools::close_agent(&id)).await;
+    wallet::forget_agent(agent_id);
+    Ok(removed)
+}

@@ -536,6 +536,17 @@ fn nothing_on_the_floor_can_be_always_allowed() {
         why("curl -d amount=500 https://api.stripe.com/v1/charges"),
         Some("it spends money")
     );
+    // The reason is the command that is on the floor, not the first one
+    // with a scary name: removing a temporary file isn't why a signed-in
+    // request asks (observed 2026-12-17: "it deletes for good").
+    assert_eq!(
+        why("cd ~/Projects/site && set -a && . ./.env.local >/dev/null 2>&1; set +a; curl -s -o /tmp/me.json -w \"users/me %{http_code}\\n\" -H \"Authorization: Bearer $SANITY_API_TOKEN\" https://061o94fn.api.sanity.io/v2024-01-01/users/me; python3 -c \"import json;d=json.load(open('/tmp/me.json'));print(d.get('id'))\" 2>/dev/null; rm -f /tmp/me.json"),
+        Some("it uses a credential")
+    );
+    assert_eq!(
+        why(&format!("rm -f /tmp/me.json; rm -r {HOME}/Exports/2024")),
+        Some("it deletes for good")
+    );
     // Ordinary work can.
     assert_eq!(why("npm test"), None);
     // No way to judge the floor: refuse, as a remembered rule does.

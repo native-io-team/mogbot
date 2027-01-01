@@ -102,7 +102,8 @@ import {
 import { kbd } from '../../lib/shortcuts';
 import { toDoLine } from './AgentTasksPanel';
 import { markLaunchAfterPaint } from '../../lib/launchMarks';
-import { previewText } from '../../../packages/companion-protocol/src/preview';
+import { isPeerChatter, previewText } from '../../../packages/companion-protocol/src/preview';
+import { taskDoing } from '../../../packages/companion-protocol/src/taskWords';
 
 interface AgentsSidebarProps {
   agents: Agent[];
@@ -136,18 +137,11 @@ function subtitle(agent: Agent): ReactNode {
     const n = agent.pendingApprovals ?? 0;
     return n > 1 ? `Needs your OK · ${n}` : 'Needs your OK';
   }
-  // Live, in its colour, as the site's board says it; the key above is lit.
-  if (agent.takeover)
-    return (
-      <>
-        <span className="agents-list__state-word" data-state="live">
-          Live
-        </span>
-        {' · You’re driving it'}
-      </>
-    );
   // The step it's on and how long it's been at it, not "Working…".
   const toDo = agent.tasks?.toDo ?? 0;
+  // A teammate's job it holds (`handoffs.jsonl`): whose, and what.
+  const handoff = agent.tasks?.forAgent ? taskDoing(agent.tasks) : null;
+  if (handoff) return toDo > 0 ? `${handoff} · +${toDo} more` : handoff;
   // A working agent keeps its step line, unless it is Busy (ten or more open):
   // then the row says how much is waiting behind this step.
   if (agent.status.state === 'working') {
@@ -157,7 +151,12 @@ function subtitle(agent: Agent): ReactNode {
   if (failure) return failureLine(failure, previewText(agent.preview), agent.engine);
   // Open work: how much, and Busy (ten or more) in amber; a quiet agent says Idle.
   if (toDo > 0) return toDoSubline(toDo);
-  return previewText(agent.preview) || (agent.isMain ? FIRST_LINE : 'Idle');
+  const said = previewText(agent.preview);
+  if (said) return said;
+  // Only old hand-off chatter stored ("Messaged Chief of Staff"): not its
+  // state, and not a first line either. Nothing.
+  if (agent.preview && isPeerChatter(agent.preview)) return '';
+  return agent.isMain ? FIRST_LINE : 'Idle';
 }
 
 /** Ten or more lines to do is Busy (docs/guide/asks.md). */
@@ -194,7 +193,7 @@ function rowPill(agent: Agent): { tone: StatusTone; label: string; rest: string 
   }
   // A paused agent says so on its row, without opening the menu.
   if (agent.paused) return { tone: 'idle', label: 'Paused', rest: '' };
-  if (agent.takeover || agent.status.state === 'working') return null;
+  if (agent.status.state === 'working') return null;
   const failure = failedTurn(agent);
   return failure ? failurePill(failure, previewText(agent.preview), agent.engine) : null;
 }
@@ -205,8 +204,7 @@ function rowPill(agent: Agent): { tone: StatusTone; label: string; rest: string 
  */
 function rowStateWords(agent: Agent, unread: boolean): string {
   const words: string[] = [];
-  if (agent.takeover && !needsYou(agent)) words.push('live');
-  else if (agent.status.state === 'working' && !needsYou(agent)) words.push('working');
+  if (agent.status.state === 'working' && !needsYou(agent)) words.push('working');
   else if (usageLimited(agent) || agent.paused) words.push('paused');
   if (unread) words.push('unread');
   return words.length ? `, ${words.join(', ')}` : '';
@@ -215,7 +213,6 @@ function rowStateWords(agent: Agent, unread: boolean): string {
 /** The row's second line takes the colour of its state. */
 function lineState(agent: Agent): string | undefined {
   if (needsYou(agent)) return 'waiting';
-  if (agent.takeover) return 'live';
   if (agent.status.state === 'working') return 'working';
   const failure = failedTurn(agent);
   if (failure) return failure.kind === 'usage_limit' ? 'limited' : 'failed';
@@ -277,6 +274,26 @@ function onListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 /**
+ * When the open chat changes while a row of the list has focus, the focus
+ * moves to the open agent's row (or leaves the list when that row isn't
+ * shown), never staying on another agent's row for Space or Enter to click.
+ * Focus anywhere else (the message box, a menu) is left alone.
+ */
+export function moveRowFocusTo(list: HTMLElement | null, selectedId: string | null | undefined) {
+  const focused = document.activeElement as HTMLElement | null;
+  if (!list || !focused || !list.contains(focused)) return;
+  const row = focused.closest<HTMLElement>('[data-agent-id]');
+  if (!row || row.dataset.agentId === selectedId) return;
+  const open = selectedId
+    ? Array.from(list.querySelectorAll<HTMLElement>('[data-agent-id]')).find(
+        (r) => r.dataset.agentId === selectedId
+      )
+    : undefined;
+  if (open) open.focus({ preventScroll: true });
+  else focused.blur();
+}
+
+/**
  * Needs you, beside the sidebar toggle (it opens What's in flight, whose
  * first section is Needs you): the one place the sidebar
  * counts what waits on you. Each waiting row says so once more in its pill;
@@ -294,8 +311,8 @@ export function InFlightBell({
   current: boolean;
   onOpen: () => void;
 }) {
-  // "Needs you": what the bell counts (the phone's place for it is Catch up). The view
-  // it opens leads with its Needs you section (What's in flight is the rest).
+  // "Needs you": what the bell counts. With something waiting it opens the
+  // queue; with nothing, What's in flight.
   const label = count > 0 ? `Needs you · ${count}` : 'Needs you · nothing right now';
   return (
     <span className="agents-inflight-anchor agents-inflight">
@@ -319,22 +336,20 @@ export function InFlightBell({
 }
 
 /**
- * Catch up: one row under the search panel's border that never scrolls, the
+ * Needs you: one row under the search panel's border that never scrolls, the
  * height and hairline of a conversation row, so it lines up with the list.
- * A neutral tile where an agent's key sits; under the name, who is waiting
- * (an amber pill, never an agent's colour), or "All clear".
+ * It opens the queue (`NeedsYouQueue`). A neutral tile where an agent's key
+ * sits; under the name, who is waiting (an amber pill), or "Nothing right now".
  */
-export function CatchUpRow({
+export function NeedsYouRow({
   count,
   waiting,
-  open,
   collapsed,
   onOpen,
 }: {
   count: number;
   /** The agents waiting on you, in list order: their names make the second line. */
   waiting: readonly { name: string }[];
-  open: boolean;
   collapsed: boolean;
   onOpen: () => void;
 }) {
@@ -345,20 +360,19 @@ export function CatchUpRow({
     <button
       type="button"
       tabIndex={0}
-      className={`agents-list__row agents-catchup-row${open ? ' is-current' : ''}`}
-      aria-current={open ? 'page' : undefined}
+      className="agents-list__row agents-needs-you-row"
       onClick={onOpen}
     >
-      <span className="agents-catchup-row__tile" aria-hidden="true">
+      <span className="agents-needs-you-row__tile" aria-hidden="true">
         <CollaboratorsIcon size={14} />
         {/* The rail has no line to read: the count rides the tile's corner. */}
         {collapsed && count > 0 && (
-          <span className="agents-catchup-row__count">{count > 99 ? '99+' : count}</span>
+          <span className="agents-needs-you-row__count">{count > 99 ? '99+' : count}</span>
         )}
       </span>
       <span className="agents-list__text">
         <span className="agents-list__name">
-          <span className="agents-list__name-text">Catch up</span>
+          <span className="agents-list__name-text">Needs you</span>
         </span>
         {count > 0 ? (
           <span className="agents-list__preview agents-list__preview--pill">
@@ -368,7 +382,7 @@ export function CatchUpRow({
             {who && <span className="agents-list__rest">{who}</span>}
           </span>
         ) : (
-          <span className="agents-list__preview">All clear</span>
+          <span className="agents-list__preview">Nothing right now</span>
         )}
       </span>
     </button>
@@ -416,6 +430,11 @@ export function AgentsSidebar({
     }),
     [sorted, selectedId]
   );
+  // Focus follows the open chat. A chat opened any way but a click on its row
+  // (its key, ⌘J, ⌘], a notification, a search hit) left focus on the row you
+  // last clicked, and Space, which clicks a focused button, opened that row's
+  // agent again: "Space switches to a different agent's chat" (#146).
+  useEffect(() => moveRowFocusTo(listRef.current, selectedId), [selectedId]);
   // An agent that just did something slides into place instead of jumping.
   const shown = showHidden ? [...visible, ...hidden] : visible;
   useFlipReorder(listRef, '[data-agent-id]', shown.map((a) => a.id).join(' '));
@@ -746,7 +765,10 @@ const AgentRow = memo(function AgentRow({
             id={agent.id}
             name={agent.name}
             color={agent.color}
-            state={agentKeyState(agent)}
+            // At rest in the list (as in the panel beside the chat): the dot
+            // and the words on the row's line say working or needs you. Only
+            // an agent out of usage keeps its dimmed key.
+            state={agentKeyState(agent) === 'paused' ? 'paused' : 'idle'}
             size="md"
           />
           <span className="agents-list__text">
@@ -797,7 +819,7 @@ const AgentRow = memo(function AgentRow({
               <AgentMark agent={unread ? agent : { ...agent, unread: 0 }} />
             </span>
           </span>
-          {/* The rail's amber dot: this one needs you (the key alone said it with a glow). */}
+          {/* The rail's amber dot: this one needs you (the key alone, raised and amber, is too small to say it on the rail). */}
           {needsYou(agent) && <span className="agents-list__rail-needs" aria-hidden="true" />}
         </button>
       </ContextMenuTrigger>

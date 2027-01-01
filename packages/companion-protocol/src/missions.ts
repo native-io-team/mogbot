@@ -1,5 +1,8 @@
 /**
- * Missions (`agents/missions.rs`): the record, and the rules that turn it
+ * @deprecated Missions were removed from the app (17 Dec 2026). The types stay
+ * so older phones' `agents.missions` reads still type-check; nothing draws them.
+ *
+ * Missions: the record, and the rules that turn it
  * into the page, on the desk and the phone (docs: Designer's spec-mission-states, "build to
  * these rules, not to one sample"). Every function is pure so the rules are
  * tested with the eight cases, not with one sample.

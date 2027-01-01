@@ -72,6 +72,7 @@ import {
 import { makeStyles, useColors } from '../lib/appearance';
 import { Spinner } from './agent';
 import { AgentKey } from './AgentKey';
+import { ActivityChatContext } from '../lib/activity';
 import { DaySeparator, DraftRow, MessageRow, PendingRow, SendRise, WorkingRow } from './chat';
 import { RowBoundary, rowResetKey } from './RowBoundary';
 import { MentionContext } from './Markdown';
@@ -271,50 +272,56 @@ function RoomChat({ id }: { id: string }) {
             headerTitle: () => <RoomHeader room={room} members={members} working={working} />,
           }}
         />
-        <MentionContext.Provider value={mentionColors}>
-          <Animated.FlatList
-            ref={list}
-            inverted
-            data={items}
-            keyExtractor={(i) => i.key}
-            itemLayoutAnimation={glide}
-            renderScrollComponent={renderScroll}
-            contentContainerStyle={[
-              styles.content,
-              { paddingLeft: space.lg + insets.left, paddingRight: space.lg + insets.right },
-            ]}
-            keyboardDismissMode="interactive"
-            keyboardShouldPersistTaps="handled"
-            onEndReached={older}
-            onEndReachedThreshold={0.6}
-            renderItem={({ item }) => (
-              <RoomItemView
-                item={item}
-                agent={item.kind === 'message' ? byId.get(item.message.agentId) : undefined}
-                fallback={fallback}
-                memberCount={members.length}
-                liveCopy={item.kind === 'message' && liveCopies.has(item.message.id)}
-                newestResult={
-                  item.kind !== 'message' || !item.message.result || newest.has(item.message.id)
-                }
-                onAskForChanges={askForChanges}
-                onError={showError}
-              />
-            )}
-            ListFooterComponent={
-              chat?.loaded && !chat.more ? (
-                <View style={styles.start}>
-                  <StackedKeys members={members} />
-                  <T variant="caption" color={colors.textSecondary} style={{ textAlign: 'center' }}>
-                    {room.name} · {ROOM_INTRO}
-                  </T>
-                </View>
-              ) : chat?.loaded ? (
-                <View style={styles.start}>{loadingOlder && <Spinner />}</View>
-              ) : undefined
-            }
-          />
-        </MentionContext.Provider>
+        <ActivityChatContext.Provider value={key}>
+          <MentionContext.Provider value={mentionColors}>
+            <Animated.FlatList
+              ref={list}
+              inverted
+              data={items}
+              keyExtractor={(i) => i.key}
+              itemLayoutAnimation={glide}
+              renderScrollComponent={renderScroll}
+              contentContainerStyle={[
+                styles.content,
+                { paddingLeft: space.lg + insets.left, paddingRight: space.lg + insets.right },
+              ]}
+              keyboardDismissMode="interactive"
+              keyboardShouldPersistTaps="handled"
+              onEndReached={older}
+              onEndReachedThreshold={0.6}
+              renderItem={({ item }) => (
+                <RoomItemView
+                  item={item}
+                  agent={item.kind === 'message' ? byId.get(item.message.agentId) : undefined}
+                  fallback={fallback}
+                  memberCount={members.length}
+                  liveCopy={item.kind === 'message' && liveCopies.has(item.message.id)}
+                  newestResult={
+                    item.kind !== 'message' || !item.message.result || newest.has(item.message.id)
+                  }
+                  onAskForChanges={askForChanges}
+                  onError={showError}
+                />
+              )}
+              ListFooterComponent={
+                chat?.loaded && !chat.more ? (
+                  <View style={styles.start}>
+                    <StackedKeys members={members} />
+                    <T
+                      variant="caption"
+                      color={colors.textSecondary}
+                      style={{ textAlign: 'center' }}
+                    >
+                      {room.name} · {ROOM_INTRO}
+                    </T>
+                  </View>
+                ) : chat?.loaded ? (
+                  <View style={styles.start}>{loadingOlder && <Spinner />}</View>
+                ) : undefined
+              }
+            />
+          </MentionContext.Provider>
+        </ActivityChatContext.Provider>
         {toast && (
           <Animated.View
             entering={FadeInDown.duration(180)}

@@ -1,7 +1,7 @@
 /**
- * An agent's own task list (`agents::tasks` on the Mac) and the end-of-day
- * check-in (`agents::eod`). Read with `agents.tasks` and `agents.endOfDay`,
- * the check-in set with `agents.setEndOfDay`. The Mac decides every state;
+ * An agent's own task list (`agents::tasks` on the Mac), read with
+ * `agents.tasks`. (`EndOfDay` stays for older phones: the check-in was
+ * removed, and `agents.endOfDay` answers off.) The Mac decides every state;
  * a client only shows them, in the words below.
  */
 
@@ -50,34 +50,10 @@ export interface AgentTasks {
   stuck: number;
 }
 
-/** The end-of-day check-in: on or off, and its time (minutes after local midnight). */
+/** Deprecated: the removed end-of-day check-in (on or off, minutes after midnight). */
 export interface EndOfDay {
   on: boolean;
   at: number;
-}
-
-export const END_OF_DAY_TITLE = 'End-of-day check-in';
-
-/** The row's one line. */
-export const END_OF_DAY_DETAIL =
-  'Your Chief of Staff asks once a day how the team did, from everyone’s open asks.';
-
-/** The phone's picks. */
-export const END_OF_DAY_TIMES: number[] = [
-  16 * 60 + 30,
-  17 * 60,
-  17 * 60 + 30,
-  18 * 60,
-  18 * 60 + 30,
-  19 * 60,
-];
-
-/** "6:00 PM", or "Off": the 12-hour clock a phone reads. */
-export function endOfDayLabel(e: Pick<EndOfDay, 'on' | 'at'> | null | undefined): string {
-  if (!e || !e.on) return 'Off';
-  const h = Math.floor(e.at / 60) % 24;
-  const m = String(e.at % 60).padStart(2, '0');
-  return `${h % 12 === 0 ? 12 : h % 12}:${m} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
 /** The state's word in a list. */

@@ -1,6 +1,5 @@
 /**
- * Usage awareness: Settings → Accounts & usage and What's in flight's line for a
- * reset near with capacity left. Shapes are `agents::inventory::Inventory`
+ * Usage awareness: Settings → Accounts & usage. Shapes are `agents::inventory::Inventory`
  * as serde writes it (camelCase, absent optionals left out).
  */
 
@@ -9,19 +8,9 @@ import { AGENTS_TAB, TEAM, messagesFor, now, overview } from './agents';
 
 const H = 3_600_000;
 
-const estimate = (tokens: number, runs: number, days = 4) => ({
-  estimate: true,
-  tokens,
-  low: Math.round(tokens * 0.4),
-  high: Math.round(tokens * 2.1),
-  runs,
-  days,
-});
-
-/** Three Claude accounts and a Codex one, Use it all, a spare 5-hour window. */
+/** Three Claude accounts and a Codex one. */
 export const FULL_INVENTORY = {
-  mode: 'use_it_all',
-  modeSetAt: now - 2 * 86_400_000,
+  mode: 'normal',
   engines: [
     {
       id: 'claude',
@@ -31,7 +20,6 @@ export const FULL_INVENTORY = {
       agents: 5,
       nextAccount: 'This Mac',
       allOut: false,
-      perTurn: estimate(48_000, 212, 7),
     },
     {
       id: 'codex',
@@ -145,43 +133,14 @@ export const FULL_INVENTORY = {
     { name: 'OpenCode', models: [] },
     { name: 'Ollama', running: true, models: ['llama3.2:3b', 'qwen2.5-coder:7b'] },
   ],
-  spare: [
-    {
-      engine: 'claude',
-      accountId: 'default',
-      accountName: 'This Mac',
-      next: true,
-      kind: 'five_hour',
-      usedPercent: 38,
-      resetsAt: now + 40 * 60_000,
-      observedAt: now - 12 * 60_000,
-    },
-  ],
-  backlog: [
-    {
-      id: 's1',
-      text: 'Read the three climate papers in Downloads and summarise what changed',
-      agentId: 'research',
-      addedBy: 'you',
-      addedAt: now - 3 * 86_400_000,
-      state: 'waiting',
-    },
-    {
-      id: 's2',
-      text: 'Tidy the invoice folder names to YYYY-MM client',
-      addedBy: 'Finance',
-      addedAt: now - 86_400_000,
-      state: 'started',
-      startedAt: now - 5 * 60_000,
-    },
-  ],
+  spare: [],
+  backlog: [],
   agents: [
     {
       id: 'research',
       name: 'Research',
       engine: 'claude',
       isMain: false,
-      perTurn: estimate(61_000, 40),
     },
   ],
   routines: [],
@@ -606,9 +565,9 @@ export const agentsUsageScenarios: Scenario[] = [
   },
   {
     id: 'settings-agents-usage',
-    title: 'Settings — Agents → Usage: modes, what you have, spare capacity',
+    title: 'Settings — Agents → Usage: what you have',
     looksRightWhen:
-      'Settings → Accounts & usage is the Usage view’s own panel, not a second sheet: the hero (“All accounts”, “N% used across …”, “Next refill in …”, the segmented bar with nothing under it: the account rows below name each account once), “Get the most from your limits” with the three-way mode control, then each engine’s accounts as key cards with grips (drag, or the grip with the keyboard; no ↑/↓ buttons), every limit said as “N% left”, pace lines in secondary ink (never amber). This Mac’s own sign-in is named by its email, plan or engine, never “This Mac”. Then adding an account, the crossover choice, the list of ideas for leftover usage with its two items, the engines’ average-turn estimates and other compute. Nothing accent-coloured.',
+      'Settings → Accounts & usage is the Usage view’s own panel, not a second sheet: the hero (“All accounts”, “N% used across …”, “Next refill in …”, the segmented bar with nothing under it: the account rows below name each account once), then each engine’s accounts as key cards with grips (drag, or the grip with the keyboard; no ↑/↓ buttons), every limit said as “N% left”, pace lines in secondary ink (never amber). This Mac’s own sign-in is named by its email, plan or engine, never “This Mac”. Then adding an account, the crossover choice and other compute. No usage-mode control and no list of ideas for leftover usage. Nothing accent-coloured.',
     // Settings → Accounts & usage: the Usage view's panel, mounted in Settings.
     command: 'settings.page.accounts',
     requires: '.usage-panel .usage-row',
@@ -672,7 +631,7 @@ export const agentsUsageScenarios: Scenario[] = [
     id: 'settings-agents-usage-empty',
     title: 'Settings — Agents → Usage with no reading and no history',
     looksRightWhen:
-      'The same panel with nothing read: “Your usage shows here after an agent’s first reply.”, an empty dashed segment, a key saying it has no reading yet; no bars, no estimate lines, never a made-up figure. The spare-capacity list shows only its sentence and the field.',
+      'The same panel with nothing read: “Your usage shows here after an agent’s first reply.”, an empty dashed segment, a key saying it has no reading yet; no bars, no estimate lines, never a made-up figure.',
     // Settings → Accounts & usage: the Usage view's panel, mounted in Settings.
     command: 'settings.page.accounts',
     requires: '.usage-panel [data-testid="usage-hero"]',
@@ -682,19 +641,6 @@ export const agentsUsageScenarios: Scenario[] = [
       agents_overview: overview(),
       agents_desktop_settings: DESKTOP_SETTINGS,
       ...usageCommands(EMPTY_INVENTORY),
-    },
-  },
-  {
-    id: 'agents-team-spare-capacity',
-    title: 'What’s in flight — a reset near with capacity left',
-    looksRightWhen:
-      'At the foot of What’s in flight, under any plan-usage line, one quiet muted line: “Claude 5-hour limit resets <time> · 62% unused”. Hovering says when it was reported (never “On This Mac”), and that the Chief will use it on the list of ideas for leftover usage (1 waiting). Muted, never amber or accent.',
-    command: 'agents.team',
-    requires: '.agents-team__column > .agents-usage-spare',
-    commands: {
-      agents_overview: overview(),
-      agents_messages: messagesFor,
-      agents_usage_overview: FULL_INVENTORY,
     },
   },
   {

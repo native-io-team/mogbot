@@ -16,7 +16,7 @@
 //! words planted in a page must never become a standing skill unseen.
 //!
 //! **What is never in one.** Every field goes through the Keychain
-//! redaction (`secrets::redact`) and the recipe scrub (`recipe::scrub`:
+//! redaction (`secrets::redact`) and the scrub (`scrub::scrub`:
 //! anything shaped like a credential, home-folder paths, email addresses,
 //! phone numbers), each replaced by "[removed: …]" and counted on the card.
 //!
@@ -30,8 +30,7 @@
 //! engine, so switching engines keeps them.
 //!
 //! **Listed** under the agent as "Skills" (desk and phone:
-//! `agents_skills`, `agents.skills`), each one editable and removable, and
-//! carried in a recipe (`recipe.rs`), scrubbed again on the way out.
+//! `agents_skills`, `agents.skills`), each one editable and removable.
 //!
 //! Residual: the agent can still write a file into that folder with its own
 //! file tools (as it can any file in its home); `save_skill` is the path the
@@ -279,11 +278,11 @@ fn steps_text(v: Option<&Value>) -> String {
 }
 
 /// Everything personal or secret taken out of `text`: the Keychain's own
-/// values first, then the recipe scrub. Returns how many were removed.
+/// values first, then the scrub. Returns how many were removed.
 pub fn clean(text: &str) -> (String, usize) {
     let redacted = super::secrets::redact(text);
     let keychain = usize::from(redacted != text);
-    let (out, removed) = super::recipe::scrub(&redacted);
+    let (out, removed) = super::scrub::scrub(&redacted);
     (out, keychain + removed.personal() + removed.secrets)
 }
 

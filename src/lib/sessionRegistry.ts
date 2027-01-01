@@ -19,6 +19,7 @@
  */
 
 import { logger } from './logger';
+import { errorText } from './errors';
 
 /**
  * Lifecycle status of a session. Mirrors the backend's `SessionStatus` enum
@@ -562,7 +563,7 @@ class SessionRegistry {
       try {
         subscriber(changedPath, snapshots);
       } catch (err) {
-        logger.error('[SessionRegistry] Subscriber threw', { error: String(err) });
+        logger.error('[SessionRegistry] Subscriber threw', { error: errorText(err) });
       }
     }
   }

@@ -342,18 +342,18 @@ export const agentsInFlightScenarios: Scenario[] = [
   {
     id: 'agents-inflight-one',
     title: 'Agents — What’s in flight, one agent needs you',
-    looksRightWhen: `${LOOK} Needs you · 1: Site QA’s row with its key, “Send the staging QA report to dana@northwind.example” in plain words, and its card right there with Deny and a neutral Allow.`,
+    looksRightWhen: `${LOOK} Needs you · 1: Site QA’s row with its key, “Send the staging QA report to dana@northwind.example” in plain words, its row opens Needs you on the card (no card answered here).`,
     command: 'agents.team',
-    requires: '.agents-team .agent-approval',
+    requires: '.agents-team .agents-team__ask',
     viewport: { width: 1440, height: 1000 },
     commands: board(1),
   },
   {
     id: 'agents-inflight-five',
     title: 'Agents — What’s in flight, five agents need you',
-    looksRightWhen: `${LOOK} Needs you · 5, in the order they asked: the first two open with their cards (an email with Deny / Allow, a Gmail login with Not now / Use my browser), then one line each for Finance (“Needs you in its browser: …”, its name not repeated), Acme Site’s question and Inbox’s “Didn’t finish”, each with a chevron that opens its card in place; Open chat beside each. Working now is on screen without scrolling.`,
+    looksRightWhen: `${LOOK} Needs you · 5, in the order they asked: one line each, no cards under them (a row with cards opens Needs you on them): Finance (“Needs you in its browser: …”, its name not repeated), Acme Site’s question and Inbox’s “Didn’t finish”, Inbox’s with a chevron that opens its next step in place; Open chat beside each. Working now is on screen without scrolling.`,
     command: 'agents.team',
-    requires: '.agents-team .agent-approval',
+    requires: '.agents-team .agents-team__ask',
     viewport: { width: 1440, height: 1100 },
     commands: board(5),
   },
@@ -362,7 +362,7 @@ export const agentsInFlightScenarios: Scenario[] = [
     title: 'Agents — What’s in flight, five need you, the whole page',
     looksRightWhen: `${LOOK} The whole column at once (a tall window), to judge the balance between sections: Needs you leads and is the loudest, the grid at the foot is the quietest.`,
     command: 'agents.team',
-    requires: '.agents-team .agent-approval',
+    requires: '.agents-team .agents-team__ask',
     viewport: { width: 1440, height: 2600 },
     commands: board(5),
   },
@@ -384,9 +384,9 @@ export const agentsInFlightScenarios: Scenario[] = [
   {
     id: 'agents-inflight-narrow',
     title: 'Agents — What’s in flight, five need you, a narrow window',
-    looksRightWhen: `${LOOK} At 720px: no sidebar, the header switches agents; every section stacks, the cards’ buttons wrap rather than clip, and the grid keeps several small keys per row. No horizontal scroll.`,
+    looksRightWhen: `${LOOK} At 720px: no sidebar, the header switches agents; every section stacks, and the grid keeps several small keys per row. No horizontal scroll.`,
     command: 'agents.team',
-    requires: '.agents-team .agent-approval',
+    requires: '.agents-team .agents-team__ask',
     viewport: { width: 720, height: 1100 },
     commands: board(5),
   },
@@ -396,7 +396,7 @@ export const agentsInFlightScenarios: Scenario[] = [
     looksRightWhen:
       'The header’s title sits on the same left edge as the section labels and rows below it; Close-style right items on the right edge; the bar’s bottom border runs the full pane width.',
     command: 'agents.team',
-    requires: '.agents-team .agent-approval',
+    requires: '.agents-team .agents-team__ask',
     viewport: { width: 1440, height: 900 },
     commands: board(5),
   },
@@ -406,7 +406,7 @@ export const agentsInFlightScenarios: Scenario[] = [
     looksRightWhen:
       'At 400px wide: the view toggle and the title start at the same x as the section labels and the rows (x 44 in the 2x shot), the bar’s bottom border spans the whole window.',
     command: 'agents.team',
-    requires: '.agents-team .agent-approval',
+    requires: '.agents-team .agents-team__ask',
     viewport: { width: 400, height: 900 },
     commands: board(5),
   },
@@ -416,7 +416,7 @@ export const agentsInFlightScenarios: Scenario[] = [
     looksRightWhen:
       'At 400px: a long name keeps its width up to 14 characters, then ends in an ellipsis; “Didn’t finish” stays whole; the task text ellipsises before the age; no Open chat link, the chevron stays.',
     command: 'agents.team',
-    requires: '.agents-team .agent-approval',
+    requires: '.agents-team .agents-team__ask',
     viewport: { width: 400, height: 900 },
     commands: (() => {
       const base = board(5);

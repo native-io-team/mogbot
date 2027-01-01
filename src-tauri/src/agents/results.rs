@@ -112,6 +112,10 @@ pub struct ResultCard {
     /// into the chat at once; the same turn's later card is its next version.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub checkpoint: bool,
+    /// The user said "Looks good" to this version (`agents/reviewed.rs`): it
+    /// no longer waits on them. Never in the log; laid over it when read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reviewed: bool,
 }
 
 /// On a user message: the result it asks to change, as it stood when asked.
@@ -485,6 +489,7 @@ pub fn build(
         project,
         test: None,
         checkpoint: draft.checkpoint,
+        reviewed: false,
     }
 }
 

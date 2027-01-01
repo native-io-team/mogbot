@@ -664,3 +664,90 @@ fn the_chief_hands_work_to_a_teammate_who_has_it_instead_of_asking() {
         ));
     });
 }
+
+/// The owner's live case, 17 Dec 2026: a project already had a
+/// working Sanity token in `.env.local` while a card asked him for a key.
+#[test]
+fn a_credential_in_the_projects_env_file_is_used_before_any_card() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(".env.local"),
+        "# Sanity\nNEXT_PUBLIC_SANITY_PROJECT_ID=abc123\nSANITY_API_TOKEN=\"sk-secret\"\nSTUDIO_URL=/studio\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join(".env"), "ACME_SECRET_KEY=\n").unwrap();
+    assert_eq!(
+        env_credential(dir.path(), &["Sanity Studio (acme.com/studio)"]),
+        Some(("SANITY_API_TOKEN".into(), ".env.local".into()))
+    );
+    // An empty value, or a name that isn't a credential, is nothing.
+    assert_eq!(env_credential(dir.path(), &["acme.com"]), None);
+    assert_eq!(env_credential(dir.path(), &["Studio"]), None);
+    with_root(|| {
+        let mut a = agent("Acme");
+        a.project = Some(dir.path().display().to_string());
+        let said = project_has(&a, &["sanity"]).unwrap();
+        assert!(said.contains("SANITY_API_TOKEN in .env.local"), "{said}");
+        assert!(!said.contains("sk-secret"), "the value is never read out");
+        a.project = None;
+        assert_eq!(project_has(&a, &["sanity"]), None);
+    });
+}
+
+/// The owner's case, 17 Dec 2026: the Chief (no project) asked the user for a
+/// CMS token sitting in the project agent's own `.env.local`.
+#[test]
+fn a_teammates_project_env_file_hands_the_step_to_that_teammate() {
+    let token = |dir: &std::path::Path| {
+        std::fs::write(dir.join(".env.local"), "SANITY_API_TOKEN=sk-secret\n").unwrap();
+    };
+    let (site, blog, own) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    token(site.path());
+    token(blog.path());
+    std::fs::write(own.path().join(".env"), "OTHER_KEY=x\n").unwrap();
+    with_root(|| {
+        let bind = |name: &str, dir: &std::path::Path| {
+            let a = agent(name);
+            let p = dir.display().to_string();
+            store::update(&a.id, |x| x.project = Some(p)).unwrap()
+        };
+        bind("Site", site.path());
+        let blog_agent = bind("Blog", blog.path());
+        // No project of its own: the teammate it handed the job to is named.
+        let chief = agent("Chief");
+        super::super::runner::handoffs::open(
+            "c1",
+            &store::AgentRef {
+                id: chief.id.clone(),
+                name: chief.name.clone(),
+            },
+            &store::AgentRef {
+                id: blog_agent.id.clone(),
+                name: "Blog".into(),
+            },
+            "Publish the two entries",
+        );
+        let said = project_has(&chief, &["sanity"]).unwrap();
+        assert!(
+            said.starts_with(
+                "Blog's project already has SANITY_API_TOKEN in .env.local: hand this step to Blog"
+            ),
+            "{said}"
+        );
+        assert!(!said.contains("sk-secret"), "the value is never read out");
+        // Its own project has nothing for it: a teammate's is named.
+        let writer = bind("Writer", own.path());
+        let said = project_has(&writer, &["sanity"]).unwrap();
+        assert!(
+            said.contains("project already has SANITY_API_TOKEN in .env.local: hand this step to"),
+            "{said}"
+        );
+        assert!(!said.contains("sk-secret"));
+        // Nobody has one: nothing, and a card as before.
+        assert_eq!(project_has(&writer, &["stripe"]), None);
+    });
+}

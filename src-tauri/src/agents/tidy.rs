@@ -1,5 +1,5 @@
 //! Keeping a long conversation healthy: the engines' own compaction, on and
-//! tuned for every turn, and the app's tidy between turns.
+//! tuned for every turn.
 //!
 //! **Every turn.** Claude Code gets `autoCompactEnabled: true` through
 //! `--settings` (command-line settings outrank the user's own files), its
@@ -10,35 +10,17 @@
 //! has told us the model's window, `model_auto_compact_token_limit` at the
 //! same share of it. These are the safety net mid-turn.
 //!
-//! **Between turns.** Once a turn has finished with nothing else queued and
-//! the agent's reading (`context`) is at [`TIDY_PERCENT`] or more, the app
-//! runs two quiet turns of its own in the same conversation: first the agent
-//! is asked to update its `## Memory` ([`memory_prompt`]), then the engine
-//! compacts with [`KEEP`] as its instructions (`/compact …` on Claude Code,
-//! `thread/compact/start` on Codex's app-server). Neither turn's words reach
-//! the chat; one quiet line does ([`LINE`]). When compaction isn't available
-//! (`codex exec`) or doesn't happen, the next message starts a fresh
-//! conversation instead, its memory holding the hand-off. Anything that
-//! arrives meanwhile waits, as for any turn, and a tidy gives way to it
-//! between its two steps.
+//! **Between turns** the app no longer runs tidy turns of its own (16 Dec
+//! 2026): the engine compacts its own conversation, as it does outside the
+//! app. [`LINE`], [`ACTIVITY`] and the quiet-turn marks stay for a project
+//! copy's quiet turn and a fresh start.
 //!
 //! Observed versus assumed: docs/agents.md, "Keeping context healthy".
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use super::context::ContextFill;
-use super::driver::Driver;
-
-/// The share of the window at which the app tidies, between turns.
-pub const TIDY_PERCENT: u64 = 70;
-
-/// However large the window, the size at which the app tidies: a 1M window
-/// at 70% would re-read ~700k tokens on every resume.
-pub const TIDY_TOKENS: u64 = 200_000;
-
-/// The share at which the engine compacts on its own, mid-turn: the safety
-/// net under the app's tidy.
+/// The share at which the engine compacts on its own, mid-turn.
 pub const ENGINE_PERCENT: u64 = 85;
 
 /// The chat's line for a tidy.
@@ -59,79 +41,6 @@ you've already acted on, and anything already in your memory.";
 const CODEX_COMPACT: &str = "You are compacting this conversation so it can continue in a \
 smaller context. Write a hand-off summary for yourself, in plain prose and short lists, that \
 lets you carry on without asking again.";
-
-/// Whether the reading says the conversation is due a tidy: at
-/// [`TIDY_PERCENT`] of its window, or [`TIDY_TOKENS`] used, whichever comes
-/// first.
-pub fn due(fill: Option<&ContextFill>) -> bool {
-    fill.is_some_and(|f| {
-        f.used >= TIDY_TOKENS
-            || (f.window > 0 && f.used.saturating_mul(100) >= f.window * TIDY_PERCENT)
-    })
-}
-
-/// How a tidy ends the old context.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Way {
-    /// The engine summarises the conversation in place.
-    Compact,
-    /// A new conversation on the next message, with memory as the hand-off.
-    Fresh,
-}
-
-/// What this driver can do: `codex exec` has no way to compact a thread,
-/// and ACP none to ask OpenCode for it (its own compaction stays on, by its
-/// own settings).
-pub fn way(driver: Driver) -> Way {
-    match driver {
-        Driver::ClaudePrint | Driver::CodexApp => Way::Compact,
-        Driver::CodexExec | Driver::OpenCodeAcp => Way::Fresh,
-    }
-}
-
-/// What the runner knows when a turn ends, for [`between_turns`].
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Moment {
-    /// The turn ran to its end (not stopped, interrupted or failed).
-    pub finished: bool,
-    /// Something else is queued for the agent: it runs first.
-    pub queued: bool,
-    /// A card in its chat waits on the user.
-    pub waiting_on_user: bool,
-    /// The user is driving its session in a terminal.
-    pub driven: bool,
-    /// The turn answered outside text: it can't write its own memory.
-    pub outside: bool,
-}
-
-/// Whether to tidy now: only between turns, never mid-task.
-pub fn between_turns(m: Moment) -> bool {
-    m.finished && !m.queued && !m.waiting_on_user && !m.driven && !m.outside
-}
-
-/// The app's own message asking the agent to update its memory first.
-/// `fresh`: the next message starts a new conversation, so memory is all
-/// that carries over.
-pub fn memory_prompt(claude_md: &str, fresh: bool) -> String {
-    let after = if fresh {
-        "Your next message starts a new conversation that sees only your instructions and memory."
-    } else {
-        "This conversation is about to be summarised to free up room."
-    };
-    format!(
-        "[From the app, not the user. {after} Before that, update the `## Memory` section of \
-`{claude_md}`: add or correct one line per durable fact you've learnt (a preference, a standing \
-rule, who someone is, where something lives, a decision that stands). If work is unfinished, keep \
-exactly one line starting `In progress:` saying the task, where it stands, open asks, and the \
-files, branches and links involved, replacing any earlier one; if nothing is unfinished, remove \
-it. Change nothing else, run nothing else, and reply with one word.]"
-    )
-}
-
-/// Claude Code's compaction, as a turn's prompt.
-pub fn claude_compact_prompt() -> String {
-    format!("/compact {KEEP}")
-}
 
 /// The `--settings` a Claude Code turn gets.
 pub fn claude_settings() -> String {
@@ -228,90 +137,6 @@ pub fn note_compacted(agent_id: &str) {
 mod tests {
     use super::*;
 
-    fn fill(used: u64, window: u64) -> ContextFill {
-        ContextFill {
-            used,
-            window,
-            at: 1,
-            model: None,
-        }
-    }
-
-    #[test]
-    fn a_tidy_is_due_from_seventy_percent_of_the_engines_own_reading() {
-        assert!(!due(None));
-        assert!(!due(Some(&fill(139_999, 200_000))));
-        assert!(due(Some(&fill(140_000, 200_000))));
-        assert!(due(Some(&fill(990_000, 1_000_000))));
-        // A reading with no window says nothing.
-        assert!(!due(Some(&fill(10, 0))));
-    }
-
-    #[test]
-    fn a_tidy_is_due_at_two_hundred_thousand_tokens_whatever_the_window() {
-        // A 1M window: 70% would be 700k; the cap comes first.
-        assert!(!due(Some(&fill(199_999, 1_000_000))));
-        assert!(due(Some(&fill(200_000, 1_000_000))));
-        assert!(due(Some(&fill(450_000, 1_000_000))));
-        // A small window still tidies at its 70%.
-        assert!(due(Some(&fill(90_000, 128_000))));
-        assert!(!due(Some(&fill(80_000, 128_000))));
-        // Used tokens alone are a reading, even without a window.
-        assert!(due(Some(&fill(200_000, 0))));
-    }
-
-    #[test]
-    fn a_tidy_waits_for_the_turn_to_be_over_and_nothing_to_need_it() {
-        let idle = Moment {
-            finished: true,
-            ..Moment::default()
-        };
-        assert!(between_turns(idle));
-        for busy in [
-            Moment {
-                finished: false,
-                ..idle
-            },
-            Moment {
-                queued: true,
-                ..idle
-            },
-            Moment {
-                waiting_on_user: true,
-                ..idle
-            },
-            Moment {
-                driven: true,
-                ..idle
-            },
-            Moment {
-                outside: true,
-                ..idle
-            },
-        ] {
-            assert!(!between_turns(busy), "{busy:?}");
-        }
-    }
-
-    #[test]
-    fn codex_exec_falls_back_to_a_fresh_start() {
-        assert_eq!(way(Driver::ClaudePrint), Way::Compact);
-        assert_eq!(way(Driver::CodexApp), Way::Compact);
-        assert_eq!(way(Driver::CodexExec), Way::Fresh);
-    }
-
-    #[test]
-    fn the_memory_prompt_names_the_file_and_what_to_keep() {
-        let p = memory_prompt("/h/CLAUDE.md", false);
-        assert!(p.starts_with("[From the app, not the user."));
-        assert!(p.contains("`/h/CLAUDE.md`"));
-        assert!(p.contains("## Memory"));
-        assert!(p.contains("In progress:"));
-        assert!(p.contains("summarised"));
-        let fresh = memory_prompt("/h/CLAUDE.md", true);
-        assert!(fresh.contains("new conversation"));
-    }
-
     #[test]
     fn compaction_keeps_the_work_the_asks_and_the_memory_pointer() {
         for needed in [
@@ -324,7 +149,6 @@ mod tests {
         ] {
             assert!(KEEP.contains(needed), "{needed}");
         }
-        assert!(claude_compact_prompt().starts_with("/compact Keep"));
     }
 
     #[test]

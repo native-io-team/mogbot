@@ -522,7 +522,7 @@ pub fn upgrade_all() -> usize {
     };
     let mut n = 0;
     for a in agents {
-        if super::runner::is_working(&a.id) || super::takeover::view(&a.id).is_some() {
+        if super::runner::is_working(&a.id) {
             continue;
         }
         match upgrade(&a) {

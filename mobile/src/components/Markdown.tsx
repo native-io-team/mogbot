@@ -13,9 +13,17 @@
  */
 
 import * as Clipboard from 'expo-clipboard';
-import { columnAlign, type PathCheck } from '@shipstudio/companion-protocol';
+import { columnAlign, unfenceShow, type PathCheck } from '@shipstudio/companion-protocol';
 import { Lexer, type Token, type Tokens } from 'marked';
-import { createContext, memo, useContext, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  Fragment,
+  memo,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { type LayoutChangeEvent, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { haptic } from '../lib/haptics';
 import { splitMentions } from '../lib/rooms';
@@ -34,6 +42,7 @@ import {
 } from '../lib/theme';
 import { SideScroll } from './SideScroll';
 import { stacksAt } from '../lib/overflow';
+import { RedrawContext } from '../lib/redraw';
 import { T } from './ui';
 import { useComputer } from '../lib/computer';
 
@@ -166,13 +175,15 @@ export function withoutPartialFence(text: string): string {
 export const MarkdownSurface = createContext<string | null>(null);
 
 export const Markdown = memo(function Markdown({
-  text,
+  text: said,
   streaming = false,
 }: {
   text: string;
   streaming?: boolean;
 }) {
   const styles = useStyles();
+  // A `show` fence of plain lines is the agent's words, not code.
+  const text = useMemo(() => unfenceShow(said), [said]);
   if (!streaming) return <Blocks text={text} />;
   const [done, tail] = splitStable(withoutPartialFence(text));
   return (
@@ -186,7 +197,16 @@ export const Markdown = memo(function Markdown({
 const Blocks = memo(function Blocks({ text }: { text: string }) {
   const styles = useStyles();
   const tokens = useMemo(() => Lexer.lex(text, { gfm: true, breaks: true }), [text]);
-  return <View style={styles.root}>{blocks(tokens, styles)}</View>;
+  // A redraw (lib/redraw.ts) gives each block new views. A table keeps its own
+  // measure and renews what's inside it, so its height never jumps.
+  const redraw = useContext(RedrawContext);
+  return (
+    <View style={styles.root}>
+      {tokens.map((t, i) => (
+        <Fragment key={t.type === 'table' ? i : `${redraw}:${i}`}>{block(t, i, styles)}</Fragment>
+      ))}
+    </View>
+  );
 });
 
 /** The stylesheet in force, handed down the render functions (they aren't components). */
@@ -453,6 +473,7 @@ function Table({ table }: { table: Tokens.Table }) {
   const colors = useColors();
   const surface = useContext(MarkdownSurface) ?? colors.surfaceApp;
   const [available, setAvailable] = useState(0);
+  const redraw = useContext(RedrawContext);
   // Columns sized from their longest cell, so every row lines up.
   const widths = table.header.map((h, c) => {
     const longest = Math.max(h.text.length, ...table.rows.map((r) => r[c]?.text.length ?? 0));
@@ -495,7 +516,7 @@ function Table({ table }: { table: Tokens.Table }) {
     return (
       <View onLayout={measure} testID="table-stacked" style={styles.stack}>
         {table.rows.map((r, i) => (
-          <View key={i} style={[styles.stackRow, i > 0 && styles.stackDivided]}>
+          <View key={`${redraw}:${i}`} style={[styles.stackRow, i > 0 && styles.stackDivided]}>
             <Text maxFontSizeMultiplier={READ_MAX_SCALE} style={[styles.cell, styles.strong]}>
               {inline(r[0]?.tokens ?? [], styles)}
             </Text>
@@ -529,7 +550,7 @@ function Table({ table }: { table: Tokens.Table }) {
         style={styles.tableScroll}
         contentContainerStyle={styles.tableFill}
       >
-        <View style={styles.table}>
+        <View key={redraw} style={styles.table}>
           {row(table.header, true, -1)}
           {table.rows.map((r, i) => row(r, false, i))}
         </View>

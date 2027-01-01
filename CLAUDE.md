@@ -25,8 +25,7 @@ Chief of Staff (see "Agents Flow", [docs/agents.md](docs/agents.md)):
 - **Chief of Staff** - Exists from first launch and speaks first (a stored greeting, no model turn). It creates, briefs, delegates to, keeps track of and deletes the other agents; you can talk only to it
 - **Named agents** - Persistent, each a key (colourway, icon, a keyboard key; `agents/keys.rs`) with its own instructions, memory it maintains, routines, apps, and optionally a bound project. Each runs on **Claude Code, Codex or OpenCode** (chosen per agent; `agents/engine.rs`, `codex_app.rs`, `opencode.rs` over ACP) on this Mac, on the user's own accounts
 - **Describe the agent you want** - New agent (desk and phone) and the Chief draft a whole agent from one prompt (`agents/draft.rs`, a sealed no-tools call): name, briefing, routines read by the app's own grammar, apps it will need; one review, then Create
-- **Share as a recipe** - An agent's definition (instructions, routines as words, apps and skills by name, its key, a suggested independence) as a `.<slug>-recipe.json` file or text, personal details removed and counted, never memory or logins; dropped on the window or pasted into the Chief's chat, it lands on the import review card (`agents/recipe.rs`)
-- **Approvals** - Anything consequential (spending, sending, changing what others see) arrives as an Allow / Deny card; secrets go into a masked card and the Keychain, never the chat
+- **Approvals** - Anything consequential (spending, sending, changing what others see) arrives as an Allow / Deny card; secrets go into a masked card and the Keychain, never the chat. Every waiting card is in one queue, **Needs you** (`NeedsYouQueue.tsx`), one at a time, go-live cards first and grouped by job; a chat shows one card as itself and two or more as one "Waiting on you" line
 - **Logins** - One login card (`request_login`): Connect (its own OAuth, a claude.ai connector, or `gh`), else Use my browser (Claude in Chrome; sends ask unless the agent's Independence covers them, paying always asks), else an API key; never a password. Givable entirely from the phone, the token always in the Mac's Keychain; per-agent grants, "What it can reach", and "What your team needs" by service (docs/agents.md, "Logins")
 - **This Mac's apps** - Calendar, Reminders, Contacts, Notes and Messages as agent tools, one Allow per app per agent (`agents/mac_apps.rs`)
 - **Result cards** - A finished piece of work comes back as one card (`share_result`): files and links, before/after, "It says it checked" and what wasn't verified. **Ask for changes** makes a new version
@@ -36,19 +35,18 @@ Chief of Staff (see "Agents Flow", [docs/agents.md](docs/agents.md)):
 - **Take over** - Drive an agent's own engine session in a terminal, then Hand back (`agents/takeover.rs`)
 - **"What it did"** - A folded timeline under each reply: observed steps and honest outcomes in plain labels, screenshots, live while the turn runs; a kept step opens its exact command
 - **Several conversations, one memory** - A list per agent (the chat header's switcher, desk and phone), each its own engine session, one turn at a time per agent (`agents/conversations.rs`). On your own message: Edit and resend, Fork from here, Rewind to here; what's passed over folds, never deleted, and work done outside the chat isn't undone (`agents/rewind.rs`). A context meter shows only what the engine reported
-- **Knowing what the team did** - Pull, not push: each turn's briefing carries a roster capped at 600 characters (each teammate, its role in a few words, its latest result and how old), and `team_lookup` returns a ranked, cited digest of at most 1,500 characters from an incremental index of results, card answers, routines, apps and (for those who may read teammates' chats) replies and memory; outside text is labelled, never a secret (`agents/team_record.rs`). Every agent checks it before asking the user or redoing work
-- **Rooms** - One thread with 2–6 agents: @one, @everyone or the room's lead, at most 8 agent turns per message; each member keeps its own session and memory (`agents/rooms.rs`)
+- **One briefing, one tool list** - Every agent, the Chief included, gets the same short briefing (`prompts::BRIEF`: its own task list and sub-agents, ask a teammate with `message_agent`, finish in the turn, check before "done") and the same tools; the Chief's section and tools go on top. The roster, `team_lookup`, the app's task list and terminal-session tools are retired; a call to a retired tool gets one line saying what replaced it (`mcp::retired`)
+- **Rooms** - One thread with 2–6 agents: @one, @everyone or the room's lead; members ask each other with `message_agent` (answered in the room) or hand over with an @mention, at most 8 agent turns per message. A thin layer on the runner: each member answers in a conversation of its own for the room, so approvals, parked steps, questions and independence work as in a chat (`agents/rooms.rs`)
 - **What it knows how to do** - After a task the app saw take real effort, an agent can save how it did it as a skill (`save_skill`): per agent Automatically / Ask me / Off, scrubbed, always a card after outside text (`agents/skills_learn.rs`)
-- **Usage** - Cost per agent and routine this week, and each account's limits read every 10 minutes without a turn (`agents/usage_read.rs`), shown only as the engine reports them and totalled across accounts (`agents/compute.rs`); estimates are labelled. Accounts run in the user's order and a turn moves to the next when one is out (`agents/wallet.rs`), then to the other engine if the user says so (`agents/crossover.rs`). Modes: Normal, Save my limits, Use it all before the refill (spends expiring room on "Ideas for leftover usage"). The user's word is **refill**; "reset" stays in code. "Where it went" from this Mac's own turn records (`agents/usage_story.rs`)
+- **Usage** - Each account's limits read every 10 minutes without a turn (`agents/usage_read.rs`), shown only as the engine reports them and totalled across accounts (`agents/compute.rs`); estimates are labelled. Accounts run in the user's order and a turn moves to the next when one is out (`agents/wallet.rs`), then to the other engine if the user says so (`agents/crossover.rs`). The user's word is **refill**; "reset" stays in code. (Usage modes, forecasts, "Where it went" and "Ideas for leftover usage" were removed on 17 Dec 2026)
 - **Routines** - On a schedule (one picker on desk and phone), in steps with "your OK first" between them (`agents/routine_steps.rs`), or **"When…"** something happens: GitHub mentions/assignments, new files in a folder, a new email in Mail or a text in Messages on this Mac (`agents/watch_mac.rs`), or a sealed connector check; set up and changed from desk or phone, capped, asking before they change the team (`agents/watch.rs`)
 - **Morning brief** - Once a day at the user's time the Chief posts what the team did, what waits, what runs today and how much room is left, composed from the app's records with no model turn (`agents/brief.rs`)
 - **Notifications** - macOS notifications and the Dock badge when an agent needs you, the same alerts to a connected phone; an approval is never held by burst caps or quiet hours (`agents/notify.rs`, Settings → Notifications)
 - **Nothing goes silent** - A panicked, stopped or cut-off turn always ends in a line saying so, and delegators are told. The app can't go quiet either: readers never wait on the registry's one writer (`agents/store_lock.rs`), phone requests are bounded and answer "busy" instead of hanging (`companion/server.rs`), and a watchdog logs a hung phone server or bridge (`watchdog.rs`)
-- **Slack** - Start an agent from a Slack message (`mogbot:` …) and get the answer in the thread, polled from this Mac with the user's own Slack app's token; only the user's own messages are instructions, and every reply waits on a "Reply in Slack?" card unless Unleashed + the user's own message + no outside text + exact-text off (`agents/slack.rs`)
 - **Phone** - The companion app (`mobile/`, [docs/mobile.md](docs/mobile.md)) is the way in away from the desk: chats, Catch up, approvals (also from the Lock Screen), result cards, living pages, the timeline, rewind and edit, starting things (new agents, routines and "When…" routines, voice messages, Send to agent), Listen, Talk (a hands-free voice loop with an agent; approvals still take a tap) and Siri. It pairs by QR and talks to this Mac over the user's own Tailscale. No App Store build yet: built with Xcode or run in Expo Go
 - **Import** - From Ship Studio on this Mac (a preview, then a copy), or from Grok Bot or any other assistant over Remote Access: a sealed interview that ends on one review card in the Chief's chat; or, with no Remote Access, an export file or folder (Grok Bot, OpenBot, OpenClaw, Hermes) or a reply pasted back (`agents/import_export.rs`)
-- **Settings** - A window of its own (`dashboard/SettingsModal.tsx`): a section list (Agents, Independence, Accounts & usage, Phone, Notifications, Chrome, Apps, then Projects, Appearance, Advanced; `lib/settingsPages.ts`), each page reachable from ⌘K, a chat note's button and the Chief (`open_settings`). **Independence** is one idea with one name and one control, the four-stop slider, everywhere
-- **One look** - Every non-message surface is a Line, a Card or a Bar; affirmative answers are neutral, never accent; one word per idea (Routines, refill, Catch up; see [docs/agents.md](docs/agents.md), "Lines, cards and bars"), on desk and phone
+- **Settings** - A window of its own (`dashboard/SettingsModal.tsx`): a section list (Agents, Independence, Accounts & usage, Phone, Notifications, Chrome, then Projects, Appearance, Advanced; `lib/settingsPages.ts`), each page reachable from ⌘K, a chat note's button and the Chief (`open_settings`). **Independence** is one idea with one name and one control, the four-stop slider, everywhere
+- **One look** - Every non-message surface is a Line, a Card or a Bar; affirmative answers are neutral, never accent; one word per idea (Routines, refill, Needs you; see [docs/agents.md](docs/agents.md), "Lines, cards and bars"), on desk and phone
 
 **Projects underneath.** When work becomes a site or an app it lives in the workspace inherited from Ship Studio, which agents create, run sessions in and push from (with approval):
 
@@ -108,8 +106,8 @@ Chief of Staff (see "Agents Flow", [docs/agents.md](docs/agents.md)):
   the old app-support and `~/.<slug>` paths, rewrites old absolute paths in `agents/*.json` and
   agents' `CLAUDE.md`, and writes a marker; never while the old app runs, never over a non-empty
   new folder. Keychain items are carried on first read (`keychain`, "Carrying secrets over a
-  rename"); the old Funnel mount, Chrome host manifest, bundled-skill copies, preview MCP name and
-  Slack trigger are each handled where they live. Rename by changing `brand.json` and moving the
+  rename"); the old Funnel mount, Chrome host manifest, bundled-skill copies and preview MCP name
+  are each handled where they live. Rename by changing `brand.json` and moving the
   old values into `previous`; never hardcode an old name
 - **Ours** (derived from the brand, so this app and Ship Studio run side by side): app-support dir
   (app state, pins, agents, companion build, remote access, bridge token), logs, keychain
@@ -153,7 +151,7 @@ The short version; each line links where the detail and the threat model live. D
 these without updating that doc.
 
 - **Logins never carry a password.** Tokens only in the Keychain (`<slug>-connection-<id>`), reaching a turn through its 0600 config file or its environment, never argv, a log or the phone; the phone may run a provider's sign-in sheet but gets only the URL and a one-time code, relayed once to the Mac that holds the PKCE verifier (`agents/login_relay.rs`); read grants refuse writes and full grants ask for every write ([docs/agents.md](docs/agents.md), "Logins", "Threat model additions")
-- **Approvals are the wall.** An admin agent can answer only another agent's *local* requests (`admin::classify`, tested), never its own, never in a turn answering outside text. Agents run in `acceptEdits`; everything else goes through the
+- **Approvals are the wall, and never stop the work.** A call that asks waits a 20 s grace, then is parked: the turn carries on, the card stays a day, a late Allow runs exactly it in its conversation, and a hand-off ends on one go-live card where the user asked (`runner/parked.rs`). No agent answers another agent's cards: every card is the user's, or covered by the asking agent's own independence level, rules or plan (admins were removed, 17 Dec 2026). Agents run in `acceptEdits`; everything else goes through the
   approval broker (`agents/broker.rs`), which trusts only a live turn's `?turn=` id and stops a turn
   that reports `bypassPermissions` ([docs/agents.md](docs/agents.md), "Approvals"). Every card
   answer, from any device or path, first takes the card's claim (`agents/answer_gate.rs`): exactly
@@ -161,7 +159,8 @@ these without updating that doc.
   cards answered for the user are ones their independence level covers (a four-stop slider shown as
   Careful, Steady, Bold, Unleashed; stored as `often`, `judgement`, `go_hard`, `full_send`, which
   never change; `mcp::decide`, for
-  every engine alike; each agent's own level, else the team's, `policy::chosen_level`;
+  every engine alike; each agent's own level, else the team's, `policy::chosen_level`, and a job
+  another agent handed it runs at the lower of the two agents' levels (`runner::switchboard`);
   raising one from chat is a card, lowering applies with a line; outside text stays capped;
   the Chief offers a change once a day per agent when the user sounds fed up, `agents/level_hint.rs`): reads at "Steady" (`agents/autoallow.rs`, an
   allow-list), and at "Bold" everything except a short ask list (`agents/go_hard.rs`): pushing,
@@ -175,9 +174,12 @@ these without updating that doc.
   packages fetched by name. Each
   auto-answer leaves a line in "What it did" ("How much agents do on their own"). One Allow on
   an `ask_plan` card (or the user's typed yes to a plan just listed) covers exactly the listed
-  actions, by kind and target, for an hour, for that agent and those it delegates to; never
-  the floor (money, credentials, `sudo`, deletes, force pushes, system persistence) or outside
-  text (`agents/plan_grant.rs`; docs/agents.md, "One yes for the whole plan"). Secrets go
+  actions, by kind and target (in the user's Chrome, steps on the target's pages by a control that
+  names the listed action or sends the words it lists; never a button with no words or a change of
+  access, nor, once outside text is read, an org's settings or members page), for an hour after the last step, 8 hours at most, for that agent
+  and those it delegates to; never the floor (money, credentials, `sudo`, deletes, force pushes,
+  system persistence), the outward hold or a turn answering outside text
+  (`agents/plan_grant.rs`; docs/agents.md, "One yes for the whole plan"). Secrets go
   into the Keychain through a masked card, never the chat ("Secrets"). "You can always do those" in chat becomes a rule only through `remember_permission` (`agents/remember.rs`): a live turn whose latest input the user typed in that chat, the scope of a card it showed, and never Bold's floor (`go_hard::floor`) ("Said in chat")
 - **"Bold" hardening.** No request goes through on its own with a secret in its address, query
   or headers (`agents/egress.rs`). After a turn reads outside content (web pages and search
@@ -189,7 +191,13 @@ these without updating that doc.
   (`agents/exposure.rs`, `agents/installs.rs`; a new package is remembered once allowed). Network
   reads, `gh` reads, local work and scripts (renders, headless Chrome on `file://`), builds,
   project installs, dev servers and here-document scripts carry on without a card
-  (`go_hard_hardening_tests.rs`)
+  (`go_hard_hardening_tests.rs`). A script's code (here-document, `python3 -c`, a file it just
+  wrote) that writes to the network off this Mac asks at Bold like `curl -X POST`
+  (`go_hard::code_sends_off_mac`); quoted text no program runs as shell (`echo`'s text, a commit
+  message, non-spawning inline code) is not read as commands (`go_hard_local_scripts_tests.rs`). A
+  script file it wrote in the last 30 minutes is judged by its text when it runs (older ones run
+  unread); comments run nothing; reading profiles and cargo/npm/git config runs, writing them asks
+  (`go_hard_script_files_tests.rs`)
 - **Your Chrome through our own extension** (`user_chrome/`, off by default): a Unix socket, never a port; the native host is the app's own binary and only our extension id starts it; app and host prove a per-launch token to each other; the extension relays only the page logic's CDP methods and expressions, in tabs the agent opened; `browser_gate` decides every call as for Claude in Chrome, any engine ([docs/design/own-browser-layer.md](docs/design/own-browser-layer.md))
 - **Agents never hold an app's token.** A connection made on a login card is reached through the
   bridge's relay (`agents/conn_relay.rs`), which adds the Keychain token and enforces the grant
@@ -202,8 +210,8 @@ these without updating that doc.
   agent, never for outside-text turns; reads on the agent's own sites are free, anything else asks
   ([docs/agents.md](docs/agents.md), "Your browser")
 - **Outside text is sealed.** Connector imports and "When…" checks run in a sealed headless call
-  (no shell, no files, no web; read-only app tools only). Mail and Messages "When…" sources and
-  Slack messages from others arrive as outside text, and a turn answering it can't write its own
+  (no shell, no files, no web; read-only app tools only). Mail and Messages "When…" sources
+  arrive as outside text, and a turn answering it can't write its own
   memory, change the team, its living page or its skills without a card, nor ask the user to step
   in; an answer from a block after outside text is staged, not sent ([docs/agents.md](docs/agents.md),
   "When… routines"; [docs/remote-access.md](docs/remote-access.md), "Importing agents as a
@@ -250,7 +258,7 @@ Single-file domains:
 - `agent_bridge.rs` - Commands for the agent preview bridge (the loopback MCP server in `src-tauri/src/agent_bridge.rs` that lets the workspace agent read the preview's console/network/DOM, navigate it, and take screenshots)
 - `agents.rs` - Agents mode commands (overview, messages, send, create/update/delete, approvals, focus). The engine is `src-tauri/src/agents/`
 - `agents_desk.rs` - Desk-only views: a step's exact command, what a turn was told, Pause/Resume all routines, Open logs (docs/agents.md, "Under the hood, desk only")
-- `agents_usage.rs` - Settings → Accounts & usage: the capacity inventory, the usage mode and the spare-capacity list
+- `agents_usage.rs` - Settings → Accounts & usage: the capacity inventory
 - `ai.rs` - AI-powered PR title/description generation via the agent CLI
 - `analytics.rs` - PostHog event tracking (API key stays in Rust; see `docs/analytics.md`)
 - `assets.rs` - Assets panel file management (configurable root, default `/public`)
@@ -613,7 +621,7 @@ Answers: **can I run my work through a team of agents, the way I do in Grok Bot,
 1. Agents is the primary view (`AppView` `'agents'`): launch and the end of onboarding land there (`postSetupViewFor` in `useAppSetup.ts`; a project window still opens its workspace), and Projects is the sidebar toggle or ⌘K. The Chief of Staff exists from first open (`ensure_main`) and its chat opens on a stored greeting (`CHIEF_GREETING`). The bell beside the sidebar toggle opens What's in flight, with how many agents need you; the Phone row at the foot of the sidebar is the companion app (remote access shows there only while on)
 2. An agent is a registry entry plus a home folder: `CLAUDE.md` (instructions + a `## Memory` section it maintains) and `messages.jsonl` (what the user was shown). The chat log is ours, never reconstructed from Claude's transcript
 3. Each turn is one engine process in the agent's home — `claude --print --resume`, Codex on its app-server (`exec` as the fallback), or `opencode acp`, chosen per agent (`agents/engine.rs`) — with the agent tools on the agent bridge at `/mcp/agent`, the caller named only by a per-turn bearer secret that never touches argv (`agents/reach.rs`). Turns may not write any `.git` or `.shipstudio` folder (deny rules / a Codex permissions profile / OpenCode's inline permissions). Text blocks become bubbles; tool calls update the "working" line and become the observed steps of the "what it did" timeline (`agents/work.rs`), stored beside the log, never in it. No process per idle agent
-4. `message_agent` is asynchronous and capped at 6 agent-to-agent hops per user message. Creating and changing agents is Chief-only. **Admins** (`agents/admin.rs`; a per-agent switch only the user sets, on for the Chief by default) answer other agents' local work, put logins away, pause/resume them, change their routines and soft-delete them (Recently deleted, 30 days); never spending, sending, publishing, pushing, sharing or keys, which come to the user in one `bring_to_user` message. Off in any turn answering outside text; every action audited in both chats and Settings → Independence → Admin activity
+4. `message_agent` is asynchronous and capped at 6 agent-to-agent hops per user message. Creating and changing agents is Chief-only. Only the Chief pauses/resumes other agents, changes their routines and soft-deletes them (Recently deleted, 30 days; `agents/admin.rs`), never in a turn answering outside text, each action a line in both chats. No agent answers another agent's cards: admin agents were removed (17 Dec 2026), their tools answer one line and the old per-agent switch stays on disk, unread
 5. Approvals: `acceptEdits` plus `--permission-prompt-tool` → an Allow / Deny card. Claude Code's ~60s MCP timeout is raised with `MCP_TOOL_TIMEOUT`, or a waiting card times out as "the tool is hanging"; never remove it
 6. Import: from Ship Studio on this Mac (`agents/other_app.rs`, a read-only preview then a copy), or over Remote Access's `import_conversation` (`agents/connector.rs`): consent card, a sealed interview (`agents/interview.rs`), then one review card (`agents/review.rs`). Nothing becomes an agent until the user imports it; the main one merges into the Chief
 7. Conversations (`agents/conversations.rs`): each its own session and chat, memory shared; the one `messages.jsonl` tags every line with its conversation (untagged = the first, so nothing migrates), sessions swap between turns, and New conversation (`agents_conversation_new`, also what Start fresh does now) never waits on a turn; the context meter shows only a reading the engine reported (`agents/context.rs`). Every turn has the engine's own compaction on and tuned, and past 70% the app tidies between turns: memory first, then compact (or start fresh where it can't), one quiet line (`agents/tidy.rs`; docs/agents.md, "Keeping context healthy")
@@ -621,7 +629,7 @@ Answers: **can I run my work through a team of agents, the way I do in Grok Bot,
 9. A bound agent's turn runs in its own copy (`agents/task.rs`: a locked worktree under `<projects root>/.worktrees/`, its own branch and dev port). Keep only into the branch it came from; a copy left unchanged is removed
 10. Take over (`agents/takeover.rs`) claims the agent under the inbox lock: no turn starts, queued messages wait, routines due are skipped and recorded, until Hand back
 11. Routines (`agents/schedule.rs`) and "When…" routines (`agents/watch.rs`, sealed by `agents/watch_seal.rs`): polling checks from this Mac, no webhooks; first check is a baseline, nothing fires twice, one firing at a time. A turn answering outside text can't write its own `CLAUDE.md` and needs a card to change the team
-12. Usage (`agents/usage.rs`, `agents/quota.rs`): only what the engines report, never estimated; no reading, no line. Forecasts (`agents/forecast.rs`) are estimates from past runs, always labelled so and absent with too little history; the inventory, modes and spare-capacity list are `agents/inventory.rs` and `agents/usage_plan.rs`, the tools `agents/usage_tools.rs`
+12. Usage (`agents/usage.rs`, `agents/quota.rs`): only what the engines report, never estimated; no reading, no line. A limit's pace (`agents/forecast.rs`) is an estimate, always labelled so and absent with too little history; the inventory is `agents/inventory.rs` (per-account readings in `agents/usage_plan.rs`), the tools `agents/usage_tools.rs`
 13. The phone drives the same commands through the companion server (`src-tauri/src/companion/`): chats, approval and result cards, the timeline and starting things all work there (see docs/mobile.md)
 
 Full design and limits: [docs/agents.md](docs/agents.md).
@@ -856,7 +864,7 @@ Need a value that doesn't exist yet? Add it to the correct layer named by the to
 ### Every control a person has, an agent has too
 
 Julian, 19 Nov: agents manage everything. Any control a person has on desk or phone (tasks,
-folders, pinning, conversations, model, independence, usage mode, settings, notifications,
+folders, pinning, conversations, model, independence, settings, notifications,
 projects, routines, apps and logins, take over, pause, delete) also has an agent tool behind the
 same approval wall (`mcp::decide`, the independence level, outside text capped). An agent's
 change is shown as the agent's ("Mail added a task · 09:10"), never as the user's. Every design

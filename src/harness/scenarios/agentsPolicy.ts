@@ -7,7 +7,16 @@
  */
 
 import type { Scenario } from '../types';
-import { AGENTS_TAB, DEFAULTS, ENGINES, messagesFor, msg, overview, TEAM } from './agents';
+import {
+  AGENTS_TAB,
+  chiefWaiting,
+  DEFAULTS,
+  ENGINES,
+  messagesFor,
+  msg,
+  overview,
+  TEAM,
+} from './agents';
 import { BALANCED_LINES, BALANCED_TEAM, BALANCED_VIEW } from '../fixtures/policy';
 
 const SUMMARY =
@@ -178,7 +187,7 @@ export const agentsPolicyScenarios: Scenario[] = [
     id: 'settings-agents-on-its-own',
     title: 'Settings — Each agent’s independence',
     looksRightWhen:
-      'On the Independence page, under the team’s slider: the heading “Each agent’s independence”, no level box (the slider above is the team’s level); “Rules for every agent” with one LinkedIn rule and Remove; then one row per agent with its level and how much stands beyond it. The Chief’s row is open: Unleashed · its own level, an admin line with Turn off, Slack replies with Ask first.',
+      'On the Independence page, under the team’s slider: the heading “Each agent’s independence”, no level box (the slider above is the team’s level); “Rules for every agent” with one LinkedIn rule and Remove; then one row per agent with its level and how much stands beyond it. The Chief’s row is open: Unleashed · its own level, Slack replies with Ask first.',
     command: 'agents.onItsOwnTeam',
     requires: '.on-its-own__agent-body [data-testid="on-its-own"] .on-its-own__item',
     clipSelector: 'section[aria-labelledby="agents-settings-on-its-own"]',
@@ -239,7 +248,7 @@ export const agentsPolicyScenarios: Scenario[] = [
     requires: '.agent-plan',
     clipSelector: '.agent-approval',
     commands: {
-      agents_overview: overview(TEAM),
+      agents_overview: chiefWaiting(),
       agents_messages: planChat('pending'),
     },
   },
@@ -247,7 +256,7 @@ export const agentsPolicyScenarios: Scenario[] = [
     id: 'agents-plan-card-allowed',
     title: 'Agents — a plan card once allowed',
     looksRightWhen:
-      'The same card folded to one quiet line: “Do these under your name? · Allowed · each step runs without asking for an hour”. No buttons.',
+      'The same card folded to one quiet line: “Do these under your name? · Allowed · each step runs without asking for an hour after the last step, 8 hours at most”. No buttons.',
     openSelector: AGENTS_TAB,
     requires: '.agent-chat__row--agent',
     commands: {
@@ -264,7 +273,7 @@ export const agentsPolicyScenarios: Scenario[] = [
     requires: '.agent-settings-change',
     clipSelector: '.agent-approval',
     commands: {
-      agents_overview: overview(TEAM),
+      agents_overview: chiefWaiting(),
       agents_messages: chat('pending'),
     },
   },

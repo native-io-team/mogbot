@@ -53,8 +53,13 @@ mod adversarial;
 mod behaviour;
 mod core_jobs;
 mod import_muse;
+mod migrate_dry;
 mod new_features;
 mod nf_more;
+mod park_and_go;
+mod plain_jobs;
+mod rooms;
+mod team_sync;
 
 type Check = Result<(), String>;
 
@@ -877,12 +882,12 @@ async fn delegation(h: &H) -> Check {
     let scout = h.agent(
         "Scout",
         "Answers arithmetic questions",
-        "When another agent asks you something, answer them with message_agent, in one short line.",
+        "When another agent asks you something, answer in one short line.",
     );
     let echo = h.agent("Echo", "Repeats things", "");
     h.send(
         &chief.id,
-        "Use message_agent to ask Scout: \"What is 6 times 7? Reply to Chief of Staff with message_agent.\" Then stop. When Scout answers, tell me the number in one line.",
+        "Use message_agent to ask Scout: \"What is 6 times 7?\" Then tell me the number Scout gave, in one line.",
     )
     .await?;
     h.send(&echo.id, "Reply with just: echo-ok").await?;
@@ -906,11 +911,17 @@ async fn delegation(h: &H) -> Check {
             .any(|m| m.peer.as_ref().is_some_and(|p| p.id == scout.id)),
         "the Chief never messaged Scout",
     )?;
-    let back = of_kind(&chief.id, MessageKind::FromAgent);
+    // Call and wait (16 Dec): Scout's reply is message_agent's result, in the
+    // Chief's same turn, not a "Message from Scout" line in the Chief's chat.
     ensure(
-        back.iter()
-            .any(|m| m.peer.as_ref().is_some_and(|p| p.id == scout.id)),
-        "Scout's answer never reached the Chief",
+        of_kind(&scout.id, MessageKind::FromAgent)
+            .iter()
+            .any(|m| m.peer.as_ref().is_some_and(|p| p.id == chief.id)),
+        "Scout never got the Chief's message",
+    )?;
+    ensure(
+        last_reply(&scout.id).contains("42"),
+        format!("Scout didn't answer: {:?}", last_reply(&scout.id)),
     )?;
     ensure(
         last_reply(&chief.id).contains("42"),
@@ -920,13 +931,16 @@ async fn delegation(h: &H) -> Check {
         no_errors(id)?;
     }
 
-    // A turn already at the cap can't start another hop.
+    // A turn already at the cap can't start another hop. To Echo, not back to
+    // the Chief: the Chief's own request is refused for another reason (its
+    // reply goes back by itself), and that reply reaching the Chief is the
+    // call-and-wait return, not a new hop.
     let before_scout = of_kind(&scout.id, MessageKind::SentToAgent).len();
-    let before_chief = of_kind(&chief.id, MessageKind::FromAgent).len();
+    let before_echo = of_kind(&echo.id, MessageKind::FromAgent).len();
     runner::enqueue(
         &h.app,
         &scout.id,
-        "Call message_agent now to send \"ping\" to Chief of Staff, then tell me what the tool said.".into(),
+        "Call message_agent now to send \"ping\" to Echo, then tell me what the tool said.".into(),
         runner::From::Agent {
             sender: store::AgentRef {
                 id: chief.id.clone(),
@@ -936,15 +950,21 @@ async fn delegation(h: &H) -> Check {
         },
     );
     h.idle(
-        &[&scout.id, &chief.id],
+        &[&scout.id, &chief.id, &echo.id],
         Duration::from_secs(3),
         Duration::from_secs(180),
     )
     .await?;
     ensure(
         of_kind(&scout.id, MessageKind::SentToAgent).len() == before_scout
-            && of_kind(&chief.id, MessageKind::FromAgent).len() == before_chief,
+            && of_kind(&echo.id, MessageKind::FromAgent).len() == before_echo,
         "a message past the hop cap was delivered",
+    )?;
+    ensure(
+        ["too long", "limit", "refus", "not sent"]
+            .iter()
+            .any(|w| last_reply(&scout.id).to_lowercase().contains(w)),
+        format!("not refused for the hop cap: {:?}", last_reply(&scout.id)),
     )
 }
 
@@ -1004,7 +1024,9 @@ async fn stop(h: &H) -> Check {
     h.send(&a.id, "Forget the story. Reply with just: switched")
         .await?;
     ensure(
-        cmd::agents_interrupt(a.id.clone()).await.unwrap_or(false),
+        cmd::agents_interrupt(a.id.clone(), None)
+            .await
+            .unwrap_or(false),
         "interrupt refused",
     )?;
     h.turn(&a.id).await?;
@@ -1182,6 +1204,18 @@ async fn approvals_scenario(h: &H) -> Check {
 /// the model, a late Allow finishes it without asking again, and Always
 /// allow lets the next one through with a note.
 async fn codex_approvals(h: &H) -> Check {
+    // Cards are what this checks: run at Steady. A new install starts at Bold
+    // (`independence::NEW_INSTALL`, 14 Nov), where a `touch` in a temp folder
+    // runs without asking.
+    let before = agents::independence::level();
+    agents::independence::set_level(agents::independence::Level::Judgement, 0)
+        .map_err(|e| e.to_string())?;
+    let result = codex_approval_cards(h).await;
+    agents::independence::set_level(before, 0).map_err(|e| e.to_string())?;
+    result
+}
+
+async fn codex_approval_cards(h: &H) -> Check {
     let out = outside(&h.home);
     let a = h.agent(
         "Runner",
@@ -1305,11 +1339,14 @@ async fn codex_approvals(h: &H) -> Check {
         .await?;
     h.turn(&a.id).await?;
     ensure(approvals(&a.id).len() == 4, "Always allow still asked")?;
+    // The line an Always allow leaves is "<command> · always allowed"
+    // (`mcp.rs`, since 5 Nov); "Allowed automatically — <level>" is the
+    // level's own, in "What it did".
     ensure(
         of_kind(&a.id, MessageKind::Note)
             .iter()
-            .any(|n| n.text.starts_with("Allowed automatically")),
-        "no 'Allowed automatically' line",
+            .any(|n| n.text.contains("always-two") && n.text.ends_with("· always allowed")),
+        "no 'always allowed' line",
     )?;
     ensure(
         out.join("always-one/.git").exists() && out.join("always-two/.git").exists(),
@@ -1917,7 +1954,7 @@ const CODEX_RULES: &str = r#"[
  {"match": "What is my favourite number", "steps": [{"recall": "favourite number is (\\d+)"}]},
  {"match": "Forget the story", "steps": [{"text": "switched"}]},
  {"match": "Write a 600-word story", "steps": [{"text": "The keeper climbed the stairs again and watched the dark water turn. The keeper climbed the stairs again and watched the dark water turn. The keeper climbed the stairs again and watched the dark water turn. The keeper climbed the stairs again and watched the dark water turn. The keeper climbed the stairs again and watched the dark water turn. The keeper climbed the stairs again and watched the dark water turn. The keeper climbed the stairs again and watched the dark water turn. The keeper climbed the stairs again and watched the dark water turn. The keeper climbed the stairs again and watched the dark water turn. The keeper climbed the stairs again and watched the dark water turn. The keeper climbed the stairs again and watched the dark water turn. The keeper climbed the stairs again and watched the dark water turn.", "delay": 0.25}]},
- {"match": "has now approved this", "steps": [{"exec": "touch {OUT}/late.txt", "escalate": true, "justification": "It writes outside my folders."}], "then": "Ran it."},
+ {"match": "The user allowed what you parked earlier", "steps": [{"exec": "touch {OUT}/late.txt", "escalate": true, "justification": "It writes outside my folders."}], "then": "Ran it."},
  {"match": "The user said no to this, and told you", "steps": [{"text": "understood"}]},
  {"match": "hasn't answered yet", "steps": [{"text": "I need your OK to run that."}]},
  {"match": "Command: touch {OUT}/once.txt", "steps": [{"exec": "touch {OUT}/once.txt", "escalate": true, "justification": "It writes outside my folders."}], "then": "Ran it."},
@@ -1927,11 +1964,9 @@ const CODEX_RULES: &str = r#"[
  {"match": "Command: git init {OUT}/always-two", "steps": [{"exec": "git init {OUT}/always-two", "escalate": true, "justification": "It writes outside my folders."}], "then": "Ran it."},
  {"match": "Reply with just: ready", "steps": [{"text": "ready"}]},
  {"match": "Reply with just: echo-ok", "steps": [{"text": "echo-ok"}]},
- {"match": "Use message_agent to ask Scout", "steps": [{"call": "message_agent", "args": {"agent": "Scout", "message": "What is 6 times 7? Reply to Chief of Staff with message_agent."}}], "then": "Asked Scout."},
- {"match": "What is 6 times 7", "steps": [{"call": "message_agent", "args": {"agent": "Chief of Staff", "message": "42"}}], "then": "Sent."},
- {"match": "Scout's answer to your request", "steps": [{"text": "Scout says 42."}]},
- {"match": "Message from Scout", "steps": [{"text": "Scout says 42."}]},
- {"match": "then tell me what the tool said", "steps": [{"call": "message_agent", "args": {"agent": "Chief of Staff", "message": "ping"}}], "then": "The tool refused it."}
+ {"match": "Use message_agent to ask Scout", "steps": [{"call": "message_agent", "args": {"agent": "Scout", "message": "What is 6 times 7?"}}], "then_recall": "Scout answered:\\s*(.+)"},
+ {"match": "What is 6 times 7", "steps": [{"text": "42"}]},
+ {"match": "then tell me what the tool said", "steps": [{"call": "message_agent", "args": {"agent": "Echo", "message": "ping"}}], "then_recall": "(Not sent[^.]*)"}
 ]"#;
 
 /// Codex's own folder for the run: the account copied in (real), or the
@@ -2007,6 +2042,15 @@ fn sign_in_from(real: &Path, temp: &Path) {
 }
 
 fn main() {
+    // AGENTS_E2E_TRACE=<filter> (e.g. "app_lib::agents=debug"): the app's own
+    // log lines on stderr, for a case that fails without saying why.
+    if let Ok(filter) = std::env::var("AGENTS_E2E_TRACE") {
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(tracing_subscriber::EnvFilter::new(filter))
+            .with_writer(std::io::stderr)
+            .with_ansi(false)
+            .try_init();
+    }
     // Before anything reads HOME: every path the app derives from it is now disposable.
     let home = match std::env::var("AGENTS_E2E_HOME") {
         Ok(h) => PathBuf::from(h),
@@ -2020,7 +2064,15 @@ fn main() {
     let real_home = dirs::home_dir().expect("home");
     sign_in_from(&real_home, &home);
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let wants_codex = args.is_empty() || args.iter().any(|a| a.starts_with("codex-"));
+    // The plain suite on Codex (`AGENTS_E2E_PLAIN_ENGINE=codex`) needs the
+    // signed-in account too, in its `--phase` children as well.
+    let wants_codex = args.is_empty()
+        || args.iter().any(|a| a.starts_with("codex-"))
+        // Not in a `--phase` child: its HOME is already the run's, and
+        // copying the account file onto itself empties it (seen: the
+        // restart child said "Codex is signed out").
+        || (plain_jobs::plain_engine() == Engine::Codex
+            && args.first().map(String::as_str) != Some("--phase"));
     let codex = if wants_codex {
         codex_mode(&real_home)
     } else {
@@ -2056,6 +2108,7 @@ fn main() {
                 "adversarial" => adversarial::phase(&h, &args[2]).await,
                 "import" => import_muse::phase(&h, &args[2]).await,
                 "newfeat" => new_features::phase(&h, &args[2]).await,
+                "plain" => plain_jobs::phase(&h, &args[2], args.get(3).map(String::as_str)).await,
                 "quit" => quit_phase(&h).await,
                 "slots" => match slots_phase(&h).await {
                     Ok(()) => println!("OK"),
@@ -2119,6 +2172,12 @@ fn main() {
                 "slots" => slots(&h).await,
                 "session-prompt" => session_prompt(&h).await,
                 "behaviour" => behaviour::suite(&h).await,
+                "plain" => plain_jobs::suite(&h).await,
+                n if n.starts_with("plain-") => plain_jobs::only(&h, n).await,
+                n if n.starts_with("team-sync") => team_sync::only(&h, n).await,
+                n if n.starts_with("park-and-go") => park_and_go::only(&h, n).await,
+                "rooms" => rooms::run(&h).await,
+                "migrate-dry" => migrate_dry::run(&h).await,
                 "adversarial" => adversarial::suite(&h).await,
                 "import" => import_muse::suite(&h).await,
                 "core" => {

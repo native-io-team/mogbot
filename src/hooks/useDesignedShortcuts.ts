@@ -1,5 +1,5 @@
 /**
- * Catch up (⌃⌥C, or ⌃⌥⇧C when an agent holds C) and Allow / Deny on the card
+ * Needs you (⌃⌥C, or ⌃⌥⇧C when an agent holds C) and Allow / Deny on the card
  * in front (⌘↩ / ⌘⌫, only when no text box has focus): page keys from the
  * keyboard map (`lib/designedShortcuts`). A project by its number is in
  * `useProjectNumberShortcuts`; ⇧⌘A is the menu's `toggle_mode`.
@@ -8,13 +8,13 @@
  */
 
 import { useEffect, useRef } from 'react';
-import { CATCHUP_ID } from '../lib/agents';
+import { NEEDS_YOU_ID } from '../lib/agents';
 import { useAgentsSelector } from '../lib/agentsStore';
 import {
   agentHoldsC,
   answerFrontCard,
   cardAnswerForKey,
-  isCatchUpKey,
+  isNeedsYouKey,
 } from '../lib/designedShortcuts';
 import { requestAgentsIntent } from '../commands/useAgentsCommands';
 import type { AppView } from '../lib/types';
@@ -28,9 +28,9 @@ export function useDesignedShortcuts(setView: (view: AppView) => void): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const { cTaken, setView } = latest.current;
-      if (isCatchUpKey(event, cTaken)) {
+      if (isNeedsYouKey(event, cTaken)) {
         event.preventDefault();
-        requestAgentsIntent({ kind: 'open', agentId: CATCHUP_ID });
+        requestAgentsIntent({ kind: 'open', agentId: NEEDS_YOU_ID });
         setView('agents');
         return;
       }

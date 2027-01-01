@@ -164,7 +164,10 @@ fn the_words_are_read_from_the_call() {
         None,
         &[],
     );
-    assert!(card_block(&t).contains("can't read the exact words"));
+    assert!(card_block(&t).contains("can't see the exact words"));
+    // In a browser it is one short sentence, said after what is clicked.
+    assert_eq!(card_block_for(&t, true), NO_WORDS_ON_PAGE);
+    assert!(NO_WORDS_ON_PAGE.chars().count() < 80);
 }
 
 #[test]

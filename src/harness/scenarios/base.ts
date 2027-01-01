@@ -16,7 +16,6 @@ import { phoneStatus } from './phone';
 import type { CommandMap } from '../types';
 import { BALANCED_TEAM, BALANCED_VIEW } from '../fixtures/policy';
 import { onItsOwnFor, TEAM_ON_ITS_OWN } from '../fixtures/onItsOwn';
-import { recipePreviewFor } from '../fixtures/recipe';
 import { onlyFirst } from '../fixtures/conversations';
 
 export const HARNESS_ROOT = '/Users/harness/ShipStudio';
@@ -164,7 +163,6 @@ export const baseCommands: CommandMap = {
   agents_set_quiet_hours: null,
   // The morning brief as it starts: on, 08:00, nothing on a quiet day.
   agents_morning_brief: { on: true, at: 8 * 60, always: false },
-  agents_end_of_day: { on: true, at: 18 * 60 },
   agents_set_morning_brief: (args: Record<string, unknown>) => ({
     on: args.on,
     at: args.at,
@@ -225,8 +223,9 @@ export const baseCommands: CommandMap = {
   agents_with_projects: [],
   // Open asks per agent (`agents/tasks.rs`): none until a scenario lays some over.
   agents_task_board: [],
-  // Missions (`agents/missions.rs`): none until a scenario lays one over.
-  agents_missions: [],
+  // To-dos from before the update (`agents/old_todos.rs`): none.
+  agents_old_todos: null,
+  agents_old_todos_answer: null,
   agents_overview: {
     engineReady: true,
     agents: [
@@ -278,9 +277,36 @@ export const baseCommands: CommandMap = {
       model: null,
     },
   },
+  // ⌘K "New plain agent" (and any create): what `agents_create` returns, echoing the input.
+  agents_create: (args: Record<string, unknown>) => {
+    const input = (args.input ?? {}) as Record<string, unknown>;
+    return {
+      id: 'created',
+      name: input.name ?? 'New agent',
+      role: input.role ?? '',
+      shape: 0,
+      color: input.color ?? 'blue',
+      colorway: input.colorway,
+      icon: input.icon,
+      isMain: false,
+      pinned: false,
+      hidden: false,
+      sessionId: null,
+      createdAt: 1_790_000_000_000,
+      lastActivityAt: 1_790_000_000_000,
+      preview: null,
+      unread: 0,
+      pendingApprovals: 0,
+      model: null,
+      muted: false,
+      engine: 'claude',
+    };
+  },
   // A new Chief opens on its stored greeting (`agents::ensure_main`).
   agents_messages: (args: Record<string, unknown>) =>
     args.agentId === 'chief' ? [chiefGreeting('chief')] : [],
+  // Needs you's open cards beyond what a chat loaded: none unless a scenario says.
+  agents_open_cards: [],
   agents_search: [],
   // Every agent has its one conversation until it's given another.
   agents_conversations: onlyFirst,
@@ -463,7 +489,6 @@ export const baseCommands: CommandMap = {
     routines: [],
     now: 0,
   },
-  agents_set_usage_mode: null,
   // When every account of an engine is out (`agents::crossover::View`):
   // never chosen (ask first), nobody carrying on elsewhere.
   agents_crossover: { claude: 'ask', codex: 'ask', away: [] },
@@ -502,12 +527,8 @@ export const baseCommands: CommandMap = {
   agents_set_independence: (args: Record<string, unknown>) => args.level,
   agents_set_import_choice: (args: Record<string, unknown>) => args.choice,
   // Admins (`agents::admin`): nothing done yet, nobody deleted.
-  agents_set_admin: (args: Record<string, unknown>) => ({ id: args.agentId, admin: args.admin }),
-  agents_admin_activity: [],
   agents_recently_deleted: [],
   agents_restore: null,
-  agents_spare_add: { id: 'h1', text: 'x', addedBy: 'you', addedAt: 0, state: 'waiting' },
-  agents_spare_remove: null,
   agents_focus: null,
   agents_phone_signin_status: null,
   agents_phone_signin_stop: null,
@@ -593,30 +614,6 @@ export const baseCommands: CommandMap = {
     management: { machine: [], profiles: [] },
     route: { route: 'none', why: 'your_chrome_not_connected' },
   },
-  // "Slack" (`AgentsSlackSettings`): not connected, as it ships.
-  agents_slack_status: {
-    connected: false,
-    enabled: false,
-    needsSignIn: false,
-    conversations: [],
-    trigger: 'mogbot:',
-    defaultTrigger: 'mogbot:',
-    othersCanStart: false,
-    waiting: 0,
-    setupUrl: 'https://api.slack.com/apps?new_app=1&manifest_json=%7B%7D',
-  },
-  agents_slack_conversations: [],
-  agents_slack_check_now: {
-    connected: false,
-    enabled: false,
-    needsSignIn: false,
-    conversations: [],
-    trigger: 'mogbot:',
-    defaultTrigger: 'mogbot:',
-    othersCanStart: false,
-    waiting: 0,
-    setupUrl: 'https://api.slack.com/apps?new_app=1&manifest_json=%7B%7D',
-  },
   agents_user_chrome_show_extension: null,
   agents_user_chrome_open_extensions_page: null,
   agents_user_chrome_add_from_store: null,
@@ -641,6 +638,8 @@ export const baseCommands: CommandMap = {
     running: false,
     permissions: { screenRecording: true, accessibility: false },
   },
+  agents_shared_browser: { exists: false, sites: null },
+  agents_shared_browser_clear: { exists: false, sites: null },
   // Rooms: none until someone makes one (`./agentsRooms`).
   agents_rooms: [],
   agents_room_focus: null,
@@ -674,9 +673,6 @@ export const baseCommands: CommandMap = {
   agents_import_file_preview: EMPTY_EXPORT_PREVIEW,
   agents_import_text_review: { chiefId: 'chief', requestId: 'export-review', agents: 0 },
   agents_import_file_review: { chiefId: 'chief', requestId: 'export-review', agents: 0 },
-  // Share an agent as a recipe (`agents/recipe.rs`).
-  agents_recipe_preview: recipePreviewFor,
-  agents_recipe_save: null,
   // The other app isn't on this machine: its tab and palette command stay hidden.
   agents_other_app_preview: null,
   agents_other_app_exists: false,
@@ -718,6 +714,8 @@ export const baseCommands: CommandMap = {
   get_remote_audit: [],
   // Phone access off, nothing paired: the first-run state.
   companion_status: phoneStatus(),
+  // "Send a test notification" with nothing paired: no phone, no result.
+  companion_test_push: [],
   // Signing in at the relay (a build with one): opens the browser, answers nothing.
   companion_account_sign_in: null,
   companion_account_sign_out: null,

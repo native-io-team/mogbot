@@ -58,6 +58,11 @@ pub enum Step {
     /// Something the engine said along the way that explains a turn which
     /// then ends without a result.
     Detail(String),
+    /// The engine's own API error, which it wrote as if it were a reply
+    /// (Claude Code's synthetic "API Error: …" message, [`engine_error`]).
+    /// Never a chat bubble: a failed step in "What it did", and the turn's
+    /// failure only when it was all the turn said.
+    EngineError(String),
 }
 
 /// One line of Claude Code's stream-json (other than `stream_event`, which
@@ -81,6 +86,10 @@ pub fn claude_steps(value: &Value, now: i64) -> Vec<Step> {
             }
         }
         Some("assistant") => {
+            if let Some(text) = engine_error(value) {
+                out.push(Step::EngineError(text));
+                return out;
+            }
             // Sub-agent (Task) chatter is internal; only top-level text is a reply.
             if top_level(value) {
                 let blocks = value.pointer("/message/content").and_then(Value::as_array);
@@ -117,6 +126,39 @@ pub fn claude_steps(value: &Value, now: i64) -> Vec<Step> {
         _ => {}
     }
     out
+}
+
+/// The text of an API error Claude Code wrote into the conversation as an
+/// assistant message of its own (model `<synthetic>`, its transcript marks it
+/// `isApiErrorMessage`), e.g. "API Error: an image in the conversation could
+/// not be processed and was removed. …" (2.1.351, 17 Dec 2026). The engine
+/// may carry on after one (it dropped the image and asked again), or end
+/// the turn on it: either way it is the engine talking, not the agent.
+/// Its other synthetic messages (the usage limit's) are not this.
+pub fn engine_error(value: &Value) -> Option<String> {
+    let message = value.get("message")?;
+    let synthetic = message.get("model").and_then(Value::as_str) == Some("<synthetic>")
+        || value.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true);
+    if !synthetic {
+        return None;
+    }
+    let text: Vec<&str> = message
+        .get("content")?
+        .as_array()?
+        .iter()
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("text"))
+        .filter_map(|b| b.get("text").and_then(Value::as_str))
+        .collect();
+    let text = text.join("\n").trim().to_string();
+    (text.starts_with("API Error") || (top_level(value) && expired_login(&text))).then_some(text)
+}
+
+/// Claude reports a terminal login expiry as synthetic assistant text. Do
+/// not treat a general 401 from a tool or a model quoting it as a login event.
+pub fn expired_login(text: &str) -> bool {
+    text.starts_with(
+        "Failed to authenticate: this login reached its time limit and cannot be renewed",
+    )
 }
 
 /// Whether an event belongs to the agent's own conversation rather than a sub-agent's.
@@ -248,6 +290,71 @@ mod tests {
     use super::*;
 
     const SAMPLE: &str = include_str!("testdata/stream-partial.jsonl");
+    /// Claude Code 2.1.351's API error, as its transcript recorded it (17
+    /// Dec 2026, trimmed), then the real answer the turn went on to give.
+    const API_ERROR: &str = include_str!("testdata/claude-api-error.jsonl");
+
+    #[test]
+    fn the_engines_api_error_is_never_a_reply() {
+        let mut lines = API_ERROR
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap());
+        let error = lines.next().unwrap();
+        let steps = claude_steps(&error, 0);
+        assert!(
+            matches!(steps.as_slice(), [Step::EngineError(t)] if t.starts_with("API Error: an image")),
+            "{steps:?}"
+        );
+        // As stream-json carries it (no transcript fields): the model says it.
+        let mut bare = error.clone();
+        for key in [
+            "isApiErrorMessage",
+            "apiError",
+            "apiErrorParams",
+            "errorDetails",
+        ] {
+            bare.as_object_mut().unwrap().remove(key);
+        }
+        assert!(matches!(
+            claude_steps(&bare, 0).as_slice(),
+            [Step::EngineError(_)]
+        ));
+        // The answer after it is a reply as ever.
+        let answer = claude_steps(&lines.next().unwrap(), 0);
+        assert!(matches!(answer.as_slice(), [Step::Reply(t)] if t == "Tally is ready to try."));
+        // The agent writing those words itself, or the engine's usage-limit
+        // message (its own handling), stays as it was.
+        let said = serde_json::json!({"type":"assistant","message":{"model":"claude-fable-5-2","content":[{"type":"text","text":"API Error: 529 is what it said."}]}});
+        assert!(matches!(
+            claude_steps(&said, 0).as_slice(),
+            [Step::Reply(_)]
+        ));
+        let limit = serde_json::json!({"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"You've hit your session limit · resets 4:40pm"}]}});
+        assert!(matches!(
+            claude_steps(&limit, 0).as_slice(),
+            [Step::Reply(_)]
+        ));
+    }
+
+    #[test]
+    fn expired_login_is_an_engine_event_not_an_answer() {
+        let text = "Failed to authenticate: this login reached its time limit and cannot be renewed. Run claude auth login to sign in again.";
+        let mut event = serde_json::json!({"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":text}]}});
+        assert!(
+            matches!(claude_steps(&event,0).as_slice(), [Step::EngineError(s)] if expired_login(s))
+        );
+        event["parent_tool_use_id"] = "subtask".into();
+        assert!(claude_steps(&event, 0).is_empty());
+        event["parent_tool_use_id"] = serde_json::Value::Null;
+        event["message"]["model"] = "opus".into();
+        assert!(matches!(
+            claude_steps(&event, 0).as_slice(),
+            [Step::Reply(_)]
+        ));
+        assert!(!expired_login(
+            "Failed to authenticate: external tool returned 401"
+        ));
+    }
 
     fn ids() -> impl FnMut() -> String {
         let mut n = 0;

@@ -272,10 +272,9 @@ pub async fn relay(
                         return refused(&id, &why);
                     }
                 }
-                Via::Turn(turn) => {
+                Via::Turn(_) => {
                     let outside = super::runner::from_outside(agent_id);
-                    match connections::relay_check(agent_id, &target, name, outside, turn.is_none())
-                    {
+                    match connections::relay_check(agent_id, &target, name, outside) {
                         RelayCall::Pass => {}
                         RelayCall::Refuse(why) => return refused(&id, &why),
                         RelayCall::Decide => {

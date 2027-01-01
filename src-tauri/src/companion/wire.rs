@@ -432,6 +432,10 @@ pub const MAC_FEATURE_IMPORT_EXPORT: &str = "import.export";
 /// out again on this computer (Whisper, then the names pass), as the desk's.
 pub const MAC_FEATURE_DICTATION: &str = "dictation.transcribe";
 
+/// `welcome.features`: `devices.setPush` takes `off`: notifications were
+/// switched off on the phone, which keeps its token (`push::set_off`).
+pub const MAC_FEATURE_PUSH_OFF: &str = "push.off";
+
 /// Everything `welcome.features` lists.
 pub const MAC_FEATURES: &[&str] = &[
     MAC_FEATURE_REVISE_RESULTS,
@@ -453,6 +457,7 @@ pub const MAC_FEATURES: &[&str] = &[
     MAC_FEATURE_IMPORT_EXPORT,
     MAC_FEATURE_ALERTS,
     MAC_FEATURE_DICTATION,
+    MAC_FEATURE_PUSH_OFF,
 ];
 
 /// What one connected app said it shows (`hello.features`).
@@ -638,6 +643,21 @@ pub enum ServerFrame {
         event: Event,
     },
     Pong,
+    /// The Mac is about to go quiet, and why. A frame, not only a close code:
+    /// over the relay a close reaches the phone as the relay's, without ours.
+    Bye {
+        why: ByeWhy,
+    },
+}
+
+/// Why the Mac is about to go quiet (`ByeFrame` in frames.ts).
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ByeWhy {
+    /// The app is closing: a quit, or an update's restart.
+    Closing,
+    /// The Mac is going to sleep.
+    Sleep,
 }
 
 impl ServerFrame {
@@ -748,11 +768,6 @@ pub fn phone_overview(mut overview: Value) -> Value {
                 if let Some(status) = fields.get_mut("status").and_then(Value::as_object_mut) {
                     status.remove("work");
                 }
-                // The phone shows that it's driven; the Mac's terminal id is
-                // nothing it can use, so it never leaves the Mac.
-                if let Some(t) = fields.get_mut("takeover").and_then(Value::as_object_mut) {
-                    t.remove("ptySession");
-                }
                 // Other conversations' engine sessions stay on the Mac too.
                 if let Some(c) = fields
                     .get_mut("conversations")
@@ -862,20 +877,6 @@ pub fn for_app(event: Event, shows: Shows) -> Option<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_phone_sees_a_take_over_but_not_its_terminal() {
-        let overview = serde_json::json!({ "agents": [{
-            "id": "a1",
-            "status": { "state": "idle" },
-            "takeover": { "since": 5, "ptySession": "takeover-1", "cli": "claude-code", "project": "/p" }
-        }]});
-        let shown = phone_overview(overview);
-        assert_eq!(
-            shown["agents"][0]["takeover"],
-            serde_json::json!({ "since": 5, "cli": "claude-code", "project": "/p" })
-        );
-    }
 
     #[test]
     fn an_app_without_rooms_gets_no_room_events_or_room_only_lines() {

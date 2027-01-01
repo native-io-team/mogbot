@@ -26,6 +26,8 @@ fn agent(name: &str) -> store::Agent {
 
 fn user(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: String::new(),
         text: text.into(),
         from: From::User,
@@ -42,6 +44,8 @@ fn user(text: &str) -> Inbound {
 
 fn from_chief(text: &str, reply: bool) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: String::new(),
         text: text.into(),
         from: From::Agent {

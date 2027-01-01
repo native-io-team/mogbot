@@ -26,7 +26,7 @@
 //! - `nf-restart`: a routine paused at its OK card, the app restarted (a
 //!   second process on the same data, through the launch steps); Go ahead
 //!   then runs step 2 once
-//! - `nf-turn-end`, `nf-account-pin`, `nf-slack`,
+//! - `nf-turn-end`, `nf-account-pin`,
 //!   `nf-crossover`: background helpers and blank turns, Step in, an agent
 //!   set to an account that's out, Slack against a local fake, and the
 //!   crossover card's Wait; see `nf_more.rs`
@@ -50,7 +50,7 @@ use store::{ApprovalStatus, MessageKind};
 
 use super::{approvals, ensure, log, no_errors, of_kind, Check, H};
 
-pub const SCENARIOS: [&str; 13] = [
+pub const SCENARIOS: [&str; 12] = [
     "nf-draft",
     "nf-steps",
     "nf-follow-up",
@@ -62,7 +62,6 @@ pub const SCENARIOS: [&str; 13] = [
     "nf-restart",
     "nf-turn-end",
     "nf-account-pin",
-    "nf-slack",
     "nf-crossover",
 ];
 
@@ -243,7 +242,6 @@ pub async fn phase(h: &H, name: &str) {
             "nf-restart-b" => restart_b(h).await,
             "nf-turn-end" => super::nf_more::turn_end(h).await,
             "nf-account-pin" => super::nf_more::account_pin(h).await,
-            "nf-slack" => super::nf_more::slack_scenario(h).await,
             "nf-crossover" => super::nf_more::crossover(h).await,
             other => Err(format!("unknown scenario {other}")),
         }

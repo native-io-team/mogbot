@@ -84,6 +84,23 @@ export function needsYouCount(
   return agentsNeedingYou(agents, setup).length;
 }
 
+/**
+ * How many requests wait on you across the agents that need you, less what
+ * the checklist holds: the requests number beside `needsYouCount` (the
+ * Chief's "10 agents need your OK" bar said "17 requests" while the Chief's
+ * own row said 69, because the bar counted only the others' cards).
+ */
+export function needsYouRequests(
+  agents: readonly AttentionAgent[],
+  setup?: AttentionSetup | null
+): number {
+  const hold = setupHold(setup);
+  return agentsNeedingYou(agents, setup).reduce(
+    (n, a) => n + Math.max(0, (a.pendingApprovals ?? 0) - (hold.held.get(a.id) ?? 0)),
+    0
+  );
+}
+
 /** What "working" reads of an agent. A taken-over agent is the user's, not working. */
 export type WorkingAgent = { status: Pick<Agent['status'], 'state'>; takeover?: unknown };
 

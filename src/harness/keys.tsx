@@ -58,7 +58,7 @@ const BOARD: [string, string, string][] = [
 const DETAIL: Record<string, string> = {
   idle: 'at rest',
   working: 'pressed, lit, breathing',
-  live: 'lit, glow spills',
+  live: 'lit, still',
   needsOk: 'lit, pulsing, proud',
   paused: 'drained, sunk',
   new: 'empty socket',
@@ -195,7 +195,7 @@ function Sheet() {
 if (params.get('at') === 'peak') {
   const style = document.createElement('style');
   style.textContent =
-    '.agent-key, .agent-key *, .agent-key::before, .agent-key *::after { animation-play-state: paused !important; animation-delay: -1.2s !important; }';
+    '.agent-key, .agent-key *, .agent-key *::after { animation-play-state: paused !important; animation-delay: -1.2s !important; }';
   document.head.appendChild(style);
 }
 

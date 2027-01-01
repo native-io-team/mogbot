@@ -117,7 +117,7 @@ fn keeping_the_mac_going_is_a_card_and_letting_it_rest_is_a_line() {
 }
 
 #[test]
-fn only_an_admin_proposes_the_macs_switches_and_only_where_they_exist() {
+fn only_the_chief_proposes_the_macs_switches_and_only_where_they_exist() {
     let now = MacNow {
         stay_on_supported: true,
         open_at_login_available: false,
@@ -129,7 +129,7 @@ fn only_an_admin_proposes_the_macs_switches_and_only_where_they_exist() {
     };
     assert!(mac_proposal(false, &awake, &now, None, 1)
         .unwrap_err()
-        .contains("Only an admin"));
+        .contains("Only the Chief of Staff"));
     let login = MacChange {
         open_at_login: Some(true),
         ..Default::default()

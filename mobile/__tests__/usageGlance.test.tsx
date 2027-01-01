@@ -191,7 +191,7 @@ describe('usage at a glance, on the phone', () => {
     expect(amber).not.toContain(colorOf(/^Estimate from /));
   });
 
-  it('lists each account as a row in order that opens it, and its agents as a table', async () => {
+  it('lists each account as a row in order that opens it, its limits only', async () => {
     const spent = [{ agentId: 'c', name: 'Chief', turns: 9, tokens: 750_000 }];
     const glance = usageGlance(
       [mac, work],
@@ -205,13 +205,8 @@ describe('usage at a glance, on the phone', () => {
     await fireEvent.press(rows[1]);
     expect(onOpen.mock.calls[0][0].id).toBe('w');
     await render(<KeyCard k={glance.keys[0]} />);
-    // Limits first, as the desk's page; Tokens shows who used it.
+    // Limits only: who used it this week was removed with "Where it went".
     expect(screen.getByRole('header', { name: 'Limits' })).toBeTruthy();
-    expect(screen.queryByText('Messages')).toBeNull();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Tokens' }));
-    expect(screen.getByText('This week')).toBeTruthy();
-    expect(screen.getByText('Messages')).toBeTruthy();
-    expect(screen.getByText('750k')).toBeTruthy();
-    expect(screen.getByText(/^Tokens as Claude Code or Codex reported them/)).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Tokens' })).toBeNull();
   });
 });

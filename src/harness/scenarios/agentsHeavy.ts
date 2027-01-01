@@ -550,9 +550,9 @@ export const agentsHeavyScenarios: Scenario[] = [
     id: 'agents-heavy-agent',
     title: 'Agents — an imported agent with three login cards',
     looksRightWhen:
-      'Finance’s chat: the import note, its exchanges, then three secure cards at the foot. The row is current in the sidebar and the sidebar kept its scroll position.',
+      'Finance’s chat: the import note, its exchanges, then one “Waiting on you: … and 2 more · Review” line where three secure cards would have stacked. The row is current in the sidebar and the sidebar kept its scroll position.',
     steps: [{ click: '[data-agent-id="finance"]' }],
-    requires: '.agent-secret',
+    requires: '[data-testid="needs-you-line"]',
   },
   {
     ...base,

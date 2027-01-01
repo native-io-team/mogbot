@@ -13,6 +13,7 @@ import { agentsLiveScenarios } from './agentsLive';
 import { agentsResultsScenarios } from './agentsResults';
 import { agentsShowWorkScenarios } from './agentsShowWork';
 import { agentsBlocksScenarios } from './agentsBlocks';
+import { agentsQuestionsScenarios } from './agentsQuestions';
 import { agentsWideTablesScenarios } from './agentsWideTables';
 import { agentsPageScenarios } from './agentsPage';
 import { agentsDraftScenarios } from './agentsDrafts';
@@ -24,13 +25,17 @@ import { agentsBubbleScenarios, agentsWideScenario } from './agentsBubbles';
 import { agentsNewAgentScenarios } from './agentsNewAgent';
 import { agentsReplyScenarios } from './agentsReply';
 import { agentsTasksScenarios } from './agentsTasks';
+import { agentsHandoffsScenarios } from './agentsHandoffs';
 import { keyboardHelpScenarios } from './keyboardHelp';
 import { agentsQaScenarios } from './agentsQa';
-import { agentsCatchUpScenarios } from './agentsCatchUp';
+import { agentsNeedsYouScenarios } from './agentsNeedsYou';
+import { agentsPanelScenarios } from './agentsPanel';
+import { agentsPanelResultScenarios } from './agentsPanelResults';
+import { agentsPolishScenarios } from './agentsPolish';
+import { agentsBigChatScenarios } from './agentsBigChat';
 import { agentsBriefBlocksScenarios } from './agentsBriefBlocks';
 import { agentsPreviewScenarios } from './agentsPreview';
 import { agentsRoomsScenarios } from './agentsRooms';
-import { agentsTakeoverScenarios } from './agentsTakeover';
 import { agentsStackScenarios } from './agentsStack';
 import { agentsFirstWinScenarios } from './agentsFirstWin';
 import { agentsGuideScenarios } from './agentsGuide';
@@ -44,7 +49,6 @@ import { agentsUsageViewScenarios } from './agentsUsageView';
 import { agentsLoginsScenarios } from './agentsLogins';
 import { agentsMacAppsScenarios } from './agentsMacApps';
 import { agentsPolicyScenarios } from './agentsPolicy';
-import { agentsRecipeScenarios } from './agentsRecipe';
 import { agentsSkillsScenarios } from './agentsSkills';
 import { settingsWindowScenarios } from './settingsWindow';
 import { accountScenarios } from './account';
@@ -62,7 +66,6 @@ import { agentsSidebarStatesScenarios } from './agentsSidebarStates';
 import { agentsSidebarGateScenarios } from './agentsSidebarGate';
 import { agentsKeysScenarios } from './agentsKeys';
 import { agentsInFlightScenarios } from './agentsInFlight';
-import { missionScenarios, missionSetupScenarios } from './missions';
 import { appScenarios } from './app';
 import { onboardingFlowScenarios } from './onboardingFlow';
 import { featureScenarios } from './features';
@@ -85,8 +88,6 @@ export const scenarios: Scenario[] = [
   ...connectiveScenarios,
   ...agentsKeysScenarios,
   ...agentsInFlightScenarios,
-  ...missionScenarios,
-  ...missionSetupScenarios,
   ...agentsDesktopScenarios,
   ...agentsBriefScenarios,
   ...agentsProjectScenarios,
@@ -98,6 +99,7 @@ export const scenarios: Scenario[] = [
   ...agentsResultsScenarios,
   ...agentsShowWorkScenarios,
   ...agentsBlocksScenarios,
+  ...agentsQuestionsScenarios,
   ...agentsWideTablesScenarios,
   ...agentsPageScenarios,
   ...agentsDraftScenarios,
@@ -110,13 +112,17 @@ export const scenarios: Scenario[] = [
   ...agentsNewAgentScenarios,
   ...agentsReplyScenarios,
   ...agentsTasksScenarios,
+  ...agentsHandoffsScenarios,
   ...keyboardHelpScenarios,
   ...agentsQaScenarios,
-  ...agentsCatchUpScenarios,
+  ...agentsNeedsYouScenarios,
+  ...agentsPanelScenarios,
+  ...agentsPanelResultScenarios,
+  ...agentsPolishScenarios,
+  ...agentsBigChatScenarios,
   ...agentsBriefBlocksScenarios,
   ...agentsPreviewScenarios,
   ...agentsRoomsScenarios,
-  ...agentsTakeoverScenarios,
   ...agentsStackScenarios,
   ...agentsFirstWinScenarios,
   ...agentsGuideScenarios,
@@ -130,7 +136,6 @@ export const scenarios: Scenario[] = [
   ...agentsLoginsScenarios,
   ...agentsMacAppsScenarios,
   ...agentsPolicyScenarios,
-  ...agentsRecipeScenarios,
   ...agentsSkillsScenarios,
   ...settingsWindowScenarios,
   ...accountScenarios,

@@ -176,7 +176,8 @@ fn servers_needing_a_sign_in_on_the_account_are_named_once() {
         line.starts_with("On Personal, Figma and Webflow need a one-time sign-in"),
         "{line}"
     );
-    assert!(line.contains("Take over Riley, type /mcp"), "{line}");
+    assert!(line.contains("for Riley"), "{line}");
+    assert!(line.contains("type /mcp"), "{line}");
     assert!(needs_auth_line("Personal", "Riley", &apps[2..]).is_none());
 }
 

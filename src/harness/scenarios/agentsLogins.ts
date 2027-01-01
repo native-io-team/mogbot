@@ -254,12 +254,52 @@ const teamScenario = (
   },
 });
 
+/** A site in the user's Chrome that only needs them signed in (`chrome_signin`). */
+const STUDIO_LOGIN = {
+  service: 'other',
+  title: 'Sanity Studio (acme.com/studio)',
+  accountHint: 'sam@acme.com',
+  why: 'Add the 2 approved experts in Acme’s Studio.',
+  abilities: [{ id: 'read', label: 'Read your Sanity Studio (acme.com/studio)' }],
+  options: [
+    {
+      id: 'browser',
+      method: 'browser',
+      label: 'Open it',
+      detail: 'Brings acme.com to the front in your own Chrome on this Mac.',
+    },
+  ],
+  site: 'acme.com',
+  chromeSignIn: true,
+};
+
 export const agentsLoginsScenarios: Scenario[] = [
   recruiterScenario(
     'agents-login-card',
     'Agents — a login card (Gmail: Connect, or use my browser)',
     'Recruiter’s chat: a lock card “Recruiter needs your Gmail (work)”, a muted “Asked for “Gmail work””, the reason, then one quiet line “Read and search your email · Draft and send email — it asks you on a card each time”. One short muted line “Uses your Chrome on this Mac. It asks before anything it sends.”, then a quiet “Other ways” text action (collapsed). Right-aligned: secondary “Not now” and neutral (not accent) “Use my browser”, nothing else. No password field anywhere.',
     loginCard('hiring', 'Recruiter needs your Gmail (work)', GMAIL_LOGIN)
+  ),
+  recruiterScenario(
+    'agents-login-browser-signin',
+    'Agents — a site in the user’s Chrome only needs them signed in',
+    'Recruiter’s chat: a lock card “Sign in to acme.com in your Chrome”, the one line of what it’s for, and right-aligned a secondary “Not now” and neutral (not accent) “Open it”. Nothing else: no abilities line, no “Other ways”, no API key, no Keychain words.',
+    loginCard('hiring', 'Sign in to acme.com in your Chrome', STUDIO_LOGIN)
+  ),
+  recruiterScenario(
+    'agents-login-browser-signin-opened',
+    'Agents — the sign-in tab is in front in the user’s Chrome',
+    'The same card after Open it: the line of what it’s for, a muted “Sign in to acme.com in Chrome on this Mac. This card closes by itself once you’re in.”, and right-aligned “Not now” and neutral “I’m signed in”. No spinner, no Cancel.',
+    loginCard('hiring', 'Sign in to acme.com in your Chrome', {
+      ...STUDIO_LOGIN,
+      flow: {
+        state: 'waiting',
+        option: 'browser',
+        message:
+          'Sign in to acme.com in Chrome on this Mac. This card closes by itself once you’re in.',
+        startedAt: now - MIN,
+      },
+    })
   ),
   recruiterScenario(
     'agents-login-from-phone',

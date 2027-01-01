@@ -524,7 +524,7 @@ pub async fn pty_session_open(
     // An agent's take-over terminal is spawned by the backend only. A tab
     // showing one may attach to it while it runs, but never respawn it: a
     // plain CLI under that id would look like the take-over still going.
-    if crate::agents::takeover::is_takeover_pty(&session_id) {
+    if crate::commands::projects::ui_state::is_takeover_pty(&session_id) {
         return live_session(&session_id)
             .ok_or_else(|| CommandError::expected("This agent was handed back. Close this tab."));
     }

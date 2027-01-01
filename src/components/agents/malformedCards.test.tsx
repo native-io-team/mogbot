@@ -150,6 +150,51 @@ describe('a request card with parts missing', () => {
     expect(screen.getByRole('button', { name: 'Allow' })).toBeTruthy();
   });
 
+  it('a plan leads with its own why, then how many steps; the Why line once (critique 4)', () => {
+    const plan = {
+      why: 'The footer fix, live on northwind.studio.',
+      actions: [
+        { kind: 'push', summary: 'Push branch site/footer-links', target: 'northwind/site' },
+        { kind: 'deploy', summary: 'Deploy northwind.studio', target: 'northwind.studio' },
+      ],
+    };
+    render(
+      <ApprovalCard
+        message={approval({ plan, title: 'Do these under your name?' })}
+        agentName="Acme"
+        paused={false}
+        onAnswer={vi.fn()}
+      />
+    );
+    expect(screen.getByText('The footer fix, live on northwind.studio')).toBeTruthy();
+    expect(screen.queryByText('Do these under your name?')).toBeNull();
+    expect(
+      screen.getByText(
+        '2 steps · one OK covers them for an hour after the last step, 8 hours at most'
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText(/^Why:/)).toBeNull();
+    // Where each happens, the exact scope and both answers stay.
+    expect(screen.getByText('northwind/site')).toBeTruthy();
+    expect(screen.getByText(/This one OK covers: push, deploy/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Deny/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Allow all 2/ })).toBeTruthy();
+  });
+
+  it('a plan with no why keeps the Mac’s title', () => {
+    const plan = { actions: [{ kind: 'push', summary: 'Push main', target: 'acme/site' }] };
+    render(
+      <ApprovalCard
+        message={approval({ plan, title: 'Do these under your name?' })}
+        agentName="Acme"
+        paused={false}
+        onAnswer={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Do these under your name?')).toBeTruthy();
+    expect(screen.queryByText(/ · one OK covers/)).toBeNull();
+  });
+
   it('a secret keeps its readable fields and can be saved', () => {
     const secret = { name: 'crm', fields: [{ env: 'CRM_KEY' }, { label: 'no env' }, 7] };
     render(

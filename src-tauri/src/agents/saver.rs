@@ -1,6 +1,8 @@
-//! What "Save my limits" does on its own, and what any mode does when every
-//! account an agent runs on is out (persona review 2026-11-09, the Saver and
-//! the Adversary).
+//! What the app does when every account an agent runs on is out, and the one
+//! warning when an account is nearly out (persona review 2026-11-09, the
+//! Saver and the Adversary). Usage modes were removed on 17 Dec 2026: the
+//! "Save my limits" holds below no longer fire (`Holds::save` is false, as
+//! `usage_plan::mode` is always Normal).
 //!
 //! - **Routines are held, not just asked to be careful.** In Save, a routine
 //!   that comes due while every account its agent could run on is past
@@ -324,10 +326,9 @@ where
                 .replacen("at ", "around ", 1)
         ),
     };
-    match mode {
-        Mode::Save => format!("{said} Save my limits holds routines until it has room."),
-        _ => format!("{said} Switch to Save my limits in Usage to hold routines until then."),
-    }
+    // Usage modes were removed (17 Dec 2026): the warning is what is left.
+    let _ = mode;
+    said
 }
 
 /* ------------------------------------------------------------- state */
@@ -357,9 +358,8 @@ fn looked() -> Looked {
 pub fn seats(engine: Engine, now: i64) -> Vec<Seat> {
     let (readings, _) = usage_plan::readings();
     let known = looked();
-    // In the order turns try them now (an account being spent first leads).
-    let first = wallet::spending_first(engine, now).map(|s| s.id);
-    wallet::in_spending_order(wallet::of(engine), first.as_deref(), |a| a.id.as_str())
+    // In the order turns try them now.
+    wallet::of(engine)
         .into_iter()
         .map(|a| {
             let key = usage_plan::account_key(engine, &a.id);

@@ -176,3 +176,8 @@ pub(super) async fn wait_for_memory(app: &AppHandle, agent_id: &str) -> bool {
         }
     }
 }
+
+/// A turn waiting on a teammate (`switchboard`) lends its slot for the wait.
+pub fn lend_slot() -> super::switchboard::Lent {
+    super::switchboard::lend(SLOTS.clone())
+}

@@ -383,6 +383,40 @@
   );
 }
 
+/* Scrolled, rows pass under what is pinned above the list (the Agents
+ * sidebar's Needs you row, the search field): they fade out under its edge
+ * over a short band instead of being sliced by it. Short on purpose: a row at
+ * rest just under the edge keeps its name at full strength. */
+.workspace-sidebar-scroll[data-more-above] {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    var(--mask-opaque) var(--size-sidebar-top-fade)
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    var(--mask-opaque) var(--size-sidebar-top-fade)
+  );
+}
+
+.workspace-sidebar-scroll[data-more-above][data-more-below] {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    var(--mask-opaque) var(--size-sidebar-top-fade),
+    var(--mask-opaque) calc(100% - var(--size-sidebar-footer-fade)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    var(--mask-opaque) var(--size-sidebar-top-fade),
+    var(--mask-opaque) calc(100% - var(--size-sidebar-footer-fade)),
+    transparent
+  );
+}
+
 .workspace-sidebar-scroll::-webkit-scrollbar {
   display: none;
   width: 0;

@@ -430,14 +430,14 @@ fn codex_commands_are_classified_like_claude_codes() {
         let wrapped = format!("/bin/zsh -lc '{command}'");
         let unwrapped = super::super::codex::unwrap_shell(&wrapped);
         assert_eq!(
-            classify("Bash", &bash(unwrapped), &c),
+            classify("Bash", &bash(&unwrapped), &c),
             classify("Bash", &bash(command), &c),
             "{wrapped:?}"
         );
     }
     // Codex's own quoting of a quote is never guessed at.
     let tricky = super::super::codex::unwrap_shell("/bin/zsh -lc 'ls '\\''~/x'\\'' && true'");
-    assert_eq!(classify("Bash", &bash(tricky), &c), Ask);
+    assert_eq!(classify("Bash", &bash(&tricky), &c), Ask);
 }
 
 // Unix only: the classifier reads Unix paths; on Windows they don't resolve and ask (the safe side).

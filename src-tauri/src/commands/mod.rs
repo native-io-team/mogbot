@@ -10,7 +10,6 @@ pub mod agents_desk;
 pub mod agents_folders;
 pub mod agents_page;
 pub mod agents_preview;
-pub mod agents_slack;
 pub mod agents_usage;
 pub mod ai;
 pub mod analytics;

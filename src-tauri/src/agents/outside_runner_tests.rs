@@ -28,6 +28,8 @@ fn scratch(f: impl FnOnce()) {
 
 fn users(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: store::new_id(),
         text: text.into(),
         from: From::User,
@@ -44,6 +46,8 @@ fn users(text: &str) -> Inbound {
 
 fn when_items(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         routine: true,
         ticket: Some("t-when".into()),
         outside: true,
@@ -89,6 +93,41 @@ fn the_users_message_after_a_when_turn_is_not_outside_text() {
     });
 }
 
+/// Send now on one message: a stale or outside target stops nothing, the
+/// chosen one goes first, and a second click asks for nothing more.
+#[test]
+fn send_now_for_a_message_stops_only_for_one_that_still_waits() {
+    scratch(|| {
+        let id = "send-now-target";
+        running_with(id, vec![users("first job")]);
+        take_batch(id).unwrap();
+        let mut other = users("in another chat");
+        other.conversation = Some("b".into());
+        let chosen = users("do this now");
+        let chosen_id = chosen.id.clone();
+        let outside = when_items("New issue");
+        let outside_id = outside.id.clone();
+        then_queue(id, other);
+        then_queue(id, chosen);
+        then_queue(id, outside);
+        let asked = || RUNTIMES.lock().unwrap().get(id).unwrap().interrupt;
+        assert!(!interrupt(id, Some("gone")));
+        assert!(!interrupt(id, Some(&outside_id)), "never for outside text");
+        assert!(!asked(), "a stale button stops nothing");
+        assert!(interrupt(id, Some(&chosen_id)));
+        assert!(asked());
+        assert!(
+            interrupt(id, Some(&chosen_id)),
+            "a second click is the same ask"
+        );
+        let front = RUNTIMES.lock().unwrap().get(id).unwrap().queue[0]
+            .id
+            .clone();
+        assert_eq!(front, chosen_id);
+        RUNTIMES.lock().unwrap().remove(id);
+    });
+}
+
 #[test]
 fn an_interrupted_outside_turn_still_taints_the_turn_that_replaces_it() {
     scratch(|| {
@@ -97,7 +136,7 @@ fn an_interrupted_outside_turn_still_taints_the_turn_that_replaces_it() {
         take_batch(id).unwrap();
         // The user interrupts: the outside prompt is carried into the next turn.
         then_queue(id, users("stop, do this instead"));
-        assert!(interrupt(id));
+        assert!(interrupt(id, None));
         assert!(take_interrupt(id));
         take_batch(id).unwrap();
         assert!(

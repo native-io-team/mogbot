@@ -2,7 +2,7 @@
 //! and account in the wallet, each account's last reported plan windows,
 //! other compute installed on this Mac, and forecasts from past runs.
 //!
-//! Read by the agents (`usage_overview`, `forecast_usage`), Settings →
+//! Read by the agents (`usage_overview`), Settings →
 //! Agents → Usage, What's in flight and the phone. The rules:
 //!
 //! - **Readings are only what an engine reported**, with when. An account
@@ -15,8 +15,11 @@
 //!   Ollama or LM Studio when installed, with the models their own local
 //!   servers list when they're running. Agents here don't run on them; they
 //!   are listed so the Chief can say what's available.
-//! - **Forecasts** are estimates (`forecast.rs`), labelled so everywhere,
-//!   and absent with too little history.
+//! - **Pace** (when a limit runs out at the recent pace) is an estimate
+//!   (`forecast.rs`), labelled so everywhere, and absent with too little
+//!   history. Per-turn and per-routine forecasts, usage modes, the list of
+//!   ideas for leftover usage and "Where it went" were removed (17 Dec 2026);
+//!   their fields stay on the wire, always empty, for older phones.
 
 use serde::Serialize;
 use std::sync::{LazyLock, Mutex};
@@ -26,13 +29,12 @@ use chrono::NaiveDate;
 
 use super::compute;
 use super::engine::{Engine, EngineInfo};
-use super::forecast::{self, PerRun, Unit, WindowShare};
+use super::forecast::{self, PerRun};
 use super::identity::Identity;
 use super::quota::{Quota, QuotaWindow};
 use super::sign_in_change;
 use super::store::Agent;
-use super::usage_plan::{self, AccountReading, Mode, Spare, SpareItem};
-use super::usage_story;
+use super::usage_plan::{self, Mode, Spare, SpareItem};
 use super::wallet::{self, Account, Candidate, Choice};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -52,6 +54,44 @@ pub struct EngineLine {
     /// An average turn on it here, from every agent's past turns.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub per_turn: Option<PerRun>,
+}
+
+/// "Where it went" was removed (17 Dec 2026): these two shapes stay on the
+/// wire for older phones, and the Mac always sends them empty.
+///
+/// What ran in one rise, by agent (and routine, when one ran alone).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeRun {
+    pub agent_id: String,
+    /// The agent's name now; "An agent since deleted" when it is gone.
+    pub name: String,
+    /// The routine's first line, when these turns each ran it alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub routine: Option<String>,
+    pub turns: u32,
+    /// As the engines reported them.
+    pub tokens: u64,
+}
+
+/// One rise in a window's meter.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageChange {
+    /// The window (`five_hour`, `seven_day`, Codex's `primary`, …).
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_minutes: Option<i64>,
+    /// 0–100 before and after, as reported.
+    pub from: f64,
+    pub to: f64,
+    /// The reading before the rise, and the one that showed it.
+    pub since: i64,
+    pub until: i64,
+    /// Turns this app ran on the account in that time, most tokens first.
+    pub runs: Vec<ChangeRun>,
+    /// Nothing this app ran explains it (only said once turns were recorded).
+    pub nothing_here: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -101,11 +141,11 @@ pub struct AccountLine {
     pub org_name: Option<String>,
     /// Who used it in the last 7 days, from the turns this app ran on it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub spent: Vec<usage_story::ChangeRun>,
+    pub spent: Vec<ChangeRun>,
     /// "Where did my usage go": each recent rise in its 5-hour and weekly
     /// meters and what this app ran on it then (`usage_story`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub changes: Vec<usage_story::UsageChange>,
+    pub changes: Vec<UsageChange>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -161,7 +201,8 @@ pub struct Inventory {
     pub engines: Vec<EngineLine>,
     pub accounts: Vec<AccountLine>,
     pub local: Vec<LocalCompute>,
-    /// Windows near their reset with capacity left, soonest first.
+    /// Removed with the list of ideas for leftover usage (17 Dec 2026):
+    /// always empty, kept on the wire for older phones.
     pub spare: Vec<Spare>,
     pub backlog: Vec<SpareItem>,
     pub agents: Vec<AgentLine>,
@@ -177,7 +218,6 @@ pub struct Inventory {
 
 /// Everything `build` needs, read beforehand so it stays pure.
 pub struct Parts {
-    pub mode: (Mode, i64),
     pub engines: Vec<EngineInfo>,
     pub candidates: Vec<Candidate>,
     /// `quota::shown` of `quota.json`.
@@ -190,7 +230,6 @@ pub struct Parts {
     pub checks: std::collections::BTreeMap<String, usage_plan::Check>,
     pub agents: Vec<Agent>,
     pub local: Vec<LocalCompute>,
-    pub backlog: Vec<SpareItem>,
     /// Who each signed-in account is, from its engine's own files (`account_key`).
     pub identities: std::collections::BTreeMap<String, Identity>,
     /// Turn records and what each token answered for (`usage_plan::records`).
@@ -241,29 +280,6 @@ pub fn same_as(accounts: &[(String, bool, Option<String>, Option<String>)]) -> V
     }
     out
 }
-
-struct TeamNames<'a>(&'a [Agent]);
-
-impl usage_story::Names for TeamNames<'_> {
-    fn agent(&self, id: &str) -> Option<String> {
-        self.0.iter().find(|a| a.id == id).map(|a| a.name.clone())
-    }
-    fn routine(&self, agent: &str, id: &str) -> Option<String> {
-        let a = self.0.iter().find(|a| a.id == agent)?;
-        let c = a.check_ins.iter().find(|c| c.id == id)?;
-        let line: String = c
-            .note
-            .lines()
-            .next()
-            .unwrap_or("")
-            .chars()
-            .take(80)
-            .collect();
-        (!line.trim().is_empty()).then_some(line)
-    }
-}
-
-const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 fn current(q: &Quota, now: i64) -> Option<Quota> {
     super::quota::shown(std::slice::from_ref(q), now).pop()
@@ -338,7 +354,8 @@ pub fn build(parts: Parts) -> Inventory {
                 .and_then(|id| mine.iter().find(|c| &c.account.id == id))
                 .map(|c| c.account.name.clone()),
             all_out: matches!(choice, Some(Choice::AllOut { .. })),
-            per_turn: forecast::pooled(&histories, Unit::Turns, parts.today),
+            // Per-turn estimates were removed with forecasts (17 Dec 2026).
+            per_turn: None,
         });
         if !info.installed {
             continue;
@@ -378,7 +395,6 @@ pub fn build(parts: Parts) -> Inventory {
                 })
             })
             .collect();
-        let names = TeamNames(&parts.agents);
         for (i, c) in mine.iter().enumerate() {
             let reading = reading_for(&parts, &c.account);
             let key = usage_plan::account_key(info.id, &c.account.id);
@@ -402,37 +418,6 @@ pub fn build(parts: Parts) -> Inventory {
                 _ => Vec::new(),
             };
             let out = c.account.out(now);
-            // One account signed in twice is one meter: either's turns explain it.
-            let root = twins[i].unwrap_or(i);
-            let pooled: Vec<&usage_plan::TurnRecord> = (0..mine.len())
-                .filter(|j| twins[*j].unwrap_or(*j) == root)
-                .filter_map(|j| parts.records.turns.get(&keys[j]))
-                .flatten()
-                .collect();
-            let changes = match (&reading, parts.samples.get(&key)) {
-                (Some(q), Some(samples)) if c.signed_in => q
-                    .windows
-                    .iter()
-                    .filter(|w| compute::family(w).is_some())
-                    .flat_map(|w| {
-                        usage_story::changes(
-                            w,
-                            samples,
-                            &pooled,
-                            parts.records.tracked_since,
-                            &names,
-                        )
-                    })
-                    .collect(),
-                _ => Vec::new(),
-            };
-            let own: Vec<&usage_plan::TurnRecord> = parts
-                .records
-                .turns
-                .get(&key)
-                .into_iter()
-                .flatten()
-                .collect();
             accounts.push(AccountLine {
                 engine: info.id,
                 id: c.account.id.clone(),
@@ -451,29 +436,11 @@ pub fn build(parts: Parts) -> Inventory {
                 same_as: twins[i].map(|j| mine[j].account.name.clone()),
                 maybe_same_as: maybe[i].map(|j| mine[j].account.name.clone()),
                 org_name: parts.identities.get(&key).and_then(|i| i.org_name.clone()),
-                spent: usage_story::spent_by(&own, now - WEEK_MS, &names),
-                changes,
+                spent: Vec::new(),
+                changes: Vec::new(),
             });
         }
     }
-    // Spare capacity is only an account's that can run now: signed in, not
-    // out, and not a second sign-in of one already listed (its one window
-    // would be offered twice).
-    let readings: Vec<AccountReading> = accounts
-        .iter()
-        .filter(|a| !a.windows.is_empty() && a.signed_in && !a.out && a.same_as.is_none())
-        .map(|a| AccountReading {
-            engine: a.engine,
-            account_id: a.id.clone(),
-            account_name: a.name.clone(),
-            next: a.next,
-            quota: Quota {
-                engine: a.engine,
-                windows: a.windows.clone(),
-                plan: a.plan.clone(),
-            },
-        })
-        .collect();
     let visible = parts.agents.iter().filter(|a| !a.hidden);
     let agents = visible
         .clone()
@@ -483,7 +450,7 @@ pub fn build(parts: Parts) -> Inventory {
             engine: a.engine,
             model: a.model.clone(),
             is_main: a.is_main,
-            per_turn: forecast::per_run(&a.usage.days, Unit::Turns, parts.today),
+            per_turn: None,
         })
         .collect();
     let routines = visible
@@ -502,24 +469,22 @@ pub fn build(parts: Parts) -> Inventory {
                         .take(80)
                         .collect(),
                     when,
-                    per_run: forecast::per_run(
-                        &c.usage.days,
-                        if when { Unit::Checks } else { Unit::Turns },
-                        parts.today,
-                    ),
+                    per_run: None,
                 }
             })
         })
         .collect();
     Inventory {
-        mode: parts.mode.0,
-        mode_set_at: (parts.mode.1 > 0).then_some(parts.mode.1),
-        spare: usage_plan::spare(&readings, now),
+        // Usage modes and the list of ideas for leftover usage were removed
+        // (17 Dec 2026): older phones read Normal and empty lists.
+        mode: Mode::Normal,
+        mode_set_at: None,
+        spare: Vec::new(),
         totals: compute::totals(&accounts, now),
         engines,
         accounts,
         local: with_agents(parts.local, &parts.agents),
-        backlog: parts.backlog,
+        backlog: Vec::new(),
         agents,
         routines,
         sign_in_changes: Vec::new(),
@@ -711,7 +676,6 @@ pub async fn read() -> Inventory {
         let (kept_ids, kept_orgs, kept_samples) =
             (identities.clone(), records.orgs.clone(), samples.clone());
         let mut inv = build(Parts {
-            mode: usage_plan::mode(),
             engines,
             candidates,
             engine_readings: super::quota::shown(&super::quota::load(), now),
@@ -724,7 +688,6 @@ pub async fn read() -> Inventory {
             checks: usage_plan::checks(),
             agents: super::store::list().unwrap_or_default(),
             local,
-            backlog: usage_plan::backlog(),
             identities,
             records,
             today: super::usage::today(),
@@ -753,86 +716,6 @@ fn empty(now: i64) -> Inventory {
         now,
     }
 }
-
-/* ------------------------------------------------------- forecasting */
-
-/// One part of a planned piece of work.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Planned {
-    pub engine: Engine,
-    /// "Research: 3 turns".
-    pub label: String,
-    /// `None`: too little history to say.
-    pub per_run: Option<PerRun>,
-    pub runs: u32,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct EngineForecast {
-    pub engine: Engine,
-    pub estimate: bool,
-    /// Tokens, by estimate, over the parts that had history.
-    pub tokens: u64,
-    /// Parts with too little history: left out of `tokens`.
-    pub unknown: Vec<String>,
-    /// The account it would run on.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub account: Option<String>,
-    /// Share of that account's windows, where a rate is learned.
-    pub shares: Vec<WindowShare>,
-}
-
-/// Add up a plan per engine and set it against the account each would run on.
-pub fn forecast(
-    inv: &Inventory,
-    samples: &std::collections::BTreeMap<String, Vec<forecast::Sample>>,
-    planned: &[Planned],
-) -> Vec<EngineForecast> {
-    let mut out: Vec<EngineForecast> = Vec::new();
-    for p in planned {
-        let at = match out.iter().position(|f| f.engine == p.engine) {
-            Some(i) => i,
-            None => {
-                out.push(EngineForecast {
-                    engine: p.engine,
-                    estimate: true,
-                    tokens: 0,
-                    unknown: Vec::new(),
-                    account: None,
-                    shares: Vec::new(),
-                });
-                out.len() - 1
-            }
-        };
-        match &p.per_run {
-            Some(r) => out[at].tokens += r.tokens.saturating_mul(u64::from(p.runs)),
-            None => out[at].unknown.push(p.label.clone()),
-        }
-    }
-    for f in &mut out {
-        let Some(account) = inv.accounts.iter().find(|a| a.engine == f.engine && a.next) else {
-            continue;
-        };
-        f.account = Some(account.name.clone());
-        let key = usage_plan::account_key(account.engine, &account.id);
-        for w in &account.windows {
-            let (Some(used), Some(rate)) = (
-                w.used_percent,
-                samples.get(&key).and_then(|s| forecast::rate(s, &w.kind)),
-            ) else {
-                continue;
-            };
-            if f.tokens > 0 {
-                f.shares
-                    .push(forecast::share(f.tokens, rate, &w.kind, used));
-            }
-        }
-    }
-    out
-}
-
-/* -------------------------------------------------------- the words */
 
 fn engine_name(e: Engine) -> &'static str {
     e.label()
@@ -867,18 +750,6 @@ where
     super::failure::clock_phrase(tz, at, now)
 }
 
-fn per_run_words(r: &PerRun) -> String {
-    format!(
-        "about {} tokens a run (estimate from your past {} runs over {} day{}; {}–{})",
-        compact(r.tokens),
-        r.runs,
-        r.days,
-        if r.days == 1 { "" } else { "s" },
-        compact(r.low),
-        compact(r.high)
-    )
-}
-
 /// What `usage_overview` answers: plain lines, readings and estimates
 /// kept apart and each labelled.
 pub fn overview_text<Tz: chrono::TimeZone>(inv: &Inventory, tz: &Tz) -> String
@@ -887,12 +758,7 @@ where
 {
     let now = inv.now;
     let mut s = String::new();
-    s.push_str(&format!("Usage mode: {}.", inv.mode.label()));
-    s.push_str(match inv.mode {
-        Mode::Normal => " Don't slow down or skimp for limits; say what something big will likely use before starting it.\n",
-        Mode::Save => " Ask before heavy work; send light work to lighter models or engines.\n",
-        Mode::UseItAll => " The user's standing OK to use capacity that would otherwise expire on work from the list of ideas for leftover usage.\n",
-    });
+    s.push_str("Don't slow down or skimp for limits; say what something big will likely use before starting it.\n");
     total_text(&mut s, inv, tz);
     s.push_str("\nREADINGS (only what the engines reported):\n");
     for e in &inv.engines {
@@ -989,26 +855,7 @@ where
             s.push_str(&format!("- {}: {state}.\n", l.name));
         }
     }
-    if !inv.spare.is_empty() {
-        s.push_str("\nNEAR A RESET WITH CAPACITY LEFT:\n");
-        for sp in &inv.spare {
-            s.push_str(&format!(
-                "- {} \"{}\": {} limit resets {} and was {}% used when reported {}{}.\n",
-                engine_name(sp.engine),
-                sp.account_name,
-                window_name(&sp.kind, sp.window_minutes),
-                when(tz, sp.resets_at, now),
-                sp.used_percent.floor(),
-                when(tz, sp.observed_at, now),
-                if sp.next {
-                    ""
-                } else {
-                    " (not the account turns run on next)"
-                }
-            ));
-        }
-    }
-    s.push_str("\nESTIMATES (from this user's past runs; not readings):\n");
+    s.push_str("\nESTIMATES (the recent pace, from this Mac's readings; not readings):\n");
     let mut any = false;
     for r in &inv.totals.run_out {
         any = true;
@@ -1036,56 +883,8 @@ where
             ));
         }
     }
-    for e in inv.engines.iter().filter(|e| e.installed) {
-        if let Some(r) = &e.per_turn {
-            any = true;
-            s.push_str(&format!(
-                "- An average {} turn here: {}.\n",
-                engine_name(e.id),
-                per_run_words(r)
-            ));
-        }
-    }
-    for a in &inv.agents {
-        if let Some(r) = &a.per_turn {
-            any = true;
-            s.push_str(&format!("- {}: {}.\n", a.name, per_run_words(r)));
-        }
-    }
-    for r in &inv.routines {
-        if let Some(p) = &r.per_run {
-            any = true;
-            let who = inv
-                .agents
-                .iter()
-                .find(|a| a.id == r.agent_id)
-                .map(|a| a.name.as_str())
-                .unwrap_or("?");
-            s.push_str(&format!(
-                "- Routine {} \"{}\" ({who}): {}.\n",
-                r.id,
-                r.what,
-                per_run_words(p)
-            ));
-        }
-    }
     if !any {
         s.push_str("- Too little history to estimate anything yet.\n");
-    }
-    let waiting: Vec<&SpareItem> = inv.backlog.iter().collect();
-    s.push_str("\nSPARE-CAPACITY LIST:\n");
-    if waiting.is_empty() {
-        s.push_str("- Empty.\n");
-    }
-    for i in waiting {
-        let state = match i.state {
-            usage_plan::ItemState::Waiting => "waiting",
-            usage_plan::ItemState::Started => "started",
-        };
-        s.push_str(&format!(
-            "- [{}] {} ({state}, added by {})\n",
-            i.id, i.text, i.added_by
-        ));
     }
     s
 }
@@ -1157,69 +956,6 @@ where
     }
 }
 
-/// What `forecast_usage` answers.
-pub fn forecast_text<Tz: chrono::TimeZone>(
-    inv: &Inventory,
-    forecasts: &[EngineForecast],
-    tz: &Tz,
-) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let mut s = String::from("ESTIMATE from this user's past runs (not a reading):\n");
-    for f in forecasts {
-        let on = f
-            .account
-            .as_ref()
-            .map(|a| format!(" on account \"{a}\""))
-            .unwrap_or_default();
-        if f.tokens > 0 {
-            s.push_str(&format!(
-                "- {}{on}: about {} tokens.",
-                engine_name(f.engine),
-                compact(f.tokens)
-            ));
-        } else {
-            s.push_str(&format!("- {}{on}: no estimate.", engine_name(f.engine)));
-        }
-        for sh in &f.shares {
-            s.push_str(&format!(
-                " About {}% of its {} limit, which had {}% left when last reported{}.",
-                sh.percent,
-                window_name(&sh.kind, None),
-                sh.left_reported.floor(),
-                if sh.fits { "" } else { ": more than is left" }
-            ));
-        }
-        if f.tokens > 0 && f.shares.is_empty() {
-            s.push_str(concat!(
-                " What share of a limit that is isn't known yet: it's learned from this ",
-                crate::computer::noun!(),
-                "'s readings as turns report them."
-            ));
-        }
-        if !f.unknown.is_empty() {
-            s.push_str(&format!(
-                " Too little history to estimate: {}.",
-                f.unknown.join(", ")
-            ));
-        }
-        s.push('\n');
-    }
-    let heaviest = forecasts
-        .iter()
-        .flat_map(|f| f.shares.iter().map(|s| s.percent))
-        .fold(None, |m: Option<f64>, p| Some(m.map_or(p, |m| m.max(p))));
-    let fan_out = forecasts.iter().map(|f| f.unknown.len()).sum::<usize>() > 1;
-    if usage_plan::ask_first(inv.mode, heaviest, fan_out) {
-        s.push_str("\nMode is Save my limits: ask the user before starting this, saying what it will likely use.\n");
-    } else {
-        s.push_str("\nSay in one line what it will likely use and which account it runs on, then go ahead.\n");
-    }
-    let _ = (tz, inv.now);
-    s
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1275,7 +1011,6 @@ mod tests {
 
     fn parts() -> Parts {
         Parts {
-            mode: (Mode::Normal, 0),
             engines: vec![
                 info(Engine::Claude, true, true),
                 info(Engine::Codex, false, false),
@@ -1305,7 +1040,6 @@ mod tests {
             checks: Default::default(),
             agents: Vec::new(),
             local: Vec::new(),
-            backlog: Vec::new(),
             identities: Default::default(),
             records: Default::default(),
             today: NaiveDate::from_ymd_opt(2026, 11, 5).unwrap(),
@@ -1459,44 +1193,8 @@ mod tests {
         // Turns go to the first account in order.
         assert!(this_mac.next && !work.next);
         assert_eq!(inv.engines[0].next_account.as_deref(), Some("This Mac"));
-        // Work's window is spare, but not where turns would run.
-        assert_eq!(inv.spare.len(), 1);
-        assert!(!inv.spare[0].next);
-    }
-
-    /// Persona review 2026-11-09 (the adversary): an account that can't run
-    /// now offers no spare capacity, however its last reading looked.
-    #[test]
-    fn an_account_that_cant_run_offers_no_spare_capacity() {
-        // Out until a reset the engine reported.
-        let mut p = parts();
-        p.candidates[1].account.limit = Some(super::super::wallet::LimitHit {
-            at: NOW - 60_000,
-            resets_at: Some(NOW + 20 * 60_000),
-        });
-        assert!(build(p).spare.is_empty());
-        // Signed out since it was read.
-        let mut p = parts();
-        p.candidates[1].signed_in = false;
-        assert!(build(p).spare.is_empty());
-        // A second sign-in of the account read first: one window, offered once.
-        let mut p = parts();
-        p.archived.insert(
-            "claude:default".into(),
-            Quota {
-                engine: Engine::Claude,
-                windows: vec![window("five_hour", 40.0, 30 * 60_000)],
-                plan: None,
-            },
-        );
-        p.identities
-            .insert("claude:default".into(), who("claude-org:o1", Some("Max")));
-        p.records
-            .orgs
-            .insert("claude:w1".into(), "claude-org:o1".into());
-        let inv = build(p);
-        assert_eq!(inv.spare.len(), 1);
-        assert_eq!(inv.spare[0].account_id, "default");
+        // The list of ideas for leftover usage is gone: never offered.
+        assert!(inv.spare.is_empty() && inv.backlog.is_empty());
     }
 
     #[test]
@@ -1511,7 +1209,6 @@ mod tests {
         p.candidates.remove(1);
         let inv = build(p);
         assert_eq!(inv.accounts[0].windows.len(), 1);
-        assert!(inv.spare[0].next);
     }
 
     #[test]
@@ -1606,104 +1303,5 @@ mod tests {
         assert!(text.contains("ESTIMATE from 3 readings over 60 minutes"));
         let json = serde_json::to_value(this_mac).unwrap();
         assert!(json.get("pace").is_none(), "absent, not empty, with none");
-    }
-
-    #[test]
-    fn no_history_means_no_estimate_and_existing_history_counts_at_once() {
-        let mut p = parts();
-        let day = |d: &str, turns, input| DayUsage {
-            day: d.into(),
-            totals: UsageTotals {
-                turns,
-                input_tokens: input,
-                ..Default::default()
-            },
-        };
-        p.agents = vec![
-            agent("new", Engine::Claude, vec![]),
-            agent(
-                "old",
-                Engine::Claude,
-                vec![day("2026-11-04", 3, 30_000), day("2026-11-05", 3, 30_000)],
-            ),
-        ];
-        let inv = build(p);
-        assert_eq!(inv.agents[0].per_turn, None);
-        assert_eq!(inv.agents[1].per_turn.as_ref().unwrap().tokens, 10_000);
-        assert_eq!(inv.engines[0].per_turn.as_ref().unwrap().runs, 6);
-        let text = overview_text(&inv, &chrono::Utc);
-        assert!(text.contains("ESTIMATES (from this user's past runs; not readings)"));
-        assert!(text.contains("No reading."));
-    }
-
-    #[test]
-    fn a_forecast_shares_a_window_only_once_a_rate_is_learned() {
-        let mut p = parts();
-        p.reading_from = vec![(Engine::Claude, Some("default".into()))];
-        let inv = build(p);
-        let per = PerRun {
-            estimate: true,
-            tokens: 100_000,
-            low: 50_000,
-            high: 150_000,
-            runs: 9,
-            days: 3,
-        };
-        let planned = [
-            Planned {
-                engine: Engine::Claude,
-                label: "Research: 5 turns".into(),
-                per_run: Some(per),
-                runs: 5,
-            },
-            Planned {
-                engine: Engine::Claude,
-                label: "Newbie: 1 turn".into(),
-                per_run: None,
-                runs: 1,
-            },
-        ];
-        let none = forecast(&inv, &Default::default(), &planned);
-        assert_eq!(none[0].tokens, 500_000);
-        assert_eq!(none[0].unknown, vec!["Newbie: 1 turn".to_string()]);
-        assert!(none[0].shares.is_empty());
-        assert_eq!(none[0].account.as_deref(), Some("This Mac"));
-
-        let mut samples = std::collections::BTreeMap::new();
-        let s = |used, tokens| forecast::Sample {
-            kind: "five_hour".into(),
-            resets_at: Some(NOW + 30 * 60_000),
-            used,
-            tokens,
-            at: 0,
-        };
-        samples.insert(
-            "claude:default".to_string(),
-            vec![s(30.0, 0), s(40.0, 1_000_000)],
-        );
-        let learned = forecast(&inv, &samples, &planned);
-        assert_eq!(learned[0].shares[0].percent, 5.0);
-        assert!(learned[0].shares[0].fits);
-        let text = forecast_text(&inv, &learned, &chrono::Utc);
-        assert!(text.starts_with("ESTIMATE from this user's past runs (not a reading)"));
-        assert!(text.contains("About 5% of its 5-hour limit"));
-    }
-
-    #[test]
-    fn save_mode_asks_first_and_normal_never_does() {
-        let mut p = parts();
-        p.mode = (Mode::Save, 1);
-        let inv = build(p);
-        let f = vec![EngineForecast {
-            engine: Engine::Claude,
-            estimate: true,
-            tokens: 1,
-            unknown: vec!["a".into(), "b".into()],
-            account: None,
-            shares: vec![],
-        }];
-        assert!(forecast_text(&inv, &f, &chrono::Utc).contains("ask the user before starting"));
-        let inv = build(parts());
-        assert!(!forecast_text(&inv, &f, &chrono::Utc).contains("ask the user before starting"));
     }
 }

@@ -331,52 +331,6 @@ fn the_tool_is_hidden_when_saving_is_off() {
     assert!(!names.contains(&TOOL.to_string()));
 }
 
-/* ---------------------------------------------------------------- recipe */
-
-#[test]
-fn skills_travel_in_a_recipe_scrubbed() {
-    use crate::agents::recipe;
-    let a: crate::agents::store::Agent = serde_json::from_value(serde_json::json!({
-        "id": "r1", "name": "Ledger", "shape": 0, "color": "red", "createdAt": 0
-    }))
-    .unwrap();
-    let skill = Skill {
-        slug: "export".into(),
-        name: "Export".into(),
-        when: "When sam@acme.com asks".into(),
-        steps: "1. Open /Users/sam/books.xlsx\n2. Export".into(),
-    };
-    let built = recipe::build(recipe::Source {
-        agent: &a,
-        instructions: "",
-        apps: vec![],
-        independence: None,
-        skills: vec![skill],
-    });
-    let json = recipe::to_json(&built.recipe);
-    assert!(!json.contains("sam@acme.com") && !json.contains("/Users/sam"));
-    assert_eq!(built.recipe.skills.len(), 1);
-    assert_eq!(built.removed.personal(), 2);
-    // Read back on import: the skill arrives on the review's proposal.
-    let mut out = crate::agents::import_export::Export::default();
-    recipe::read_value(
-        &serde_json::from_str(&json).unwrap(),
-        "the recipe",
-        &mut out,
-    );
-    assert_eq!(out.agents[0].skills.len(), 1);
-    assert_eq!(out.agents[0].skills[0].0, "Export");
-    // A recipe without skills reads, and writes, as before.
-    let none = recipe::build(recipe::Source {
-        agent: &a,
-        instructions: "",
-        apps: vec![],
-        independence: None,
-        skills: vec![],
-    });
-    assert!(!recipe::to_json(&none.recipe).contains("skills"));
-}
-
 #[test]
 fn a_proposed_skill_is_cleaned_like_a_saved_one() {
     let p = crate::agents::review::proposal(

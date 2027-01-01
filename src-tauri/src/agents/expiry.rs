@@ -2,18 +2,23 @@
 //! in a chat asking forever:
 //!
 //! - **An Allow / Deny card** (a tool call, a push, the app's own "OK?")
-//!   waits as long as the user needs. The engine's call can't (Claude Code
-//!   gives up on a permission prompt at 300s), so when the wait runs out
-//!   (`mcp::approval_wait`) the call is answered with [`STILL_WAITING`] and
-//!   the card stays up, through the turn ending and an app restart. A late
-//!   Allow grants exactly that call once and wakes the agent to run it
-//!   (`mcp::answer_late`); a late Deny just records the No.
+//!   never stops the work: the call waits a short grace
+//!   (`mcp::PARK_GRACE_SECS`) for a user at the desk, then is answered with
+//!   [`STILL_WAITING`] ("parked, not refused") and the turn carries on. The
+//!   card stays up, through the turn ending and an app restart, for
+//!   [`CARD_STAYS_SECS`]. A late Allow grants exactly that call once and
+//!   starts a turn in the same conversation to run it; a late Deny starts
+//!   one to adjust (`mcp::answer_late`). Unanswered past it, it expires with
+//!   a line the agent's next turn is told ([`expired_line`]).
 //! - **Sign-ins and secure input** don't block a turn, so they close after
 //!   [`CARD_EXPIRY_SECS`] as "Maybe later", and are never raised again on
 //!   their own.
 //!
 //! - **A plan** ("Do these under your name?") stays until answered
-//!   ([`stays_open`]); a late Allow wakes the agent to do it.
+//!   ([`stays_open`]) or [`CARD_STAYS_SECS`] old; a late Allow wakes the
+//!   agent to do it.
+//! - **A card asked again** (the same ask, by [`key_for`], from the same
+//!   agent, still open) replaces the older one: only the newest counts.
 //!
 //! An expired ask isn't raised again in the same task (until the user next
 //! writes to that agent): keyed by what it asks for ([`key_for`]).
@@ -33,10 +38,72 @@ use super::store::{self, AgentMessage, Approval};
 /// closed by the sweep.
 pub const CARD_EXPIRY_SECS: u64 = 600;
 
-/// How long an Allow / Deny card nobody answered stays up: long enough for
-/// a night, a weekend and a day away; past it, what it asked about is
-/// history, and an Allow then would start work nobody remembers.
-pub const CARD_STAYS_SECS: u64 = 3 * 24 * 3600;
+/// How long an Allow / Deny card nobody answered stays up: a night and the
+/// day after. Past it the agent is told it expired (it asks again if it
+/// still matters), rather than an Allow days later starting work nobody
+/// remembers.
+pub const CARD_STAYS_SECS: u64 = 24 * 3600;
+
+/// The line a card that expired unanswered leaves, in the chat and for the
+/// agent's next turn.
+pub fn expired_line(what: &str) -> String {
+    format!("Expired unanswered: {what}. Ask again if you still want it.")
+}
+
+/// How many expired asks the agent's next turn is told by name.
+pub const TOLD_AT_MOST: usize = 5;
+
+/// What one sweep's expired cards leave: ONE line per conversation (several
+/// cards are "N requests expired unanswered" with the list under it, which
+/// the chat folds: `expiredItems` in companion-protocol), and ONE note for
+/// the agent's next turn, naming at most [`TOLD_AT_MOST`].
+pub fn expired_notes(
+    cards: &[(Option<String>, String)],
+) -> (Vec<(Option<String>, String)>, String) {
+    let mut by_chat: Vec<(Option<String>, Vec<&str>)> = Vec::new();
+    for (chat, what) in cards {
+        match by_chat.iter_mut().find(|(c, _)| c == chat) {
+            Some((_, list)) => list.push(what),
+            None => by_chat.push((chat.clone(), vec![what])),
+        }
+    }
+    let lines = by_chat
+        .into_iter()
+        .map(|(chat, list)| match list.as_slice() {
+            [one] => (chat, expired_line(one)),
+            _ => {
+                let rows: Vec<String> = list.iter().map(|w| format!("- {w}")).collect();
+                let head = format!(
+                    "{} requests expired unanswered. Ask again if you still want any.",
+                    list.len()
+                );
+                (chat, format!("{head}\n{}", rows.join("\n")))
+            }
+        })
+        .collect();
+    let told = match cards {
+        [(_, one)] => expired_line(one),
+        _ => {
+            let named: Vec<&str> = cards
+                .iter()
+                .take(TOLD_AT_MOST)
+                .map(|(_, w)| w.as_str())
+                .collect();
+            let more = cards.len().saturating_sub(TOLD_AT_MOST);
+            let more = if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            };
+            format!(
+                "{} requests expired unanswered: {}{more}. Ask again if you still want any.",
+                cards.len(),
+                named.join(" · ")
+            )
+        }
+    };
+    (lines, told)
+}
 
 /// How often the sweep looks.
 pub const SWEEP_EVERY_SECS: u64 = 60;
@@ -59,7 +126,7 @@ pub const TOLD: &str = "No answer — ask again later if it still matters. The r
 
 /// What the agent is told when the wait on its card ran out: the card is
 /// still up, and an Allow later wakes it to run exactly that.
-pub const STILL_WAITING: &str = "No answer yet. The card stays in the user's chat until they answer it; when they allow it you're woken to run exactly this, and it goes through without another card. Don't retry it, don't work around it, and don't ask for it again before then. Carry on with anything that doesn't need it; if nothing's left, tell the user in one line it's waiting on their OK on the card, then stop.";
+pub const STILL_WAITING: &str = "Parked, not refused: this is waiting for the user's OK on its card. Carry on with everything else that doesn't need it. Don't retry it and don't work around it by another route (another tool, the API, a script or the browser). When they answer you're told in this conversation and can do it then, exactly this, without another card. End your reply with what's done, what's waiting on the user (list this under \"Waiting on you\") and what's left.";
 
 /// What an agent is told when it asks again for a sign-in or secure input
 /// that became "Maybe later" in this task.
@@ -93,11 +160,11 @@ pub fn key_for(a: &Approval) -> String {
     }
 }
 
+/// Keyed on the exact inputs (without a Bash call's reworded `description`),
+/// never the display text, which can omit arguments or cut a long message
+/// short: two calls that differ anywhere are two asks.
 pub fn tool_key(tool: &str, input: &serde_json::Value) -> String {
-    format!(
-        "tool:{tool}:{}",
-        super::mcp::describe_request(tool, input).1
-    )
+    format!("tool:{tool}:{}", super::mcp::what_runs(tool, input))
 }
 
 pub fn ask_key(title: &str, detail: &str) -> String {
@@ -141,8 +208,9 @@ pub fn new_task(agent_id: &str) {
 
 /* -------------------------------------------------------------- the rules */
 
-/// "Do these under your name?" (`ask_plan`) stays until it's answered, after
-/// its wait runs out, its turn ends or the app restarts: it is the user's own
+/// "Do these under your name?" (`ask_plan`) stays until it's answered (or
+/// is [`CARD_STAYS_SECS`] old), after its wait runs out, its turn ends or the
+/// app restarts: it is the user's own
 /// ask more often than not (a pull request), typed from the phone just
 /// before it went back in a pocket. Allow then grants the plan where it's
 /// answered and wakes the agent to do it (`mcp::answer_late`).
@@ -210,8 +278,13 @@ pub fn verdict(a: &Approval, age_ms: i64, _waited_on: bool, moment: Moment) -> O
     if a.skill.is_some() {
         return None;
     }
+    let stale = age_ms >= (CARD_STAYS_SECS as i64) * 1000;
+    // A plan nobody answered in [`CARD_STAYS_SECS`] is history like any
+    // other card: an Allow days later would push a branch or deploy what
+    // the work has long moved past. Observed: 28 plans 3–9 days old still
+    // counted as "Needs your OK" on the Chief's row (17 Dec 2026).
     if stays_open(a) {
-        return None;
+        return stale.then_some(Expiry::MovedOn);
     }
     if let Some(s) = &a.secret {
         // An import's old-style secure input (before sign-in cards, which
@@ -246,8 +319,18 @@ pub fn verdict(a: &Approval, age_ms: i64, _waited_on: bool, moment: Moment) -> O
     // Allow now runs exactly that call (`mcp::answer_late`). Stop withdraws
     // it: the user ended that work, and an Allow must not restart it. Days
     // later it's history ([`CARD_STAYS_SECS`]).
-    let stale = age_ms >= (CARD_STAYS_SECS as i64) * 1000;
     (moment == Moment::Stopped || stale).then_some(Expiry::MovedOn)
+}
+
+/// Whether a card that aged out is one the agent asked for and waits on
+/// (a call, a push, an "OK?", a plan), so its next turn is told.
+pub fn stale_tells(a: &Approval) -> bool {
+    a.secret.is_none()
+        && a.login.is_none()
+        && a.prompt.is_none()
+        && a.connector.is_none()
+        && a.front.is_none()
+        && a.step_in.is_none()
 }
 
 /// Close what [`verdict`] says to in one agent's chat; returns every copy
@@ -262,11 +345,17 @@ pub fn sweep_store(
         return Vec::new();
     };
     let mut changed = Vec::new();
+    let superseded = superseded(&open, waited_on);
     for m in open {
         let Some(a) = m.approval.as_ref() else {
             continue;
         };
-        let Some(expiry) = verdict(a, now - m.ts, waited_on(&a.request_id), moment) else {
+        let expiry = if superseded.contains(&a.request_id) {
+            Some(Expiry::MovedOn)
+        } else {
+            verdict(a, now - m.ts, waited_on(&a.request_id), moment)
+        };
+        let Some(expiry) = expiry else {
             continue;
         };
         remember(agent_id, key_for(a));
@@ -281,6 +370,34 @@ pub fn sweep_store(
         }
     }
     changed
+}
+
+/// Open cards asked again since: the same ask ([`key_for`]) has a newer
+/// open card in the same chat, so only that one counts and can be answered.
+/// A card a tool call is still blocked on is never one of them, nor an
+/// import's or a sign-in's (they carry their own state).
+pub fn superseded(open: &[AgentMessage], waited_on: &dyn Fn(&str) -> bool) -> HashSet<String> {
+    let mut newest: HashMap<String, (i64, &str)> = HashMap::new();
+    for m in open {
+        let Some(a) = m.approval.as_ref() else {
+            continue;
+        };
+        if a.connector.is_some() || a.login.is_some() || a.secret.is_some() {
+            continue;
+        }
+        let key = format!("{}\u{0}{}", super::conversations::of(m), key_for(a));
+        let entry = newest.entry(key).or_insert((m.ts, &a.request_id));
+        if m.ts >= entry.0 {
+            *entry = (m.ts, &a.request_id);
+        }
+    }
+    let keep: HashSet<&str> = newest.values().map(|(_, id)| *id).collect();
+    open.iter()
+        .filter_map(|m| m.approval.as_ref())
+        .filter(|a| a.connector.is_none() && a.login.is_none() && a.secret.is_none())
+        .filter(|a| !keep.contains(a.request_id.as_str()) && !waited_on(&a.request_id))
+        .map(|a| a.request_id.clone())
+        .collect()
 }
 
 /// [`sweep_store`], told to the app: the cards redraw and the badges recount.
@@ -306,6 +423,20 @@ pub fn sweep_agent(app: &AppHandle, agent_id: &str, moment: Moment) {
     for m in &changed {
         store::refresh_pending(&m.agent_id);
         let _ = app.emit(super::runner::EVENT_MESSAGE, m);
+    }
+    // Cards nobody answered in [`CARD_STAYS_SECS`]: one line per
+    // conversation, and the agent hears so once.
+    if matches!(moment, Moment::Tick | Moment::Launch) {
+        let now = store::now_ms();
+        let stale: Vec<(Option<String>, &Approval)> = changed
+            .iter()
+            .filter(|m| m.agent_id == agent_id && now - m.ts >= (CARD_STAYS_SECS as i64) * 1000)
+            .filter_map(|m| m.approval.as_ref().map(|a| (m.conversation.clone(), a)))
+            .filter(|(_, a)| stale_tells(a))
+            .collect();
+        if !stale.is_empty() {
+            super::runner::tell_expired(app, agent_id, &stale);
+        }
     }
     let _ = app.emit(super::runner::EVENT_REGISTRY, ());
     super::notify::refresh_badge(app);

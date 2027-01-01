@@ -612,13 +612,13 @@ fn a_hand_off_from_a_member_that_cant_be_named_is_never_the_users() {
 }
 
 #[test]
-fn the_docs_say_a_room_turn_shares_the_members_session() {
-    // A room turn resumes the member's one engine session
-    // (`runner::run_turn`), so the docs mustn't promise a wall between them.
+fn the_docs_say_each_member_has_a_session_of_its_own_for_the_room() {
+    // A room turn runs in the member's conversation for that room
+    // (`conversation_id`), so the docs mustn't promise its own chat's session.
     let doc = include_str!("../../../../docs/agents.md");
-    assert!(doc.contains("an agent remembers its own chat when it\nanswers in a room"));
+    assert!(doc.contains("Each member answers in a conversation of its own for that room"));
     assert!(doc.contains("posted for everyone in it"));
-    assert!(!doc.contains("nothing said in a room reaches a private turn"));
+    assert!(!doc.contains("an agent remembers its own chat when it\nanswers in a room"));
 }
 
 #[test]
@@ -866,5 +866,101 @@ fn a_room_send_repeated_after_a_relaunch_is_found_in_the_thread() {
         assert_eq!(found.id, line.id);
         assert_eq!(found.mentions.len(), 1);
         assert!(already_sent(&room.id, "room-send-2").is_none());
+    });
+}
+
+#[test]
+fn a_room_kept_through_the_cut_reads_back_untouched() {
+    scratch(|| {
+        let fin = agent("Finance", true);
+        let ops = agent("Ops", false);
+        // rooms.json and a thread as the build before the cut left them.
+        let root = rooms_root().unwrap();
+        std::fs::create_dir_all(root.join("abc123")).unwrap();
+        let registry = serde_json::json!({ "rooms": [{
+            "id": "abc123", "name": "Launch", "members": [fin.id, ops.id],
+            "lead": fin.id, "muted": false, "createdAt": 1, "lastActivityAt": 2,
+            "preview": "You: go", "unread": 1, "purpose": "Ship the page",
+            "createdBy": fin.id
+        }]});
+        std::fs::write(root.join("rooms.json"), registry.to_string()).unwrap();
+        let before = std::fs::read_to_string(root.join("rooms.json")).unwrap();
+        let mut user = runner::new_message("", MessageKind::User, "Where are we?");
+        user.room = Some("abc123".into());
+        store::append_line(&root.join("abc123/messages.jsonl"), &user).unwrap();
+        let mut reply = said_in("abc123", &ops.id, MessageKind::Agent, "On it.");
+        reply.ts = user.ts + 1;
+        store::append_line(&root.join("abc123/messages.jsonl"), &reply).unwrap();
+        let views = views().unwrap();
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].room.name, "Launch");
+        assert_eq!(views[0].room.purpose.as_deref(), Some("Ship the page"));
+        assert_eq!(views[0].room.lead.as_deref(), Some(fin.id.as_str()));
+        assert_eq!(views[0].turn_cap, TURN_CAP);
+        let page = messages_page("abc123", 50, None).unwrap();
+        assert_eq!(
+            page.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+            ["Where are we?", "On it."]
+        );
+        // Reading it writes nothing.
+        assert_eq!(
+            std::fs::read_to_string(root.join("rooms.json")).unwrap(),
+            before
+        );
+        // An ask an older build queued, before askers were named.
+        let old: RoomRef =
+            serde_json::from_value(serde_json::json!({"roomId": "abc123", "hop": 0})).unwrap();
+        assert_eq!(old.asker, Asker::User);
+    });
+}
+
+#[test]
+fn a_member_asking_another_is_answered_in_the_room_within_the_cap() {
+    scratch(|| {
+        let fin = agent("Finance", false);
+        let ops = agent("Ops", false);
+        let other = agent("Legal", false);
+        let room = create(None, &[fin.id.clone(), ops.id.clone()]).unwrap();
+        // In its own chat, a call is an ordinary one.
+        assert!(call_into(&fin, &ops.id, 1).is_none());
+        // In its turn in the room (that conversation loaded), to a member.
+        let fin = store::update(&fin.id, |a| {
+            super::super::conversations::swap(a, &conversation_id(&room.id));
+        })
+        .unwrap();
+        start_round(&room.id, 2);
+        let asked = call_into(&fin, &ops.id, 1).unwrap().unwrap();
+        assert_eq!(asked.room_id, room.id);
+        assert_eq!(
+            asked.asker,
+            Asker::Asks {
+                name: "Finance".into()
+            }
+        );
+        assert_eq!(
+            turns_used(&room.id),
+            3,
+            "a call is one of the round's turns"
+        );
+        // Someone not in the room: an ordinary call, outside the room.
+        assert!(call_into(&fin, &other.id, 1).is_none());
+        // The asker is told, quoted under its own header, never as the user.
+        let said = asks(&[(asked.asker.clone(), "What's the total?".into())]);
+        assert!(said.starts_with("[Agent: Finance asks you this and is waiting for your answer]"));
+        // The cap holds: back and forth stops at eight, said to the caller.
+        for _ in 3..TURN_CAP {
+            assert!(call_into(&fin, &ops.id, 1).unwrap().is_ok());
+        }
+        let refused = call_into(&fin, &ops.id, 1).unwrap().unwrap_err();
+        assert!(
+            refused.starts_with("Not sent: 8 replies for one message"),
+            "{refused}"
+        );
+        assert_eq!(turns_used(&room.id), TURN_CAP);
+        // A member is one when the room says so.
+        assert!(member_of(&ops.id, &conversation_id(&room.id)));
+        assert!(!member_of(&other.id, &conversation_id(&room.id)));
+        assert_eq!(of_conversation("room-abc"), Some("abc"));
+        assert_eq!(of_conversation("first"), None);
     });
 }

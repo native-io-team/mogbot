@@ -81,36 +81,6 @@ const inventory = (accounts: Acc[], over: Acc = {}) => ({
   ...over,
 });
 
-const spent = [
-  { agentId: 'chief', name: 'Chief of Staff', turns: 23, tokens: 4_800_000 },
-  { agentId: 'finance', name: 'Finance', turns: 9, tokens: 1_350_000 },
-  { agentId: 'leadgen', name: 'Lead Gen', turns: 4, tokens: 410_000 },
-];
-
-const changes = [
-  {
-    kind: 'seven_day',
-    from: 32,
-    to: 47,
-    since: now - 13 * H,
-    until: now - 5 * H,
-    runs: [],
-    nothingHere: true,
-  },
-  {
-    kind: 'seven_day',
-    from: 21,
-    to: 32,
-    since: now - 30 * H,
-    until: now - 26 * H,
-    runs: [
-      { agentId: 'finance', name: 'Finance', routine: 'Monday numbers', turns: 3, tokens: 900_000 },
-      { agentId: 'chief', name: 'Chief of Staff', turns: 6, tokens: 640_000 },
-    ],
-    nothingHere: false,
-  },
-];
-
 const codexMac = {
   id: 'default',
   engine: 'codex',
@@ -136,10 +106,6 @@ function commands(
     agents_account_rename: null,
     agents_account_remove: null,
     agents_account_add: null,
-    agents_set_usage_mode: null,
-    agents_spare_spend_now: 'Chief of Staff is starting your ideas for leftover usage (2 waiting).',
-    agents_spare_add: null,
-    agents_spare_remove: null,
     agents_crossover: crossover,
     agents_set_crossover: crossover,
     agents_usage_sign_in_seen: null,
@@ -159,7 +125,7 @@ const ONE = {
       'default',
       'sam@example.com',
       [win('five_hour', 31, 3 * H), win('seven_day', 47, 4 * 24 * H + 2 * H)],
-      { plan: 'max', spent, changes }
+      { plan: 'max' }
     ),
   ]),
 };
@@ -179,8 +145,6 @@ const THREE = {
       'sam@example.com',
       [win('five_hour', 38, 2 * H), win('seven_day', 61, 50 * H)],
       {
-        spent,
-        changes,
         pace: [
           {
             estimate: true,
@@ -195,7 +159,6 @@ const THREE = {
     ),
     line('a1work', 'Work', [win('five_hour', 12, 4 * H), win('seven_day', 22, 80 * H)], {
       orgName: 'Northwind',
-      spent: [spent[1]],
     }),
     line('a2side', 'Side project', [win('seven_day', 5, 6 * 24 * H)]),
   ]),
@@ -223,7 +186,6 @@ const ONE_OUT = {
           out: true,
           outUntil: now + 3 * H + 20 * M,
           next: false,
-          spent,
         }
       ),
       line('a1work', 'Work', [win('five_hour', 12, 4 * H), win('seven_day', 22, 80 * H)], {
@@ -243,9 +205,7 @@ const NEAR_EMPTY = {
         'default',
         'sam@example.com',
         [win('five_hour', 96, 50 * M), win('seven_day', 93, 30 * H)],
-        {
-          spent,
-        }
+        {}
       ),
       line('a1work', 'Work', [win('five_hour', 40, 3 * H), win('seven_day', 97, 31 * H)]),
     ],
@@ -263,69 +223,6 @@ const NEAR_EMPTY = {
           at: now + 50 * M,
         },
       },
-    }
-  ),
-};
-
-const RESET_SOON = {
-  accounts: THREE_ACCOUNTS.slice(0, 2).concat([codexMac]),
-  inv: inventory(
-    [
-      line(
-        'default',
-        'sam@example.com',
-        [win('five_hour', 8, 4 * H), win('seven_day', 38, 9 * H)],
-        {
-          spent,
-        }
-      ),
-      line('a1work', 'Work', [win('seven_day', 15, 3 * 24 * H)]),
-    ],
-    {
-      mode: 'use_it_all',
-      spare: [
-        {
-          engine: 'claude',
-          accountId: 'default',
-          accountName: 'sam@example.com',
-          next: true,
-          kind: 'seven_day',
-          usedPercent: 38,
-          resetsAt: now + 9 * H,
-          observedAt: now - 6 * M,
-        },
-      ],
-      backlog: [
-        {
-          id: 's1',
-          text: 'Research three competitors’ pricing pages',
-          addedBy: 'you',
-          addedAt: now - 2 * 24 * H,
-          state: 'waiting',
-        },
-        {
-          id: 's2',
-          text: 'Write tests for the invoice parser',
-          agentId: 'finance',
-          addedBy: 'Finance',
-          addedAt: now - 24 * H,
-          state: 'waiting',
-        },
-        {
-          id: 's3',
-          text: 'Tidy the onboarding docs',
-          addedBy: 'you',
-          addedAt: now - 3 * H,
-          state: 'waiting',
-        },
-        {
-          id: 's4',
-          text: 'Draft next week’s newsletter',
-          addedBy: 'you',
-          addedAt: now - H,
-          state: 'waiting',
-        },
-      ],
     }
   ),
 };
@@ -363,7 +260,7 @@ const SAME = {
     codexMac,
   ],
   inv: inventory([
-    line('default', 'sam@example.com', [win('seven_day', 22, 5 * 24 * H)], { plan: 'max', spent }),
+    line('default', 'sam@example.com', [win('seven_day', 22, 5 * 24 * H)], { plan: 'max' }),
     line('a4dup', 'Personal Account', [win('seven_day', 22, 5 * 24 * H)], {
       sameAs: 'sam@example.com',
     }),
@@ -398,7 +295,6 @@ const SIGNIN_CHANGED = {
     [
       line('default', 'me@example.com', [win('seven_day', 43, SAT_10AM - now)], {
         plan: 'max',
-        spent,
       }),
       line('a4dup', 'Personal Account', [win('seven_day', 43, SAT_10AM - now)], {
         sameAs: 'me@example.com',
@@ -438,7 +334,6 @@ const PACE = {
       ],
       {
         plan: 'max',
-        spent,
         pace: [
           {
             estimate: true,
@@ -453,7 +348,6 @@ const PACE = {
     ),
     line('a1work', 'Work', [win('five_hour', 5, 4 * H), win('seven_day', 12, 6 * 24 * H)], {
       next: false,
-      spent: [{ agentId: 'leadgen', name: 'Lead Gen', turns: 12, tokens: 2_100_000 }],
     }),
   ]),
 };
@@ -476,8 +370,6 @@ const TWO = {
       ],
       {
         plan: 'max',
-        spent,
-        changes,
         pace: [
           {
             estimate: true,
@@ -573,13 +465,13 @@ function trio(
 }
 
 const PAGE =
-  'The page header is the breadcrumb, “Usage › <name>” (Usage a quieter link back), with no second breadcrumb line under it. A sheet with a large keycap holding its place in the order, the name, a status pill and “Max plan · …” (the place not said again), with “Use for new work” (when it isn’t in use) and ⋯ at the right. Then “Limits” with Limits | Tokens at its right, the limit cards (5-hour, Weekly, per-model) with countdown chips, a big “% left”, the pace-marked bar and the pace sentence, then “Where it went” when there is something to say.';
+  'The page header is the breadcrumb, “Usage › <name>” (Usage a quieter link back), with no second breadcrumb line under it. A sheet with a large keycap holding its place in the order, the name, a status pill and “Max plan · …” (the place not said again), with “Use for new work” (when it isn’t in use) and ⋯ at the right. Then “Limits”, the limit cards (5-hour, Weekly, per-model) with countdown chips, a big “% left”, the pace-marked bar and the pace sentence.';
 
 export const agentsUsageViewScenarios: Scenario[] = [
   ...trio(
     'two',
     'two accounts, 100% and 44%',
-    'The hero leads with the total: “All accounts”, a large “28% used across 2 Max accounts”, “Next refill in 2d 4h · sam@example.com, …”. ONE ordinary bar, 28% filled, no segments, then “Both on Max, so each counts the same.” Then “Accounts” with “Add …” at the right, two rows in order (1 sam@example.com In use, 2 Work), figures aligned, each with its own bar (6px, rounded, on a visible track). Every row the same height: under each name its plan and who used it this week. The first’s pill reads “Starts new work”; Work offers a quiet “Use for new work” in the action column just left of its chevron, lined up with the other rows’ columns; nothing floats under a row. Then “Runs on” with one row per agent and its account in a menu button. Then “How agents use your limits”, a hugging three-option control and its one line.',
+    'The hero leads with the total: “All accounts”, a large “28% used across 2 Max accounts”, “Next refill in 2d 4h · sam@example.com, …”. ONE ordinary bar, 28% filled, no segments, then “Both on Max, so each counts the same.” Then “Accounts” with “Add …” at the right, two rows in order (1 sam@example.com In use, 2 Work), figures aligned, each with its own bar (6px, rounded, on a visible track). Every row the same height: under each name its plan. The first’s pill reads “Starts new work”; Work offers a quiet “Use for new work” in the action column just left of its chevron, lined up with the other rows’ columns; nothing floats under a row. Then “Runs on” with one row per agent and its account in a menu button.',
     TWO,
     { account: 'default', looksRightWhen: PAGE }
   ),
@@ -624,13 +516,6 @@ export const agentsUsageViewScenarios: Scenario[] = [
     'every account nearly empty',
     'A small total: one amber sliver of a bar; under the hero one calm warning-washed bar: “Every account is nearly out of usage.” with “Add an account” and “Wait until …”.',
     NEAR_EMPTY,
-    null
-  ),
-  ...trio(
-    'reset-soon',
-    'a reset soon with lots left',
-    'Under “How agents use your limits” (on “Use it all before the refill”) a sheet: “62% of sam@example.com’s week resets in 9 h”, the first three waiting items and “and 1 more”, and a neutral “Give agents something to do”.',
-    RESET_SOON,
     null
   ),
   ...trio(
@@ -687,20 +572,6 @@ export const agentsUsageViewScenarios: Scenario[] = [
         'sam@example.com’s page: 5-hour, Weekly and “Weekly · Opus” cards. The weekly one is ahead of pace: a now → refills line with a dashed marker “Runs out ~tomorrow · estimate” and “Ahead of pace — …”.',
     }
   ),
-  {
-    id: 'usage-tokens',
-    title: 'Usage — who used an account this week (Tokens)',
-    looksRightWhen:
-      'On sam@example.com’s page after “Tokens”: “Used by these agents this week”, a table with Agent / Tokens / Turns headings, one row per agent with its key, name, a thin share bar, and right-aligned figures (Chief of Staff 4.8M 23 …), then a line saying these are tokens, not a cost.',
-    openSelector: AGENTS_TAB,
-    steps: [
-      ...OPEN,
-      { click: '.usage-row[data-account="default"]' },
-      { click: '[data-testid="usage-view-switch"] button:last-child' },
-    ],
-    requires: '.usage-table',
-    commands: commands(TWO.accounts, TWO.inv),
-  },
   {
     id: 'usage-tab-accounts',
     title: 'Usage — when a terminal tab runs out',

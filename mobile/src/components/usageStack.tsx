@@ -52,7 +52,7 @@ import {
   type Palette,
 } from '../lib/theme';
 import { AgentKey } from './AgentKey';
-import { Button, Icon, IconButton, Segmented, StatusPill, T } from './ui';
+import { Button, Icon, IconButton, StatusPill, T } from './ui';
 import { useComputer } from '../lib/computer';
 
 /** A bar's ink by what it has used: the warning role from 80% (`usedTone`), never accent. */
@@ -272,14 +272,7 @@ export function GlanceRow({ glance, onPress }: { glance: UsageGlance; onPress: (
  * it); the bar, in the work order; then what needs saying. The accounts'
  * names and room are the rows right under this card, so it doesn't list them.
  */
-export function TotalCard({
-  glance,
-  spendHere = false,
-}: {
-  glance: UsageGlance;
-  /** "Give agents something to do" is on this screen (a Mac that takes it from the phone). */
-  spendHere?: boolean;
-}) {
+export function TotalCard({ glance }: { glance: UsageGlance }) {
   const comp = useComputer();
   const colors = useColors();
   const styles = useStyles();
@@ -374,25 +367,6 @@ export function TotalCard({
               ? ` ${glance.low.waitUntil}, or add an account on ${comp.your}.`
               : ''}
           </T>
-        </View>
-      )}
-      {glance.nudge && (
-        <View style={styles.low}>
-          <T variant="small" color={colors.textPrimary}>
-            {glance.nudge.text}. {glance.nudge.question}
-          </T>
-          {glance.nudge.items.map((t) => (
-            <T key={t} variant="caption" color={colors.textSecondary}>
-              · {t}
-            </T>
-          ))}
-          {!glance.nudge.empty && (
-            <T variant="caption" color={colors.textMuted}>
-              {spendHere
-                ? 'Ask your Chief of Staff to start it, or press Give agents something to do below.'
-                : `Ask your Chief of Staff to start it, or press Give agents something to do on ${comp.your}.`}
-            </T>
-          )}
         </View>
       )}
     </View>
@@ -654,9 +628,7 @@ export function KeyCard({
   const comp = useComputer();
   const colors = useColors();
   const styles = useStyles();
-  const [view, setView] = useState<'limits' | 'tokens'>('limits');
   const pinned = pinnedLine(k.pinnedBy);
-  const tokens = view === 'tokens' && k.agents.length > 0;
   const moves = !!actions.onMoveUp || !!actions.onMoveDown;
   return (
     <View style={styles.detail}>
@@ -741,26 +713,10 @@ export function KeyCard({
               numberOfLines={1}
               style={styles.grow}
             >
-              {/* One line either way: a long Tokens title wrapped beside the
-                  switch and the page jumped each time it was flipped. */}
-              {tokens ? 'This week' : 'Limits'}
+              Limits
             </T>
-            {k.agents.length > 0 && (
-              <View style={styles.switch}>
-                <Segmented
-                  value={view}
-                  onChange={setView}
-                  options={[
-                    { value: 'limits', label: 'Limits' },
-                    { value: 'tokens', label: 'Tokens' },
-                  ]}
-                />
-              </View>
-            )}
           </View>
-          {tokens ? (
-            <AgentsTable k={k} />
-          ) : k.limits.length > 0 ? (
+          {k.limits.length > 0 ? (
             k.limits.map((l) => <LimitCard key={l.key} limit={l} />)
           ) : (
             <T variant="small" color={colors.textMuted}>
@@ -769,40 +725,6 @@ export function KeyCard({
                 : 'Your usage shows here after an agent’s first reply.'}
             </T>
           )}
-        </View>
-      )}
-
-      {k.changes.length > 0 && (
-        <View style={styles.part}>
-          <T variant="headline" color={colors.textStrong} accessibilityRole="header">
-            Where it went
-          </T>
-          <View style={styles.card}>
-            {k.changes.map((c, i) => (
-              <View key={c.key} style={[styles.change, i > 0 && styles.changeNext]}>
-                <T variant="small" color={colors.textStrong}>
-                  {c.title}
-                </T>
-                <T variant="caption" color={colors.textMuted}>
-                  {c.when}
-                </T>
-                {c.runs.map((r) => (
-                  <T key={r} variant="small" color={colors.textSecondary}>
-                    {r}
-                  </T>
-                ))}
-                {c.elsewhere && (
-                  <T variant="small" color={colors.textSecondary}>
-                    {c.elsewhere}
-                  </T>
-                )}
-              </View>
-            ))}
-          </View>
-          <T variant="caption" color={colors.textMuted}>
-            Each task shows the tokens Claude Code or Codex reported; a rise isn’t divided between
-            tasks. Use of the same plan outside these agents counts too.
-          </T>
         </View>
       )}
     </View>
@@ -930,58 +852,6 @@ function LimitCard({ limit: l }: { limit: KeyLimit }) {
   );
 }
 
-/** Who used this account this week: agent key, name, its share, tokens, messages, aligned. */
-function AgentsTable({ k }: { k: StackKey }) {
-  const colors = useColors();
-  const styles = useStyles();
-  return (
-    <View style={styles.card}>
-      <View style={styles.table} accessibilityLabel={`Who used ${k.name} this week`}>
-        <View style={styles.tableRow}>
-          <T variant="caption" color={colors.textMuted} style={styles.grow}>
-            Agent
-          </T>
-          <T variant="caption" color={colors.textMuted} style={styles.num}>
-            Tokens
-          </T>
-          <T variant="caption" color={colors.textMuted} style={styles.numNarrow}>
-            Messages
-          </T>
-        </View>
-        {k.agents.map((a) => (
-          <View key={a.key} style={[styles.tableRow, styles.tableLine]}>
-            <View style={[styles.grow, styles.agentCell]}>
-              <AgentKey id={a.agentId} name={a.name} size={keySize.sm} />
-              <View style={styles.grow}>
-                <T variant="small" color={colors.textPrimary} numberOfLines={1}>
-                  {a.name}
-                </T>
-                <View
-                  style={styles.share}
-                  accessible
-                  accessibilityLabel={`${a.share}% of its tokens`}
-                >
-                  <View style={[styles.fill, styles.shareFill, { width: `${a.share}%` }]} />
-                </View>
-              </View>
-            </View>
-            <T variant="small" color={colors.textSecondary} style={styles.num}>
-              {a.tokensText}
-            </T>
-            <T variant="small" color={colors.textSecondary} style={styles.numNarrow}>
-              {String(a.turns)}
-            </T>
-          </View>
-        ))}
-      </View>
-      <T variant="caption" color={colors.textMuted}>
-        Tokens as Claude Code or Codex reported them for what these agents did. Not a cost: your
-        plan isn’t billed per token.
-      </T>
-    </View>
-  );
-}
-
 function ordinal(n: number): string {
   const s = ['th', 'st', 'nd', 'rd'];
   const v = n % 100;
@@ -1058,15 +928,6 @@ const useStyles = makeStyles((colors) => ({
     backgroundColor: colors.meterTrack,
     overflow: 'hidden',
   },
-  table: { gap: space['2xs'] },
-  tableRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  tableLine: {
-    paddingVertical: space.xs,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderSubtle,
-  },
-  num: { width: space['2xl'] * 1.5, textAlign: 'right', fontVariant: ['tabular-nums'] },
-  numNarrow: { width: space['2xl'] * 2, textAlign: 'right', fontVariant: ['tabular-nums'] },
   total: {
     alignSelf: 'stretch',
     height: meter.height,
@@ -1114,7 +975,6 @@ const useStyles = makeStyles((colors) => ({
   detail: { gap: space.xl },
   part: { gap: space.md },
   partHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  switch: { width: '50%' },
   actions: { flexDirection: 'row', alignItems: 'center', marginRight: -space.sm },
   capLarge: {
     minWidth: keySize.lg,
@@ -1139,21 +999,6 @@ const useStyles = makeStyles((colors) => ({
   },
   timelineEnds: { flexDirection: 'row', gap: space.sm, marginTop: space.xs },
   timelineMid: { flex: 1, textAlign: 'center' },
-  agentCell: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  share: {
-    height: meter.height,
-    marginTop: space['2xs'],
-    borderRadius: radius.pill,
-    backgroundColor: colors.meterTrack,
-    overflow: 'hidden',
-  },
-  shareFill: { backgroundColor: colors.textMuted },
-  changeNext: {
-    marginTop: space.sm,
-    paddingTop: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderSubtle,
-  },
   bar: {
     height: meter.height,
     borderRadius: radius.pill,
@@ -1167,5 +1012,4 @@ const useStyles = makeStyles((colors) => ({
     borderRadius: radius.inner,
     backgroundColor: colors.surfaceControl,
   },
-  change: { gap: space['2xs'] },
 }));

@@ -12,12 +12,19 @@ import { BROADER, broaderCaption, moreMessage, promptAnswers } from '../src/lib/
 import { readBrand } from '../src/lib/brand';
 import { agentTints, APPEARANCES, contrast, luminance, palettes } from '../src/lib/theme';
 import { PromptCard } from '../src/components/PromptCard';
-import { ARM_MS, Receipt, ReviewOnMacCard, useArmed } from '../src/components/ApprovalCard';
+import {
+  ARM_CAP_MS,
+  ARM_MS,
+  Receipt,
+  ReviewOnMacCard,
+  useArmed,
+} from '../src/components/ApprovalCard';
 import { CopyCard, keptLine } from '../src/components/copy';
 import { inFlight } from '../src/lib/once';
 import { useApp } from '../src/lib/store';
 import * as session from '../src/lib/session';
 import type { WelcomeFrame } from '@shipstudio/companion-protocol';
+import type { ReactElement } from 'react';
 import { Text } from 'react-native';
 import { agent } from './helpers';
 
@@ -377,6 +384,61 @@ describe('useArmed', () => {
     await act(() => jest.advanceTimersByTime(ARM_MS - 1));
     expect(armed()).toBe('false');
     await act(() => jest.advanceTimersByTime(1));
+    expect(armed()).toBe('true');
+  });
+
+  /** Change shape every `every` ms for `total` ms; what `armed` said just before each change. */
+  const flip = async (
+    view: { rerender: (n: ReactElement) => unknown },
+    every: number,
+    total: number
+  ) => {
+    const seen: { at: number; live: string }[] = [];
+    for (let t = 0; t < total; t += every) {
+      await view.rerender(<Probe layout={(t / every) % 2 ? 'full' : 'pinned'} />);
+      await act(() => jest.advanceTimersByTime(every));
+      seen.push({ at: t + every, live: armed() });
+    }
+    return seen;
+  };
+
+  it('every change waits a full beat, back to an earlier shape included', async () => {
+    const view = await render(<Probe layout="full" />);
+    await act(() => jest.advanceTimersByTime(ARM_CAP_MS));
+    await view.rerender(<Probe layout="pinned" />);
+    await act(() => jest.advanceTimersByTime(ARM_MS - 1));
+    // Back to a shape that was live before: another answer may be under the thumb.
+    await view.rerender(<Probe layout="full" />);
+    expect(armed()).toBe('false');
+    await act(() => jest.advanceTimersByTime(ARM_MS - 1));
+    expect(armed()).toBe('false');
+    await act(() => jest.advanceTimersByTime(1));
+    expect(armed()).toBe('true');
+  });
+
+  it('a card that never stops changing holds its answers back for the cap, no longer (#112)', async () => {
+    const view = await render(<Probe layout="full" />);
+    const seen = await flip(view, 150, 6000);
+    expect(seen.filter((s) => s.at < ARM_CAP_MS).every((s) => s.live === 'false')).toBe(true);
+    expect(seen.filter((s) => s.at > ARM_CAP_MS).every((s) => s.live === 'true')).toBe(true);
+  });
+
+  it('just slower than the beat counts as never stopping too', async () => {
+    const view = await render(<Probe layout="full" />);
+    await flip(view, ARM_MS + 50, 4050);
+    // The very render that changes it stays live: no blink an Allow could fall into.
+    await view.rerender(<Probe layout="another" />);
+    expect(armed()).toBe('true');
+  });
+
+  it('once it has settled, the next change waits again', async () => {
+    const view = await render(<Probe layout="full" />);
+    await flip(view, 150, 3000);
+    expect(armed()).toBe('true');
+    await act(() => jest.advanceTimersByTime(2 * ARM_MS));
+    await view.rerender(<Probe layout="rotated" />);
+    expect(armed()).toBe('false');
+    await act(() => jest.advanceTimersByTime(ARM_MS));
     expect(armed()).toBe('true');
   });
 });

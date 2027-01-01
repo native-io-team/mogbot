@@ -114,6 +114,8 @@ export interface WorkStep {
   summary?: string;
   /** The last lines a long or failed command printed (finished timelines only). */
   output?: string[];
+  /** A `message_agent` step: the teammate it asked, by id. Older Macs omit it. */
+  agentId?: string;
 }
 
 /** A tool known to take a while (`agents::describe::Slow`); a newer Mac may send another. */
@@ -144,6 +146,8 @@ export interface LiveCall {
   chrome?: boolean;
   /** A Claude in Chrome call while the Mac's screen is locked: its Allow window can't show. */
   locked?: boolean;
+  /** A `message_agent` call waiting on a teammate's turn: that agent's id. Older Macs omit it. */
+  agentId?: string;
 }
 
 /** `agents::work::StepOutcome`. */
@@ -202,6 +206,8 @@ export interface TurnWork {
    * from a Mac that never leaves them out, and from pages that didn't ask.
    */
   stepsOmitted?: boolean;
+  /** With `stepsOmitted`: when its newest step was seen (`turnChatter`). Older Macs omit it. */
+  lastStepAt?: number;
 }
 
 export interface Agent {
@@ -223,6 +229,8 @@ export interface Agent {
    * The user's "Admin — can manage and approve for other agents" switch
    * (`agents::admin`). Absent: the default, which is on for the Chief of
    * Staff only (`isAdmin`). Older Macs never send it.
+   * @deprecated Admin agents were removed (17 Dec 2026): a current Mac never
+   * reads it, and no agent answers another's requests.
    */
   admin?: boolean;
   /**
@@ -272,6 +280,12 @@ export interface Agent {
   /** The ready-made agent it was made from (`agents.templates`), if any. */
   template?: string;
   /**
+   * Ignored since 16 Dec 2026: every agent runs the way its engine does on
+   * its own. An agent marked "plain" before still carries it; kept optional
+   * so older phones and Macs read each other.
+   */
+  plain?: boolean;
+  /**
    * Its first-open starters (`agents/starters.rs`): three tasks under its
    * welcome, until the user sends anything. Older Macs never send it.
    */
@@ -315,7 +329,11 @@ export interface Agent {
   away?: CrossoverAway;
   /** How full its conversation is, as its engine reported it; omitted when it doesn't say. */
   context?: ContextFill;
-  /** You're driving its session in a terminal on the Mac; omitted otherwise. */
+  /**
+   * You're driving its session in a terminal on the Mac; omitted otherwise.
+   * @deprecated Take over was removed from the Mac (17 Dec 2026); only an
+   * older Mac sends it, so a phone keeps showing it.
+   */
   takeover?: AgentTakeover;
   /**
    * The conversation its session (and a turn in progress) belongs to
@@ -363,6 +381,11 @@ export interface Failure {
    */
   kind: 'usage_limit' | 'signed_out' | 'interrupted' | 'engine_missing' | 'other';
   resetsAt?: number;
+  /**
+   * On `signed_out`: the added account the failed try ran on, by the name
+   * the Mac shows for it (older Macs never send it). A label, never a login.
+   */
+  account?: string;
 }
 
 /**
@@ -647,6 +670,11 @@ export interface NewAgentDefaults {
   startsOn: AgentEngine;
   /** The model it starts on there; null is that engine's default. */
   model: string | null;
+  /**
+   * The OpenCode model chosen for new agents that OpenCode doesn't offer now.
+   * No agent starts there until another is picked: its default may be a cloud one.
+   */
+  missingOpencode?: string;
 }
 
 /** A change to `NewAgentDefaults`: a field left out stays; an empty model is the engine's own. */
@@ -831,9 +859,8 @@ export interface Approval {
   /** "Run turns on “Personal” first?": a plain Allow / Deny; Allow makes the switch. Nothing waits on it. */
   accountSwitch?: { engine: 'claude' | 'codex'; id: string; name: string };
   /**
-   * "Reply in Slack?": the exact words and the thread they go to. A plain
-   * Allow / Deny over the same summary; Allow posts them as the user. Older
-   * Macs never send it.
+   * "Reply in Slack?" from the removed Slack trigger: only on cards an older
+   * Mac saved. Kept so they still draw; a Mac now posts nothing on Allow.
    */
   slackReply?: {
     channel: string;
@@ -943,6 +970,17 @@ export interface LoginRequest {
   /** The secret card an older Mac build raised, which this replaced. */
   replaces?: string;
   flow?: LoginFlow;
+  /** The website it signs in to ("memberstack.com"), when it has one. Older Macs never send it. */
+  site?: string;
+  /**
+   * All it needs is the user signed in, in their own Chrome on the Mac:
+   * "Sign in to … in your Chrome", Open it, then I'm signed in (option
+   * `signed_in`). Older Macs never send it; older phones show the title,
+   * Open it and the Mac's own line.
+   */
+  chromeSignIn?: boolean;
+  /** Raised in the Chief's chat for a teammate, who waits on it. */
+  onBehalf?: boolean;
   /** Other agents that asked for the same and joined this card: answering it answers them. */
   alsoFor?: string[];
 }
@@ -1473,9 +1511,9 @@ export interface ImportProposal {
   clash?: ImportClash;
   foreignPaths?: string[];
   foreignTools?: { name: string; here?: string }[];
-  /** A recipe's key look and the independence it suggests (applied only when stricter). */
+  /** A key look and the independence it came with (applied only when stricter). */
   look?: { colorway?: string; icon?: string; key?: string; independence?: AgentIndependence };
-  /** Skills it comes with (a recipe's), cleaned on the Mac; saved into its home on Import. */
+  /** Skills it comes with, cleaned on the Mac; saved into its home on Import. */
   skills?: { slug: string; name: string; when: string; steps: string }[];
 }
 
@@ -1573,7 +1611,10 @@ export interface AgentMessage {
   revises?: ResultRef;
   /** On a user message: the message it replies to, filled by the Mac from its own log. */
   replyTo?: ReplyRef;
-  /** On a `note` (an `error` from older Macs): a take-over's terminal closed by itself; not a turn's failure. */
+  /**
+   * On a `note` (an `error` from older Macs): a take-over's terminal closed by itself; not a turn's failure.
+   * @deprecated Take over was removed; kept for lines already in a chat's history.
+   */
   takeover?: boolean;
   /**
    * Said in a room, not the agent's own chat: the room's id. A line only the
@@ -1598,7 +1639,7 @@ export interface AgentMessage {
    * `user_chrome` is Settings → Chrome on the Mac. The phone
    * shows the note's text, which names where. Older Macs never send it.
    */
-  fix?: 'user_chrome' | 'user_chrome_check' | 'disk';
+  fix?: 'user_chrome' | 'user_chrome_check' | 'disk' | 'waiting';
   /**
    * Which of the agent's conversations it was said in (`conversationOf`).
    * Absent on lines from before there were several: the first one's.
@@ -1668,7 +1709,11 @@ export interface DecideItem {
   approval: Approval;
 }
 
-/** Whether an agent is an admin: its switch, else on for the Chief only. */
+/**
+ * Whether an agent is an admin: its switch, else on for the Chief only.
+ * @deprecated Admin agents were removed (17 Dec 2026): only the Chief of
+ * Staff manages the team now.
+ */
 export function isAdmin(agent: Pick<Agent, 'admin' | 'isMain'>): boolean {
   return agent.admin ?? agent.isMain;
 }
@@ -1812,6 +1857,8 @@ export interface NewAgentInput {
   welcome?: string;
   starters?: StarterIdea[];
   apps?: string[];
+  /** A plain agent (see `Agent.plain`); omitted is false. */
+  plain?: boolean;
 }
 
 /** A ready-made agent, as `agents.templates` offers it (its briefing stays on the Mac). */
@@ -1993,7 +2040,10 @@ export interface UsageAccount {
   signInAgain?: boolean;
 }
 
-/** How the user wants their limits used (`agents::usage_plan::Mode`). */
+/**
+ * How the user wants their limits used (`agents::usage_plan::Mode`).
+ * @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): a Mac always sends `normal`.
+ */
 export type UsageMode = 'normal' | 'save' | 'use_it_all';
 
 /**
@@ -2018,6 +2068,7 @@ export interface UsageEngineLine {
   agents: number;
   nextAccount?: string;
   allOut: boolean;
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): never sent. */
   perTurn?: UsageEstimate;
 }
 
@@ -2065,11 +2116,15 @@ export interface UsageAccountLine {
   maybeSameAs?: string;
   /** The organization's name, when the engine recorded it. */
   orgName?: string;
-  /** Who used it in the last 7 days, from the turns this app ran on it. */
+  /**
+   * Who used it in the last 7 days, from the turns this app ran on it.
+   * @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): always empty.
+   */
   spent?: UsageRun[];
   /**
    * "Where it went": each recent rise in its 5-hour and weekly
    * meters, newest first, with the turns this app ran on it in that time.
+   * @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): always empty.
    */
   changes?: UsageChange[];
 }
@@ -2198,7 +2253,7 @@ export interface LocalCompute {
   agents?: number;
 }
 
-/** A window near its reset with capacity left, as reported. */
+/** A window near its reset with capacity left, as reported. @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026). */
 export interface SpareWindow {
   engine: AgentEngine;
   accountId: string;
@@ -2211,7 +2266,7 @@ export interface SpareWindow {
   observedAt: number;
 }
 
-/** Work to do when there's spare capacity. */
+/** Work to do when there's spare capacity. @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026). */
 export interface SpareItem {
   id: string;
   text: string;
@@ -2228,6 +2283,7 @@ export interface UsageAgentLine {
   engine: AgentEngine;
   model?: string;
   isMain: boolean;
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): never sent. */
   perTurn?: UsageEstimate;
 }
 
@@ -2236,17 +2292,22 @@ export interface UsageRoutineLine {
   id: string;
   what: string;
   when: boolean;
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): never sent. */
   perRun?: UsageEstimate;
 }
 
 /** The capacity inventory (`agents_usage_overview`, `agents.usagePlan`). */
 export interface UsageInventory {
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): always `normal`. */
   mode: UsageMode;
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): never sent. */
   modeSetAt?: number;
   engines: UsageEngineLine[];
   accounts: UsageAccountLine[];
   local: LocalCompute[];
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): always empty. */
   spare: SpareWindow[];
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): always empty. */
   backlog: SpareItem[];
   agents: UsageAgentLine[];
   routines: UsageRoutineLine[];
@@ -2586,4 +2647,9 @@ export interface TaskCounts {
   toDo: number;
   /** Lines waiting on the user. */
   waits: number;
+  /**
+   * A teammate's job it holds (`handoffs.jsonl`): `doing` is the job, this
+   * the agent that asked. Newer Macs only.
+   */
+  forAgent?: string;
 }

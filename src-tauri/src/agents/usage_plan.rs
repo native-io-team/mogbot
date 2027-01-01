@@ -1,16 +1,11 @@
-//! How the user wants their plans' limits used: the budget mode, the list
-//! of work to do "when there's spare capacity", and each account's last
-//! reading, kept per account so the inventory can say what each one has.
+//! Each account's last reading, kept per account so the inventory can say
+//! what each one has, plus the saver's one-warning-per-window record.
 //!
-//! **Modes.** `Normal` (the default) never slows anything down or skimps
-//! because of limits; agents say what something big will likely use before
-//! they start it, and carry on. `Save` asks before heavy work and sends light
-//! work to lighter models or engines. `UseItAll` is the user's standing OK
-//! to spend what would otherwise expire: when a window is near its reset
-//! with capacity left, on the account turns would run on next, the Chief is
-//! woken with the list of ideas for leftover usage ([`should_nudge`]), once per window.
-//! It changes no approval: anything that sends, spends or changes what
-//! others see still waits for the user's Allow.
+//! **Modes and the list were removed (17 Dec 2026).** Usage modes ("Save my
+//! limits", "Use it all before the refill") and the list of ideas for
+//! leftover usage are gone: [`mode`] is always Normal, and the plan file's
+//! old `mode` and `backlog` stay on disk, unread. Their types stay because
+//! older phones still read them in the inventory.
 //!
 //! **Per-account readings.** `quota.json` holds one picture per engine (the
 //! account the last turn ran on). Here each account keeps its own last
@@ -29,14 +24,6 @@ use super::sign_in_change::SignInRecord;
 use crate::errors::CommandError;
 
 const HOUR_MS: i64 = 60 * 60 * 1000;
-/// "Near its reset": within a fifth of the window's length, at most a day.
-const NEAR_MAX_MS: i64 = 24 * HOUR_MS;
-/// "Capacity left": at least this many points of the window unused.
-pub const SPARE_MIN_PERCENT: f64 = 25.0;
-/// The spare-capacity list holds at most this many items.
-pub const BACKLOG_MAX: usize = 50;
-/// An item is at most this long.
-const ITEM_MAX: usize = 600;
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -264,149 +251,6 @@ pub fn window_ms(w: &QuotaWindow) -> Option<i64> {
     }
 }
 
-/// Whether `w` is near its reset with capacity left, at `now`.
-pub fn is_spare(w: &QuotaWindow, now: i64) -> bool {
-    let (Some(reset), Some(used), Some(len)) = (w.resets_at, w.used_percent, window_ms(w)) else {
-        return false;
-    };
-    let near = (len / 5).min(NEAR_MAX_MS);
-    !w.limited && reset > now && reset - now <= near && 100.0 - used >= SPARE_MIN_PERCENT
-}
-
-/// An account's reading, as the inventory has it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AccountReading {
-    pub engine: Engine,
-    pub account_id: String,
-    pub account_name: String,
-    pub next: bool,
-    pub quota: Quota,
-}
-
-/// Whether the account's other whole-plan limits (5-hour, weekly) leave
-/// room for `w`'s spare: each has at least [`SPARE_MIN_PERCENT`] left and
-/// isn't used up. Spending a 5-hour window's room spends the week too, so a
-/// week nearly gone makes the 5-hour room nothing to use up: it would burn
-/// what doesn't expire. A per-model limit (Opus) doesn't hold it back.
-fn others_can_take_it(windows: &[QuotaWindow], w: &QuotaWindow) -> bool {
-    windows
-        .iter()
-        .filter(|o| !std::ptr::eq(*o, w) && super::compute::family(o).is_some())
-        .all(|o| {
-            !o.limited
-                && o.used_percent
-                    .is_none_or(|p| 100.0 - p >= SPARE_MIN_PERCENT)
-        })
-}
-
-/// Every spare window, soonest reset first.
-pub fn spare(readings: &[AccountReading], now: i64) -> Vec<Spare> {
-    let mut out: Vec<Spare> = readings
-        .iter()
-        .flat_map(|r| {
-            r.quota
-                .windows
-                .iter()
-                .filter(|w| is_spare(w, now) && others_can_take_it(&r.quota.windows, w))
-                .map(move |w| Spare {
-                    engine: r.engine,
-                    account_id: r.account_id.clone(),
-                    account_name: r.account_name.clone(),
-                    next: r.next,
-                    kind: w.kind.clone(),
-                    window_minutes: w.window_minutes,
-                    used_percent: w.used_percent.unwrap_or(0.0),
-                    resets_at: w.resets_at.unwrap_or(0),
-                    observed_at: w.observed_at,
-                })
-        })
-        .collect();
-    out.sort_by_key(|s| s.resets_at);
-    out
-}
-
-pub fn spare_key(s: &Spare) -> String {
-    format!(
-        "{}:{}:{}",
-        account_key(s.engine, &s.account_id),
-        s.kind,
-        s.resets_at
-    )
-}
-
-/// Whether to wake the Chief to use a spare window, and for which: only in
-/// `UseItAll`, only with work waiting, only while the Chief is free, and
-/// once per window. The account turns run on next comes first; with none
-/// spare there, the soonest-expiring spare window on any other account,
-/// which turns then start on until it resets (`wallet::spend_first`), so a
-/// second account's room isn't left to expire untouched (persona review
-/// 2026-11-09, the Maximizer).
-pub fn should_nudge<'a>(
-    mode: Mode,
-    spare: &'a [Spare],
-    waiting: usize,
-    chief_busy: bool,
-    nudged: &[String],
-) -> Option<&'a Spare> {
-    if mode != Mode::UseItAll || waiting == 0 || chief_busy {
-        return None;
-    }
-    pick_spare(spare, nudged)
-}
-
-/// The spare window to use now, not yet used: on the account turns run on
-/// next if it has one, else the soonest to reset on any account.
-pub fn pick_spare<'a>(spare: &'a [Spare], nudged: &[String]) -> Option<&'a Spare> {
-    let fresh = |s: &&Spare| !nudged.iter().any(|k| same_window(k, s));
-    spare
-        .iter()
-        .filter(fresh)
-        .find(|s| s.next)
-        .or_else(|| spare.iter().find(fresh))
-}
-
-/// Whether a press of "Give agents something to do" for `s` would only
-/// start the list a second time: the Chief was already woken for this
-/// window (by the mode or an earlier press) and hasn't finished that turn.
-/// A double click, or the press while "Use it all" is starting it, handed
-/// the same items out twice (persona review 2026-11-09).
-pub fn already_starting(s: &Spare, nudged: &[String], chief_busy: bool) -> bool {
-    chief_busy && nudged.iter().any(|k| same_window(k, s))
-}
-
-/// Whether `key` (a `spare_key`) is `s`'s window instance. A reset time
-/// reported a little differently by a later reading (rounding, a second's
-/// drift) is still the same instance: windows are hours long, so any two
-/// resets of one kind within the slack are one window, and the Chief is
-/// never woken twice for it.
-fn same_window(key: &str, s: &Spare) -> bool {
-    const SLACK_MS: i64 = 30 * 60 * 1000;
-    let Some((prefix, at)) = key.rsplit_once(':') else {
-        return false;
-    };
-    let Ok(at) = at.parse::<i64>() else {
-        return key == spare_key(s);
-    };
-    let want = spare_key(s);
-    let want_prefix = want.rsplit_once(':').map_or(want.as_str(), |(p, _)| p);
-    prefix == want_prefix && (at - s.resets_at).abs() <= SLACK_MS
-}
-
-/// Whether work forecast to use `percent` of a window needs the user's OK
-/// first. In `Save`, anything heavy does: a tenth of a window, or more than
-/// a known forecast can say (`None`, no forecast) for a fan-out. Elsewhere
-/// it is said, not asked: `Normal` never slows down for limits, and
-/// `UseItAll` is a standing OK.
-pub fn ask_first(mode: Mode, percent: Option<f64>, fan_out: bool) -> bool {
-    match mode {
-        Mode::Save => match percent {
-            Some(p) => p >= 10.0,
-            None => fan_out,
-        },
-        Mode::Normal | Mode::UseItAll => false,
-    }
-}
-
 /* -------------------------------------------------------------- disk */
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -455,99 +299,10 @@ fn change_readings(f: impl FnOnce(&mut ReadingsFile)) {
     }
 }
 
-/// The mode and when it was set (0: never set, the default).
+/// Always Normal: usage modes were removed (17 Dec 2026). A mode an older
+/// build saved stays in the plan file, unread.
 pub fn mode() -> (Mode, i64) {
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let file: PlanFile = read_json(plan_path());
-    (file.mode, file.mode_set_at)
-}
-
-pub fn set_mode(mode: Mode, now: i64) -> Result<(), CommandError> {
-    change_plan(|f| {
-        if f.mode != mode {
-            f.mode = mode;
-            f.mode_set_at = now;
-        }
-        Ok(())
-    })?;
-    if mode != Mode::UseItAll {
-        // Spending another account's expiring room was this mode's OK alone.
-        super::wallet::clear_spend_first();
-    }
-    Ok(())
-}
-
-pub fn backlog() -> Vec<SpareItem> {
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    read_json::<PlanFile>(plan_path()).backlog
-}
-
-fn clean_text(text: &str) -> Result<String, CommandError> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Err(super::err_invalid("text", "Say what to do."));
-    }
-    Ok(if text.chars().count() > ITEM_MAX {
-        text.chars().take(ITEM_MAX - 1).collect::<String>() + "…"
-    } else {
-        text.to_string()
-    })
-}
-
-pub fn add_item(
-    text: &str,
-    agent_id: Option<String>,
-    added_by: &str,
-    now: i64,
-) -> Result<SpareItem, CommandError> {
-    let text = clean_text(text)?;
-    change_plan(|f| {
-        if f.backlog.len() >= BACKLOG_MAX {
-            return Err(super::err_invalid(
-                "text",
-                "Your ideas for leftover usage are full (50). Finish or remove something first.",
-            ));
-        }
-        let item = SpareItem {
-            id: super::store::new_id(),
-            text,
-            agent_id,
-            added_by: added_by.to_string(),
-            added_at: now,
-            state: ItemState::Waiting,
-            started_at: None,
-        };
-        f.backlog.push(item.clone());
-        Ok(item)
-    })
-}
-
-/// Start an item, or take it off the list (`done`). Unknown id: an error.
-pub fn settle_item(id: &str, done: bool, now: i64) -> Result<SpareItem, CommandError> {
-    change_plan(|f| {
-        let at = f.backlog.iter().position(|i| i.id == id).ok_or_else(|| {
-            super::err_invalid("id", "There's no idea for leftover usage with that id.")
-        })?;
-        if done {
-            return Ok(f.backlog.remove(at));
-        }
-        let item = &mut f.backlog[at];
-        item.state = ItemState::Started;
-        item.started_at = Some(now);
-        Ok(item.clone())
-    })
-}
-
-/// Note a window the Chief was woken for (keeping the last 50).
-pub fn mark_nudged(key: String) -> Result<(), CommandError> {
-    change_plan(|f| {
-        if !f.nudged.contains(&key) {
-            f.nudged.push(key);
-        }
-        let extra = f.nudged.len().saturating_sub(50);
-        f.nudged.drain(..extra);
-        Ok(())
-    })
+    (Mode::Normal, 0)
 }
 
 fn read_plan() -> PlanFile {
@@ -589,11 +344,6 @@ pub fn first_hold(key: String) -> bool {
         return false;
     }
     change_plan(|f| Ok(note_once(&mut f.held, key, 100))).unwrap_or(false)
-}
-
-pub fn nudged() -> Vec<String> {
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    read_json::<PlanFile>(plan_path()).nudged
 }
 
 /// A turn on `account` reported `turn`'s tokens.
@@ -853,20 +603,6 @@ mod tests {
         }
     }
 
-    fn reading(id: &str, next: bool, windows: Vec<QuotaWindow>) -> AccountReading {
-        AccountReading {
-            engine: Engine::Claude,
-            account_id: id.into(),
-            account_name: id.into(),
-            next,
-            quota: Quota {
-                engine: Engine::Claude,
-                windows,
-                plan: None,
-            },
-        }
-    }
-
     #[test]
     fn turn_records_keep_a_week_and_a_day_at_most() {
         let mut list = Vec::new();
@@ -892,155 +628,6 @@ mod tests {
         assert!(f.turns.is_empty() && f.orgs.is_empty() && f.tracked_since.is_none());
     }
 
-    #[test]
-    fn modes_parse_from_what_people_say() {
-        assert_eq!(Mode::parse("Normal").unwrap(), Mode::Normal);
-        assert_eq!(Mode::parse("save my limits").unwrap(), Mode::Save);
-        assert_eq!(Mode::parse("use-it-all").unwrap(), Mode::UseItAll);
-        assert!(Mode::parse("turbo").is_err());
-        // The default, for a file that never set one.
-        assert_eq!(
-            serde_json::from_str::<PlanFile>("{}").unwrap().mode,
-            Mode::Normal
-        );
-        assert_eq!(
-            serde_json::to_string(&Mode::UseItAll).unwrap(),
-            "\"use_it_all\""
-        );
-    }
-
-    #[test]
-    fn spare_means_near_the_reset_with_a_quarter_left() {
-        // 5-hour window: near is the last hour.
-        assert!(is_spare(&w("five_hour", 40.0, 30 * 60_000, None), NOW));
-        assert!(!is_spare(&w("five_hour", 40.0, 2 * HOUR_MS, None), NOW));
-        // Too little left.
-        assert!(!is_spare(&w("five_hour", 80.0, 30 * 60_000, None), NOW));
-        // Weekly: near is the last day.
-        assert!(is_spare(&w("seven_day", 10.0, 20 * HOUR_MS, None), NOW));
-        assert!(!is_spare(&w("seven_day", 10.0, 30 * HOUR_MS, None), NOW));
-        // Codex says its length.
-        assert!(is_spare(&w("primary", 0.0, 50 * 60_000, Some(300)), NOW));
-        // A window we can't size, or one already past, is never spare.
-        assert!(!is_spare(&w("mystery", 0.0, 60_000, None), NOW));
-        assert!(!is_spare(&w("five_hour", 0.0, -60_000, None), NOW));
-        let mut limited = w("five_hour", 10.0, 60_000, None);
-        limited.limited = true;
-        assert!(!is_spare(&limited, NOW));
-        // No figure: no claim.
-        let mut blank = w("five_hour", 0.0, 60_000, None);
-        blank.used_percent = None;
-        assert!(!is_spare(&blank, NOW));
-    }
-
-    #[test]
-    fn spare_windows_come_soonest_first() {
-        let all = [
-            reading("a", true, vec![w("seven_day", 10.0, 20 * HOUR_MS, None)]),
-            reading("b", false, vec![w("five_hour", 10.0, 10 * 60_000, None)]),
-        ];
-        let s = spare(&all, NOW);
-        assert_eq!(s.len(), 2);
-        assert_eq!(s[0].account_id, "b");
-    }
-
-    #[test]
-    fn a_window_is_not_spare_when_another_limit_on_the_account_has_less_left() {
-        // The 5-hour window resets in 40 minutes with 90% unused, but the
-        // week is nearly gone: spending the "spare" 5-hour room would spend
-        // the week, which doesn't reset soon. Persona review 2026-11-09.
-        let nearly_out_week = [reading(
-            "a",
-            true,
-            vec![
-                w("five_hour", 10.0, 40 * 60_000, None),
-                w("seven_day", 92.0, 3 * 24 * HOUR_MS, None),
-            ],
-        )];
-        assert!(spare(&nearly_out_week, NOW).is_empty());
-        let mut week_used_up = nearly_out_week.clone();
-        week_used_up[0].quota.windows[1].used_percent = Some(100.0);
-        week_used_up[0].quota.windows[1].limited = true;
-        assert!(spare(&week_used_up, NOW).is_empty());
-        // A week with room to take it: the 5-hour room is spare.
-        let mut roomy = nearly_out_week.clone();
-        roomy[0].quota.windows[1].used_percent = Some(40.0);
-        assert_eq!(spare(&roomy, NOW).len(), 1);
-        // A per-model limit (Opus) doesn't hold the whole account back.
-        let mut opus = roomy.clone();
-        opus[0]
-            .quota
-            .windows
-            .push(w("seven_day_opus", 99.0, 3 * 24 * HOUR_MS, None));
-        assert_eq!(spare(&opus, NOW).len(), 1);
-    }
-
-    #[test]
-    fn the_chief_is_woken_only_in_use_it_all_and_once_per_window() {
-        let all = [
-            reading(
-                "other",
-                false,
-                vec![w("five_hour", 10.0, 10 * 60_000, None)],
-            ),
-            reading("next", true, vec![w("five_hour", 30.0, 40 * 60_000, None)]),
-        ];
-        let s = spare(&all, NOW);
-        assert_eq!(should_nudge(Mode::Normal, &s, 3, false, &[]), None);
-        assert_eq!(should_nudge(Mode::Save, &s, 3, false, &[]), None);
-        assert_eq!(should_nudge(Mode::UseItAll, &s, 0, false, &[]), None);
-        assert_eq!(should_nudge(Mode::UseItAll, &s, 3, true, &[]), None);
-        // The account work runs on next comes first, though the other resets sooner.
-        let chosen = should_nudge(Mode::UseItAll, &s, 3, false, &[]).unwrap();
-        assert_eq!(chosen.account_id, "next");
-        let done = [spare_key(chosen)];
-        // Then another account's expiring room, not left to waste.
-        let then = should_nudge(Mode::UseItAll, &s, 3, false, &done).unwrap();
-        assert_eq!(then.account_id, "other");
-        let both = [spare_key(chosen), spare_key(then)];
-        assert_eq!(should_nudge(Mode::UseItAll, &s, 3, false, &both), None);
-        // A later reading that puts the same reset a few seconds off is the
-        // same window: not a second wake.
-        let drifted = [spare_key(&Spare {
-            resets_at: chosen.resets_at + 7_000,
-            ..chosen.clone()
-        })];
-        let drifted = [drifted[0].clone(), spare_key(then)];
-        assert_eq!(should_nudge(Mode::UseItAll, &s, 3, false, &drifted), None);
-        // The next window of that kind (hours later) is a new one.
-        let earlier = [spare_key(&Spare {
-            resets_at: chosen.resets_at - 5 * HOUR_MS,
-            ..chosen.clone()
-        })];
-        assert!(should_nudge(Mode::UseItAll, &s, 3, false, &earlier).is_some());
-    }
-
-    #[test]
-    fn a_second_press_while_the_chief_starts_the_window_is_not_a_second_start() {
-        let all = [reading(
-            "a",
-            true,
-            vec![w("five_hour", 30.0, 40 * 60_000, None)],
-        )];
-        let s = spare(&all, NOW);
-        let woken = [spare_key(&s[0])];
-        assert!(already_starting(&s[0], &woken, true));
-        // The Chief finished that turn: a press starts what is still waiting.
-        assert!(!already_starting(&s[0], &woken, false));
-        // Busy with something else, never woken for this window: it queues.
-        assert!(!already_starting(&s[0], &[], true));
-    }
-
-    #[test]
-    fn only_save_asks_before_heavy_work() {
-        assert!(!ask_first(Mode::Normal, Some(80.0), true));
-        assert!(!ask_first(Mode::UseItAll, Some(80.0), true));
-        assert!(ask_first(Mode::Save, Some(10.0), false));
-        assert!(!ask_first(Mode::Save, Some(2.0), false));
-        assert!(ask_first(Mode::Save, None, true));
-        assert!(!ask_first(Mode::Save, None, false));
-    }
-
     fn with_root(f: impl FnOnce()) {
         let _serial = crate::agents::store::tests_lock();
         let dir = tempfile::tempdir().unwrap();
@@ -1054,7 +641,6 @@ mod tests {
         with_root(|| {
             // A Mac upgrading from before this file existed.
             assert_eq!(mode(), (Mode::Normal, 0));
-            assert!(backlog().is_empty());
             let (readings, samples) = readings();
             assert!(readings.is_empty() && samples.is_empty());
         });
@@ -1101,40 +687,5 @@ mod tests {
 
     fn readings_is_empty() -> bool {
         readings().0.is_empty()
-    }
-
-    #[test]
-    fn the_list_and_the_mode_persist() {
-        with_root(|| {
-            set_mode(Mode::UseItAll, 5).unwrap();
-            assert_eq!(mode(), (Mode::UseItAll, 5));
-            let item = add_item(" Summarise the papers ", None, "you", 7).unwrap();
-            assert_eq!(item.text, "Summarise the papers");
-            let started = settle_item(&item.id, false, 9).unwrap();
-            assert_eq!(
-                (started.state, started.started_at),
-                (ItemState::Started, Some(9))
-            );
-            assert_eq!(backlog()[0].state, ItemState::Started);
-            settle_item(&item.id, true, 10).unwrap();
-            assert!(backlog().is_empty());
-            assert!(settle_item(&item.id, true, 11).is_err());
-            mark_nudged("k".into()).unwrap();
-            mark_nudged("k".into()).unwrap();
-            assert_eq!(nudged(), vec!["k".to_string()]);
-        });
-    }
-
-    #[test]
-    fn items_are_trimmed_and_never_empty() {
-        assert!(clean_text("   ").is_err());
-        assert_eq!(
-            clean_text("  Read the backlog  ").unwrap(),
-            "Read the backlog"
-        );
-        assert_eq!(
-            clean_text(&"x".repeat(900)).unwrap().chars().count(),
-            ITEM_MAX
-        );
     }
 }

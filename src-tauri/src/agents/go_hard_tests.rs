@@ -88,6 +88,9 @@ const ASKS: &[&str] = &[
     "npx vercel --prod --yes",
     "netlify deploy --prod",
     "fly deploy",
+    "CONVEX_AGENT_MODE=anonymous npx convex dev --once",
+    "convex deploy",
+    "pnpm dlx convex@latest dev",
     "firebase deploy --only hosting",
     "wrangler deploy",
     "wrangler publish",
@@ -534,6 +537,60 @@ fn code_hosts_and_databases_ask_for_writes_and_run_reads() {
         // Records in the user's own tools still just run.
         "mcp__linear__create_issue",
         "mcp__notion__updatePage",
+    ] {
+        assert!(!asks(tool, &json!({}), &c, false), "should run: {tool}");
+    }
+}
+
+/// A connector tool that reaches another person asks at Go hard, whatever
+/// verb it uses (16 Dec 2026: `askClient`, `queueForPerson` and the like
+/// reached clients with no card). Records in the user's own tools still run.
+#[test]
+fn a_connector_that_reaches_another_person_asks_at_go_hard() {
+    let c = ctx();
+    for tool in [
+        "mcp__native-os__askClient",
+        "mcp__native-os__askClientFor",
+        "mcp__native-os__askToMoveOn",
+        "mcp__native-os__askNate",
+        "mcp__native-os__tellClientPlanChanged",
+        "mcp__native-os__queueForPerson",
+        "mcp__native-os__answerClientQuestion",
+        "mcp__native-os__postClientUpdate",
+        "mcp__native-os__postClientCardNow",
+        "mcp__native-os__sendCallRecap",
+        "mcp__native-os__sendClientReview",
+        "mcp__native-os__sendKickoffDrafts",
+        "mcp__native-os__inviteClientToPortal",
+        "mcp__native-os__handOverClient",
+        "mcp__native-os__connectClientChannel",
+        "mcp__fictional__notify_team",
+        "mcp__fictional__remindPerson",
+        "mcp__fictional__message_user",
+        "mcp__fictional__email_contact",
+        "mcp__fictional__mail_merge",
+        "mcp__fictional__text_number",
+        "mcp__fictional__sms_send",
+        "mcp__fictional__dm_member",
+        "mcp__fictional__share_doc",
+        "mcp__fictional__reply_to_thread",
+        "mcp__fictional__commentOnCanvas",
+    ] {
+        assert!(asks(tool, &json!({}), &c, false), "should ask: {tool}");
+        assert!(floor(tool, &json!({}), &c), "on the floor: {tool}");
+    }
+    for tool in [
+        "mcp__native-os__updateDeal",
+        "mcp__native-os__addNote",
+        "mcp__native-os__createTask",
+        "mcp__notion__updatePage",
+        "mcp__native-os__myDay",
+        "mcp__native-os__listDeals",
+        "mcp__native-os__getDeal",
+        "mcp__native-os__listOpenReviews",
+        "mcp__native-os__getClientTurns",
+        "mcp__fictional__queue_job",
+        "mcp__fictional__connect_database",
     ] {
         assert!(!asks(tool, &json!({}), &c, false), "should run: {tool}");
     }

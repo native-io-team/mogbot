@@ -4,7 +4,7 @@
 //! Competitors show a list of plain-language "Allow automatically" rules; our
 //! answer was spread over the level slider, the editor's Permissions, rules
 //! remembered from chat (shown only on their chat line), plan grants (held in
-//! memory, shown nowhere), "What it can reach", the admin switch, Runs on and
+//! memory, shown nowhere), "What it can reach", Runs on and
 //! Slack. [`view`] reads every one of those for one agent:
 //!
 //! - its level (its own or the team's) and that level's one line, and the
@@ -12,7 +12,7 @@
 //! - every standing rule: Always allow chosen on a card, rules remembered
 //!   from chat (its own and the team's), live plan grants with their end,
 //!   app connections and their read / read-and-asks grant, its browsers,
-//!   admin powers, the accounts it spends, and whether it replies in Slack
+//!   the accounts it spends, and whether it replies in Slack
 //!   by itself.
 //!
 //! Each item that can be narrowed carries the [`Narrow`]s offered for it.
@@ -77,11 +77,13 @@ pub enum Kind {
     App,
     /// The user's Chrome or the agents' own browser.
     Browser,
-    /// Admin: manages and answers for other agents.
+    /// Admin: manages and answers for other agents. Admins were removed
+    /// (17 Dec 2026): never produced now, kept so older clients still parse.
     Admin,
     /// Which of the user's accounts its turns spend.
     Account,
-    /// Answers the user's asks in Slack.
+    /// Answered the user's asks in Slack. The Slack trigger was removed
+    /// (17 Dec 2026): never produced now, kept so older clients still parse.
     Slack,
 }
 
@@ -104,7 +106,8 @@ pub enum Narrow {
     AppReadOnly { connection_id: String },
     /// No browser for it: neither the user's Chrome nor the agents' own.
     Browser,
-    /// Admin off.
+    /// Admin off. Admins were removed (17 Dec 2026): never offered now, so
+    /// an older client asking for it is told it's already gone.
     Admin,
     /// Its sends under the user's name, Slack replies included, wait for the
     /// exact words to be OK'd (`outward_text_needs_ok`, its own setting).
@@ -187,14 +190,6 @@ pub struct BrowserFact {
     pub agents_browser: bool,
 }
 
-/// Slack, when it is connected, on, and this agent answers there.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SlackFact {
-    /// It posts its reply by itself (`slack::decide`'s level and exact-text
-    /// conditions hold); else every reply is a card.
-    pub by_itself: bool,
-}
-
 /// Everything [`build`] reads, gathered from the stores by [`facts_for`].
 #[derive(Debug, Clone)]
 pub struct Facts {
@@ -208,10 +203,8 @@ pub struct Facts {
     pub names: Vec<(String, String)>,
     pub apps: Vec<AppFact>,
     pub browser: BrowserFact,
-    pub admin: bool,
     /// The account it is pinned to, by the name it is shown with.
     pub pinned_account: Option<String>,
-    pub slack: Option<SlackFact>,
 }
 
 /* ------------------------------------------------------------- build */
@@ -366,37 +359,6 @@ pub fn build(f: &Facts) -> OnItsOwn {
     items.extend(f.plans.iter().map(|h| plan_item(h, &f.agent.id, &f.names)));
     items.extend(f.apps.iter().map(app_item));
     items.extend(browser_item(&f.browser));
-    if f.admin {
-        items.push(Item {
-            key: "admin".into(),
-            kind: Kind::Admin,
-            text: "Manages the team: answers other agents’ local requests, pauses them, changes their routines".into(),
-            detail: Some("Never spending, sending, publishing, pushing or keys: those come to you".into()),
-            ends_at: None,
-            narrow: vec![Narrow::Admin],
-        });
-    }
-    if let Some(s) = &f.slack {
-        items.push(if s.by_itself {
-            Item {
-                key: "slack".into(),
-                kind: Kind::Slack,
-                text: "Replies in Slack by itself, under your name".into(),
-                detail: Some("Only to what you asked there yourself, in a turn that read nothing from outside".into()),
-                ends_at: None,
-                narrow: vec![Narrow::ExactText],
-            }
-        } else {
-            Item {
-                key: "slack".into(),
-                kind: Kind::Slack,
-                text: "Answers what you ask in Slack".into(),
-                detail: Some("Each reply waits for your OK on a card".into()),
-                ends_at: None,
-                narrow: Vec::new(),
-            }
-        });
-    }
     let engine = f.agent.engine.label();
     items.push(Item {
         key: "account".into(),
@@ -457,14 +419,6 @@ pub fn facts_for(agent: &Agent, now: i64) -> Facts {
             .find(|a| &a.id == id)
             .map(|a| super::wallet::line_name(&super::wallet::labelled(a, true).name))
     });
-    let slack_settings = super::slack::load();
-    let slack = (slack_settings.account.is_some() && slack_settings.enabled)
-        .then(|| super::slack::answering_agent(&slack_settings))
-        .flatten()
-        .filter(|a| a.id == agent.id)
-        .map(|_| SlackFact {
-            by_itself: level == Level::FullSend && !effective.outward_text_needs_ok,
-        });
     let plans = super::plan_grant::held_by(&agent.id, now);
     let names = store::list()
         .unwrap_or_default()
@@ -481,9 +435,7 @@ pub fn facts_for(agent: &Agent, now: i64) -> Facts {
         names,
         apps,
         browser,
-        admin: super::admin::is_admin(agent),
         pinned_account,
-        slack,
     }
 }
 
@@ -535,7 +487,6 @@ pub fn line_for(item: &Item, narrow: &Narrow) -> String {
             item.text
         ),
         Narrow::ExactText => "Slack replies, and everything else it sends under your name, now wait for your OK on the exact words.".into(),
-        Narrow::Admin => "Admin turned off: it no longer manages or answers for other agents".into(),
         Narrow::Plan { .. } => format!("Plan taken back: {}. Those steps ask again.", item.text),
         _ if item.kind == Kind::TeamRule => {
             format!("Taken back for every agent: {}. It asks again.", item.text)
@@ -574,9 +525,8 @@ pub fn narrow(agent_id: &str, narrow: &Narrow) -> Result<String, CommandError> {
         Narrow::Browser => {
             super::logins::remove(agent_id, &super::logins::Removal::Browser)?;
         }
-        Narrow::Admin => {
-            super::admin::set_admin(agent_id, false)?;
-        }
+        // Never offered (admins were removed), so never reached.
+        Narrow::Admin => {}
         Narrow::ExactText => super::policy::set(
             &super::policy::Target::Agent {
                 agent_id: agent_id.to_string(),
@@ -595,7 +545,7 @@ pub fn narrow(agent_id: &str, narrow: &Narrow) -> Result<String, CommandError> {
 
 pub const TOOL: &str = "what_it_does_on_its_own";
 
-pub const DESCRIPTION: &str = "What an agent may do without asking the user, from the app's own records: its level, what always asks, Always allow rules, rules remembered from chat, plans the user said yes to (with time left), app grants, browsers, admin powers, the accounts it spends and Slack. Use it to answer \"what can X do on its own?\" exactly; never guess. Changing any of it is the user's (narrowing in that view, widening on a card).";
+pub const DESCRIPTION: &str = "What an agent may do without asking the user, from the app's own records: its level, what always asks, Always allow rules, rules remembered from chat, plans the user said yes to (with time left), app grants, browsers, the accounts it spends and Slack. Use it to answer \"what can X do on its own?\" exactly; never guess. Changing any of it is the user's (narrowing in that view, widening on a card).";
 
 pub fn schema() -> Value {
     json!({
@@ -666,21 +616,20 @@ fn describe_team(t: &TeamOnItsOwn) -> String {
     out
 }
 
-/// The tool, for `caller`: itself always; anyone and the team for the Chief
-/// and admins.
+/// The tool, for `caller`: itself always; anyone and the team for the Chief.
 pub fn call(caller: &Agent, args: &Value) -> Result<String, String> {
     let asked = args
         .get("agent")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    let manages = caller.is_main || super::admin::is_admin(caller);
+    let manages = caller.is_main;
     let now = store::now_ms();
     match asked {
         None => Ok(describe(&view(caller), now)),
         Some(a) if a.eq_ignore_ascii_case("team") => {
             if !manages {
-                return Err("Only the Chief of Staff and admins can read the whole team's.".into());
+                return Err("Only the Chief of Staff can read the whole team's.".into());
             }
             team_view()
                 .map(|t| describe_team(&t))

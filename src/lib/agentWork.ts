@@ -73,18 +73,3 @@ export function liveSteps(work: TurnWork, activity: string | null | undefined): 
 export function earlierSteps(work: TurnWork): number {
   return Math.max(0, work.stepCount - work.steps.length);
 }
-
-/**
- * Timelines the reader opened while the turn was live, by agent and the
- * turn's start: the finished one under the reply opens the same way.
- */
-const openedLive = new Map<string, number>();
-
-export function rememberLiveOpen(agentId: string, startedAt: number, open: boolean) {
-  if (open) openedLive.set(agentId, startedAt);
-  else if (openedLive.get(agentId) === startedAt) openedLive.delete(agentId);
-}
-
-export function wasOpenLive(agentId: string, startedAt: number): boolean {
-  return openedLive.get(agentId) === startedAt;
-}

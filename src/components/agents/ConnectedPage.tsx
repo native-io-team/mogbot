@@ -138,7 +138,7 @@ export function ConnectedPage({ onGo }: { onGo: (page: SettingsPage) => void }) 
                 text: 'None yet: an agent asks for one on a card when it needs it.',
                 action: 'Open',
               },
-        'apps'
+        'independence'
       ),
     },
     {

@@ -36,8 +36,8 @@ good one exists.
    conversation with an agent, [mobile.md](mobile.md)) exist on the phone;
    Talk is not yet tried on a real phone. An Apple Watch app (Muse and Grok
    have one; OpenBot doesn't, checked 12 Nov 2026) is easier once item 1 lands.
-7. **More chat front doors.** Telegram, WhatsApp or Discord, once Slack has
-   proved out.
+7. **More chat front doors.** Telegram, WhatsApp or Discord (the Slack
+   trigger was removed 17 Dec 2026).
 8. **Results, the rest.** A PR straight from a non-copy result, and
    recordings.
 9. **An always-on host.** Agents stop when the Mac sleeps. A Mac mini or a
@@ -84,7 +84,7 @@ Small wins: duplicate an agent; reply to a single message.
 - **Agents learn skills** — after a task the app saw take real effort, an
   agent can save how it did it (`save_skill`): per agent Automatically / Ask
   me / Off, a Save / Not now card, scrubbed, listed as "Skills" on desk and
-  phone, carried in recipes ([agents.md](agents.md), "Skills").
+  phone ([agents.md](agents.md), "Skills").
 - **"When an email or text arrives…"** — Mail and Messages on this Mac as free
   "When…" sources, read-only, needing Full Disk Access, each message passed in
   as outside text ([agents.md](agents.md), "When… routines").
@@ -126,7 +126,7 @@ Small wins: duplicate an agent; reply to a single message.
 - **Agent keys** — every agent a keycap with a colourway, an icon and a
   keyboard key, desk and phone.
 - **Several conversations per agent**, one memory; **rooms** of 2–6 agents;
-  **recipes** to share an agent; **import from an export file** (Grok Bot,
+  **import from an export file** (Grok Bot,
   OpenBot, OpenClaw, Hermes) or a pasted reply; **this Mac's apps**
   (Calendar, Reminders, Contacts, Notes, Messages) with one Allow per app;
   optional agent groups in the sidebar.

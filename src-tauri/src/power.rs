@@ -1,14 +1,13 @@
 //! Low power: on battery, the app's own background polling slows down.
 //!
 //! The app polls a few things on a timer whatever anyone is doing: the
-//! accounts' usage, free disk space, Slack, and (while the phone has the app
+//! accounts' usage, free disk space and (while the phone has the app
 //! open) the projects list. None of it is urgent to the second. On battery
 //! each of those waits longer ([`every`]); back on mains power they return to
 //! their usual pace at the next wait.
 //!
 //! What this never touches: a turn in progress (its own timers, its output,
-//! its approvals), routines and "When…" checks the user timed, replies
-//! waiting to be posted to Slack, card expiry, and anything closing an idle
+//! its approvals), routines and "When…" checks the user timed, card expiry, and anything closing an idle
 //! dev server or browser (closing those *saves* power, so they keep their
 //! pace). Only the [`Poll`] kinds below are stretched.
 //!
@@ -31,26 +30,18 @@ pub enum Poll {
     UsageRead,
     /// Free disk space (`agents/disk.rs`). Every turn still reads it fresh.
     Disk,
-    /// New Slack messages to answer (`agents/slack.rs`).
-    Slack,
     /// The projects list while a phone has the app open (`companion/desktop.rs`).
     PhoneProjects,
 }
 
 impl Poll {
-    pub const ALL: [Poll; 4] = [
-        Poll::UsageRead,
-        Poll::Disk,
-        Poll::Slack,
-        Poll::PhoneProjects,
-    ];
+    pub const ALL: [Poll; 3] = [Poll::UsageRead, Poll::Disk, Poll::PhoneProjects];
 
     /// The usual wait, on mains power.
     pub const fn on_ac(self) -> Duration {
         match self {
             Poll::UsageRead => Duration::from_secs(10 * 60),
             Poll::Disk => Duration::from_secs(2 * 60),
-            Poll::Slack => Duration::from_secs(30),
             Poll::PhoneProjects => Duration::from_secs(2),
         }
     }
@@ -60,7 +51,6 @@ impl Poll {
         match self {
             Poll::UsageRead => Duration::from_secs(20 * 60),
             Poll::Disk => Duration::from_secs(5 * 60),
-            Poll::Slack => Duration::from_secs(90),
             Poll::PhoneProjects => Duration::from_secs(4),
         }
     }
@@ -236,8 +226,8 @@ mod tests {
         assert!(!slows_down(true, false));
         assert!(!slows_down(false, true));
         assert_eq!(
-            interval(Poll::Slack, slows_down(true, false)),
-            Poll::Slack.on_ac()
+            interval(Poll::Disk, slows_down(true, false)),
+            Poll::Disk.on_ac()
         );
     }
 
@@ -245,7 +235,6 @@ mod tests {
     fn on_mains_power_nothing_changes() {
         assert_eq!(interval(Poll::UsageRead, false), Duration::from_secs(600));
         assert_eq!(interval(Poll::Disk, false), Duration::from_secs(120));
-        assert_eq!(interval(Poll::Slack, false), Duration::from_secs(30));
         assert_eq!(interval(Poll::PhoneProjects, false), Duration::from_secs(2));
         // The modules' own constants are these values.
         assert_eq!(crate::agents::usage_read::EVERY, Poll::UsageRead.on_ac());
@@ -262,8 +251,6 @@ mod tests {
                 "{kind:?}"
             );
         }
-        let slack = interval(Poll::Slack, true);
-        assert!(slack >= Duration::from_secs(60) && slack <= Duration::from_secs(120));
         let disk = interval(Poll::Disk, true);
         assert!(disk >= Duration::from_secs(120) && disk <= Duration::from_secs(5 * 60));
         assert_eq!(
@@ -303,9 +290,9 @@ mod tests {
     #[test]
     fn every_follows_the_cached_source() {
         set_for_tests(true);
-        assert_eq!(every(Poll::Slack), Poll::Slack.on_battery());
+        assert_eq!(every(Poll::Disk), Poll::Disk.on_battery());
         set_for_tests(false);
-        assert_eq!(every(Poll::Slack), Poll::Slack.on_ac());
+        assert_eq!(every(Poll::Disk), Poll::Disk.on_ac());
     }
 
     #[cfg(target_os = "macos")]

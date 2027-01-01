@@ -218,6 +218,38 @@ fn moving_engine_or_model_leaves_no_parked_session_behind() {
     assert!(a.new_engine);
 }
 
+#[test]
+fn returning_catches_up_each_chat_without_losing_the_native_session() {
+    use crate::agents::{crossover, engine::Engine};
+    let mut a = scratch_agent();
+    a.session_id = Some("native".into());
+    a.away = Some(crossover::Away {
+        engine: Engine::Codex,
+        session_id: Some("away-first".into()),
+        since: 42,
+        until: None,
+        fresh: false,
+    });
+    swap(&mut a, "second");
+    crossover::save_session(&mut a, Engine::Codex, "away-second".into());
+    let mut manual = a.clone();
+    swap(&mut manual, FIRST);
+    manual.switch_engine(Engine::Codex);
+    swap(&mut manual, "second");
+    assert!(manual.new_engine);
+    returned(&mut a);
+    assert!(a.away.is_none());
+    assert!(a.session_id.is_none());
+    assert_eq!(a.conversations.missed_since["second"], 42);
+    crossover::save_session(&mut a, Engine::Claude, "native-second".into());
+    assert!(!a.conversations.missed_since.contains_key("second"));
+    swap(&mut a, FIRST);
+    assert_eq!(a.session_id.as_deref(), Some("native"));
+    assert_eq!(a.conversations.missed_since[FIRST], 42);
+    a.start_fresh();
+    assert!(a.conversations.missed_since.is_empty());
+}
+
 fn scratch_agent() -> Agent {
     let raw = serde_json::json!({
         "id": "a1", "name": "A", "shape": 0, "color": "blue", "createdAt": 1

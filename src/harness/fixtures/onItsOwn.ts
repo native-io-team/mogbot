@@ -108,7 +108,7 @@ export function bareOnItsOwn(agentId: string, agentName: string): OnItsOwn {
   };
 }
 
-/** The Chief: admin, Unleashed on its own, and replying in Slack by itself. */
+/** The Chief: Unleashed on its own. */
 export function chiefOnItsOwn(agentId: string, agentName: string): OnItsOwn {
   return {
     agentId,
@@ -124,20 +124,6 @@ export function chiefOnItsOwn(agentId: string, agentName: string): OnItsOwn {
         text: 'Open pages on linkedin.com',
         detail: 'Every agent · from what you said: “you can all read LinkedIn”',
         narrow: [{ kind: 'rule', ruleId: 't1' }],
-      },
-      {
-        key: 'admin',
-        kind: 'admin',
-        text: 'Manages the team: answers other agents’ local requests, pauses them, changes their routines',
-        detail: 'Never spending, sending, publishing, pushing or keys: those come to you',
-        narrow: [{ kind: 'admin' }],
-      },
-      {
-        key: 'slack',
-        kind: 'slack',
-        text: 'Replies in Slack by itself, under your name',
-        detail: 'Only to what you asked there yourself, in a turn that read nothing from outside',
-        narrow: [{ kind: 'exact_text' }],
       },
       {
         key: 'account',
@@ -157,7 +143,7 @@ const NAMES: Record<string, string> = {
   finance: 'Finance',
 };
 
-/** `agents_on_its_own`: Lead Gen rich, the Chief an admin, the rest bare. */
+/** `agents_on_its_own`: Lead Gen rich, the Chief Unleashed, the rest bare. */
 export function onItsOwnFor(args: Record<string, unknown>): OnItsOwn {
   const id = typeof args.agentId === 'string' ? args.agentId : '';
   const name = NAMES[id] ?? 'This agent';

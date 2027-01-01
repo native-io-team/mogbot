@@ -6,6 +6,7 @@
 :root {
   --agents-preview-width: 52%; /* css-ok: share of the window beside the chat */
   --agents-preview-min-width: 420px; /* css-ok: a phone-width site plus its toolbar */
+  --agents-preview-chat-min-width: 420px; /* css-ok: the chat beside it keeps its composer (agentColumns CHAT_MIN) */
   --agents-preview-max-width: 980px; /* css-ok: past this the chat gets too narrow */
   --agents-preview-steps-width: 248px; /* css-ok: one step label per line */
   --agents-preview-shot-height: 64px; /* css-ok: a step's thumbnail */
@@ -20,8 +21,11 @@
 }
 
 .agent-preview {
-  display: flex;
-  flex: 0 0 var(--agents-preview-width);
+  /* Activity can borrow this space without unmounting the preview iframe. */
+  display: var(--agents-preview-display, flex);
+  /* The row's measured share when there is one (lib/agentColumns.ts: the
+     chat keeps its minimum, so the pane narrows first), else its own. */
+  flex: 0 1 var(--agents-preview-fit, var(--agents-preview-width));
   flex-direction: column;
   min-width: var(--agents-preview-min-width);
   max-width: var(--agents-preview-max-width);
@@ -29,6 +33,30 @@
   background: var(--surface-panel);
   border-left: var(--border-width-default) solid var(--border-subtle);
   container-type: inline-size;
+}
+
+/* The chat beside the pane never goes under its minimum; the pane gives
+   the width (it shrinks, to its own minimum). */
+.agents-main:has(+ .agent-preview) {
+  min-width: min(var(--agents-preview-chat-min-width), 100%);
+}
+
+/* No width for both minimums: the pane covers the chat, as in a compact
+   window, and the sidebar stays. */
+.projects-with-rail.is-preview-cover {
+  position: relative;
+}
+
+.projects-with-rail.is-preview-cover > .agent-preview {
+  position: absolute;
+  inset: 0 0 0 var(--agents-preview-cover-left, 0);
+  z-index: var(--z-dropdown);
+  min-width: 0;
+  max-width: none;
+}
+
+.projects-with-rail.is-preview-cover > .agents-main {
+  min-width: 0;
 }
 
 /* Compact windows: the pane covers the chat; closing it brings the chat back. */

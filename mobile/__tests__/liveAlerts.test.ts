@@ -48,7 +48,7 @@ function setup(over: Pick<Partial<LiveAlertDeps>, 'agent' | 'inFront'> = {}) {
   const deps = {
     agent: over.agent ?? ((id: string) => (id === site.id ? site : undefined)),
     inFront: over.inFront ?? (() => false),
-    post: jest.fn((_: Alert) => Promise.resolve()),
+    post: jest.fn((_: Alert) => Promise.resolve(true)),
     postNotice: jest.fn((_: ApprovalNotice) => Promise.resolve(true)),
     dismissPushFor: jest.fn((_: string, __: string[]) => Promise.resolve()),
     now: () => 1000,
@@ -171,3 +171,22 @@ describe('a reply', () => {
     expect(req.content.body).not.toContain('ghp_0123456789');
   });
 });
+
+it.each(['reply', 'approval'] as const)(
+  'keeps the remote %s if local scheduling fails',
+  async (kind) => {
+    const deps = defaultDeps(
+      () => site,
+      () => false
+    );
+    deps.dismissPushFor = jest.fn(async () => undefined);
+    const live = new LiveAlerts(deps);
+    if (kind === 'approval') live.heard(card());
+    (Notifications.scheduleNotificationAsync as jest.Mock).mockRejectedValueOnce(
+      new Error('failed')
+    );
+    await live.alert({ ...approvalAlert, kind });
+    jest.advanceTimersByTime(5000);
+    expect(deps.dismissPushFor).not.toHaveBeenCalled();
+  }
+);

@@ -1,17 +1,21 @@
 /**
- * A finished turn's "What it did" on a page that left its steps out
- * (`stepsOmitted`): nothing is read while it's folded, its own steps are
- * read once when it opens, and a page from an older Mac (steps inline) opens
- * without asking for anything.
+ * A finished turn under its reply: one "Worked …" line that opens the sheet.
+ * On a page that left its steps out (`stepsOmitted`) nothing is read until
+ * the sheet is open, then its own steps are read once; a page from an older
+ * Mac (steps inline) shows them without asking for anything.
  */
 
 import type { AgentMessage, TurnWork, WelcomeFrame } from '@shipstudio/companion-protocol';
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { WorkLine } from '../src/components/work';
+import { FinishedSteps, WorkLine } from '../src/components/work';
+import { agent } from './helpers';
 import { setApp } from '../src/lib/store';
 import { resetTurnStepsForTests } from '../src/lib/turnSteps';
 
 const mockCall = jest.fn<Promise<unknown>, [string, unknown]>();
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock('../src/lib/useClock', () => ({ useClock: () => 0 }));
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual<typeof import('react-native')>('react-native');
   const preset: Record<string, unknown> = {};
@@ -66,33 +70,47 @@ beforeEach(() => {
   setApp({ welcome: { methods: ['agents.workSteps'], features: [] } as unknown as WelcomeFrame });
 });
 
-it('reads its own steps once, when it first opens', async () => {
-  mockCall.mockResolvedValue({ work: full });
-  const m = reply(folded);
-  await render(<WorkLine message={m} work={folded} onError={jest.fn()} />);
+const acme = agent({ id: 'acme', name: 'Acme Site' });
+const opened = (work: TurnWork) => (
+  <FinishedSteps agent={acme} message={reply(work)} work={work} onError={jest.fn()} />
+);
+
+it('is one line under the reply that opens the sheet, and reads nothing itself', async () => {
+  await render(<WorkLine message={reply(folded)} work={folded} />);
   expect(mockCall).not.toHaveBeenCalled();
-  const toggle = screen.getByRole('button', { name: /2 steps/ });
-  await fireEvent.press(toggle);
+  await fireEvent.press(
+    screen.getByRole('button', { name: 'Worked 6 min · 2 steps · edited 1 file' })
+  );
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: '/activity',
+    params: { agentId: 'acme', startedAt: '0' },
+  });
+  // Nothing unfolds in the chat.
+  expect(screen.queryByText('Read Hero.tsx')).toBeNull();
+  expect(mockCall).not.toHaveBeenCalled();
+});
+
+it('reads its own steps once, when the sheet opens', async () => {
+  mockCall.mockResolvedValue({ work: full });
+  const { rerender } = await render(opened(folded));
   expect(await screen.findByText('Read Hero.tsx')).toBeTruthy();
+  // The step, and the files it edited under the list.
+  expect(screen.getAllByText('Edited Hero.tsx')).toHaveLength(2);
   expect(screen.queryByText(/earlier steps/)).toBeNull();
   expect(mockCall).toHaveBeenCalledWith('agents.workSteps', { agentId: 'acme', messageId: 'r1' });
-  await fireEvent.press(toggle);
-  await fireEvent.press(toggle);
+  await rerender(opened(folded));
   expect(mockCall).toHaveBeenCalledTimes(1);
 });
 
-it('opens a timeline that came with its steps without asking', async () => {
-  const m = reply(full);
-  await render(<WorkLine message={m} work={full} onError={jest.fn()} />);
-  await fireEvent.press(screen.getByRole('button', { name: /2 steps/ }));
+it('shows a timeline that came with its steps without asking', async () => {
+  await render(opened(full));
   expect(screen.getByText('Read Hero.tsx')).toBeTruthy();
   expect(mockCall).not.toHaveBeenCalled();
 });
 
 it('says when it couldn’t read them, and tries again', async () => {
   mockCall.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ work: null });
-  await render(<WorkLine message={reply(folded)} work={folded} onError={jest.fn()} />);
-  await fireEvent.press(screen.getByRole('button', { name: /2 steps/ }));
+  await render(opened(folded));
   expect(await screen.findByText('Couldn’t read the steps.')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByText('Its steps are no longer kept.')).toBeTruthy();

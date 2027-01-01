@@ -6,7 +6,7 @@
  * Mac sent and nothing else.
  */
 
-import { failureFix, failureLine, previewText } from '@shipstudio/companion-protocol';
+import { failureFix, failureLine, previewText, taskDoing } from '@shipstudio/companion-protocol';
 import type { Agent } from '@shipstudio/companion-protocol';
 import { failedTurn, needsYou } from './agents';
 
@@ -93,7 +93,7 @@ export function nowLine(agent: Agent, engine: string, now = Date.now()): NowLine
   }
   if (agent.takeover) return { tone: 'working', text: 'You’re driving it on your Mac' };
   if (agent.status.state === 'working') {
-    const text = agent.status.activity?.trim() || agent.tasks?.doing?.trim() || 'Working';
+    const text = agent.status.activity?.trim() || taskDoing(agent.tasks) || 'Working';
     return {
       tone: 'working',
       text,

@@ -126,6 +126,8 @@ function Instructions({ name, text, lines }: { name: string; text: string; lines
       <p
         className="agent-import-review__text agent-import-review__text--preview"
         data-all={all || undefined}
+        // The preview scrolls, so the keyboard has to be able to reach it.
+        tabIndex={all ? undefined : 0}
         aria-label={`${name}’s instructions`}
       >
         {/* "…" only where a sentence was cut: "changed.…" reads as a typo. */}

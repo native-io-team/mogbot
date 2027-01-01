@@ -54,6 +54,8 @@ export type LinkState =
       nextTryAt: number;
       since?: number;
       macClosing?: boolean;
+      /** The Mac said it was going to sleep, and hasn't been heard since: known, not guessed. */
+      macAsleep?: boolean;
       /**
        * In this spell, something at the Mac's address took the connection but
        * the app on it didn't answer (a request timed out with the heartbeat

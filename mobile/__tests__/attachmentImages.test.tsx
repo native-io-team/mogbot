@@ -38,7 +38,7 @@ jest.mock('expo-image', () => {
 });
 
 /** What `attachmentSource` answers: the direct route unless a test says otherwise. */
-const direct = (agentId: string, path: string, width?: number) => ({
+const direct = (agentId: string, path: string, width?: number, _near?: boolean) => ({
   uri: `https://mac.example${jest
     .requireActual<
       typeof import('@shipstudio/companion-protocol')
@@ -49,7 +49,7 @@ const direct = (agentId: string, path: string, width?: number) => ({
 const mockSource = jest.fn(direct);
 const mockRetry = jest.fn();
 jest.mock('../src/lib/session', () => ({
-  attachmentSource: (...args: [string, string, number?]) => mockSource(...args),
+  attachmentSource: (...args: [string, string, number?, boolean?]) => mockSource(...args),
   retryAttachmentSource: (...args: unknown[]) => mockRetry(...args),
   describeError: String,
   download: jest.fn(),
@@ -67,6 +67,7 @@ import {
   THUMB_GIVE_UP_MS,
   THUMB_SLOW_MS,
 } from '../src/components/attachments';
+import { createNearRows, NearRowsContext, RowKeyContext } from '../src/lib/nearScreen';
 
 beforeEach(() => {
   mockSource.mockImplementation(direct);
@@ -170,4 +171,28 @@ describe('over the relay', () => {
     await fireEvent.press(screen.getByText(TAP_TO_RETRY));
     expect(mockRetry).toHaveBeenCalledWith('a', images[0].path, expect.any(Number));
   });
+});
+
+it('waits for its row to come near the screen, then stays', async () => {
+  const image = { name: 'far.jpg', path: 'attachments/m1/far.jpg', mime: 'image/jpeg', size: 1 };
+  const rows = createNearRows();
+  const keys = Array.from({ length: 40 }, (_, i) => `r${i}`);
+  rows.update(keys, new Set(['r0']));
+  mockSource.mockClear();
+  await render(
+    <NearRowsContext.Provider value={rows}>
+      <RowKeyContext.Provider value="r30">
+        <Attachments agentId="a" attachments={[image]} />
+      </RowKeyContext.Provider>
+    </NearRowsContext.Provider>
+  );
+  expect(mockSource).not.toHaveBeenCalled();
+  expect(screen.queryByText(IMAGE_UNAVAILABLE)).toBeNull();
+  await act(() => rows.update(keys, new Set(['r28'])));
+  expect(screen.getByTestId(/^img:/)).toBeTruthy();
+  expect(mockSource.mock.lastCall?.[3]).toBe(true);
+  await act(() => rows.update(keys, new Set(['r0'])));
+  // Scrolled past: still asked for, behind what's near now.
+  expect(mockSource.mock.lastCall?.[3]).toBe(false);
+  expect(screen.getByTestId(/^img:/)).toBeTruthy();
 });

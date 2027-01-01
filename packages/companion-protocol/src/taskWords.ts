@@ -38,6 +38,16 @@ export function taskLine(
   return { doing: tasks.doing?.trim() || null, counts: parts.join(' · '), waits: tasks.waits };
 }
 
+/**
+ * What it is doing, in words: "Working on {job} for {asker}" when it holds a
+ * teammate's job, else the Mac's line. Null when there is neither.
+ */
+export function taskDoing(tasks: TaskCounts | null | undefined): string | null {
+  const doing = tasks?.doing?.trim();
+  if (!doing) return null;
+  return tasks?.forAgent ? `Working on ${doing} for ${tasks.forAgent}` : doing;
+}
+
 /** The ⋯ menu's Tasks subtitle: "1 waits · 5 to do". */
 export function taskMenuLine(tasks: TaskCounts | null | undefined): string {
   if (!tasks) return TASK_WORDS.nothing;

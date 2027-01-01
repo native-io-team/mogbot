@@ -16,7 +16,7 @@ const LONG_USER =
   'Here is the full plan for the intros. Send them in three batches, starting with the four warmest leads from the list, then the middle group, then the cold ones. Each intro should mention the case study for their vertical and name one thing from their site. Keep every email under 120 words. Hold anything to a lead who has bounced before until you check the list with me. I have also put the send times in the drafts folder so you can see them before anything leaves.';
 
 const LONG_AGENT = [
-  'The sheet is above. Projects use Control-Option-Shift, agents use their own key. Catch up is Control-Option-C unless an agent already holds C, in which case it is Control-Option-Shift-C. Allow and Deny on cards are Command-Return and Command-Delete when no text box has focus.',
+  'The sheet is above. Projects use Control-Option-Shift, agents use their own key. Needs you is Control-Option-C unless an agent already holds C, in which case it is Control-Option-Shift-C. Allow and Deny on cards are Command-Return and Command-Delete when no text box has focus.',
   '',
   'Three more things changed while I was in there. The palette now opens on the last group you used, so a second ⌘K lands where you left off. Rewind keeps its own shortcut, and Fork moved under it in the menu so the two read in the order you reach for them. The old shortcut for pinning is gone, because Remember this lives in each message’s menu now.',
   '',

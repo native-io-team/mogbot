@@ -114,7 +114,7 @@ When the agent has changed something, a card in the chat shows what changed:
 
 - **Keep changes** brings the agent's work into the branch the copy was made from.
 - **Review** shows the changes file by file.
-- **Preview** opens the copy's preview beside the chat.
+- **Preview** opens the copy's preview beside the chat. In the preview's header, the arrow button opens the page you're on in your browser (⌘K → **Open preview in browser**), and the panel button opens it in the workspace. A result card's **Live preview** row has **Open in browser** next to **Open preview**. It is your site running on this Mac, so the address works in a browser on this Mac while the preview is running. The chat always keeps room to type beside it: in a window too narrow for the chat, the panel beside it and the preview, the panel is put away while the preview is open (it comes back when you close the preview, or open it again from the working line or ⌘K and the preview narrows for it), and the preview itself narrows before the chat does.
 - **Discard** removes the copy and its changes (it asks first).
 - **Open a pull request** is in the card's menu.
 

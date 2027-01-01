@@ -83,6 +83,8 @@ import {
 } from './sync';
 import { clearCache, http, localFiles, type PickedFile } from './files';
 import { relayImage, retryRelayImage, retryRelayImages } from './relayImages';
+import { noteLowMemory, recentLowMemory } from './lowMemory';
+import { redrawWords } from './redraw';
 import { createIncoming } from './incoming';
 import { isAway, setAway } from './relaySocket';
 import { reportFault } from './fault';
@@ -222,6 +224,9 @@ const transportFor = (
 /** Replayed events are history, not news: nothing is announced until caught up. */
 let caughtUp = false;
 
+/** When this run began. */
+const STARTED = Date.now();
+
 function connect(c: Credentials) {
   transport?.close();
   transport = null;
@@ -239,6 +244,10 @@ function connect(c: Credentials) {
         events.flush();
         return getApp().cursor;
       });
+  // Warnings from a run iOS may have ended reach the Mac's log this way.
+  if (t instanceof DirectTransport) {
+    void recentLowMemory(STARTED).then((notes) => notes.length && t.seedTrail(notes));
+  }
   t.onState((link) => {
     // "As of" for everything shown while it's away: the moment it stopped being live.
     const was = getApp().link.kind;
@@ -308,9 +317,44 @@ async function refreshOverview() {
   if (fresh) setApp((s) => ({ overview: shareStructure(s.overview, fresh) }));
 }
 
+/** How often hearing of an agent the phone doesn't list may read the team again. */
+export const UNKNOWN_AGENT_READ_MS = 10_000;
+let unknownReadAt = -Infinity;
+
+const listed = (agentId: string) =>
+  getApp().overview?.agents?.some((a) => a?.id === agentId) ?? false;
+
+/**
+ * The Mac spoke of an agent this phone doesn't list (its status, a line in
+ * its chat): the phone missed the registry event that added it, and kept an
+ * old list across resumes and even a restart, so a live agent opened as
+ * "This agent was removed" and its cards had nowhere to show (issue 124). Read
+ * the team again, at most every `UNKNOWN_AGENT_READ_MS`.
+ */
+export function heardOfAgent(agentId: unknown, now = Date.now()) {
+  if (typeof agentId !== 'string' || !agentId || !getApp().overview || listed(agentId)) return;
+  if (now - unknownReadAt < UNKNOWN_AGENT_READ_MS) return;
+  unknownReadAt = now;
+  missed.overview = true;
+  if (caughtUp) readMissed();
+}
+
+/**
+ * Whether the Mac lists this agent now, read fresh: what a chat asks before
+ * saying an agent is gone, so a list that missed it never says "removed".
+ */
+export async function agentStillThere(agentId: string): Promise<boolean> {
+  await refreshOverview();
+  return listed(agentId);
+}
+
 /** What an event sets off once it's in the store. */
 function afterEvent(event: CompanionEvent) {
   switch (event.type) {
+    case 'agents.status':
+      return heardOfAgent(event.agentId);
+    case 'agents.message':
+      return heardOfAgent(event.message?.agentId);
     case 'alert':
       void notify(event.alert).catch(reportFault);
       return;
@@ -381,9 +425,9 @@ const reads = createReads();
 let readsFor: string | null = null;
 
 /** The first frames and reads after each welcome, and any slow read, in the link's trail. */
-const timings = createReadTimings((what) =>
-  (transport as { noteTiming?: (w: string) => void } | null)?.noteTiming?.(what)
-);
+const noteTrail = (what: string) =>
+  (transport as { noteTiming?: (w: string) => void } | null)?.noteTiming?.(what);
+const timings = createReadTimings(noteTrail);
 
 export function call<M extends MethodName>(
   method: M,
@@ -469,9 +513,25 @@ export function callFresh<M extends MethodName>(
 
 /** Hand the Mac this phone's push token, when it may have one. Never asks. */
 const syncPush = () =>
-  registerPush((token, environment) => call('devices.setPush', { token, environment })).catch(
-    () => {}
-  );
+  registerPush(
+    (token, environment) => call('devices.setPush', { token, environment }),
+    getApp().welcome?.features?.includes(MAC_FEATURES.pushOff)
+      ? () => call('devices.setPush', { token: null, off: true })
+      : undefined
+  ).catch(() => {});
+
+let allowed: boolean | null = null;
+
+/**
+ * Notifications switched on or off in the phone's settings while the app was
+ * away: the Mac hears it as the app comes back, not at the next connect.
+ */
+async function syncPushIfSwitched() {
+  const { granted } = await Notifications.getPermissionsAsync();
+  const was = allowed;
+  allowed = granted;
+  if (was !== null && was !== granted && canCall('devices.setPush')) await syncPush();
+}
 
 /**
  * The user chose alerts (after pairing, or in Settings): ask the OS once,
@@ -502,12 +562,29 @@ export function networkKey(s: {
 /** Foreground/background and network changes. Returns a cleanup. */
 export function watchLifecycle(): () => void {
   setAway(AppState.currentState === 'background');
+  void syncPushIfSwitched().catch(() => {});
+  let wasAway = AppState.currentState === 'background';
+  // iOS only: Android says it another way, and nothing here depends on it.
+  // The web build (QA) has no such event and answers nothing.
+  const memory: { remove: () => void } | undefined = AppState.addEventListener(
+    'memoryWarning',
+    () => {
+      noteTrail(noteLowMemory(getApp().openChat).what);
+      redrawWords();
+    }
+  );
   const app = AppState.addEventListener('change', (state) => {
     const fg = state === 'active';
+    // Back from the background, not from a glance at Control Center.
+    if (fg && wasAway) redrawWords(true);
+    if (fg || state === 'background') wasAway = !fg;
     // Before anything else: frames waiting for a slice are opened, since no
     // timer may fire from here on (`setAway`).
     setAway(state === 'background');
-    if (fg) forgetDates();
+    if (fg) {
+      forgetDates();
+      void syncPushIfSwitched().catch(() => {});
+    }
     transport?.setForeground(fg);
     // The app may be killed from the background: put the copy on disk now.
     if (!fg) {
@@ -544,6 +621,7 @@ export function watchLifecycle(): () => void {
       : null;
   return () => {
     app.remove();
+    memory?.remove();
     net();
     contrast?.remove();
   };
@@ -1327,19 +1405,25 @@ export function download(
 /**
  * An image source for an attachment: the Mac's thumbnail at `width` points
  * (2x for the screen). On Tailscale, its address and headers; over the relay,
- * the downloaded file (no `uri` while it comes, null if it couldn't).
+ * the downloaded file (no `uri` while it comes, null if it couldn't), those
+ * `near` the screen first.
  */
 export function attachmentSource(
   agentId: string,
   path: string,
-  width?: number
+  width?: number,
+  near = true
 ): { uri?: string; headers?: Record<string, string>; cacheKey: string } | null {
   if (!transport) return null;
   const w = width ? width * 2 : undefined;
   const cacheKey = `${agentId}/${path}@${width ?? 'full'}`;
   if (transport instanceof DirectTransport && transport.route.kind === 'relay') {
-    const t = transport;
-    const uri = relayImage(cacheKey, () => t.download({ agentId, path }, w));
+    // The connection there is when its turn comes, which may be a newer one.
+    const fetch = () =>
+      transport
+        ? transport.download({ agentId, path }, w)
+        : Promise.reject(new Error('Not paired'));
+    const uri = relayImage(cacheKey, fetch, near);
     if (uri === null) return null;
     if (uri) return { uri, cacheKey };
     return { cacheKey };

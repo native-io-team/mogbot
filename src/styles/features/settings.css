@@ -714,28 +714,6 @@
   width: calc(var(--spacing-xl) * 4);
 }
 
-/* Settings → Apps → Slack: the trigger word's short field, and the
-   conversations to listen in, one tickable line each. */
-.agents-slack-trigger {
-  width: calc(var(--spacing-xl) * 6);
-}
-
-.agents-slack-conversations {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-xs) 0 var(--spacing-md);
-}
-
-.agents-slack-conversation {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  font-size: var(--font-size-body-md);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
 /* Settings → Phone: the phone panel and Remote access drawn on the page
    itself, not as dialogs on top of it. Their bodies keep their own spacing;
    only the dialog's inset goes. */
@@ -765,13 +743,6 @@
   font-weight: var(--font-weight-body);
 }
 
-.settings-window__page .agent-admin-settings__heading {
-  margin: var(--spacing-xl) var(--settings-card-inset) var(--spacing-xs);
-  font-size: var(--font-size-body-md);
-  font-weight: var(--font-weight-body);
-  color: var(--text-muted);
-}
-
 /* The phone panel and Remote access keep their own layout, on a card. */
 .settings-window__page .settings-group > .settings-inline-panel {
   padding: var(--spacing-lg) var(--settings-card-inset);
@@ -793,4 +764,31 @@
 
 .dictation-words__empty {
   color: var(--text-secondary);
+}
+
+/* Settings → Chrome → "Shared agents' browser", and its confirm: the sites, a few to a row. */
+.shared-browser {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md) 0;
+}
+
+.shared-browser__sites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs) var(--spacing-lg);
+  max-height: 160px; /* css-ok: about seven rows, then it scrolls */
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: var(--font-size-body-sm);
+  color: var(--text-primary);
+}
+
+/* In the confirm it sits between two sentences. */
+[role='dialog'] .shared-browser__sites {
+  margin-block: var(--spacing-sm);
 }

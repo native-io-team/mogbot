@@ -18,6 +18,7 @@ import { Marked, type Token, type Tokens, type TokensList } from 'marked';
 import { imageLinkLabel, sanitizeMessageHtml } from '../../lib/safeHtml';
 import { isCodePath, PROSE_PATH } from '../../lib/agents';
 import { columnAlign } from '../../../packages/companion-protocol/src/tables';
+import { unfenceShow } from '../../../packages/companion-protocol/src/showFence';
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -90,7 +91,9 @@ export type Segment =
   { type: 'html'; html: string; parts?: string[] } | { type: 'code'; text: string; lang?: string };
 
 /** Prose renders as sanitized HTML; code blocks render as components, so they can carry Copy. */
-export function toSegments(text: string): Segment[] {
+export function toSegments(said: string): Segment[] {
+  // A `show` fence of plain lines is the agent's words, not code.
+  const text = unfenceShow(said);
   const tokens = markdown.lexer(text);
   alignFigures(tokens);
   const segments: Segment[] = [];
@@ -191,7 +194,9 @@ export function createStreamingSegments(): (text: string) => Segment[] {
   let src = '';
   let pieces: Piece[] = [];
   let whole = false;
-  return (text) => {
+  return (said) => {
+    // Only a closed fence changes, so the text still only grows until one closes.
+    const text = unfenceShow(said);
     if (!text.startsWith(src)) {
       src = '';
       pieces = [];

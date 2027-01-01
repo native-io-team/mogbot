@@ -40,6 +40,7 @@ import {
   type KeyState,
 } from '../../packages/companion-protocol/src/agentKeys';
 import { MODEL_DEFAULT, MODEL_PURPOSE } from '../../packages/companion-protocol/src/cardWords';
+import { foldExpiredNotes } from '../../packages/companion-protocol/src/expiredNotes';
 
 export type { Watch, WatchEvent, WatchSource } from '../../packages/companion-protocol/src/model';
 
@@ -114,6 +115,8 @@ export interface WorkStep {
    * "Show exact command" (`agents_step_exact`). The text never rides here.
    */
   hasExact?: boolean;
+  /** A `message_agent` step: the teammate it asked, by id. Older Macs omit it. */
+  agentId?: string;
 }
 
 /** A tool known to take a while (`agents::describe::Slow`); a newer Mac may send another. */
@@ -144,6 +147,8 @@ export interface LiveCall {
   chrome?: boolean;
   /** A Claude in Chrome call while the Mac's screen is locked: its Allow window can't show. */
   locked?: boolean;
+  /** A `message_agent` call waiting on a teammate's turn: that agent's id. Older Macs omit it. */
+  agentId?: string;
 }
 
 /** `agents::work::StepOutcome`. */
@@ -196,6 +201,8 @@ export interface TurnWork {
    * from a Mac that never leaves them out, and from pages that didn't ask.
    */
   stepsOmitted?: boolean;
+  /** With `stepsOmitted`: when its newest step was seen (`turnChatter`). Older Macs omit it. */
+  lastStepAt?: number;
   /** The engine it ran on ("Claude Code"), as the Mac started it. Older Macs omit it. */
   engine?: string;
   /** The account it ran on, by the name it is shown by. */
@@ -220,7 +227,7 @@ export interface Agent {
   /** One of AGENT_COLORS; typed loosely because the registry is a file. */
   color: string;
   isMain: boolean;
-  /** "Admin — can manage and approve for other agents". Absent: on for the Chief only (`isAdmin`). */
+  /** @deprecated The old admin switch: admins were removed (17 Dec 2026); a current Mac never reads it. */
   admin?: boolean;
   /** Its own independence level (`agents/policy.rs`). Absent: the team's (the overview's `independence`). */
   independence?: AgentIndependence;
@@ -254,6 +261,11 @@ export interface Agent {
   routineCap?: RoutineCap;
   /** The ready-made agent it was made from (`agentTemplates.ts`), if any. */
   template?: string;
+  /**
+   * A plain agent: runs the way its engine does on its own (its own task list
+   * and helpers, a short briefing, no team messages, no app nudges). Absent: false.
+   */
+  plain?: boolean;
   /** Its first-open starters, until the user sends anything (`agents/starters.rs`). */
   starters?: AgentStarter[];
   /** The header's quiet line: what it is doing, how many to do and waiting (`agents/tasks.rs`). */
@@ -297,7 +309,10 @@ export interface Agent {
   away?: CrossoverAway;
   /** How full its conversation is, as its engine reported it; omitted when it doesn't say. */
   context?: ContextFill;
-  /** You're driving its session in a terminal; omitted otherwise. */
+  /**
+   * @deprecated Take over was removed (17 Dec 2026): the Mac never sends
+   * it. Kept so the phone protocol's conformance check still lines up.
+   */
   takeover?: AgentTakeover;
   /**
    * Its conversations' sessions (`agents/conversations.rs`): `loaded` is the
@@ -314,7 +329,7 @@ export interface Agent {
   };
 }
 
-/** Mirrors `takeover::View`: you're driving the agent's own session by hand. */
+/** @deprecated Take over was removed: what the old `takeover::View` sent. */
 export interface AgentTakeover {
   /** When it began (epoch ms). */
   since: number;
@@ -346,6 +361,9 @@ export interface Failure {
   kind: 'usage_limit' | 'signed_out' | 'interrupted' | 'engine_missing' | 'other';
   /** When the usage limit resets (epoch ms), only when Claude Code said so. */
   resetsAt?: number;
+  /** On `signed_out`: the added account the failed try ran on, as the app
+   * names it. Absent for this Mac's own sign-in and from older builds. */
+  account?: string;
 }
 
 /** How a routine repeats; mirrors `schedule::Repeat`. Days are 0 = Sunday. Shared with the phone. */
@@ -518,6 +536,11 @@ export interface NewAgentDefaults {
   startsOn: AgentEngine;
   /** The model it starts on there; null is that engine's default. */
   model: string | null;
+  /**
+   * The OpenCode model chosen for new agents that OpenCode doesn't offer now.
+   * No agent starts there until another is picked: its default may be a cloud one.
+   */
+  missingOpencode?: string;
 }
 
 /** A change to `NewAgentDefaults`: a field left out stays; an empty model is the engine's own. */
@@ -712,7 +735,7 @@ export interface Approval {
   crossover?: CrossoverAsk;
   /** "Run turns on “Personal” first?": a plain Allow / Deny; Allow makes the switch. Nothing waits on it. */
   accountSwitch?: { engine: 'claude' | 'codex'; id: string; name: string };
-  /** "Reply in Slack?": the exact words and where; Allow posts them as you (`lib/slack`). Nothing waits on it. */
+  /** "Reply in Slack?" from the removed Slack trigger: only on cards an older build saved; answering posts nothing. */
   slackReply?: {
     channel: string;
     threadTs: string;
@@ -848,7 +871,7 @@ export interface AgentMessage {
   decide?: DecideItem[];
   /** On a note: a rule the agent remembered from what you said, with Undo while it is in force. */
   remembered?: RememberedRule;
-  /** Came in from Slack (`lib/slack`): your own message there, or (with `from`) someone else's, on a note. */
+  /** Came in from Slack (the removed Slack trigger, older chats only): your own message there, or (with `from`) someone else's, on a note. */
   via?: MessageVia;
   /**
    * Links in the reply to a server on this Mac, taken out of its text by the
@@ -1080,6 +1103,8 @@ export interface NewAgentInput {
   welcome?: string;
   starters?: StarterIdea[];
   apps?: string[];
+  /** A plain agent (see `Agent.plain`); omitted is false. */
+  plain?: boolean;
 }
 
 export interface UpdateAgentInput {
@@ -1208,8 +1233,24 @@ export function newAgentModel(
   engine: AgentEngine,
   choices: readonly ModelChoice[]
 ): string {
-  const chosen = defaults?.models[engine] ?? '';
+  const chosen = defaults?.models[engine] ?? missingModel(defaults, engine) ?? '';
   return choices.some((m) => m.value === chosen) ? chosen : '';
+}
+
+const missingModel = (defaults: NewAgentDefaults | null, engine: AgentEngine) =>
+  engine === 'opencode' ? defaults?.missingOpencode : undefined;
+
+/**
+ * `choices` for a new agent on `engine`, with the model chosen there when it's
+ * gone: shown as what it is, never as "Default", so Default can be picked.
+ */
+export function newAgentChoices(
+  defaults: NewAgentDefaults | null,
+  engine: AgentEngine,
+  choices: readonly ModelChoice[]
+): readonly ModelChoice[] {
+  const gone = missingModel(defaults, engine);
+  return gone ? [...choices, { value: gone, label: `${gone} (not offered)` }] : choices;
 }
 
 /**
@@ -1456,6 +1497,13 @@ export const getAgentMessages = (
     conversation,
   });
 /**
+ * An agent's cards still waiting on you, wherever they are in its chat, and
+ * those the app closed unanswered in the last week (`expired`), oldest first:
+ * what Needs you lists without reading the chat back to them.
+ */
+export const getOpenCards = (agentId: string) =>
+  invoke<AgentMessage[]>('agents_open_cards', { agentId });
+/**
  * What the turn ending on `messageId` did, steps and all: a "What it did"
  * opened under a line its page sent with `stepsOmitted`. Null: not kept.
  */
@@ -1491,13 +1539,6 @@ export const setAgentPaused = (agentId: string, paused: boolean) =>
     agentId,
     paused,
   });
-/** The task list's own actions, the user's: add a line in Next, move one a place in its group, drop one (with a reason, else "Dropped by you"). */
-export const addAgentTask = (agentId: string, title: string) =>
-  invoke<AgentTask>('agents_task_add', { agentId, title });
-export const moveAgentTask = (agentId: string, taskId: string, up: boolean) =>
-  invoke<boolean>('agents_task_move', { agentId, taskId, up });
-export const dropAgentTask = (agentId: string, taskId: string, reason?: string) =>
-  invoke<boolean>('agents_task_drop', { agentId, taskId, reason });
 export const inspectFiles = (paths: string[]) =>
   invoke<FileInfo[]>('agents_inspect_files', { paths });
 /** Open an attachment in its default app, or with `reveal`, show it in Finder. */
@@ -1628,67 +1669,22 @@ export const answerApproval = (
     choice,
   });
 /** Stop the turn in progress so what's queued sends now. */
-export const interruptAgent = (agentId: string) => invoke<boolean>('agents_interrupt', { agentId });
+export const interruptAgent = (agentId: string, messageId: string) =>
+  invoke<boolean>('agents_interrupt', { agentId, messageId });
 /** "Stop this step": end the command the agent is running; its turn carries on. Says what it did. */
 export const stopAgentStep = (agentId: string) => invoke<string>('agents_stop_step', { agentId });
 /** "Check on it": what the app can see of the turn now, in one line. Never interrupts it. */
 export const checkOnAgent = (agentId: string) => invoke<string>('agents_check_on', { agentId });
 export const revokePermission = (agentId: string, ruleId: string) =>
   invoke<void>('agents_revoke_permission', { agentId, ruleId });
+/** "Looks good" on a result: that version no longer waits on you (`agents/reviewed.rs`). */
+export const markResultReviewed = (agentId: string, resultId: string, version: number) =>
+  invoke<void>('agents_result_reviewed', { agentId, resultId, version });
 export const focusAgent = (agentId: string | null) => invoke<void>('agents_focus', { agentId });
 export const markAgentUnread = (agentId: string) => invoke<void>('agents_mark_unread', { agentId });
 /** Whether its next message would continue a conversation (one there is to leave). */
 export const canStartFresh = (agent: Pick<Agent, 'sessionId' | 'newEngine'>) =>
   Boolean(agent.sessionId || agent.newEngine);
-
-/**
- * Step into the agent's own session in a terminal (`agents::takeover`). It
- * pauses until handed back. `stopFirst` stops a turn in progress first, as
- * Stop does; without it a working agent is refused.
- */
-export const takeOverAgent = (
-  agentId: string,
-  cols: number,
-  rows: number,
-  stopFirst = false,
-  /** The conversation on screen: its session is the one driven. */
-  conversation?: string
-) =>
-  invoke<AgentTakeover>('agents_take_over', {
-    agentId,
-    cols: Math.max(2, Math.round(cols)),
-    rows: Math.max(2, Math.round(rows)),
-    stopFirst: stopFirst || undefined,
-    conversation,
-  });
-/** Mirrors `takeover::HandBack`. `busy`: the terminal is printing, so ask, then `force`. */
-export type HandBackResult = 'handedBack' | 'notDriving' | 'busy';
-
-/** End the terminal and give the session back. Without `force`, refused while it's printing. */
-export const handBackAgent = (agentId: string, force = false) =>
-  invoke<HandBackResult>('agents_hand_back', { agentId, force: force || undefined });
-
-/** "Claude Code will ask…": the one thing to know before the terminal opens. */
-export const TRUST_HINT =
-  'Claude Code will ask whether to trust this folder — choose “Yes, proceed”. Choosing No hands it back.';
-
-/** What driving it means for edits, said once, on the banner. */
-export function takeoverPolicy(takeover: AgentTakeover, name: string): string {
-  const edits = `Edits in its projects are accepted automatically while you drive, as they are for ${name}`;
-  return takeover.cli === 'claude-code' ? `${edits}. Shift-Tab changes it.` : `${edits}.`;
-}
-
-/** There is a session to step into: it has had a conversation on this engine. */
-export const canTakeOver = (agent: Pick<Agent, 'sessionId' | 'newEngine'>) =>
-  Boolean(agent.sessionId) && !agent.newEngine;
-
-/** Where the person driving it is: "in a terminal", or "in acme-site". */
-export function takeoverWhere(takeover: AgentTakeover, projectName?: string): string {
-  if (!takeover.project) return 'in a terminal';
-  const name =
-    projectName ?? takeover.project.split(/[\\/]/).filter(Boolean).pop() ?? 'its project';
-  return `in ${name}`;
-}
 
 /** From this full, the chat suggests starting fresh. */
 export const CONTEXT_SUGGEST_AT = 85;
@@ -1889,9 +1885,9 @@ export interface ImportProposal {
   foreignPaths?: string[];
   /** The other assistant's tools its text names, and the nearest here (none: not available). */
   foreignTools?: { name: string; here?: string }[];
-  /** A recipe's key look and the independence it suggests (applied only when stricter). */
+  /** A key look and the independence it came with (applied only when stricter). */
   look?: { colorway?: string; icon?: string; key?: string; independence?: AgentIndependence };
-  /** Skills it comes with (a recipe's), cleaned on the Mac; saved into its home on Import. */
+  /** Skills it comes with, cleaned on the Mac; saved into its home on Import. */
   skills?: { slug: string; name: string; when: string; steps: string }[];
 }
 
@@ -2826,6 +2822,8 @@ export interface ChatFolding {
 
 export function buildChatItems(messages: AgentMessage[], folding: ChatFolding = {}): ChatItem[] {
   const items: ChatItem[] = [];
+  // A run of "Expired unanswered" lines reads as one fold (`expiredNotes`).
+  messages = foldExpiredNotes(messages);
   let lastTs = 0;
   // The local day `lastTs` falls in, as [start, end): "same day" is a range
   // check, and a Date is made only when a message crosses midnight, not two
@@ -2947,7 +2945,6 @@ import type { ResultCard, ResultRef } from '../../packages/companion-protocol/sr
 import type { ReplyKind, ReplyRef } from '../../packages/companion-protocol/src/model';
 export type { ReplyKind, ReplyRef };
 import type { StepInCard, TaskCounts } from '../../packages/companion-protocol/src/model';
-import type { AgentTask } from '../../packages/companion-protocol/src/tasks';
 export type { TaskCounts };
 import type { BlockSet } from '../../packages/companion-protocol/src/blocks';
 export type { BlockSet } from '../../packages/companion-protocol/src/blocks';
@@ -3176,8 +3173,8 @@ export function mentionRuns(
 /** The "What's in flight" overview's place in the selection, beside agent ids (⌘K only). */
 export const TEAM_ID = '__team';
 
-/** Catch up's place in the selection: what waits on you, one at a time (sidebar top row, the bell, ⌘K). */
-export const CATCHUP_ID = '__catchup';
+/** Needs you, asked for through the agents intent (⌘K, ⌃⌥C): opens the queue, never a page. */
+export const NEEDS_YOU_ID = '__needsyou';
 
 /** A reply's first line as plain words, for a one-line row. */
 export function replyPreview(text: string): string {
@@ -3250,7 +3247,3 @@ export function summarizeTeam(
     replies,
   };
 }
-
-/** Settings → Notifications' end-of-day check-in (`agents::eod`): on or off, and minutes after midnight. */
-export const setEndOfDayOnMac = (on: boolean, at: number) =>
-  invoke<{ on: boolean; at: number }>('agents_set_end_of_day', { on, at });

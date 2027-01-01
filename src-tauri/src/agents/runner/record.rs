@@ -1,4 +1,4 @@
-//! Recording what the user sees: status, chat lines (in a room's thread while a turn answers there), drafts, notifications and the sidebar row.
+//! Recording what the user sees: status, chat lines, drafts, notifications and the sidebar row.
 
 use super::*;
 
@@ -36,30 +36,6 @@ pub fn set_status(app: &AppHandle, agent_id: &str, mut status: Status) {
     }
 }
 
-/// Which room a line recorded without one belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Tag {
-    /// Only a turn says this kind of line ([`said_in_turn`]): the room its
-    /// turn in progress answers in, if any.
-    ByKind,
-    /// The turn itself recorded it (its stop, its failure): that turn's room.
-    Turn,
-    /// Not the turn's: the agent's own chat, whatever it is busy with.
-    Own,
-}
-
-/// Said by a turn answering in a room: the line belongs to that room's thread.
-pub(super) fn tag_room(message: &mut AgentMessage, tag: Tag) {
-    let turns = match tag {
-        Tag::ByKind => said_in_turn(message.kind),
-        Tag::Turn => true,
-        Tag::Own => false,
-    };
-    if message.room.is_none() && turns {
-        message.room = turn_room(&message.agent_id).map(|r| r.room_id);
-    }
-}
-
 /// Persist a message, update the agent's sidebar row, and tell the UI.
 pub fn record(app: &AppHandle, message: AgentMessage) -> Result<AgentMessage, CommandError> {
     // The user wrote: a new task, in which an ask that expired may be raised again.
@@ -75,46 +51,71 @@ pub fn record(app: &AppHandle, message: AgentMessage) -> Result<AgentMessage, Co
             let _ = tauri::Emitter::emit(app, EVENT_REGISTRY, ());
         }
     }
-    record_as(app, message, true, Tag::ByKind)
+    record_as(app, message, true)
 }
 
 /// [`record`] for a line the turn in progress leaves itself (a note, its
-/// error): while it answers in a room, the line is that room's.
+/// error). The same as [`record`] since Rooms were removed.
 pub fn record_in_turn(
     app: &AppHandle,
     message: AgentMessage,
 ) -> Result<AgentMessage, CommandError> {
-    record_as(app, message, true, Tag::Turn)
+    record_as(app, message, true)
 }
 
 /// [`record`] for a card that isn't the turn's (an import's consent or
-/// review): it stays in the agent's own chat even while it answers in a room.
+/// review). The same as [`record`] since Rooms were removed.
 pub fn record_own(app: &AppHandle, message: AgentMessage) -> Result<AgentMessage, CommandError> {
-    record_as(app, message, true, Tag::Own)
+    record_as(app, message, true)
 }
 
 /// `record` without the OS notification: the same card shown in a second
-/// chat, which was already announced once. That chat's agent may be busy
-/// in a room of its own; the copy is still its own chat's.
+/// chat, which was already announced once.
 pub fn record_quietly(
     app: &AppHandle,
     message: AgentMessage,
 ) -> Result<AgentMessage, CommandError> {
-    record_as(app, message, false, Tag::Own)
+    record_as(app, message, false)
+}
+
+/// An agent bubble with nothing in it: no words (or only the no-reply
+/// marker, `schedule::NOTHING_NEW`) and nothing else to draw (a card, files,
+/// blocks, a result, changes). Never written: a turn with nothing to say
+/// writes nothing. Observed: 177 "[nothing new]" bubbles in three weeks.
+pub fn empty_bubble(m: &AgentMessage) -> bool {
+    m.kind == MessageKind::Agent
+        && (m.text.trim().is_empty() || super::schedule::is_bare_nothing_new(&m.text))
+        && m.approval.is_none()
+        && m.attachments.is_empty()
+        && m.failure.is_none()
+        && m.changes.is_none()
+        && m.session.is_none()
+        && m.result.is_none()
+        && m.revises.is_none()
+        && m.decide.is_empty()
+        && m.blocks.is_none()
+        && m.check_in.is_none()
 }
 
 pub(super) fn record_as(
     app: &AppHandle,
     message: AgentMessage,
     alert: bool,
-    tag: Tag,
 ) -> Result<AgentMessage, CommandError> {
+    if empty_bubble(&message) {
+        tracing::info!(agent = %message.agent_id, "[Agents] an empty reply was not written to the chat");
+        // A draft streamed under its id goes too.
+        emit_draft(app, &message.agent_id, &message.id, "");
+        return Ok(message);
+    }
     let mut message = store::localized(super::secrets::redact_message(message));
-    tag_room(&mut message, tag);
     // Which conversation it was said in, so the UI that's told places it
     // where the log does (`conversations::stamped`).
     if message.conversation.is_none() && !message.agent_id.is_empty() {
         message = super::conversations::stamped(&message);
+    }
+    if message.room.is_none() {
+        message.room = room_of(&message);
     }
     if let Err(e) = store::append_message(&message) {
         // A deleted agent's dying turn: nothing to show, nowhere to show it.
@@ -143,7 +144,7 @@ pub(super) fn announce(
     }
     // Anything the agent says (or a check-in firing) while it isn't on screen
     // notifies. Approvals aren't unread: they're counted as pending until answered.
-    let wants_user = message.kind.wants_user() && !notify::on_screen(app, &message.agent_id);
+    let wants_user = message.kind.wants_user() && !notify::message_visible(app, &message);
     let counts_as_unread = wants_user && message.kind != MessageKind::Approval;
     let preview = preview_for(&message);
     // Its conversation moved (and is named by the first thing said in it).
@@ -184,35 +185,32 @@ pub(super) fn announce(
     Ok(message)
 }
 
-/// What only a turn says (or leaves, like its approval cards and change
-/// cards): while that turn answers in a room, these are the room's. Never
-/// the user's own lines, another agent's request, a check-in firing, or a
-/// note or error, which the app also records for its own reasons (an
-/// engine changed, a secret saved, a routine skipped) while the agent is
-/// busy in a room; the turn's own notes go through [`record_in_turn`].
-pub(super) fn said_in_turn(kind: MessageKind) -> bool {
-    matches!(
-        kind,
-        MessageKind::Agent
-            | MessageKind::SentToAgent
-            | MessageKind::Approval
-            | MessageKind::Changes
-            | MessageKind::Session
-    )
+/// The room a line belongs to: said in a member's conversation for a room,
+/// the room's thread has it too (`announce_in_room`). Not what a member was
+/// sent there by another, which the room already shows as that member's ask.
+pub(super) fn room_of(message: &AgentMessage) -> Option<String> {
+    if message.kind == MessageKind::FromAgent {
+        return None;
+    }
+    let room = message
+        .conversation
+        .as_deref()
+        .and_then(rooms::of_conversation);
+    room.map(str::to_string)
 }
 
 /// `announce` for a line said in a room: copied into the room's thread,
 /// whose row (not the agent's) gets the preview and the unread count. The
-/// agent's row still carries a failure (its turn didn't finish), and an
-/// approval still notifies, since the agent is blocked on it either way.
-pub(super) fn announce_in_room(
+/// agent's row still carries a failure (its turn didn't finish), and a card
+/// still notifies, since the agent's work waits on it either way.
+fn announce_in_room(
     app: &AppHandle,
     message: AgentMessage,
     alert: bool,
 ) -> Result<AgentMessage, CommandError> {
     let room = message.room.clone().unwrap_or_default();
     let room_on_screen = notify::on_screen(app, &format!("room:{room}"));
-    super::rooms::mirror(app, &message, room_on_screen);
+    rooms::mirror(app, &message, room_on_screen);
     let failure = match message.kind {
         MessageKind::Error => Some(Some(
             message
@@ -229,9 +227,7 @@ pub(super) fn announce_in_room(
     };
     let _ = app.emit(EVENT_MESSAGE, &message);
     let _ = app.emit(EVENT_REGISTRY, ());
-    let wants_user = message.kind == MessageKind::Approval
-        && !room_on_screen
-        && !notify::on_screen(app, &message.agent_id);
+    let wants_user = message.kind == MessageKind::Approval && !room_on_screen;
     if wants_user {
         if let (Ok(agent), true) = (&updated, alert) {
             notify::message_recorded(app, agent, &message, in_turn(&message.agent_id));
@@ -294,14 +290,10 @@ pub(crate) fn preview_for(message: &AgentMessage) -> Option<String> {
             }
         }
         MessageKind::User | MessageKind::Agent | MessageKind::Error => line(&message.text),
-        MessageKind::SentToAgent => message
-            .peer
-            .as_ref()
-            .map(|p| format!("Messaged {}", p.name)),
-        MessageKind::FromAgent => message
-            .peer
-            .as_ref()
-            .map(|p| format!("Message from {}", p.name)),
+        // Hand-off chatter between agents is not the agent's state: the row
+        // keeps what it last said to the user (17 Dec 2026: "Messaged Chief
+        // of Staff · 1w" on rows read as what the agent was doing).
+        MessageKind::SentToAgent | MessageKind::FromAgent => None,
         MessageKind::Approval => message
             .approval
             .as_ref()

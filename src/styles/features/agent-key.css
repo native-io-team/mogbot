@@ -12,11 +12,13 @@
  *
  * States, as on the site:
  * - Working: pressed down AND backlit. The face deepens in its own hue, the
- *   legend shines warm white with a tight glow, a soft light breathes in the
- *   face and spills onto the surface under the key in the key's own colour.
- * - Live: lit and still (the same backlight and spill, no breathing).
+ *   legend shines warm white with a tight glow and a soft light breathes in
+ *   the face.
+ * - Live: lit and still (the same backlight, no breathing).
  * - Needs your OK (the loudest): sitting proud, its face deepened further,
  *   the legend backlit amber-gold with a wide glow, pulsing (--motion-pulse, 1.6s).
+ * Only the face and its legend light up: nothing glows under or round the
+ * cap (no underglow; the owner, 17 Dec 2026).
  * At a glance (the squint test, harness-keys.html?only=squint): working is
  * pressed and softly lit, free is at rest and unlit, needs-you is raised and
  * bright amber; paused is grey and sunk. Each still differs with Reduce
@@ -101,16 +103,14 @@
   --agent-key-ask: #ffc94a;
   --agent-key-ask-core: #ffe7a0;
   --agent-key-ask-halo: rgba(255, 170, 40, 0.9);
-  --agent-key-ask-spill: #ffb02e;
   --agent-key-ask-face: rgba(255, 196, 80, 0.38);
   --agent-key-lit-core: #ffe7a8;
   --agent-key-lit-core-bright: #fff0c8;
   --agent-key-lit-halo: rgba(255, 212, 122, 0.6);
   --agent-key-lit-halo-low: rgba(255, 212, 122, 0.4);
   --agent-key-lit-halo-high: rgba(255, 212, 122, 0.8);
-  /* The light breathing in a working key's face, and the warm white its spill mixes in. */
+  /* The light breathing in a working key's face. */
   --agent-key-breath: rgba(255, 227, 160, 0.33);
-  --agent-key-spill-warm: #ffe9b0;
   /* Mixed into a colour for highlights and shading (color-mix). */
   --agent-key-white: #ffffff;
   --agent-key-black: #000000;
@@ -119,7 +119,7 @@
   --agent-key-pip-on-edge: rgba(0, 0, 0, 0.08);
 
   /* Theme neutrals (dark, the default): the ambient shadow under a key, the
-     socket an empty slot is and its neutral stem, the spill's strength. */
+     socket an empty slot is and its neutral stem. */
   --agent-key-ambient: rgba(0, 0, 0, 0.45);
   --agent-key-socket-top: #191816;
   --agent-key-socket-bottom: #2a2824;
@@ -129,12 +129,6 @@
   --agent-key-stem: #6e6a61;
   --agent-key-stem-depth: #45423c;
   --agent-key-stem-shadow: rgba(0, 0, 0, 0.3);
-  --agent-key-spill: 0.42;
-  /* How much of the key's own face colours its spill; the rest is warm light.
-     A spill is light, so it never reads darker than the surface: on a light
-     theme a dark cap's colour (plum, navy, graphite) would smudge a dark
-     halo round the key, an outline, so there it only tints the light. */
-  --agent-key-spill-face: 75%;
   --agent-key-paused-opacity: 0.5;
   /* The board the keys sit on (AgentsBoard): a warm neutral plate. */
   --agent-key-plate-top: #26241f;
@@ -171,8 +165,6 @@
   --agent-key-stem: #bdb4a2;
   --agent-key-stem-depth: #968c78;
   --agent-key-stem-shadow: rgba(0, 0, 0, 0.16);
-  --agent-key-spill: 0.5;
-  --agent-key-spill-face: 15%;
   --agent-key-paused-opacity: 0.55;
   --agent-key-plate-top: #e2dbcb;
   --agent-key-plate-bottom: #ddd5c4;
@@ -521,41 +513,7 @@
   opacity: 0.75;
 }
 
-/* The light spills onto whatever the key sits on, in the key's own colour:
-   working and live only. Static here; a working key's breathes. */
-.agent-key:is([data-state='working'], [data-state='live'])::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: -30% -30% -40%;
-  border-radius: 50%;
-  pointer-events: none;
-  background: radial-gradient(
-    closest-side,
-    color-mix(
-      in oklab,
-      var(--agent-key-face) var(--agent-key-spill-face),
-      var(--agent-key-spill-warm)
-    ),
-    transparent
-  );
-  opacity: var(--agent-key-spill);
-  filter: blur(max(3px, calc(9 * var(--agent-key-u))));
-}
-
-/* Needs your OK spills amber, wider and stronger, and pulses: the loudest
-   thing on a board or a list. */
-.agent-key[data-state='needsOk']::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: -40% -40% -50%;
-  border-radius: 50%;
-  pointer-events: none;
-  background: radial-gradient(closest-side, var(--agent-key-ask-spill), transparent);
-  filter: blur(max(3px, calc(9 * var(--agent-key-u))));
-  animation: agent-key-pulse var(--motion-pulse) infinite;
-}
+/* Needs your OK: an amber light in the face, under its pulsing legend. */
 .agent-key[data-state='needsOk'] .agent-key__face::after {
   content: '';
   position: absolute;
@@ -569,9 +527,6 @@
 .agent-key[data-state='working'] {
   --agent-key-ty: calc(var(--agent-key-rest-depth) - var(--agent-key-floor));
   --agent-key-d: var(--agent-key-floor);
-}
-.agent-key[data-state='working']::before {
-  animation: agent-key-breathe var(--motion-breathe) infinite;
 }
 .agent-key[data-state='working'] .agent-key__face::after {
   content: '';
@@ -641,9 +596,10 @@
 
 /* At list size (30 and under) the wide glow that lights a big key's legend
    fills the gaps inside the icon, so a banknote or a receipt blooms into a
-   blank lit tile. There, the legend stays steady and sharp instead: no glow
-   on the icon and no amber wash in the face. What makes it the loudest key
-   on the list stays: proud, deepened, the amber spill pulsing round it.
+   blank lit tile. There, the legend stays sharp instead: no glow on the icon
+   and no amber wash in the face. What makes it the loudest key on the list
+   stays: proud, deepened, the amber legend pulsing (opacity only, so it
+   never blurs; its shade below pulses with it).
    On a dark face the amber parts from the cap on its own and the legend is
    drawn bare; it never gets an outline. Only a pale face, where amber on
    the deepened cap barely parts (KEY_ASK_KEYLINE_WAYS), has a shade under
@@ -652,7 +608,6 @@
 .agent-key:is(.agent-key--md, .agent-key--sm, .agent-key--xs)[data-state='needsOk']
   .agent-key__legend {
   filter: none;
-  animation: none;
 }
 .agent-key:is(.agent-key--md, .agent-key--sm, .agent-key--xs)[data-state='needsOk']
   .agent-key__face::after {
@@ -700,7 +655,6 @@
 
 /* Scrolled out of sight (AgentKey marks itself, lib/offscreen): hold still. */
 .agent-key[data-offscreen],
-.agent-key[data-offscreen]::before,
 .agent-key[data-offscreen] *,
 .agent-key[data-offscreen] *::after {
   animation-play-state: paused;
@@ -862,19 +816,15 @@ button.agent-key-button:focus-visible {
     transition: none;
   }
   .agent-key[data-state='new'],
-  .agent-key[data-state='working']::before,
   .agent-key[data-state='working'] .agent-key__face::after,
   .agent-key[data-state='working'] .agent-key__legend,
   .agent-key[data-state='needsOk'] .agent-key__legend,
-  .agent-key[data-state='needsOk']::before,
   .agent-key[data-seat] .agent-key__cap {
     animation: none;
   }
 }
 
 /* A hidden window, or one behind another app, holds every key still. */
-:root:is([data-app-hidden], [data-app-background])
-  .agent-key:is([data-state='working'], [data-state='needsOk'])::before,
 :root:is([data-app-hidden], [data-app-background])
   .agent-key[data-state='working']
   .agent-key__face::after,

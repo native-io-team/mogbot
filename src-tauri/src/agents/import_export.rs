@@ -119,9 +119,9 @@ pub struct Agent {
     pub preferences: String,
     pub context: String,
     pub sent: BTreeSet<&'static str>,
-    /// A recipe's key look and suggested independence (`recipe`).
+    /// A key look and suggested independence the import came with.
     pub look: Option<review::ProposedLook>,
-    /// A recipe's saved skills: name, when to use it, the steps.
+    /// Saved skills it came with: name, when to use it, the steps.
     pub skills: Vec<(String, String, String)>,
 }
 
@@ -543,9 +543,6 @@ pub fn read_text(text: &str) -> Export {
             "The JSON".to_string()
         };
         match super::paste::parse_block(raw, &label) {
-            Ok(v) if super::recipe::is_recipe(&v) => {
-                super::recipe::read_value(&v, &label, &mut out)
-            }
             Ok(v) => out.add_value(v, &label),
             Err(p) => out.problems.push(p),
         }

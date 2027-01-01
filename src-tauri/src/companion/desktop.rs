@@ -46,6 +46,18 @@ pub fn say_goodbye_sync() {
     std::thread::sleep(std::time::Duration::from_millis(200));
 }
 
+/// This Mac is going to sleep: tell every connected phone, so it says so
+/// instead of guessing. False when there was nobody to tell.
+#[cfg(target_os = "macos")]
+pub(super) fn say_going_to_sleep() -> bool {
+    let Some(c) = get().filter(|c| c.hub.listeners() > 0) else {
+        return false;
+    };
+    tracing::info!("[Companion] Mac going to sleep; telling the phones");
+    c.hub.signal(super::hub::HubItem::GoingToSleep);
+    true
+}
+
 /// Create the companion (once) and subscribe it to the agents' events. The
 /// journal starts here, so its epoch is this run's.
 pub fn ensure(app: &AppHandle) -> Arc<Companion> {
@@ -460,7 +472,7 @@ impl Backend for DesktopBackend {
     }
 
     async fn interrupt(&self, agent_id: &str) -> Result<bool, CommandError> {
-        cmd::agents_interrupt(agent_id.to_string()).await
+        cmd::agents_interrupt(agent_id.to_string(), None).await
     }
 
     async fn stop_step(&self, agent_id: &str) -> Result<String, CommandError> {
@@ -717,14 +729,6 @@ impl Backend for DesktopBackend {
         Ok(serde_json::json!({ "choice": choice }))
     }
 
-    async fn set_admin(&self, agent_id: &str, admin: bool) -> Result<Value, CommandError> {
-        let agent = cmd::agents_set_admin(self.app.clone(), agent_id.to_string(), admin).await?;
-        Ok(serde_json::json!({
-            "agentId": agent.id,
-            "admin": crate::agents::admin::is_admin(&agent),
-        }))
-    }
-
     async fn set_agent_independence(
         &self,
         agent_id: &str,
@@ -772,28 +776,6 @@ impl Backend for DesktopBackend {
         json(crate::commands::agents_usage::agents_usage_overview(self.app.clone(), None).await?)
     }
 
-    async fn usage_set_mode(&self, mode: &str) -> Result<Value, CommandError> {
-        use crate::commands::agents_usage as u;
-        u::agents_set_usage_mode(self.app.clone(), mode.to_string()).await?;
-        json(u::agents_usage_overview(self.app.clone(), Some(false)).await?)
-    }
-
-    async fn spare_add(&self, text: &str, agent_id: Option<&str>) -> Result<Value, CommandError> {
-        use crate::commands::agents_usage as u;
-        u::agents_spare_add(
-            self.app.clone(),
-            text.to_string(),
-            agent_id.map(str::to_string),
-        )
-        .await?;
-        json(u::agents_usage_overview(self.app.clone(), Some(false)).await?)
-    }
-
-    async fn spare_spend_now(&self) -> Result<Value, CommandError> {
-        let line = crate::commands::agents_usage::agents_spare_spend_now(self.app.clone()).await?;
-        Ok(serde_json::json!({ "line": line }))
-    }
-
     async fn quiet_hours(&self) -> Result<Value, CommandError> {
         let window = cmd::agents_quiet_hours().await?;
         Ok(serde_json::json!({ "window": window }))
@@ -823,7 +805,7 @@ impl Backend for DesktopBackend {
     async fn tasks(&self, agent_id: &str) -> Result<Value, CommandError> {
         let agent = crate::agents::store::get(agent_id)?;
         let load = tokio::task::spawn_blocking(move || {
-            crate::agents::tasks::load_of(&agent, crate::agents::store::now_ms())
+            crate::agents::runner::handoffs::load_of(&agent, crate::agents::store::now_ms())
         })
         .await
         .map_err(crate::agents::err_other)?;
@@ -870,41 +852,6 @@ impl Backend for DesktopBackend {
             )
             .await?,
         )
-    }
-
-    async fn end_of_day(&self) -> Result<Value, CommandError> {
-        json(cmd::agents_end_of_day().await?)
-    }
-
-    async fn set_end_of_day(&self, on: bool, at: u32) -> Result<Value, CommandError> {
-        json(cmd::agents_set_end_of_day(self.app.clone(), on, at).await?)
-    }
-
-    async fn missions(&self) -> Result<Value, CommandError> {
-        json(cmd::agents_missions().await?)
-    }
-
-    async fn mission_act(
-        &self,
-        id: &str,
-        action: &str,
-        engine: Option<&str>,
-        points: Option<f64>,
-    ) -> Result<Value, CommandError> {
-        let said = cmd::agents_mission_act(
-            self.app.clone(),
-            id.to_string(),
-            action.to_string(),
-            engine.map(str::to_string),
-            points,
-        )
-        .await?;
-        Ok(serde_json::json!({ "said": said }))
-    }
-
-    async fn mission_setup(&self, action: &str, draft: Value) -> Result<Value, CommandError> {
-        let said = cmd::agents_mission_setup(self.app.clone(), action.to_string(), draft).await?;
-        Ok(serde_json::json!({ "said": said }))
     }
 
     async fn import_status(&self) -> Result<Value, CommandError> {
@@ -1610,6 +1557,9 @@ impl Backend for DesktopBackend {
         room_id: Option<String>,
     ) -> Result<super::dictation::Transcribed, CommandError> {
         use super::dictation::{self as words, Transcribed};
+        // Answered before the request is given up on as busy (#74).
+        let due =
+            std::time::Instant::now() + super::server::DICTATION_DEADLINE - Duration::from_secs(2);
         // The model is fetched once, in the background; nothing better this time.
         if crate::voice::model::ready_path().is_none() {
             crate::voice::model::ensure(&self.app);
@@ -1658,7 +1608,7 @@ impl Backend for DesktopBackend {
         })
         .await
         .map_err(crate::agents::err_other)?;
-        let improved = crate::voice::improve(samples_16k, names, context).await;
+        let improved = crate::voice::improve(samples_16k, names, context, Some(due)).await;
         // What it wrote, so the message the phone sends can teach a fix.
         if let (Some(chat), Some(i)) = (&chat, &improved) {
             crate::voice::words::phone_dictated(chat, &i.text);
@@ -1944,6 +1894,8 @@ pub async fn bring_up(app: &AppHandle) -> Result<(), CommandError> {
     c.backend.changed();
     hold_awake_for_phone(&c);
     start_keeper(c);
+    #[cfg(target_os = "macos")]
+    super::sleep_watch::start();
     Ok(())
 }
 
@@ -2046,7 +1998,7 @@ fn start_keeper(c: Arc<Companion>) {
     tauri::async_runtime::spawn(async move {
         let mut checked = std::time::Instant::now();
         loop {
-            let before = std::time::SystemTime::now();
+            let (before, started) = (std::time::SystemTime::now(), std::time::Instant::now());
             tokio::time::sleep(KEEP_TICK).await;
             let wall = std::time::SystemTime::now()
                 .duration_since(before)
@@ -2054,10 +2006,16 @@ fn start_keeper(c: Arc<Companion>) {
             if !keep_due(checked.elapsed(), wall) {
                 continue;
             }
-            if wall >= KEEP_TICK + WOKE_AFTER {
+            let ran = started.elapsed();
+            if super::relay::client::slept(KEEP_TICK, wall, ran) {
                 tracing::info!(
-                    slept_s = wall.as_secs(),
+                    slept_s = wall.saturating_sub(ran).as_secs(),
                     "[Companion] Mac woke; checking the phone route now"
+                );
+            } else if wall >= KEEP_TICK + WOKE_AFTER {
+                tracing::info!(
+                    held_s = wall.as_secs(),
+                    "[Companion] held up, not asleep; checking the phone route now"
                 );
             }
             checked = std::time::Instant::now();

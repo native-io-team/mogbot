@@ -5,7 +5,7 @@ afterEach(() => {
 });
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { ApprovalCard, ErrorLine, FreshHint, NoteLine } from './AgentChatItems';
+import { ApprovalCard, ErrorLine, FreshHint, NoteLine, UserBubble } from './AgentChatItems';
 import type { Agent, AgentMessage } from '../../lib/agents';
 import { onSwitcherRequest } from '../../lib/agentAccounts';
 
@@ -17,6 +17,27 @@ const approvalMessage: AgentMessage = {
   text: '',
   approval: { requestId: 'r1', title: 'Run a command', detail: 'npm test', status: 'pending' },
 };
+
+it('Send now identifies the queued message and disappears after handoff', () => {
+  const onInterrupt = vi.fn();
+  const props = {
+    agent: { id: 'acme', name: 'Acme' } as Agent,
+    message: {
+      ...approvalMessage,
+      kind: 'user' as const,
+      approval: undefined,
+      text: 'Do this first',
+    },
+    queued: true,
+    onInterrupt,
+    colorwayOf: () => undefined,
+  };
+  const { rerender } = render(<UserBubble {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+  expect(onInterrupt).toHaveBeenCalledWith('m1');
+  rerender(<UserBubble {...props} handed />);
+  expect(screen.queryByText('Send now')).toBeNull();
+});
 
 describe('ApprovalCard', () => {
   it('a request the Mac marked risky wears the warning icon; others don’t', () => {
@@ -95,6 +116,21 @@ describe('ApprovalCard', () => {
 });
 
 describe('NoteLine', () => {
+  it('draws expired requests as one line, listed on Show', () => {
+    const message = {
+      id: 'x1',
+      agentId: 'acme',
+      ts: 1,
+      kind: 'note',
+      text: '3 requests expired unanswered. Ask again if you still want any.\n- Push\n- Send\n- Post',
+    } as AgentMessage;
+    render(<NoteLine message={message} />);
+    expect(screen.getByText(/3 requests expired unanswered/)).toBeTruthy();
+    expect(screen.queryByText('Send')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(screen.getByText('Send')).toBeTruthy();
+  });
+
   it('quotes a take-over terminal’s last lines quietly, as the screen showed them', () => {
     const message = {
       id: 'n2',
@@ -259,6 +295,79 @@ describe('ErrorLine', () => {
     } finally {
       off();
     }
+  });
+
+  it('opens the accounts for a signed-out line that names an added account', () => {
+    const onSignIn = vi.fn();
+    const open = vi.fn();
+    const off = onSwitcherRequest(open);
+    try {
+      render(
+        <ErrorLine
+          message={{
+            id: 'expired',
+            agentId: 'chief',
+            ts: 1,
+            kind: 'error',
+            text: 'Claude Code is signed out on Account 2.',
+            failure: { kind: 'signed_out', account: 'Account 2' },
+          }}
+          onSignIn={onSignIn}
+        />
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Accounts & usage' }));
+      expect(open).toHaveBeenCalledWith('open');
+      expect(onSignIn).not.toHaveBeenCalled();
+    } finally {
+      off();
+    }
+  });
+
+  it('keeps the one-click sign-in when the line names no account', () => {
+    const onSignIn = vi.fn();
+    const open = vi.fn();
+    const off = onSwitcherRequest(open);
+    try {
+      render(
+        <ErrorLine
+          message={{
+            id: 'out',
+            agentId: 'chief',
+            ts: 1,
+            kind: 'error',
+            text: 'Claude Code is signed out.',
+            failure: { kind: 'signed_out' },
+          }}
+          onSignIn={onSignIn}
+        />
+      );
+      expect(screen.queryByRole('button', { name: 'Accounts & usage' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+      expect(onSignIn).toHaveBeenCalledTimes(1);
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      off();
+    }
+  });
+
+  it('signs in directly when the accounts aren’t on screen to open', () => {
+    const onSignIn = vi.fn();
+    render(
+      <ErrorLine
+        message={{
+          id: 'expired',
+          agentId: 'chief',
+          ts: 1,
+          kind: 'error',
+          text: 'Claude Code is signed out on Account 2.',
+          failure: { kind: 'signed_out', account: 'Account 2' },
+        }}
+        onSignIn={onSignIn}
+      />
+    );
+    expect(screen.queryByRole('button', { name: 'Accounts & usage' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+    expect(onSignIn).toHaveBeenCalledTimes(1);
   });
 
   it('never offers an account on a failure that isn’t the usage limit', () => {

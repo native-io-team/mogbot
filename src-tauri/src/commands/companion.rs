@@ -139,6 +139,23 @@ pub async fn companion_set_push(
     Ok(read_status(&app).await)
 }
 
+/// "Send a test notification": one push to each paired phone (or the one
+/// named) through the real send path, and what the push service said for
+/// each. Accepted there is not delivered: this Mac can't know delivery.
+#[tauri::command]
+#[tracing::instrument(skip(app))]
+pub async fn companion_test_push(
+    app: AppHandle,
+    device_id: Option<String>,
+) -> Result<Vec<crate::companion::push::TestPush>, CommandError> {
+    let c = desktop::ensure(&app);
+    let badge = crate::agents::store::list()
+        .map(|agents| crate::agents::notify::badge_now(&agents))
+        .unwrap_or(0);
+    let badge = u32::try_from(badge).unwrap_or(0);
+    Ok(crate::companion::push::send_test(&c, device_id.as_deref(), badge).await)
+}
+
 /// "Sign in": link this Mac's key to an account at the relay. The code goes
 /// on the Mac's own signed-in relay socket and the sign-in page opens in the
 /// browser; the account arrives on that socket, and the desk hears it as a

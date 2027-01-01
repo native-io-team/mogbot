@@ -13,7 +13,7 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use super::router::{self, Caller};
+use super::router::{self, Backend as _, Caller};
 use super::testkit::{self, Stub, AGENT};
 use super::wire::{
     BuildKind, Cursor, DevicePlatform, Event, IdentityResponse, PairRefusal, PairResponse,
@@ -51,6 +51,7 @@ fn device(full: bool) -> DeviceRecord {
         token_hash: "never sent".into(),
         public_key: "never sent".into(),
         push: None,
+        push_off: false,
         tailnet_login: None,
     }
 }
@@ -524,46 +525,14 @@ async fn generate() -> String {
         call("agents.endOfDay", json!({})).await,
     );
     out += &entry(
-        "agentsSetEndOfDay",
-        "Result<'agents.setEndOfDay'>",
-        call("agents.setEndOfDay", json!({ "on": true, "at": 1080 })).await,
-    );
-    out += &entry(
         "agentsMissions",
         "Result<'agents.missions'>",
         call("agents.missions", json!({})).await,
     );
     out += &entry(
-        "agentsMissionsAct",
-        "Result<'agents.missions.act'>",
-        call(
-            "agents.missions.act",
-            json!({ "id": "m1", "action": "pause" }),
-        )
-        .await,
-    );
-    out += &entry(
-        "agentsMissionsSetup",
-        "Result<'agents.missions.setup'>",
-        call(
-            "agents.missions.setup",
-            json!({ "action": "save", "draft": { "goal": "Get 20 leads" } }),
-        )
-        .await,
-    );
-    out += &entry(
         "agentsSetImportChoice",
         "Result<'agents.setImportChoice'>",
         call("agents.setImportChoice", json!({ "choice": "declined" })).await,
-    );
-    out += &entry(
-        "agentsSetAdmin",
-        "Result<'agents.setAdmin'>",
-        call(
-            "agents.setAdmin",
-            json!({ "agentId": AGENT, "admin": true }),
-        )
-        .await,
     );
     out += &entry(
         "agentsSetAgentIndependence",
@@ -648,21 +617,6 @@ async fn generate() -> String {
         "agentsUsagePlan",
         "Result<'agents.usagePlan'>",
         call("agents.usagePlan", json!({})).await,
-    );
-    out += &entry(
-        "agentsUsageSetMode",
-        "Result<'agents.usage.setMode'>",
-        call("agents.usage.setMode", json!({ "mode": "save" })).await,
-    );
-    out += &entry(
-        "agentsSpareAdd",
-        "Result<'agents.spare.add'>",
-        call("agents.spare.add", json!({ "text": "Tidy the docs" })).await,
-    );
-    out += &entry(
-        "agentsSpareSpendNow",
-        "Result<'agents.spare.spendNow'>",
-        call("agents.spare.spendNow", json!({})).await,
     );
     out += &entry(
         "agentsMessages",
@@ -854,11 +808,20 @@ async fn generate() -> String {
     out += &entry(
         "agentsSigninBegin",
         "Result<'agents.signinBegin'>",
-        call(
-            "agents.signinBegin",
-            json!({ "agentId": AGENT, "requestId": "q12" }),
+        // From the stub itself: the router refuses a new one while the
+        // agents' browser is off, and the answer's shape still stands.
+        stub.phone_signin(
+            "dev",
+            "Phone",
+            crate::agents::phone_signin::Op::Begin {
+                agent_id: AGENT.into(),
+                request_id: "q12".into(),
+                way: None,
+                connect: None,
+            },
         )
-        .await,
+        .await
+        .unwrap(),
     );
     out += &entry(
         "agentsSigninFrame",

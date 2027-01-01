@@ -830,12 +830,63 @@ pub fn header(app: App) -> String {
     )
 }
 
+/// A script's list: the array itself, or an empty answer's `items`
+/// (`{ items: [], calendars: [...] }`, see `orCalendars` in the scripts).
+fn event_items(data: &Value) -> Vec<Value> {
+    data.as_array()
+        .or_else(|| data.get("items").and_then(Value::as_array))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// An empty Calendar or Reminders answer, saying which calendars (or lists)
+/// this Mac has, by name and account only, so "nothing" isn't mistaken for
+/// an empty day when the account simply isn't on this Mac.
+fn empty_with_calendars(none: &str, data: &Value, what: &str, hint: &str) -> String {
+    let Some(cals) = data.get("calendars").and_then(Value::as_array) else {
+        return none.to_string();
+    };
+    if cals.is_empty() {
+        let app = if what == "Calendars" {
+            "Calendar"
+        } else {
+            "Reminders"
+        };
+        return format!(
+            "{none} The {app} app on this Mac has no {} at all, so nothing from any account (Google, iCloud, Exchange) can show here until one is added to it.",
+            what.to_lowercase()
+        );
+    }
+    let names: Vec<String> = cals
+        .iter()
+        .map(|c| {
+            let title = c.get("title").and_then(Value::as_str).unwrap_or("").trim();
+            let title = if title.is_empty() {
+                "(untitled)"
+            } else {
+                title
+            };
+            match c.get("source").and_then(Value::as_str).map(str::trim) {
+                Some(src) if !src.is_empty() => {
+                    format!("{} ({})", short(title, 60), short(src, 60))
+                }
+                _ => short(title, 60),
+            }
+        })
+        .collect();
+    format!(
+        "{none} {what} on this Mac ({}): {}. {hint}",
+        names.len(),
+        names.join(", ")
+    )
+}
+
 /// A tool's answer for the agent. Pure in `tz`.
 pub fn render<Tz: TimeZone>(def: &Def, data: &Value, tz: &Tz) -> String
 where
     Tz::Offset: std::fmt::Display,
 {
-    let items = data.as_array().cloned().unwrap_or_default();
+    let items = event_items(data);
     let st = |v: &Value, k: &str| {
         v.get(k)
             .and_then(Value::as_str)
@@ -875,7 +926,16 @@ where
                     line
                 })
                 .collect(),
-            "No events.",
+            &empty_with_calendars(
+                if def.name == "calendar_search_events" {
+                    "No events matched."
+                } else {
+                    "No events in that range."
+                },
+                data,
+                "Calendars",
+                "If the events you expect live in an account that isn't added to the Calendar app on this Mac, they won't show here.",
+            ),
         ),
         OpKind::RemindersList => list(
             items
@@ -902,7 +962,12 @@ where
                     line
                 })
                 .collect(),
-            "No reminders.",
+            &empty_with_calendars(
+                "No reminders.",
+                data,
+                "Reminder lists",
+                "If the reminders you expect live in an account that isn't added to the Reminders app on this Mac, they won't show here.",
+            ),
         ),
         OpKind::ContactsSearch => list(
             items
@@ -1080,7 +1145,7 @@ pub async fn calendar_events(
         kind: OpKind::CalendarEvents,
         args: json!({ "from": from_ms, "to": to_ms, "limit": limit.clamp(1, 200) }),
     };
-    os.run(&op).await
+    os.run(&op).await.map(|v| Value::Array(event_items(&v)))
 }
 
 /* ------------------------------------------------------------ the turn's mark */

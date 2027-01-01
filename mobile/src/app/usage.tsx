@@ -28,7 +28,6 @@ import { AgentKey } from '../components/AgentKey';
 import { SheetTitle } from '../components/SheetTitle';
 import { ComputeAccount, ComputeQuiet, ComputeSummary, MeterRow } from '../components/usage';
 import { AccountRows as StackRows, RunsOnList, TotalCard } from '../components/usageStack';
-import { servesUsageChanges, UsagePlanControls } from '../components/usagePlanControls';
 import { useAccounts } from '../lib/accounts';
 import { glanceFor } from '../lib/glance';
 import { IconButton, Section, SectionTitle, SheetPage, StatusPill, T } from '../components/ui';
@@ -41,7 +40,13 @@ import { asOverview } from '../lib/wellFormed';
 import { setApp, useApp } from '../lib/store';
 import { iconSize, keySize, space } from '../lib/theme';
 import { usePolling } from '../lib/usePolling';
-import { accountBlocks, computeView, contextMeter, keepReadings, usageSheet } from '../lib/usageSheet';
+import {
+  accountBlocks,
+  computeView,
+  contextMeter,
+  keepReadings,
+  usageSheet,
+} from '../lib/usageSheet';
 import { useComputer } from '../lib/computer';
 
 export default function Usage() {
@@ -157,10 +162,7 @@ export default function Usage() {
         {stacked && glance && (
           // The total first; each account a row that opens its own screen.
           <View style={styles.accounts}>
-            <TotalCard
-              glance={glance}
-              spendHere={servesUsageChanges() && canCall('agents.spare.spendNow')}
-            />
+            <TotalCard glance={glance} />
             <View style={styles.rowsHead}>
               <T variant="headline" color={colors.textStrong} accessibilityRole="header">
                 Accounts
@@ -237,10 +239,6 @@ export default function Usage() {
               </T>
             )}
           </View>
-        )}
-
-        {inventory && servesUsageChanges() && (
-          <UsagePlanControls inventory={inventory} onChanged={setInventory} />
         )}
 
         {!stacked && total && (

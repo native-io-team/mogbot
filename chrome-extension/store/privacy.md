@@ -5,7 +5,7 @@
 | Permission | Why |
 |---|---|
 | `nativeMessaging` | The only channel to the Mogbot app on this Mac. The native host Chrome starts is the app's own binary; it accepts only this extension's id and proves itself to the app with a per-launch secret. |
-| `debugger` | Reading a page the way assistive tech does (the accessibility tree), clicking and typing with real input events, and taking a picture of the page, in tabs the agent opened. The extension relays a fixed list of 13 DevTools commands and evaluates only the app's own fixed expressions (page text, load state, "is this a password field", a scroll step); anything else is refused in the extension. Never attached to a tab an agent didn't open. |
+| `debugger` | Reading a page the way assistive tech does (the accessibility tree), clicking and typing with real input events, and taking a picture of the page, in tabs the agent opened. The extension relays a fixed list of 15 DevTools commands and evaluates only the app's own fixed expressions and functions (page text, load state, "is this a password field", a scroll step, choosing a dropdown option, putting a file the user's agent chose on the page's file input); anything else is refused in the extension. It also tells those tabs they have focus, so a site's own copy and paste work in a window the user isn't using. Never attached to a tab an agent didn't open. |
 | `tabs` | Open, list, focus and close the agents' own tabs, and read their address and title. |
 | `tabGroups` | Put each agent's tabs in a group with its name, so the user sees whose they are. |
 | `storage` | Remember which tabs belong to which agent (session storage, gone when Chrome quits), a random id for this Chrome profile and the name the user gave it (local storage). |

@@ -15,6 +15,7 @@ import {
   type Breakpoint,
 } from '../lib/edit';
 import { logger } from '../lib/logger';
+import { errorText } from '../lib/errors';
 
 /** Base layer + Tailwind defaults — the fallback before detection resolves. */
 const DEFAULT_ORDERED: Breakpoint[] = [BASE_BREAKPOINT, ...DEFAULT_BREAKPOINTS];
@@ -42,7 +43,7 @@ export function useBreakpoints(projectPath: string, enabled: boolean): Breakpoin
         if (alive) setDetected({ path: projectPath, breakpoints: [BASE_BREAKPOINT, ...bps] });
       } catch (err) {
         logger.error('[useBreakpoints] detection failed, using defaults', {
-          error: String(err),
+          error: errorText(err),
         });
         if (alive) setDetected({ path: projectPath, breakpoints: DEFAULT_ORDERED });
       }

@@ -100,7 +100,8 @@ export const projectsDashboardScenarios: Scenario[] = [
     startOn: 'projects',
     requires: '.modal-content, [role="dialog"]',
     title: 'Dashboard — New project',
-    looksRightWhen: 'New project opens in a ModalFrame, the same chrome as every other dialog.',
+    looksRightWhen:
+      '“New project” with “Select a starting point” under it and a close button, then Start from Scratch / Start from Template / From a URL, and the frameworks grouped under Websites & web apps, Mobile apps and Other, Next.js (Tailwind) ticked; Cancel and Continue at the foot.',
     steps: [{ click: '[data-education-id="new-project-button"]' }],
     commands: {},
   },

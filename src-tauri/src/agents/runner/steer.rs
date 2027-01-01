@@ -15,7 +15,7 @@
 //! off before reading it: what the engine read is taken out of the queue
 //! when the turn ends ([`close`]), what it didn't stays for the next turn.
 //! Only the user's own typed message, in the conversation the turn is in,
-//! into a turn that answers the user (no room, no outside text, not the
+//! into a turn that answers the user (no outside text, not the
 //! app's tidy) is handed over; anything else queues.
 
 use super::*;
@@ -38,6 +38,13 @@ pub(super) struct Slot {
     handed: Vec<Handed>,
     /// Read by the engine: part of this turn.
     heard: Vec<String>,
+    /// Taken by Codex but not yet known to be read: it says nothing when its
+    /// next step reads a steer. Read once the turn ends on its own (Codex
+    /// reads what is pending before it completes); a turn cut off first
+    /// (an interrupt, a Stop) may never have, so these stay queued.
+    unconfirmed: Vec<String>,
+    /// Of those, the ones Codex answered as taken into this turn.
+    accepted: Vec<String>,
 }
 
 /// Open the way in for the turn in progress, when it answers the user in
@@ -53,6 +60,8 @@ pub(super) fn open(agent_id: &str) -> Option<tokio::sync::mpsc::UnboundedReceive
         tx,
         handed: Vec::new(),
         heard: Vec::new(),
+        unconfirmed: Vec::new(),
+        accepted: Vec::new(),
     });
     Some(rx)
 }
@@ -60,11 +69,7 @@ pub(super) fn open(agent_id: &str) -> Option<tokio::sync::mpsc::UnboundedReceive
 /// A turn the user's next message can go into: it answers them, in their
 /// own chat, with no outside text in it.
 fn takes_mid_turn(runtime: &Runtime) -> bool {
-    runtime.running
-        && !runtime.driven
-        && runtime.user_asked
-        && !runtime.outside
-        && runtime.room.is_none()
+    runtime.running && runtime.user_asked && !runtime.outside
 }
 
 /// Called by `push` under the runtime lock, before it queues `inbound`:
@@ -75,7 +80,6 @@ pub(super) fn offer(runtime: &mut Runtime, inbound: &Inbound) -> bool {
         && inbound.typed.is_some()
         && !inbound.routine
         && !inbound.outside
-        && inbound.room.is_none()
         && inbound.ticket.is_none()
         && inbound.resume == 0
         && !inbound.id.is_empty();
@@ -145,6 +149,68 @@ pub(super) fn heard(agent_id: &str, id: &str) -> bool {
     true
 }
 
+/// Codex took it (`turn/steer` was sent): part of this turn, like
+/// [`heard`], but only confirmed read by [`confirm`] when Codex answered
+/// that it took it ([`accepted`]) and the turn then ended on its own. Cut off before that, it runs in the next turn instead of being
+/// lost (16 Dec rig: an interrupt "to read your new message" dropped it).
+pub(super) fn taken(agent_id: &str, id: &str) -> bool {
+    if !heard(agent_id, id) {
+        return false;
+    }
+    if let Some(slot) = slot_of(
+        &mut RUNTIMES.lock().unwrap_or_else(|e| e.into_inner()),
+        agent_id,
+    ) {
+        slot.unconfirmed.push(id.to_string());
+    }
+    true
+}
+
+/// Codex answered that it took it into the turn in progress.
+pub(super) fn accepted(agent_id: &str, id: &str) {
+    if let Some(slot) = slot_of(
+        &mut RUNTIMES.lock().unwrap_or_else(|e| e.into_inner()),
+        agent_id,
+    ) {
+        if slot.unconfirmed.iter().any(|u| u == id) && !slot.accepted.iter().any(|a| a == id) {
+            slot.accepted.push(id.to_string());
+        }
+    }
+}
+
+/// Codex refused it (the turn was ending): never read, so it stays queued
+/// for the next turn.
+pub(super) fn refused(agent_id: &str, id: &str) {
+    if let Some(slot) = slot_of(
+        &mut RUNTIMES.lock().unwrap_or_else(|e| e.into_inner()),
+        agent_id,
+    ) {
+        slot.heard.retain(|h| h != id);
+        slot.unconfirmed.retain(|h| h != id);
+    }
+}
+
+/// Whether a turn ended in a way that read what Codex took: on its own (not
+/// stopped), with the engine's result in hand, and that result no error. An
+/// early end of output, an error or a crash read nothing for certain, so
+/// what it was handed stays queued.
+pub(super) fn turn_read_it(ended_on_its_own: bool, saw_result: bool, no_error: bool) -> bool {
+    ended_on_its_own && saw_result && no_error
+}
+
+/// The turn ended on its own: what Codex said it took into the turn was
+/// read (it reads what is pending before it completes). One it never
+/// answered for stays queued: answered twice beats never answered.
+pub(super) fn confirm(agent_id: &str) {
+    if let Some(slot) = slot_of(
+        &mut RUNTIMES.lock().unwrap_or_else(|e| e.into_inner()),
+        agent_id,
+    ) {
+        let accepted = std::mem::take(&mut slot.accepted);
+        slot.unconfirmed.retain(|u| !accepted.contains(u));
+    }
+}
+
 /// At the turn's `result`: true when nothing handed over is still unread, and
 /// the way in is closed (so the engine can be let go). False while one is:
 /// the engine answers it next, in the same process.
@@ -179,16 +245,26 @@ fn finish(agent_id: &str, runtime: &mut Runtime) {
     if slot.heard.is_empty() {
         return;
     }
-    runtime.queue.retain(|m| !slot.heard.contains(&m.id));
+    // What Codex took but may never have read (the turn was cut off) stays
+    // queued, so the next turn answers it.
+    let read = |id: &String| slot.heard.contains(id) && !slot.unconfirmed.contains(id);
+    runtime.queue.retain(|m| !read(&m.id));
     save_inbox(agent_id, &runtime.queue);
 }
 
-/// What the engine has already read in the turn in progress.
+/// What the engine has already read in the turn in progress (not what Codex
+/// took but may not have read: a pause keeps those).
 pub(super) fn heard_ids(runtime: &Runtime) -> Vec<String> {
     runtime
         .steer
         .as_ref()
-        .map(|s| s.heard.clone())
+        .map(|s| {
+            s.heard
+                .iter()
+                .filter(|h| !s.unconfirmed.contains(h))
+                .cloned()
+                .collect()
+        })
         .unwrap_or_default()
 }
 

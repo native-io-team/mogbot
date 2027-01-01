@@ -1,0 +1,502 @@
+/* components/agents/AgentActivity.tsx: the panel beside a chat. What needs
+   you, what is going on now, what was done; the team on the Chief's chat, one
+   agent on its own. The shell (width, hairline, header, entry) is in
+   agents-work.css; this is what the panel holds.
+
+   One row shape: key · what, over who · time. The work has the row's width;
+   whose it is sits under it. One left edge (the body's inline padding, which
+   the header shares). One surface: the open card, which bleeds by its own
+   padding so what is inside it sits on that edge too. Two text sizes, three
+   text colours: primary for live work, secondary for finished work and
+   names, muted only for times and counts. One amber dot (the open card's
+   age), one blue dot per working row, a warning icon only on a failure. */
+
+.agent-activity {
+  --activity-pad: var(--spacing-xl); /* the one left and right edge */
+  --activity-key: var(--agent-key-size-sm);
+  --activity-gap: var(--spacing-md); /* key to name */
+  --activity-row: calc(var(--spacing-2xl) + var(--spacing-xs)); /* one line */
+  --activity-row-two: calc(var(--spacing-2xl) + var(--spacing-md)); /* what, over who */
+  --activity-line: calc(var(--spacing-lg) + var(--spacing-2xs)); /* a row's first line */
+  --activity-thumb: calc(var(--spacing-xl) + var(--spacing-xs));
+  --activity-age: calc(var(--spacing-2xl) * 3); /* room for "Waiting 11m" */
+  --activity-text: var(--font-size-body-md);
+  --activity-work: var(--font-size-body-lg); /* a row's first line */
+  --activity-strong: var(--font-size-subhead);
+  --agents-activity-width: calc(var(--spacing-2xl) * 13.5);
+}
+
+.agent-activity .agent-activity__body {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--activity-pad) var(--spacing-xl);
+  font-size: var(--activity-text);
+  line-height: var(--line-height-compact);
+}
+
+.agent-activity__body > section {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+}
+
+/* The header starts on the list's edge and ends with its button's glyph on
+   the times' edge. Back has an inset of its own, so the title never moves. */
+.agent-activity .agent-activity__head {
+  position: relative;
+  padding: 0 calc(var(--activity-pad) - var(--spacing-xs)) 0 var(--activity-pad);
+}
+
+/* The header: the team's tile where an agent's key sits, the same size. */
+.agent-activity__scope {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: var(--agent-key-size-header);
+  height: var(--agent-key-size-header);
+  color: var(--text-secondary);
+  background: var(--surface-control);
+  border-radius: var(--radius-control);
+}
+
+.agent-activity .agent-activity__back {
+  position: absolute;
+  left: 0;
+  width: var(--activity-pad);
+  min-width: 0;
+  padding: 0;
+}
+
+/* The panel's own button puts it away: the sidebar's glyph, turned to its side. */
+.agent-activity__close .button__icon {
+  transform: scaleX(-1);
+}
+
+/* Section headers: identical, quiet. */
+.activity-h {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: var(--spacing-sm);
+  margin: var(--spacing-xl) 0 var(--spacing-sm);
+  font-size: var(--activity-text);
+  font-weight: var(--font-weight-label);
+  line-height: var(--spacing-lg);
+  color: var(--text-secondary);
+}
+
+.agent-activity__body > :first-child .activity-h {
+  margin-top: var(--spacing-lg);
+}
+
+.activity-h__n,
+.activity-h__right {
+  font-weight: var(--font-weight-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.activity-h__right {
+  margin-left: auto;
+}
+
+/* The row. key · what, over who · time. */
+.activity-row {
+  display: grid;
+  grid-template-columns: var(--activity-key) minmax(0, 1fr) auto auto;
+  grid-template-rows: var(--activity-line) var(--spacing-lg);
+  flex: 0 0 auto;
+  align-content: center;
+  align-items: center;
+  column-gap: var(--activity-gap);
+  width: 100%;
+  height: var(--activity-row-two);
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--text-primary);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+}
+
+.activity-row > .agent-key {
+  grid-row: 1 / -1;
+}
+
+.activity-row > .activity-row__text {
+  grid-row: 1;
+  grid-column: 2;
+}
+
+.activity-row > .activity-row__name {
+  grid-row: 2;
+  grid-column: 2;
+}
+
+.activity-row > .activity-row__time {
+  grid-row: 1;
+  grid-column: 4;
+}
+
+button.activity-row,
+.activity-more,
+.activity-turn {
+  cursor: pointer;
+}
+
+/* An agent's own panel: every row is its, so one line. */
+.activity-row[data-wide] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-rows: auto;
+  height: var(--activity-row);
+}
+
+.activity-row[data-wide] > .activity-row__text {
+  grid-column: 1;
+}
+
+.activity-row[data-wide] > .activity-row__time {
+  grid-column: 3;
+}
+
+.activity-row__name {
+  overflow: hidden;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.activity-row__text {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-width: 0;
+  font-size: var(--activity-work);
+  font-weight: var(--font-weight-label);
+}
+
+.activity-row__words,
+.activity-turn__label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.activity-row__time {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Finished work steps back; what is live or waiting stays primary. */
+.activity-row[data-tone='done'] .activity-row__text {
+  font-weight: var(--font-weight-body);
+  color: var(--text-secondary);
+}
+
+button.activity-row:hover .activity-row__words,
+.activity-more:hover,
+.activity-turn:hover .activity-turn__label {
+  color: var(--text-primary);
+}
+
+:is(.activity-row, .activity-more, .activity-turn, .activity-h, .activity-ran-on):focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--spacing-2xs);
+}
+
+.activity-dot {
+  flex: 0 0 auto;
+  width: var(--spacing-tight);
+  height: var(--spacing-tight);
+  border-radius: var(--radius-pill);
+}
+
+.activity-dot[data-tone='now'] {
+  background: var(--status-running);
+}
+
+.activity-dot[data-tone='wait'] {
+  background: var(--status-pill-waiting);
+}
+
+.activity-warn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--text-error);
+}
+
+/* "Show 2 more ›", "Earlier today ›": on the rows' first text column. */
+.activity-more {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--spacing-xs);
+  height: var(--spacing-2xl);
+  margin: 0;
+  padding: 0 0 0 calc(var(--activity-key) + var(--activity-gap));
+  font: inherit;
+  color: var(--text-muted);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+}
+
+/* An agent's earlier turn: a chevron in the key's column, its summary, when. */
+.activity-turn {
+  display: grid;
+  grid-template-columns: var(--activity-key) minmax(0, 1fr) auto;
+  flex: 0 0 auto;
+  align-items: center;
+  column-gap: var(--activity-gap);
+  width: 100%;
+  height: var(--activity-row);
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--text-muted);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+}
+
+.activity-turn__chev {
+  display: inline-flex;
+  justify-content: center;
+  transition: transform var(--transition-interaction);
+}
+
+.activity-turn[aria-expanded='true']:not([data-bad]) .activity-turn__chev {
+  transform: rotate(90deg);
+}
+
+.activity-turn[data-bad] .activity-turn__chev {
+  color: var(--text-error);
+}
+
+.activity-turn__label {
+  color: var(--text-secondary);
+}
+
+.activity-turn-group > .activity-timeline {
+  padding-bottom: var(--spacing-sm);
+}
+
+/* One quiet sentence, only in a panel with nothing else in it. */
+.activity-quiet {
+  flex: 0 0 auto;
+  margin: var(--spacing-lg) 0 0;
+  color: var(--text-muted);
+}
+
+/* "Ran on Claude Code · work@acme.com · Opus": one turn's record, above its
+   steps. Whole on hover when it doesn't fit. */
+.activity-ran-on {
+  margin: 0 0 var(--spacing-sm);
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The open card: the panel's one surface. */
+.agent-card.activity-card {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 0;
+  align-self: stretch;
+  width: auto;
+  max-width: none;
+  margin: 0 calc(-1 * var(--spacing-md)) var(--spacing-md);
+  padding: var(--spacing-md);
+  font-size: var(--activity-text);
+  border-radius: var(--radius-lg);
+}
+
+.activity-card p {
+  margin: 0;
+}
+
+.activity-card__who {
+  display: grid;
+  grid-template-columns: var(--activity-key) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--activity-gap);
+  height: var(--spacing-xl);
+  margin-bottom: var(--spacing-sm);
+}
+
+.activity-card p.activity-card__who {
+  margin-bottom: var(--spacing-sm);
+}
+
+.activity-card__age {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* An agent's own panel has no "who" line: the age rides the ask's line. */
+.activity-card:not([data-who]) > .activity-card__age {
+  position: absolute;
+  top: var(--spacing-md);
+  right: var(--spacing-md);
+  height: var(--spacing-xl);
+}
+
+.activity-card:not([data-who]) :is(.agent-card__title, .activity-card__ask) {
+  padding-right: var(--activity-age);
+}
+
+.activity-card__ask,
+.activity-card .agent-card__title-text {
+  font-size: var(--activity-strong);
+  font-weight: var(--font-weight-label);
+  line-height: var(--spacing-xl);
+  letter-spacing: var(--tracking-name);
+  color: var(--text-primary);
+}
+
+.activity-card__line {
+  line-height: var(--spacing-lg);
+  color: var(--text-secondary);
+}
+
+.activity-card p.activity-card__line {
+  margin-top: var(--spacing-xs);
+}
+
+.activity-card__why {
+  line-height: var(--spacing-xl);
+  color: var(--text-muted);
+}
+
+.activity-card p.activity-card__why {
+  margin-top: var(--spacing-xs);
+}
+
+/* An answer that didn't go through: said in the card it was given on. */
+.activity-card p.activity-card__error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-sm);
+  line-height: var(--spacing-lg);
+  color: var(--text-error);
+}
+
+.activity-card__error > svg {
+  flex: 0 0 auto;
+  margin-top: var(--spacing-3xs);
+}
+
+.activity-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--spacing-md);
+}
+
+.activity-card__at {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.activity-card__actions {
+  display: inline-flex;
+  gap: var(--spacing-sm);
+}
+
+/* A request is the chat's own card, drawn inside this one: its surface and
+   its room are the open card's, so nothing sits inside anything else. */
+.activity-card .agent-chat__row {
+  display: block;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.activity-card .agent-chat__row:focus {
+  outline: none;
+}
+
+.activity-card .agent-card {
+  gap: var(--spacing-xs);
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  font-size: var(--activity-text);
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Who is asking is said above it; only a risky request keeps its sign. */
+.activity-card .agent-card__icon:not([data-tone]) {
+  display: none;
+}
+
+.activity-card .agent-card > .agent-card__actions {
+  margin-top: var(--spacing-md);
+}
+
+/* "1 of 5", on the answers' line. */
+.activity-card[data-kind='card'] > .activity-card__at {
+  position: absolute;
+  bottom: var(--spacing-md);
+  left: var(--spacing-md);
+  line-height: var(--control-height-standard);
+  pointer-events: none;
+}
+
+/* The keys answer from anywhere in the panel, so their hints show while it
+   has focus (a hint never says a key works where it doesn't). */
+.agent-activity:focus-within .activity-card .agent-approval__key {
+  display: inline-block;
+}
+
+@media (pointer: coarse), (max-width: 480px) {
+  .agent-activity:focus-within .activity-card .agent-approval__key {
+    display: none;
+  }
+}
+
+/* The step timeline, on the same edge and in the same size as the rows. */
+.activity-timeline .agent-work__steps {
+  max-width: none;
+  padding-top: 0;
+  gap: 0;
+}
+
+.activity-timeline .agent-work__step {
+  column-gap: var(--activity-gap);
+  padding: var(--spacing-xs) 0;
+  font-size: var(--activity-text);
+  line-height: var(--spacing-lg);
+}
+
+.activity-timeline .agent-work__nested .agent-work__steps {
+  padding-top: 0;
+}
+
+/* The chat's one line while its requests are open in the panel beside it. */
+.agent-note--waiting[data-in-panel] {
+  color: var(--text-muted);
+}

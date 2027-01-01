@@ -15,6 +15,10 @@
  * "Other ways", each with its full account, so the card is a question and
  * one answer rather than five buttons and three paragraphs.
  *
+ * A sign-in in the user's Chrome (`login.chromeSignIn`) can't be done from
+ * here: two choices, go to the computer or have the agent explain, and
+ * neither opens a window there while they're away.
+ *
  * A password is never asked for. The only field is the key option's, for an
  * API key made for programs, under a secret card's rules: in a ref, wiped on
  * Save, when the app leaves the screen and when the card goes; only over
@@ -39,7 +43,10 @@ import { alsoForLine } from '../lib/teamSetup';
 import { useInFlight } from '../lib/once';
 import {
   CLAUDE_AI_CONNECTORS,
+  goAndSignIn,
   hasSignInSheet,
+  HOW_TO_GET_IN,
+  howToGetInMessage,
   keyOption,
   openHere,
   phoneDetail,
@@ -57,16 +64,29 @@ import {
   otherOptions,
   primaryOption,
   saveLoginKey,
+  SIGNED_IN_OPTION,
+  waitingOnMacLine,
 } from '../lib/logins';
-import { currentTransport, describeError, secretRouteProblem } from '../lib/session';
+import { currentTransport, describeError, secretRouteProblem, send } from '../lib/session';
 import { useServed } from '../lib/store';
 import { CARD_TITLE_SCALE, fonts, space, type } from '../lib/theme';
 import { makeStyles, useAppearance, useColors } from '../lib/appearance';
 import { Receipt, useArmed, useCardStyles } from './ApprovalCard';
 import { DeclineReceiptLine, useDeclineReceipt, useRecheckWhenBack } from './loginExtras';
-import { ACTION, ACTION_ROW, Card, CardActions, offlineNote, TextAction, useActionShare } from './surfaces';
+import {
+  ACTION,
+  ACTION_ROW,
+  Card,
+  CardActions,
+  offlineNote,
+  TextAction,
+  useActionShare,
+} from './surfaces';
 import { Button, T } from './ui';
 import { useComputer } from '../lib/computer';
+
+/** Cards they said they'd do at the computer, kept while the app runs: a row leaves the list as it scrolls. */
+const goingToMac = new Set<string>();
 
 export function LoginCard({
   message,
@@ -96,6 +116,7 @@ export function LoginCard({
   const [typing, setTyping] = useState(false);
   const [otherWays, setOtherWays] = useState(false);
   const [filled, setFilled] = useState(false);
+  const [going, setGoing] = useState(() => goingToMac.has(approval.requestId));
   const value = useRef('');
   const input = useRef<ComponentRef<typeof TextInput> | null>(null);
   const title = loginTitle(approval, login, agent.name);
@@ -176,6 +197,12 @@ export function LoginCard({
       }
     );
   const cancel = () => run('cancel', () => loginCancel(message.agentId, approval.requestId));
+  const signedIn = () =>
+    run(
+      SIGNED_IN_OPTION,
+      () => loginStart(message.agentId, approval.requestId, SIGNED_IN_OPTION),
+      haptic.success
+    );
   const notNeeded = () =>
     run(
       'notNeeded',
@@ -185,6 +212,13 @@ export function LoginCard({
         haptic.select();
       }
     );
+  const goToMac = () => {
+    goingToMac.add(approval.requestId);
+    setGoing(true);
+    haptic.select();
+  };
+  const askHow = () =>
+    run('how', () => send(message.agentId, howToGetInMessage(login)), haptic.select);
   const saveKey = () =>
     run(
       'key',
@@ -333,6 +367,91 @@ export function LoginCard({
             onPress={() => void cancel()}
             style={onMacShare}
           />
+        </CardActions>
+      </Card>
+    );
+  }
+
+  // A sign-in card's tab is in front in the user's Chrome on the Mac.
+  if (phase === 'opened') {
+    return (
+      <Card icon="lock.fill" title={title} source={source} testID="login-card">
+        {why}
+        {!!flow?.message && (
+          <T variant="small" color={colors.textMuted} testID="login-opened">
+            {flow.message}
+          </T>
+        )}
+        {errorLine}
+        <CardActions>
+          <Button
+            title="Not now"
+            variant="outline"
+            busy={busy === 'decline'}
+            disabled={!connected || !!busy || !armed}
+            onPress={() => void decline()}
+            style={answerShare}
+          />
+          <Button
+            title="I’m signed in"
+            variant="answer"
+            busy={busy === SIGNED_IN_OPTION}
+            disabled={!connected || !!busy || !armed}
+            onPress={() => void signedIn()}
+            style={answerShare}
+          />
+        </CardActions>
+      </Card>
+    );
+  }
+
+  // Nothing here can sign them in: the sign-in is in their Chrome on the computer.
+  if (login.chromeSignIn) {
+    const how = (
+      <Button
+        title={HOW_TO_GET_IN}
+        variant="outline"
+        busy={busy === 'how'}
+        disabled={!!busy || !armed}
+        onPress={() => void askHow()}
+        style={ACTION_ROW}
+      />
+    );
+    return (
+      <Card icon="lock.fill" title={title} source={source} testID="login-card">
+        {why}
+        {going && (
+          <T variant="small" color={colors.textMuted} testID="login-waiting-on-mac">
+            {waitingOnMacLine()}
+          </T>
+        )}
+        {phase === 'failed' && (
+          <T variant="small" color={colors.accentErrorLight} testID="login-failed">
+            {login.flow?.message || `That didn’t finish on ${comp.your}.`}
+          </T>
+        )}
+        {errorLine}
+        <CardActions>
+          {!going && (
+            <Button
+              title={goAndSignIn()}
+              variant="answer"
+              disabled={!!busy || !armed}
+              onPress={goToMac}
+              style={ACTION_ROW}
+            />
+          )}
+          {how}
+          {going && (
+            <Button
+              title="Not now"
+              variant="outline"
+              busy={busy === 'decline'}
+              disabled={!connected || !!busy || !armed}
+              onPress={() => void decline()}
+              style={ACTION_ROW}
+            />
+          )}
         </CardActions>
       </Card>
     );

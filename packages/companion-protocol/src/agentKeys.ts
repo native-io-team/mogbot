@@ -329,7 +329,7 @@ export const KEY_GEOMETRY = {
     deeper: 0.14,
     /**
      * At list size (a small key) the wide glow would fill the icon's gaps, so
-     * the legend holds still with no glow. On a dark face it is drawn bare
+     * the legend has no glow; it still pulses, by opacity alone. On a dark face it is drawn bare
      * (a near-black keyline there read as an outline round the icon). Only a
      * pale face (`KEY_ASK_KEYLINE_WAYS`) has a shade under it, `smallKeyline`
      * grid units either side of the stroke, in the cap's own depth colour.

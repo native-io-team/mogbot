@@ -1,6 +1,6 @@
 /**
  * The keyboard map's page-level keys (designs/keyboard/spec-keyboard-shortcuts.md):
- * a project by its number (⌃⌥⇧1–9), Catch up (⌃⌥C, or ⌃⌥⇧C when an agent holds
+ * a project by its number (⌃⌥⇧1–9), Needs you (⌃⌥C, or ⌃⌥⇧C when an agent holds
  * C), and Allow / Deny on the card in front (⌘↩ / ⌘⌫, only when no text box has
  * focus). ⇧⌘A (Agents / Projects) is the menu's own (`toggle_mode`). Nothing
  * bare, so typing a sentence never fires one. Pure, so every rule is tested.
@@ -51,8 +51,8 @@ export function agentHoldsC(
   return agents.some((a) => keyLookFor(a).boundKey === 'C');
 }
 
-/** Whether this press is Catch up: ⌃⌥C, or ⌃⌥⇧C when an agent already holds C. */
-export function isCatchUpKey(e: KeyLike, cIsTaken: boolean): boolean {
+/** Whether this press opens Needs you: ⌃⌥C, or ⌃⌥⇧C when an agent already holds C. */
+export function isNeedsYouKey(e: KeyLike, cIsTaken: boolean): boolean {
   if (e.defaultPrevented || e.repeat) return false;
   if (!e.ctrlKey || !e.altKey || e.metaKey || e.code !== 'KeyC') return false;
   return e.shiftKey === cIsTaken;

@@ -54,6 +54,11 @@ export interface ResultCard {
    * end: the turn carries on, and its final card is the next version.
    */
   checkpoint?: boolean;
+  /**
+   * The user said "Looks good" to this version on the Mac (`agents/reviewed.rs`):
+   * it no longer waits on them. Older Macs never send it; a phone may ignore it.
+   */
+  reviewed?: boolean;
 }
 
 export type TestStepKind =

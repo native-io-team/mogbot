@@ -112,33 +112,12 @@
   outline-offset: calc(-1 * var(--spacing-3xs));
 }
 
-/* The pick: the key held down, its own colour lit softly under it (the
-   key's Live spill, drawn tighter), and the check. */
+/* The pick: the key held down, at full strength, and the check. */
 
 .agent-look__choice[data-selected] .agent-key:not([data-state='new']) {
   --agent-key-ty: calc(var(--agent-key-rest-depth) - var(--agent-key-floor));
   --agent-key-d: var(--agent-key-floor);
   --agent-key-nudge: 0px; /* css-ok: a zero length */
-}
-
-.agent-look__choice[data-selected] .agent-key:not([data-state='new'])::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: -12% -12% -22%;
-  border-radius: 50%;
-  pointer-events: none;
-  background: radial-gradient(
-    closest-side,
-    color-mix(
-      in oklab,
-      var(--agent-key-face) var(--agent-key-spill-face),
-      var(--agent-key-spill-warm)
-    ),
-    transparent
-  );
-  opacity: var(--agent-key-spill);
-  filter: blur(max(2px, calc(6 * var(--agent-key-u))));
 }
 
 @media (prefers-reduced-motion: reduce) {

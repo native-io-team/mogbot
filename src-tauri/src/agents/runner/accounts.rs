@@ -23,13 +23,12 @@ pub(super) async fn run_on_accounts(
         crossover::outage_over(home);
         close_crossover_card(app, home);
     }
-    let mut first = prompt.to_string();
     match crossover::before_turn(s) {
         Route::Carry => return carry_on(app, agent_id, prompt, routine, resumes).await,
-        Route::Return => first = go_back(app, agent_id, prompt),
+        Route::Return => go_back(app, agent_id)?,
         _ => {}
     }
-    let result = run_on_engine(app, agent_id, &first, routine, resumes, home).await;
+    let result = run_on_engine(app, agent_id, prompt, routine, resumes, home).await;
     let Err(err) = &result else { return result };
     // Every account it may use is out (the wallet's line, or a lone
     // account's own usage limit): perhaps the other engine carries on.
@@ -180,17 +179,10 @@ pub(super) async fn carry_on(
     result
 }
 
-/// Its own engine has room again: back to it, with one line, and (when it
-/// has its own conversation to resume) told what was said meanwhile.
-pub(super) fn go_back(app: &AppHandle, agent_id: &str, prompt: &str) -> String {
+/// Home again. Each conversation carries its own catch-up point.
+pub(super) fn go_back(app: &AppHandle, agent_id: &str) -> Result<(), CommandError> {
     use super::crossover;
-    let Ok(agent) = store::get(agent_id) else {
-        return prompt.to_string();
-    };
-    let Some(away) = agent.away.clone() else {
-        return prompt.to_string();
-    };
-    store::update(agent_id, |a| a.away = None).or_log("an agent's return from away");
+    let agent = store::update(agent_id, conversations::returned)?;
     if let Ok(home_dir) = store::agent_home(agent_id) {
         crossover::sync_instructions(&home_dir);
     }
@@ -198,16 +190,7 @@ pub(super) fn go_back(app: &AppHandle, agent_id: &str, prompt: &str) -> String {
     let _ = record_in_turn(app, new_message(agent_id, MessageKind::Note, line));
     let _ = app.emit(EVENT_REGISTRY, ());
     let _ = app.emit(EVENT_USAGE_PLAN, ());
-    // Started fresh meanwhile, or never had one: nothing missed to tell.
-    if agent.session_id.is_none() || away.fresh {
-        return prompt.to_string();
-    }
-    with_recap_as(
-        agent_id,
-        &crossover::back_header(agent.engine, away.engine),
-        Some(away.since),
-        prompt,
-    )
+    Ok(())
 }
 
 /// What the agent would have had on its own engine that the other lacks
@@ -334,6 +317,9 @@ pub(super) async fn run_on_engine(
     engine: Engine,
 ) -> Result<Ended, CommandError> {
     use super::wallet::{self, Choice};
+    // Nobody starts on a model the engine's list doesn't have any more.
+    super::model_gone::sweep(app, engine);
+    let mut moved_model = false;
     let agent = store::get(agent_id)?;
     // "Runs on" one account: only that one, never another (`wallet::for_agent`).
     let pin = agent.account.clone().filter(|_| engine == agent.engine);
@@ -346,6 +332,7 @@ pub(super) async fn run_on_engine(
     let mut picking_up = resumes > 0;
     // Any try of this turn, on any account, that ran a tool.
     clear_acted(agent_id);
+    let _ = take_signed_out_on(agent_id);
     loop {
         let now = store::now_ms();
         let candidates = mine().await;
@@ -357,6 +344,13 @@ pub(super) async fn run_on_engine(
                 return Err(CommandError::expected(line));
             }
         };
+        // With none signed in, `choose` still runs the first one so its
+        // engine can say so. A login the engine already refused (and that
+        // hasn't been signed in again since) isn't started a second time.
+        let login = wallet::login_stamp(&account);
+        if wallet::rejected_login(&account, login) {
+            return Err(sign_in_again(agent_id, engine, &account));
+        }
         // Set to one account, or with only one signed in, that is out until a
         // reset it reported: the turn ends now, on the usage-limit line (and
         // the Note), rather than spend a refused try on it
@@ -417,6 +411,57 @@ pub(super) async fn run_on_engine(
             &account,
         )
         .await;
+        // Claude Code refused this login before the turn said or did
+        // anything (`turn::login_retry_safe`): the same request runs on the
+        // next account of this engine, each tried once, with a line naming
+        // the one that failed (the next says "Switched to …" itself). Never
+        // for an agent set to one account, never after a tool ran on any
+        // try, never on the other engine, and never marked out of usage:
+        // an expired login is not a usage limit and has no reset.
+        if matches!(result, Ok(Ended::ExpiredLogin)) {
+            wallet::note_login_expired(&account, login);
+            tried.push(account.id.clone());
+            tracing::warn!(
+                "[Agents] {agent_id}'s Claude Code login expired before the turn started work"
+            );
+            if expired_login_moves_on(
+                pin.is_some(),
+                picking_up,
+                took_action(agent_id),
+                QUITTING.load(Ordering::SeqCst),
+                wallet::can_switch(&mine().await, &tried, store::now_ms()),
+            ) {
+                let line = expired_login_line(&account);
+                let _ = record_in_turn(app, new_message(agent_id, MessageKind::Note, line));
+                continue;
+            }
+            return Err(sign_in_again(agent_id, engine, &account));
+        }
+        if matches!(result, Ok(Ended::Finished)) {
+            super::model_gone::settled(agent_id);
+        }
+        // The engine won't run its model: the same turn goes on with another,
+        // once. What it did stands: in the same conversation, or (nothing done
+        // yet) the same request again.
+        if let Ok(Ended::ModelGone { detail, ran }) = &result {
+            if moved_model || QUITTING.load(Ordering::SeqCst) {
+                let line = super::failure::cli_failure(engine.label(), detail)
+                    .unwrap_or_else(|| detail.clone());
+                return Err(CommandError::expected(line));
+            }
+            moved_model = true;
+            let moved = super::model_gone::refused(app, agent_id, engine, ran.as_deref(), detail)
+                .map_err(CommandError::expected)?;
+            tracing::warn!("[Agents] {agent_id}'s model was refused: {}", moved.why);
+            if let Some(line) = moved.line {
+                let _ = record_in_turn(app, new_message(agent_id, MessageKind::Note, line));
+            }
+            if took_action(agent_id) {
+                picking_up = true;
+                prompt = prompts::carry_on(&moved.why);
+            }
+            continue;
+        }
         if let Ok(Ended::Died(detail)) = &result {
             // The app is going: the mark stays as it is, for the next launch.
             // The app's own tidy isn't carried on either: it says it didn't
@@ -458,6 +503,11 @@ pub(super) async fn run_on_engine(
         }
         let (_, failure) = super::failure::describe_now(engine, &err.to_string());
         if failure.kind != super::failure::FailureKind::UsageLimit {
+            // Signed out, as the engine said of this try: the line names the
+            // account it ran on, so the fix is that account's own sign-in.
+            if failure.kind == super::failure::FailureKind::SignedOut {
+                note_signed_out_on(agent_id, engine, &account);
+            }
             return result;
         }
         let now = store::now_ms();
@@ -610,6 +660,77 @@ pub(super) fn clear_blocks_asked(agent_id: &str) {
         .remove(agent_id);
 }
 
+/// Whether a turn whose Claude Code login expired before it did anything
+/// runs again on another account: not for an agent set to one account, not
+/// a pick-up (it carries on in its own conversation or not at all), not once
+/// any try ran a tool, not while quitting, and only with a signed-in
+/// account left that wasn't tried (`wallet::can_switch`, which also caps the
+/// number of tries).
+pub(super) fn expired_login_moves_on(
+    pinned: bool,
+    picking_up: bool,
+    acted: bool,
+    quitting: bool,
+    another: bool,
+) -> bool {
+    !pinned && !picking_up && !acted && !quitting && another
+}
+
+/// The quiet line for a login that expired, before the turn moves on.
+pub(super) fn expired_login_line(account: &super::wallet::Account) -> String {
+    if account.is_this_mac() {
+        return concat!(
+            "Claude Code's login on this ",
+            crate::computer::noun!(),
+            " expired. Sign in to Claude Code again to use it."
+        )
+        .to_string();
+    }
+    format!(
+        "The Claude Code login for {} expired. Sign in again in Accounts & usage.",
+        super::wallet::line_name(&account.name)
+    )
+}
+
+/// The added Claude Code account a turn's last try ran on when its engine
+/// said it was signed out, by the name the app shows: what the error line
+/// names. Observed by that try, never worked out afterwards.
+static SIGNED_OUT_ON: LazyLock<Mutex<std::collections::HashMap<String, String>>> =
+    LazyLock::new(Default::default);
+
+pub(super) fn note_signed_out_on(agent_id: &str, engine: Engine, account: &super::wallet::Account) {
+    if engine != Engine::Claude || account.is_this_mac() {
+        return;
+    }
+    SIGNED_OUT_ON
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(
+            agent_id.to_string(),
+            super::wallet::line_name(&account.name),
+        );
+}
+
+pub(super) fn take_signed_out_on(agent_id: &str) -> Option<String> {
+    SIGNED_OUT_ON
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(agent_id)
+}
+
+/// The error a turn ends on when the account it would run on needs signing
+/// in again (`failure` reads it as signed out; the line names the account).
+fn sign_in_again(agent_id: &str, engine: Engine, account: &super::wallet::Account) -> CommandError {
+    note_signed_out_on(agent_id, engine, account);
+    CommandError::expected(format!("{} needs you to sign in again.", engine.label()))
+}
+
+/// "Claude Code is signed out on Work." The signed-out line when the
+/// account is known.
+pub(super) fn signed_out_on_line(engine: Engine, name: &str) -> String {
+    format!("{} is signed out on {name}.", engine.label())
+}
+
 pub(super) fn clear_acted(agent_id: &str) {
     ACTED
         .lock()
@@ -631,3 +752,7 @@ pub(crate) fn pinned_out_line(agent: &str, account: &str) -> String {
 pub(super) fn not_carried_line(to: &str) -> String {
     format!("Stopped instead of switching to {to}: this conversation couldn't be brought over to it, and part of the work had already run, so starting again could do it twice. Check what was done, then send what's left.")
 }
+
+#[cfg(test)]
+#[path = "login_expired_tests.rs"]
+mod login_expired_tests;

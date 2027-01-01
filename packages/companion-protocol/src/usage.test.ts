@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  accountTags,
-  accountUsage,
-  estimateLine,
-  localLine,
-  spareLine,
-  usageRows,
-  windowLine,
-} from './usage';
+import { accountTags, accountUsage, localLine, usageRows, windowLine } from './usage';
 import type { UsageAccountLine, UsageInventory } from './model';
 import * as real from './fixtures.gen';
 
@@ -70,17 +62,6 @@ describe('the capacity inventory, in words', () => {
     expect(warm.tone).toBe('warning');
   });
 
-  it('labels every estimate as one, and has none without history', () => {
-    expect(estimateLine(undefined)).toBeNull();
-    expect(
-      estimateLine({ estimate: true, tokens: 41_000, low: 1, high: 2, runs: 37, days: 5 })
-    ).toBe('About 41k tokens a turn · estimate from 37 past runs');
-    // Never a figure under five runs.
-    expect(
-      estimateLine({ estimate: true, tokens: 41_000, low: 1, high: 2, runs: 4, days: 1 })
-    ).toBeNull();
-  });
-
   it('names a plan only when the engine did', () => {
     expect(accountTags(account({ next: false }))).toEqual([]);
     expect(accountTags(account({ plan: 'plus' }))).toEqual(['Plus plan', 'Next turns run here']);
@@ -103,51 +84,12 @@ describe('the capacity inventory, in words', () => {
     );
   });
 
-  it('raises the spare-capacity line only for the account turns run on next', () => {
-    const spare = {
-      engine: 'claude' as const,
-      accountId: 'w1',
-      accountName: 'Work',
-      next: false,
-      kind: 'five_hour',
-      usedPercent: 38,
-      resetsAt: NOW + 40 * 60_000,
-      observedAt: NOW - 10 * 60_000,
-    };
-    expect(spareLine(inventory({ spare: [spare] }), NOW)).toBeNull();
-    const line = spareLine(
-      inventory({
-        mode: 'use_it_all',
-        spare: [{ ...spare, next: true }],
-        backlog: [{ id: 's', text: 't', addedBy: 'you', addedAt: 0, state: 'waiting' }],
-      }),
-      NOW
-    );
-    expect(line?.text).toMatch(/^Claude 5-hour limit refills .+ · 62% unused$/);
-    expect(line?.detail).toContain('ideas for leftover usage (1 waiting)');
-    // A reset that has passed is history.
-    expect(
-      spareLine(inventory({ spare: [{ ...spare, next: true, resetsAt: NOW - 1 }] }), NOW)
-    ).toBeNull();
-    expect(spareLine(null)).toBeNull();
-  });
-
   it('reads what a Mac really serves for agents.usagePlan, as the phone rows', () => {
-    const rows = usageRows(real.agentsUsagePlan, real.agentsUsagePlan.now);
-    expect(rows[0]).toMatchObject({ key: 'mode', label: 'Use it all before the refill' });
-    expect(rows.map((r) => r.key)).toEqual([
-      'mode',
-      'spare',
-      'est:claude',
-      'backlog',
-      'local:Ollama',
-      'local:OpenCode',
-    ]);
-    expect(rows.find((r) => r.key === 'est:claude')?.detail).toContain(
-      'estimate from 37 past runs'
-    );
-    // Its one item has started: none waiting.
-    expect(rows.find((r) => r.key === 'backlog')?.value).toBe('0 waiting');
+    const rows = usageRows(real.agentsUsagePlan);
+    // Modes, the list and estimates were removed: other compute only.
+    expect(real.agentsUsagePlan.mode).toBe('normal');
+    expect(rows.map((r) => r.key)).toEqual(['local:Ollama', 'local:OpenCode']);
     expect(usageRows(null)).toEqual([]);
+    expect(usageRows(inventory())).toEqual([]);
   });
 });

@@ -29,6 +29,8 @@ fn chief() -> store::Agent {
 
 fn plain(text: &str, from: From) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: store::new_id(),
         text: text.into(),
         from,
@@ -226,7 +228,9 @@ fn an_app_note_still_runs_and_starts_the_chain_over() {
                 name: "Other".into(),
             },
             4,
-            false,
+            // An answer: a teammate's ask is never batched with anything
+            // but its own kind (`drain::one_kind`).
+            true,
             false,
         );
         let batch = start(id, vec![from_agent, app_note(LATE_ALLOW)]);
@@ -317,7 +321,9 @@ fn a_users_message_batched_with_an_agents_request_is_not_theirs_alone() {
                 name: "Helper".into(),
             },
             1,
-            false,
+            // An answer rides with the user's message; an ask never does
+            // (`drain::one_kind`).
+            true,
             false,
         );
         start(id, vec![from_agent, typed("how's it going?")]);
@@ -351,6 +357,8 @@ fn a_conversation_that_read_outside_content_is_not_the_users_alone() {
     });
 }
 
+/// A helper's answer: it rides in the same prompt as the user's message (a
+/// helper's ask never does, `drain::one_kind`).
 fn helpers_request(text: &str) -> Inbound {
     agent_inbound(
         text.into(),
@@ -359,7 +367,7 @@ fn helpers_request(text: &str) -> Inbound {
             name: "Helper".into(),
         },
         1,
-        false,
+        true,
         false,
     )
 }

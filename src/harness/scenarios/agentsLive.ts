@@ -368,10 +368,11 @@ export const agentsLiveScenarios: Scenario[] = [
     id: 'agents-live-output',
     title: 'Agents — Show output on the running step',
     looksRightWhen:
-      'As agents-live-step, with the line pressed open: under it, the steps so far, icons under the key cap and words on the line’s edge, times on the right; the last row is “Running the Cypress tests” in full text with its own ticking “5:32”, and under its words “Last activity 3s ago · busy” and “Show output” open (chevron down) on a recessed monospace box with the Cypress lines so far. The hint stays under the list.',
+      'As agents-live-step, with the panel open beside the chat (it opened by itself): the steps so far, icons in one column, times on the right; the last row is “Running the Cypress tests” in bold with a blue dot and its own ticking “5:32”, and under its words “Last activity 3s ago · busy” and “Show output” open (chevron down) on a recessed monospace box with the Cypress lines so far. The hint stays under the list.',
     requires: '.agent-work__step[data-current] .agent-live__output',
     openSelector: AGENTS_TAB,
-    steps: [openAcme, { click: '.agent-working__toggle' }, { click: '.agent-live__toggle' }],
+    // The panel opens by itself on a turn with steps: the row would close it.
+    steps: [openAcme, { click: '.agent-activity .agent-live__toggle' }],
     commands,
   },
   {
@@ -415,6 +416,20 @@ export const agentsLiveScenarios: Scenario[] = [
     commands: doneCommands,
   },
   {
+    id: 'agents-live-browser-ended',
+    title: 'Agents — the pane after the turn, its page still there to open',
+    looksRightWhen:
+      'The same pane with the turn over: “Last seen” instead of Live, a solid “Open in Chrome” in the header, and under the picture “The last page Lead Gen showed. If it needs you to sign in, open it in Chrome, then tell Lead Gen you’re in.”',
+    requires: '.agent-browser-pane .agent-browser-pane__screen img',
+    openSelector: AGENTS_TAB,
+    steps: [
+      openLeadgen,
+      { click: '[data-message-ids="browser-finished"] .agent-work__toggle' },
+      { click: '.agent-browser-card--still' },
+    ],
+    commands: doneCommands,
+  },
+  {
     id: 'agents-live-chrome-allow',
     title: 'Agents — a Claude in Chrome step that sits on Chrome’s Allow window',
     looksRightWhen:
@@ -439,12 +454,12 @@ export const agentsLiveScenarios: Scenario[] = [
     title: 'Agents — a finished step keeps its time and its counts',
     looksRightWhen:
       'Acme Site’s earlier reply with its timeline open: “Pulled the latest changes”, then “Tried to run the Cypress tests · 6m 12s · 42 passed, 3 failed” (quieter: it failed) with its own “Show output” open showing the Cypress run table in a recessed monospace box, then “Commented on PR #248 on GitHub”. Short steps show no duration.',
-    requires: '.agent-work[data-open] .agent-work__output .agent-live__output',
+    requires: '.agent-activity .agent-work__output .agent-live__output',
     openSelector: AGENTS_TAB,
     steps: [
       openAcme,
       { click: '[data-message-ids="live-finished"] .agent-work__toggle' },
-      { click: '[data-message-ids="live-finished"] .agent-live__toggle' },
+      { click: '.agent-activity .agent-live__toggle' },
     ],
     commands,
   },

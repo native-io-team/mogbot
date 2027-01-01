@@ -46,6 +46,9 @@ use super::secrets;
 use super::store::{self, Agent, AgentMessage, Approval, ApprovalStatus, MessageKind};
 use crate::errors::CommandError;
 
+#[path = "chrome_signin.rs"]
+pub mod chrome_signin;
+
 /* ------------------------------------------------------------ catalogue */
 
 /// How a service can be connected (tier 1), if at all.
@@ -418,6 +421,19 @@ pub struct LoginRequest {
     pub replaces: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flow: Option<Flow>,
+    /// The website it signs in to ("acme.com"), when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<String>,
+    /// The site only needs the user signed in, in their own Chrome, where
+    /// the agent works (`chrome_signin`): the card is "Sign in to <site> in
+    /// your Chrome" with one button, Open it, then I'm signed in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chrome_sign_in: bool,
+    /// Raised in the Chief's chat for a teammate working on the user's
+    /// request (it waits on the card): answering wakes that teammate, not
+    /// the Chief.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_behalf: bool,
     /// Other agents that asked for the same thing and joined this card
     /// (`access_chain`): answering it answers them too. Live, by name;
     /// never stored on the card.
@@ -630,55 +646,52 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
                     .then(|| format!("There's no connector for {title} here."))
             });
     }
-    // The site to sign in on: a known service's, or the ask itself when it
-    // names a website nothing here knows ("walmart.com", issue #38).
-    let unknown_site = known.is_none().then(|| website(&ask.service)).flatten();
-    let site_of = known.and_then(|s| s.site).or(unknown_site.as_deref());
-    // The agents' own browser first: either engine, and the person signs in
-    // from the phone or here, never with a per-site Allow at the Mac.
-    // Working on this site in the user's own Chrome: the step is finished
-    // there, never in the agents' browser (signed out there).
-    let in_users_chrome =
-        site_of.is_some_and(|s| super::browser_gate::in_users_chrome_on(&agent.id, s));
-    // The agents' own browser is never offered: the user's Chrome is the
-    // browser (`connections::AGENTS_BROWSER_FOR_TURNS`).
-    let agents_browser = super::connections::AGENTS_BROWSER_FOR_TURNS
-        && site_of.is_some()
-        && !in_users_chrome
-        && crate::agent_browser::available()
-        && !agent.reach.browser_off;
-    if let Some(site) = site_of.filter(|_| in_users_chrome) {
-        options.push(LoginOption {
-            id: "browser".into(),
-            method: Method::Browser,
-            label: "Done in my Chrome".into(),
-            detail: format!("{name} was working on {site} in your own Chrome on this Mac. Finish the step there (its tab is open), then tap this and it carries on in that same Chrome."),
-            connection_id: None,
-        });
-    }
-    if let Some(site) = site_of.filter(|_| agents_browser) {
-        options.push(LoginOption {
-            id: AGENTS_BROWSER_OPTION.into(),
-            method: Method::AgentBrowser,
-            label: "Sign in here".into(),
-            detail: format!("Opens {site}'s sign-in in the agents' own Chrome on this Mac (a profile of its own, not your personal Chrome). You sign in yourself, from your phone or here; {name} then works there signed in. It never sees your password, and anything that sends, posts or pays asks you first."),
-            connection_id: None,
-        });
-    }
-    if let Some(site) = site_of.filter(|_| !in_users_chrome && !agent.reach.browser_off) {
-        // Every engine: the app's own Chrome extension works for Claude Code,
-        // Codex and OpenCode alike (`user_chrome`).
-        let helper = if crate::user_chrome::settings::enabled() {
-            ""
+    // The site to sign in on: a known service's, a website the ask names
+    // ("walmart.com", issue #38; "Sanity Studio (acme.com/studio)"),
+    // or the agent's own tab in the user's Chrome on a site it names.
+    let site_of = chrome_signin::site_for(&agent.id, &ask.service, known.and_then(|s| s.site));
+    let unknown_site = known.is_none().then(|| site_of.clone()).flatten();
+    // The route is what the agent is using: working on this site in the
+    // user's Chrome, or the user's Chrome is on and the site has no way in
+    // of its own. Then the user only has to sign in there: one small card.
+    let in_users_chrome = site_of
+        .as_deref()
+        .is_some_and(|s| super::browser_gate::in_users_chrome_on(&agent.id, s));
+    let own_way = matches!(
+        known.map(|s| s.connector),
+        Some(Connector::Oauth(_) | Connector::Gh)
+    );
+    let chrome_sign_in = chrome_signin::route(
+        site_of.is_some(),
+        in_users_chrome,
+        crate::user_chrome::settings::enabled(),
+        agent.reach.browser_off,
+        own_way,
+    );
+    if let Some(site) = site_of.as_deref().filter(|_| !agent.reach.browser_off) {
+        options.push(if chrome_sign_in {
+            LoginOption {
+                id: "browser".into(),
+                method: Method::Browser,
+                label: chrome_signin::OPEN_LABEL.into(),
+                detail: format!("Brings {site} to the front in your own Chrome on this Mac. You sign in there yourself; {name} never sees your password, and carries on once you're in."),
+                connection_id: None,
+            }
         } else {
-            " It needs the app's Chrome extension: Settings → Chrome sets it up in a minute."
-        };
-        options.push(LoginOption {
-            id: "browser".into(),
-            method: Method::Browser,
-            label: "Use my browser".into(),
-            detail: format!("{name} works in your own Chrome on this Mac, where you're already signed in to {site}. Anything that sends, posts or pays asks you here first; it never sees your password.{helper}"),
-            connection_id: None,
+            // Every engine: the app's own Chrome extension works for Claude
+            // Code, Codex and OpenCode alike (`user_chrome`).
+            let helper = if crate::user_chrome::settings::enabled() {
+                ""
+            } else {
+                " It needs the app's Chrome extension: Settings → Chrome sets it up in a minute."
+            };
+            LoginOption {
+                id: "browser".into(),
+                method: Method::Browser,
+                label: "Use my browser".into(),
+                detail: format!("{name} works in your own Chrome on this Mac, where you're already signed in to {site}. Anything that sends, posts or pays asks you here first; it never sees your password.{helper}"),
+                connection_id: None,
+            }
         });
     }
     // Beside the user's own signed-in Chrome (sorted first below), claude.ai's
@@ -689,9 +702,8 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
         }
     }
     // A key only where a raw API key is a real way in, or for a service
-    // nothing else here knows.
-    // A website nothing here knows is signed in to in a browser; a key only
-    // when the ask says it needs one.
+    // nothing else here knows; a website nothing here knows only when the
+    // ask says it needs one. Never for a site the user can just sign in to.
     let asks_for_key = {
         let why = ask.why.to_ascii_lowercase();
         [
@@ -704,9 +716,14 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
         .iter()
         .any(|w| why.contains(w))
     };
-    let key_label = known.and_then(|s| s.key).map(str::to_string).or_else(|| {
-        (known.is_none() && (unknown_site.is_none() || asks_for_key)).then(|| "API key".to_string())
-    });
+    let key_label = known
+        .and_then(|s| s.key)
+        .map(str::to_string)
+        .or_else(|| {
+            (known.is_none() && (unknown_site.is_none() || asks_for_key))
+                .then(|| "API key".to_string())
+        })
+        .filter(|_| !chrome_sign_in);
     let key = match key_label {
         Some(label) => {
             let slug = secrets::slug(&format!(
@@ -730,8 +747,15 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
     };
     // Our own working connections first (OAuth, `gh`, one already made with
     // them), then the user's browser, then claude.ai's connectors, then a key.
+    // A sign-in in the user's Chrome leads its card.
     let all = connections::list().unwrap_or_default();
-    options.sort_by_key(|o| option_rank(o, &all));
+    options.sort_by_key(|o| {
+        if chrome_sign_in && o.method == Method::Browser {
+            0
+        } else {
+            1 + option_rank(o, &all)
+        }
+    });
     let asked_as = (!ask.service.eq_ignore_ascii_case(&title)
         && !known.is_some_and(|s| ask.service.eq_ignore_ascii_case(s.id)))
     .then(|| ask.service.clone());
@@ -745,17 +769,24 @@ pub fn build(agent: &Agent, ask: &Ask) -> Result<LoginRequest, CommandError> {
         why: ask.why.trim().chars().take(300).collect(),
         abilities,
         options,
-        no_connector,
+        // Nothing to explain on a card that's only a sign-in.
+        no_connector: no_connector.filter(|_| !chrome_sign_in),
         key,
         quiet: ask.quiet,
         replaces: None,
         flow: None,
+        site: site_of,
+        chrome_sign_in,
+        on_behalf: false,
         also_for: Vec::new(),
     })
 }
 
 /// The card's own words: "Recruiter needs your Gmail".
 pub fn title(agent: &Agent, r: &LoginRequest) -> String {
+    if r.chrome_sign_in {
+        return chrome_signin::title(r);
+    }
     match &r.account_hint {
         Some(hint) => format!("{} needs your {} ({hint})", agent.name, r.title),
         None => format!("{} needs your {}", agent.name, r.title),
@@ -771,6 +802,9 @@ pub fn asked_reply(r: &LoginRequest) -> String {
             r.no_connector.clone().unwrap_or_default()
         );
     }
+    if r.chrome_sign_in {
+        return chrome_signin::asked_reply(r);
+    }
     format!(
         "Asked the user to connect {} on a card in this chat. Stop here and tell them in one short line what it's for. You'll be woken when they connect it (with the tools to use) or decline. Never ask for their password.",
         r.title
@@ -779,6 +813,9 @@ pub fn asked_reply(r: &LoginRequest) -> String {
 
 /// What the agent is told once it's connected.
 pub fn connected_prompt(r: &LoginRequest, how: &str) -> String {
+    if r.chrome_sign_in {
+        return chrome_signin::carry_on(r);
+    }
     format!(
         "[The user connected {} for you: {how}. Carry on with what you needed it for.]",
         r.title
@@ -1009,7 +1046,11 @@ fn complete_held(
     let granted = connections::for_service(&r.service)
         .into_iter()
         .find(|c| c.grant_for(agent_id).is_some());
-    match (&granted, service(&r.service).and_then(|s| s.site)) {
+    let site = r
+        .site
+        .as_deref()
+        .or_else(|| service(&r.service).and_then(|s| s.site));
+    match (&granted, site) {
         (Some(c), _) => super::access_chain::answer_waiters(
             app,
             request_id,
@@ -1039,7 +1080,7 @@ fn complete_held(
                 format!("{said}. It's used from your first message."),
             ),
         );
-    } else {
+    } else if !r.on_behalf {
         runner::enqueue(app, agent_id, connected_prompt(r, &told), runner::From::App);
     }
     Ok(())
@@ -1277,7 +1318,7 @@ async fn agents_browser_at_desk(run: Run, r: LoginRequest, site: &'static str, u
     };
     run.set(
         FlowState::Waiting,
-        Some(format!("Sign in to {site} in the window that opened on this Mac (the agents' own Chrome). This card finishes on its own once you're in.")),
+        Some(format!("Sign in to {site} in the window that opened on this Mac (a Chrome all your agents share, so each of them is signed in there). This card finishes on its own once you're in.")),
     );
     let probe = super::browser::probe_url(&r.service)
         .map(str::to_string)
@@ -1418,6 +1459,10 @@ pub async fn start(
     option_id: &str,
     origin: Origin,
 ) -> Result<(), CommandError> {
+    // "I'm signed in" on a sign-in card: the user says so.
+    if option_id == chrome_signin::SIGNED_IN {
+        return signed_in(app, agent_id, request_id);
+    }
     let (r, option) = mark_starting(app, agent_id, request_id, option_id, origin)?;
     let out = start_marked(app, agent_id, request_id, r, option, origin).await;
     // A way in that stopped before it got going doesn't hold the card.
@@ -1522,12 +1567,9 @@ async fn start_marked(
             )
         }
         Method::AgentBrowser => {
-            // From the phone it's the phone's own sign-in screen
-            // (`agents.signinBegin`), never a window on an empty desk.
+            // Never a window on an empty desk.
             if origin.from_phone {
-                return Err(CommandError::expected(
-                    "Use Sign in from here on this card: the sign-in opens on your phone.",
-                ));
+                return Err(CommandError::expected(super::phone_signin::AT_THE_COMPUTER));
             }
             let site = service(&r.service)
                 .and_then(|s| s.site)
@@ -1545,9 +1587,15 @@ async fn start_marked(
             );
             Ok(())
         }
+        Method::Browser if r.chrome_sign_in => {
+            chrome_signin::open(&run, &r).await;
+            Ok(())
+        }
         Method::Browser => {
-            let site = service(&r.service)
-                .and_then(|s| s.site)
+            let site = r
+                .site
+                .as_deref()
+                .or_else(|| service(&r.service).and_then(|s| s.site))
                 .unwrap_or("the site");
             // The team's browser is switched on only once the app has seen
             // Chrome answer (`browser::enable`); choosing it here is that
@@ -1854,10 +1902,33 @@ pub fn decline(
         &r,
         super::access_chain::Answered::Declined(note),
     );
-    if !r.quiet {
+    if !r.quiet && !r.on_behalf {
         runner::enqueue(app, agent_id, declined_prompt(&r, note), runner::From::App);
     }
     Ok(())
+}
+
+/// Signed in to a sign-in card's site in the user's Chrome: said by the
+/// user ("I'm signed in") or seen by the app (`chrome_signin::watch`). The
+/// card closes, and whoever waits on it carries on there.
+pub(crate) fn signed_in(
+    app: &AppHandle,
+    agent_id: &str,
+    request_id: &str,
+) -> Result<(), CommandError> {
+    let r = pending_login(agent_id, request_id)?;
+    let site = r.site.clone().unwrap_or_else(|| r.title.clone());
+    if !r.on_behalf {
+        let _ = super::browser::give_site(agent_id, &site);
+    }
+    complete(
+        app,
+        agent_id,
+        request_id,
+        &r,
+        format!("Signed in · {site}"),
+        String::new(),
+    )
 }
 
 /// The key option's masked field, saved into the Keychain (`secrets`).
@@ -2034,10 +2105,27 @@ pub(crate) fn record_card(
         .as_ref()
         .map(|a| a.request_id.clone())
         .unwrap_or_default();
+    let watch = m
+        .approval
+        .as_ref()
+        .and_then(|a| a.login.as_ref())
+        .filter(|l| l.chrome_sign_in)
+        .and_then(|l| l.site.clone());
+    let pointer = m
+        .approval
+        .as_ref()
+        .map(|a| a.title.clone())
+        .unwrap_or_default();
     runner::record_own(app, m)?;
     store::refresh_pending(&agent.id);
     super::notify::refresh_badge(app);
     let _ = app.emit(runner::EVENT_REGISTRY, ());
+    // Working for another agent: a line where the user is talking says so.
+    runner::point_to_card(app, agent, &pointer);
+    // The app watches the tab, so a sign-in closes the card by itself.
+    if let Some(site) = watch {
+        chrome_signin::watch(app, &agent.id, &request_id, &site);
+    }
     Ok(request_id)
 }
 
@@ -2953,7 +3041,13 @@ mod tests {
                 .iter()
                 .find(|o| o.method == Method::Browser)
                 .unwrap();
-            assert_eq!(mine.label, "Done in my Chrome");
+            assert_eq!(mine.label, chrome_signin::OPEN_LABEL);
+            assert!(card.chrome_sign_in);
+            assert_eq!(card.options[0].method, Method::Browser);
+            assert!(
+                card.key.is_none(),
+                "a site in their Chrome is signed in to, never a key"
+            );
             assert_eq!(
                 card.options
                     .iter()

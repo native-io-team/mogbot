@@ -396,7 +396,7 @@ pub fn needs_auth_line(account: &str, agent: &str, apps: &[super::apps::App]) ->
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
     let (list, verb) = (join(&refs), if names.len() == 1 { "needs" } else { "need" });
     Some(format!(
-        "On {account}, {list} {verb} a one-time sign-in: their logins are kept per Claude account. Take over {agent}, type /mcp and sign in, then hand back."
+        "On {account}, {list} {verb} a one-time sign-in for {agent}: their logins are kept per Claude account. In a terminal on that account, run claude, type /mcp and sign in."
     ))
 }
 

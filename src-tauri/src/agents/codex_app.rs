@@ -50,6 +50,7 @@ const INTERRUPT: u64 = 4;
 /// (`super::quota`). Refused for authentication (an API-key login) clears
 /// the reading; any other error (an older Codex) is ignored.
 const RATE_LIMITS: u64 = 5;
+const BRIEFING: u64 = 6;
 
 /// Every method this needs from the installed Codex, by the schema file
 /// that has to list it.
@@ -154,7 +155,31 @@ pub fn args(url: &str, writable: &[String], protected: Option<&[PathBuf]>) -> Ve
     for value in super::codex::shared_config(url, writable, protected) {
         args.extend(["-c".into(), value]);
     }
+    // Its own question tool, answered from a choices message (`question`).
+    // Verified on 0.166: off by default outside plan mode.
+    args.extend([
+        "-c".into(),
+        "features.default_mode_request_user_input=true".into(),
+    ]);
     args
+}
+
+/// Codex's answer to one of our `turn/steer`s: the id of the user's message
+/// it carried, and whether Codex took it into the turn (`false`: refused, it
+/// came as the turn ended, and waits for the next turn).
+pub fn steer_answer(msg: &Value) -> Option<(&str, bool)> {
+    if msg.get("method").is_some() {
+        return None;
+    }
+    let id = msg.get("id")?.as_str()?.strip_prefix("steer-")?;
+    // Taken only on a positive answer naming the turn: an error, an empty
+    // result or anything else leaves the message queued for the next turn.
+    let taken = msg.get("error").is_none()
+        && msg
+            .pointer("/result/turnId")
+            .and_then(Value::as_str)
+            .is_some_and(|t| !t.is_empty());
+    Some((id, taken))
 }
 
 /// What the runner does with one message from the app-server.
@@ -199,6 +224,12 @@ pub struct Ask {
 #[derive(Debug)]
 pub struct Conversation {
     start: Value,
+    refresh: bool,
+    /// The briefing update Codex refused or didn't understand (an older
+    /// Codex): the turn went ahead on the old briefing, so it isn't marked
+    /// delivered and is offered again next turn.
+    briefing_refused: bool,
+    after_briefing: Vec<Out>,
     prompt: String,
     /// The reasoning effort for `turn/start` ([`Conversation::with_effort`]).
     effort: Option<String>,
@@ -241,7 +272,11 @@ impl Conversation {
     ) -> (Self, Value) {
         let mut params = json!({
             "cwd": cwd.to_string_lossy(),
-            "approvalPolicy": "on-request",
+            "approvalPolicy": super::codex_pins::POLICY,
+            // The user answers every approval, through the app's cards, never
+            // Codex's own reviewer, whatever the user's config says
+            // (`codex_pins`). Kept on resume and fork: `forking` copies these.
+            "approvalsReviewer": super::codex_pins::REVIEWER,
             "developerInstructions": developer_instructions,
         });
         if !profile {
@@ -270,6 +305,9 @@ impl Conversation {
         );
         let conversation = Self {
             start,
+            refresh: false,
+            briefing_refused: false,
+            after_briefing: Vec::new(),
             prompt: prompt.to_string(),
             effort: None,
             thread: None,
@@ -283,6 +321,18 @@ impl Conversation {
             compact: false,
         };
         (conversation, first)
+    }
+
+    /// On Codex 0.178 thread/resume ignores new developerInstructions.
+    /// Append the current briefing to the same thread before the user turn.
+    pub fn refresh_briefing(mut self, changed: bool) -> Self {
+        self.refresh = changed;
+        self
+    }
+
+    /// Whether Codex refused this turn's briefing update ([`Self::refresh_briefing`]).
+    pub fn briefing_refused(&self) -> bool {
+        self.briefing_refused
     }
 
     /// Start as a fork of `thread` through its turn `last_turn` (`rewind`):
@@ -324,13 +374,14 @@ impl Conversation {
 
     /// The user's message for the turn in progress (`runner::steer`): Codex
     /// reads it at its next step. `None` before the turn has started or once
-    /// it is over: it waits for the next turn instead.
-    pub fn steer(&self, text: &str) -> Option<Value> {
+    /// it is over: it waits for the next turn instead. Its request id is
+    /// `steer-<id>` (our message's id), so its answer names it ([`steer_answer`]).
+    pub fn steer(&self, id: &str, text: &str) -> Option<Value> {
         let (thread, turn) = (self.thread.as_ref()?, self.turn.as_ref()?);
         (!self.over && !self.compact).then(|| {
             json!({
                 "jsonrpc": "2.0",
-                "id": format!("steer-{}", super::store::new_id()),
+                "id": format!("steer-{id}"),
                 "method": "turn/steer",
                 "params": {
                     "threadId": thread,
@@ -392,6 +443,19 @@ impl Conversation {
             // A steer that came too late for its turn: nothing to do.
             return Vec::new();
         };
+        if id == BRIEFING && !self.after_briefing.is_empty() {
+            let next = std::mem::take(&mut self.after_briefing);
+            if msg.get("error").is_some() || !msg["result"].is_object() {
+                // Never a turn lost for it: carry on as before the update
+                // (the thread keeps its first briefing), and say so in the log.
+                tracing::warn!(
+                    error = %msg["error"],
+                    "[Agents] Codex didn't take the updated briefing (thread/inject_items); this turn runs on the thread's earlier briefing. A newer Codex fixes it."
+                );
+                self.briefing_refused = true;
+            }
+            return next;
+        }
         if let Some(message) = str_at(msg, "/error/message") {
             return match id {
                 INITIALIZE | START | TURN => self.end([Step::Failed(message.to_string())]),
@@ -426,6 +490,13 @@ impl Conversation {
                 let Some(thread) = str_at(msg, "/result/thread/id") else {
                     return self.end([Step::Failed("Codex started no conversation.".into())]);
                 };
+                // Codex echoes the settings it applied: anyone but the user
+                // answering, approvals off or no sandbox, and the turn never
+                // starts (as `broker` stops a bypassPermissions turn).
+                if let Some(why) = super::codex_pins::refusal(&msg["result"]) {
+                    tracing::warn!("[Agents] Codex thread refused: {why}");
+                    return self.end([Step::Failed(why)]);
+                }
                 self.thread = Some(thread.to_string());
                 self.model = str_at(msg, "/result/model").map(str::to_string);
                 let model = self.model.clone().map(|m| Out::Step(Step::Model(m)));
@@ -442,6 +513,8 @@ impl Conversation {
                 let mut turn = json!({
                     "threadId": thread,
                     "input": [{ "type": "text", "text": self.prompt }],
+                    "approvalPolicy": super::codex_pins::POLICY,
+                    "approvalsReviewer": super::codex_pins::REVIEWER,
                 });
                 if let Some(effort) = &self.effort {
                     turn["effort"] = json!(effort);
@@ -451,6 +524,22 @@ impl Conversation {
                     Out::Send(request(TURN, "turn/start", turn)),
                 ];
                 out.extend(model);
+                if self.refresh {
+                    self.after_briefing = out;
+                    let instructions = self.start["params"]["developerInstructions"]
+                        .as_str()
+                        .unwrap_or_default();
+                    let text = format!("The following is the current briefing. It replaces the previous app briefing.\n\n{instructions}");
+                    return vec![Out::Send(request(
+                        BRIEFING,
+                        "thread/inject_items",
+                        json!({
+                            "threadId": thread,
+                            "items": [{ "type": "message", "role": "developer",
+                                "content": [{ "type": "input_text", "text": text }] }]
+                        }),
+                    ))];
+                }
                 out
             }
             TURN => {
@@ -559,6 +648,21 @@ impl Conversation {
                 }
             }
             "thread/compacted" => self.compacted(),
+            // The thread's settings changed mid-turn: the same check as at
+            // its start, and a turn that fails it is interrupted.
+            "thread/settings/updated" => {
+                match super::codex_pins::refusal(&params["threadSettings"]) {
+                    Some(why) if !self.over => {
+                        tracing::warn!("[Agents] Codex thread refused mid-turn: {why}");
+                        let interrupt = self.interrupt().map(Out::Send);
+                        interrupt
+                            .into_iter()
+                            .chain(self.end([Step::Failed(why)]))
+                            .collect()
+                    }
+                    _ => Vec::new(),
+                }
+            }
             "thread/tokenUsage/updated" => {
                 let last = &params["tokenUsage"]["last"];
                 let n = |k: &str| last.get(k).and_then(Value::as_u64).unwrap_or(0);
@@ -641,7 +745,7 @@ impl Conversation {
                 let command = str_at(params, "/command").unwrap_or("");
                 let call = (
                     "Bash".to_string(),
-                    json!({ "command": super::codex::unwrap_shell(command) }),
+                    json!({ "command": super::codex::unwrap_shell(command).as_ref() }),
                 );
                 vec![ask(
                     Some(call),
@@ -715,33 +819,16 @@ impl Conversation {
             }
             "item/permissions/requestApproval" => {
                 let requested = &params["permissions"];
-                let mut lines = Vec::new();
-                if requested
-                    .pointer("/network/enabled")
-                    .and_then(Value::as_bool)
-                    == Some(true)
-                {
-                    lines.push("Use the network".to_string());
-                }
-                for (key, label) in [("write", "Write to"), ("read", "Read")] {
-                    let paths: Vec<&str> = requested
-                        .pointer(&format!("/fileSystem/{key}"))
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                        .collect();
-                    if !paths.is_empty() {
-                        lines.push(format!("{label} {}", paths.join(", ")));
-                    }
-                }
                 let mut granted = json!({});
                 for key in ["network", "fileSystem"] {
                     if !requested[key].is_null() {
                         granted[key] = requested[key].clone();
                     }
                 }
-                let card = ("Allow more access".to_string(), lines.join("\n"));
+                let card = (
+                    "Allow more access this turn".to_string(),
+                    access_detail(&granted),
+                );
                 vec![ask(
                     None,
                     Some(card),
@@ -750,19 +837,16 @@ impl Conversation {
                     None,
                 )]
             }
+            // Codex's own question tool: a choices message, answered in this
+            // turn (`question`). A secret is refused: `request_secret` takes it.
             "item/tool/requestUserInput" => {
-                let questions: Vec<String> = params["questions"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|q| q.get("question")?.as_str().map(String::from))
-                    .collect();
-                let refuse = format!(
-                    "[Note from the app: questions can't be shown as a form in this chat. Ask the user in your reply, in plain words, and stop there: {}]",
-                    questions.join(" / ")
-                );
                 let none = json!({ "answers": {} });
-                vec![ask(None, None, none.clone(), none, Some(refuse))]
+                let refuse = super::question::codex_secret(params).then(|| {
+                    "[Note from the app: never ask for a secret this way. Use request_secret.]"
+                        .to_string()
+                });
+                let call = Some(("AskUserQuestion".to_string(), params.clone()));
+                vec![ask(call, None, none.clone(), none, refuse)]
             }
             // Anything else (sign-in refreshes, client-side tools) isn't ours to answer.
             _ => vec![Out::Send(json!({
@@ -771,6 +855,75 @@ impl Conversation {
                 "error": { "code": -32601, "message": format!("This app doesn't handle {method}") },
             }))],
         }
+    }
+}
+
+/// Also the late-Allow key. Keep each target on its own line and escape
+/// filenames so one path can't look like two. Codex is replacing read/write
+/// lists with entries, which can also name globs and special roots.
+fn access_detail(profile: &Value) -> String {
+    let mut lines = Vec::new();
+    if profile["network"]["enabled"] == true {
+        lines.push("Use the network".to_string());
+    }
+    let fs = &profile["fileSystem"];
+    for (key, label) in [("write", "Write to"), ("read", "Read")] {
+        for path in fs[key].as_array().into_iter().flatten() {
+            lines.push(format!("{label} {path}"));
+        }
+    }
+    for entry in fs["entries"].as_array().into_iter().flatten() {
+        let label = match entry["access"].as_str() {
+            Some("write") => "Write to",
+            Some("read") => "Read",
+            Some("deny") => "Exclude",
+            _ => {
+                lines.push(format!("Rule {entry}"));
+                continue;
+            }
+        };
+        let path = &entry["path"];
+        match path["type"].as_str() {
+            Some("path") => lines.push(format!("{label} {}", path["path"])),
+            Some("glob_pattern") => lines.push(format!("{label} matching {}", path["pattern"])),
+            _ => lines.push(format!("{label} {path}")),
+        }
+    }
+    if let Some(depth) = fs["globScanMaxDepth"].as_u64() {
+        lines.push(format!("Search depth {depth}"));
+    }
+    lines.join("\n")
+}
+
+#[test]
+fn access_cards_distinguish_targets_and_modes() {
+    let detail = |access: &str, path: &str| {
+        access_detail(&json!({"fileSystem":{"entries":[
+            {"access":access,"path":{"type":"path","path":path}}
+        ]}}))
+    };
+    let read = detail("read", "/a");
+    assert_eq!(read, r#"Read "/a""#);
+    assert_ne!(read, detail("read", "/b"));
+    assert_ne!(read, detail("write", "/a"));
+    assert_eq!(read, access_detail(&json!({"fileSystem":{"read":["/a"]}})));
+    assert_ne!(
+        detail("read", "/a\nRead /b"),
+        access_detail(&json!({"fileSystem":{"read":["/a","/b"]}}))
+    );
+    let mixed = access_detail(&json!({"network":{"enabled":true},"fileSystem":{"entries":[
+        {"access":"write","path":{"type":"special","value":{"kind":"project_roots"}}},
+        {"access":"deny","path":{"type":"glob_pattern","pattern":"**/private"}}
+    ],"globScanMaxDepth":2}}));
+    for part in [
+        "Use the network",
+        "Write to",
+        "project_roots",
+        "Exclude matching",
+        "**/private",
+        "Search depth 2",
+    ] {
+        assert!(mixed.contains(part));
     }
 }
 
@@ -869,6 +1022,13 @@ pub async fn answer(app: &AppHandle, agent_id: &str, turn: u64, ask: Ask) -> Vec
     let Ok(agent) = super::store::get(agent_id) else {
         return vec![reply(&ask.deny)];
     };
+    if let Some(("AskUserQuestion", params)) = ask.call.as_ref().map(|(t, i)| (t.as_str(), i)) {
+        let questions = super::question::from_codex(params);
+        return match super::question::ask(app, &agent, turn, &questions).await {
+            Ok(answers) => vec![reply(&super::question::codex_result(&questions, &answers))],
+            Err(message) => refused(message),
+        };
+    }
     if let Some((tool, input)) = &ask.call {
         for (tool, input) in each_file(tool, input) {
             if let Decision::Deny(message) =
@@ -1004,6 +1164,14 @@ mod tests {
         assert!(args
             .windows(2)
             .any(|w| w == ["-c", "sandbox_workspace_write.network_access=false"]));
+        // The user answers approvals, whatever their own config.toml says.
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["-c", "approvals_reviewer=\"user\""]));
+        let exec = super::super::codex::args(None, None, "http://x", "dev", &[], None);
+        assert!(exec
+            .windows(2)
+            .any(|w| w == ["-c", "approvals_reviewer=\"user\""]));
     }
 
     #[test]
@@ -1017,7 +1185,7 @@ mod tests {
         assert_eq!(c.start["params"]["developerInstructions"], "dev");
         assert_eq!(c.start["params"]["model"], "gpt-5");
         let out = c.on_message(
-            &json!({ "id": START, "result": { "thread": { "id": "t-new" }, "model": "gpt-5" } }),
+            &json!({ "id": START, "result": { "thread": { "id": "t-new" }, "model": "gpt-5", "approvalsReviewer": "user", "approvalPolicy": "on-request" } }),
         );
         assert!(out
             .iter()
@@ -1033,7 +1201,7 @@ mod tests {
         let mut c = c.compacting();
         c.on_message(&json!({ "id": 1, "result": {} }));
         assert_eq!(c.start["method"], "thread/resume");
-        let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" } } }));
+        let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request" } }));
         let Out::Send(compact) = &out[1] else {
             panic!()
         };
@@ -1065,7 +1233,7 @@ mod tests {
     fn codexs_own_compaction_mid_turn_does_not_end_the_turn() {
         let (mut c, _) = conversation(None);
         c.on_message(&json!({ "id": 1, "result": {} }));
-        c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" } } }));
+        c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request" } }));
         let out = c.on_message(&json!({ "method": "thread/compacted",
             "params": { "threadId": "t1", "turnId": "u1" } }));
         assert_eq!(out, vec![Out::Step(Step::Compacted)]);
@@ -1077,7 +1245,7 @@ mod tests {
         let turn_of = |c: Conversation| {
             let mut c = c;
             c.on_message(&json!({ "id": 1, "result": {} }));
-            let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" } } }));
+            let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request" } }));
             let Out::Send(turn) = &out[1] else { panic!() };
             turn.clone()
         };
@@ -1104,6 +1272,126 @@ mod tests {
         assert_eq!(start["params"]["approvalPolicy"], "on-request");
     }
 
+    /// Every way a thread starts, and every turn, names the user as the one
+    /// who answers approvals: never left to the user's own Codex config,
+    /// which can say `auto_review` (Codex's own model answering for them).
+    #[test]
+    fn every_thread_and_turn_pins_the_user_as_reviewer() {
+        let starts = [
+            conversation(None).0.start,
+            conversation(Some("t0")).0.start,
+            conversation(None).0.forking("t0", "u0").start,
+            Conversation::new(None, Path::new("/h/a"), None, "x", "go", true)
+                .0
+                .start,
+        ];
+        let methods: Vec<&str> = starts.iter().filter_map(|s| s["method"].as_str()).collect();
+        assert_eq!(
+            methods,
+            [
+                "thread/start",
+                "thread/resume",
+                "thread/fork",
+                "thread/start"
+            ]
+        );
+        for start in &starts {
+            assert_eq!(start["params"]["approvalsReviewer"], "user", "{start}");
+            assert_eq!(start["params"]["approvalPolicy"], "on-request", "{start}");
+        }
+        let (mut c, _) = conversation(None);
+        let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" },
+            "approvalsReviewer": "user", "approvalPolicy": "on-request",
+            "sandbox": { "type": "workspaceWrite" } } }));
+        let turn = out
+            .iter()
+            .find_map(|o| match o {
+                Out::Send(v) if v["method"] == "turn/start" => Some(v.clone()),
+                _ => None,
+            })
+            .expect("a turn starts");
+        assert_eq!(turn["params"]["approvalsReviewer"], "user");
+        assert_eq!(turn["params"]["approvalPolicy"], "on-request");
+    }
+
+    /// Codex says which reviewer, policy and sandbox it applied: anything
+    /// that would answer for the user ends the turn before it starts, with
+    /// one line, and a change mid-turn interrupts it.
+    #[test]
+    fn a_thread_codex_would_answer_for_the_user_never_starts_a_turn() {
+        for result in [
+            json!({ "thread": { "id": "t1" }, "approvalsReviewer": "auto_review", "approvalPolicy": "on-request" }),
+            json!({ "thread": { "id": "t1" }, "approvalPolicy": "on-request" }),
+            json!({ "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "never" }),
+            json!({ "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request",
+                "sandbox": { "type": "dangerFullAccess" } }),
+        ] {
+            let (mut c, _) = conversation(None);
+            let out = c.on_message(&json!({ "id": 2, "result": result }));
+            assert!(
+                !out.iter()
+                    .any(|o| matches!(o, Out::Send(v) if v["method"] == "turn/start")),
+                "{result}"
+            );
+            assert!(out.iter().any(|o| matches!(o, Out::Step(Step::Failed(_)))));
+            assert!(out.contains(&Out::Close));
+            assert!(c.over());
+        }
+        let (mut c, _) = conversation(None);
+        started(&mut c);
+        let fine = c.on_message(&json!({ "method": "thread/settings/updated", "params": {
+            "threadId": "t1", "threadSettings": { "approvalsReviewer": "user",
+                "approvalPolicy": "on-request", "sandboxPolicy": { "type": "workspaceWrite" } } } }));
+        assert!(fine.is_empty());
+        let out = c.on_message(&json!({ "method": "thread/settings/updated", "params": {
+            "threadId": "t1", "threadSettings": { "approvalsReviewer": "auto_review",
+                "approvalPolicy": "on-request", "sandboxPolicy": { "type": "workspaceWrite" } } } }));
+        assert!(matches!(&out[0], Out::Send(v) if v["method"] == "turn/interrupt"));
+        assert!(out
+            .iter()
+            .any(|o| matches!(o, Out::Step(Step::Failed(w)) if w.contains("auto_review"))));
+        assert!(c.over());
+    }
+
+    #[test]
+    fn a_changed_briefing_reaches_the_same_thread_before_the_task() {
+        let resumed = json!({"id": START, "result": {"thread":{"id":"t1"}, "approvalsReviewer":"user","approvalPolicy":"on-request"}});
+        let mut c = conversation(Some("t1")).0.refresh_briefing(true);
+        let out = c.on_message(&resumed);
+        let [Out::Send(request)] = out.as_slice() else {
+            panic!()
+        };
+        assert_eq!(request["method"], "thread/inject_items");
+        assert_eq!(request["params"]["threadId"], "t1");
+        let item = &request["params"]["items"][0];
+        assert_eq!(item["role"], "developer");
+        assert!(item["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("Be brief."));
+        let ack = json!({"id":BRIEFING,"result":{}});
+        let out = c.on_message(&ack);
+        assert!(matches!(&out[0],Out::Step(Step::Session(s)) if s=="t1"));
+        assert!(matches!(&out[1],Out::Send(v) if v["method"]=="turn/start"));
+        assert!(c.on_message(&ack).is_empty());
+        let mut unchanged = conversation(Some("t1")).0.refresh_briefing(false);
+        assert!(
+            matches!(&unchanged.on_message(&resumed)[1],Out::Send(v) if v["method"]=="turn/start")
+        );
+        let mut failed = conversation(Some("t1")).0.refresh_briefing(true);
+        failed.on_message(&resumed);
+        // An older Codex without thread/inject_items: the turn still runs,
+        // on the old briefing, and the update is tried again next turn.
+        let out = failed
+            .on_message(&json!({"id":BRIEFING,"error":{"code":-32601,"message":"unsupported"}}));
+        assert!(!out.iter().any(|o| matches!(o, Out::Step(Step::Failed(_)))));
+        assert!(matches!(&out[0], Out::Step(Step::Session(s)) if s == "t1"));
+        assert!(matches!(&out[1], Out::Send(v) if v["method"] == "turn/start"));
+        assert!(failed.briefing_refused());
+        assert!(!c.briefing_refused());
+        assert!(!failed.over());
+    }
+
     #[test]
     fn the_handshake_starts_a_thread_then_the_turn() {
         let (mut c, first) = conversation(None);
@@ -1120,7 +1408,7 @@ mod tests {
         );
         assert_eq!(start["params"]["model"], "gpt-5.5");
         assert_eq!(start["params"]["developerInstructions"], "Be brief.");
-        let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" } } }));
+        let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request" } }));
         assert_eq!(out[0], Out::Step(Step::Session("t1".into())));
         let Out::Send(turn) = &out[1] else { panic!() };
         assert_eq!(turn["params"]["input"][0]["text"], "run it");
@@ -1241,7 +1529,7 @@ mod tests {
     }
 
     fn started(c: &mut Conversation) {
-        c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" } } }));
+        c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request" } }));
         c.on_message(&json!({ "id": 3, "result": { "turn": { "id": "u1" } } }));
     }
 
@@ -1250,13 +1538,13 @@ mod tests {
     fn the_model_codex_reports_is_a_step() {
         let (mut c, _) = conversation(None);
         let out = c.on_message(
-            &json!({ "id": 2, "result": { "thread": { "id": "t1" }, "model": "gpt-5.5" } }),
+            &json!({ "id": 2, "result": { "thread": { "id": "t1" }, "model": "gpt-5.5", "approvalsReviewer": "user", "approvalPolicy": "on-request" } }),
         );
         assert!(out
             .iter()
             .any(|o| matches!(o, Out::Step(Step::Model(m)) if m == "gpt-5.5")));
         let (mut quiet, _) = conversation(None);
-        let out = quiet.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" } } }));
+        let out = quiet.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request" } }));
         assert!(!out.iter().any(|o| matches!(o, Out::Step(Step::Model(_)))));
     }
 
@@ -1498,5 +1786,28 @@ mod tests {
         let codex = fake::codex(dir.path(), fake::Kind::BreaksOnce);
         assert!(!available(&codex).await, "nothing known yet, so no");
         assert!(available(&codex).await, "asked again rather than cached");
+    }
+
+    #[test]
+    fn a_steer_carries_our_message_id_and_its_answer_names_it() {
+        let ok = json!({ "jsonrpc": "2.0", "id": "steer-m2", "result": { "turnId": "u1" } });
+        let refused =
+            json!({ "jsonrpc": "2.0", "id": "steer-m3", "error": { "message": "no active turn" } });
+        assert_eq!(steer_answer(&ok), Some(("m2", true)));
+        assert_eq!(steer_answer(&refused), Some(("m3", false)));
+        // No turn named: not taken, whatever else it says.
+        for unclear in [
+            json!({ "id": "steer-m4", "result": {} }),
+            json!({ "id": "steer-m4", "result": { "turnId": "" } }),
+            json!({ "id": "steer-m4", "result": null }),
+            json!({ "id": "steer-m4" }),
+        ] {
+            assert_eq!(steer_answer(&unclear), Some(("m4", false)), "{unclear}");
+        }
+        assert_eq!(steer_answer(&json!({ "id": 3, "result": {} })), None);
+        assert_eq!(
+            steer_answer(&json!({ "method": "turn/started", "id": "steer-x" })),
+            None
+        );
     }
 }

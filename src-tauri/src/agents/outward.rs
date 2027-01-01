@@ -630,9 +630,24 @@ fn command_texts(out: &mut Texts, command: &str, ctx: Option<&Ctx>) {
 /// The card's words about the text: what goes out, word for word, or that
 /// it can't be read here.
 pub fn card_block(t: &Texts) -> String {
+    card_block_for(t, false)
+}
+
+/// A browser step's words when the app has none of what was typed: said
+/// once, after the line that says what is clicked and why.
+pub const NO_WORDS_ON_PAGE: &str =
+    "The app can't see the text being sent; open Details or the page to check.";
+
+/// [`card_block`]; `on_page`: a step in a browser, where the words are on
+/// the page too.
+pub fn card_block_for(t: &Texts, on_page: bool) -> String {
     let mut out = String::new();
-    if t.pieces.is_empty() {
-        out.push_str("Goes out under your name. The app can't read the exact words from this request: check them under Details, or on the page, before you allow.");
+    if t.pieces.is_empty() && on_page {
+        out.push_str(NO_WORDS_ON_PAGE);
+    } else if t.pieces.is_empty() {
+        out.push_str(
+            "Goes out under your name. The app can't see the exact words; open Details to check.",
+        );
     } else {
         out.push_str("Goes out under your name, exactly:");
         for p in &t.pieces {

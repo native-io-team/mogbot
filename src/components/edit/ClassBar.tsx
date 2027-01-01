@@ -26,6 +26,7 @@ import { CheckIcon, ChevronIcon, SearchIcon } from '@/components/icons';
 import type { CustomClass } from '../../lib/customClasses';
 import type { EditTarget } from '../../hooks/useVisualEditor';
 import { logger } from '../../lib/logger';
+import { errorText } from '../../lib/errors';
 
 interface Props {
   customClasses: CustomClass[];
@@ -169,7 +170,7 @@ export function ClassBar({
       // The handlers (applyClass/unapplyClass) already toast on failure and
       // don't reject; guard here anyway so a throwing handler can't surface as
       // an unhandled rejection and strand the busy state.
-      logger.error('[ClassBar] apply/unapply failed', { error: String(err) });
+      logger.error('[ClassBar] apply/unapply failed', { error: errorText(err) });
     } finally {
       setBusy(false);
     }

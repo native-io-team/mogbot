@@ -178,19 +178,20 @@ describe('the key', () => {
     expect(screen.queryAllByTestId('agent-key-pip-on', hidden)).toHaveLength(0);
   });
 
-  it('is pressed, lit and breathing while it works, its light spilling under it', async () => {
+  it('is pressed, lit and breathing while it works, with no light spilling under it', async () => {
     await render(<AgentKey name="Ops" state="working" size={keySize.xl} />);
     expect(style('agent-key-cap-working').top).toBe(6.5);
     expect(screen.getByTestId('agent-key-legend-lit', hidden)).toBeTruthy();
-    expect(screen.getByTestId('agent-key-spill', hidden)).toBeTruthy();
-    expect(screen.getAllByTestId('agent-key-breath', hidden).length).toBeGreaterThan(0);
+    // No underglow (the owner, 17 Dec 2026): the breath is in the face only.
+    expect(screen.queryByTestId('agent-key-spill', hidden)).toBeNull();
+    expect(screen.getAllByTestId('agent-key-breath', hidden)).toHaveLength(1);
     expect(screen.queryByTestId('agent-key-pulse', hidden)).toBeNull();
   });
 
   it('is lit while it’s live, and holds still', async () => {
     await render(<AgentKey name="Ops" state="live" size={keySize.xl} />);
     expect(screen.getByTestId('agent-key-legend-lit', hidden)).toBeTruthy();
-    expect(screen.getByTestId('agent-key-spill', hidden)).toBeTruthy();
+    expect(screen.queryByTestId('agent-key-spill', hidden)).toBeNull();
     expect(screen.queryByTestId('agent-key-pulse', hidden)).toBeNull();
     expect(mockRepeat).not.toHaveBeenCalled();
   });
@@ -203,12 +204,14 @@ describe('the key', () => {
     expect(mockRepeat).toHaveBeenCalled();
   });
 
-  it('keeps a small Needs-your-OK legend sharp: steady, the spill still pulsing, no dark ring', async () => {
+  it('keeps a small Needs-your-OK legend sharp: no glow, pulsing, no dark ring', async () => {
     await render(
       <AgentKey name="Finance" icon="money" colorway="plum" state="needsOk" size={keySize.md} />
     );
-    // One pulse, the spill's; the legend holds still so it never fades on the face.
+    // One pulse, the legend's own (opacity only, so it stays sharp): with no
+    // underglow it is what keeps this the loudest key on a list.
     expect(screen.getAllByTestId('agent-key-pulse', hidden)).toHaveLength(1);
+    expect(screen.queryByTestId('agent-key-spill', hidden)).toBeNull();
     expect(screen.getByTestId('agent-key-legend-ask', hidden)).toBeTruthy();
     const strokes = paths().map((p) => p.stroke?.payload);
     expect(strokes).toContain(argb(keyLit.ask));

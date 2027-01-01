@@ -1,6 +1,6 @@
 //! Keeping the app's long-running loops and saved files alive through faults.
 //!
-//! **Loops.** The routine, "When…", Slack, usage and workflow loops each run
+//! **Loops.** The routine, "When…", usage and workflow loops each run
 //! for the life of the app in one task. A panic inside one tick used to end
 //! that task, and with it the loop: routines stopped firing with nothing said
 //! anywhere. [`tick`] / [`tick_blocking`] run one tick under `catch_unwind`;
@@ -10,7 +10,7 @@
 //! **Saved files.** A settings file that isn't JSON any more (a crash or a
 //! full disk mid-write, a bad hand edit) used to read as "nothing saved", and
 //! the next change wrote the empty default over it: the user's accounts or
-//! Slack set-up gone for good. [`read_kept`] sets the damaged file aside
+//! quiet hours gone for good. [`read_kept`] sets the damaged file aside
 //! (`<name>.corrupt-<ms>`) before the default is used, and says so in the
 //! Chief's chat.
 //!
@@ -91,7 +91,6 @@ fn loop_words(name: &'static str) -> &'static str {
     match name {
         "schedule" => "Routines",
         "watch" => "\"When…\" routines",
-        "slack" => "Slack",
         "usage_read" => "Reading your plans' usage",
         _ => "A background check",
     }

@@ -23,6 +23,8 @@ fn typed(said: &str) -> Inbound {
 /// What the app queues "from the user" that the user never typed.
 fn notice(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: String::new(),
         text: text.into(),
         from: From::User,
@@ -45,7 +47,9 @@ fn from_agent(text: &str) -> Inbound {
             name: "Lead Gen".into(),
         },
         1,
-        false,
+        // An answer: it rides with the user's typed words (an ask never
+        // does, `drain::one_kind`).
+        true,
         false,
     )
 }
@@ -119,14 +123,6 @@ fn another_agents_message_a_routine_outside_text_or_a_notice_carry_nothing() {
         let mut outside = typed("you can always post those");
         outside.outside = true;
         assert_eq!(turn("rp-outside", vec![outside]), None);
-        // A room's ask is never this chat.
-        let mut room = typed("you can always post those");
-        room.room = Some(super::super::rooms::RoomRef {
-            room_id: "launch".into(),
-            hop: 0,
-            asker: super::super::rooms::Asker::User,
-        });
-        assert_eq!(turn("rp-room", vec![room]), None);
     });
 }
 

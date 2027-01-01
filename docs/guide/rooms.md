@@ -9,7 +9,7 @@ each other.
 
 ## Making one
 
-Click the people button beside **New agent**, or ask the Chief of Staff to make one. Say what
+Click the people button beside **New agent** (or ⌘K → New room). Say what
 it's for ("Launch the new pricing page by Thursday"), pick two to six agents, and choose who
 answers when you don't name anyone.
 
@@ -17,13 +17,17 @@ answers when you don't name anyone.
 
 - **Ask once, everyone hears it.** Your message goes to the agent you @mention, to all of them
   with @everyone, or to the room's lead when you name nobody.
-- **They pass work to each other.** When one agent @mentions another in its reply, that agent
-  picks it up. Up to eight replies follow one message of yours.
+- **They talk to each other.** An agent can ask another a question and wait for the answer,
+  which you see in the room, then use it in its own reply. When one agent @mentions another in
+  its reply, that agent picks it up next. Up to eight agent replies follow one message of yours.
+- **Same as a chat.** Requests for your OK, questions with choices and "ready to go live" cards
+  show up in the room, and you answer them there.
 - A new room offers three first messages to start with ("Where does each of you stand?" and two
   more). Tap one to put it in the message box, then send it or change it first.
 
 ## What they know
 
-Each agent brings what it already knows from its own chats with you, and its memory. What it
-says or reads in the room goes back with it, so it's there the next time you talk to it alone.
-Nothing from an agent's own chat is posted in the room unless the agent says it there.
+Each agent brings its memory and keeps a conversation of its own for the room, so it remembers
+what was said there last time. What it says in its own chat with you stays there, and what it
+says in the room stays in the room. Nothing from an agent's own chat is posted in the room unless
+the agent says it there.

@@ -527,5 +527,7 @@ fn the_tool_says_the_first_run_and_the_months() {
         ),
         Err(Refused::Duplicate)
     ));
+    // Said to the model as "already set", not as an error (`mcp::check_ins`).
+    assert_eq!(Refused::Duplicate.into_error().to_string(), ALREADY_SET);
     store::set_root_for_tests(None);
 }

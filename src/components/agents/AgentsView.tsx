@@ -22,18 +22,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { HomeSidebar } from '../workspace/HomeSidebar';
-import { AgentsSidebar, AgentsSidebarActions, CatchUpRow, InFlightBell } from './AgentsSidebar';
+import { AgentsSidebar, AgentsSidebarActions, NeedsYouRow, InFlightBell } from './AgentsSidebar';
 import { SideBySideToggle } from '../workspace/SideBySideToggle';
 import { DropdownDivider, DropdownItem } from '../primitives/Dropdown';
 import { PhoneMenuItem } from '../phone/PhoneIndicator';
-import { AgentsCatchUp } from './AgentsCatchUp';
+import { NeedsYouQueue, useOpenNeedsYou } from './NeedsYouQueue';
 import { AgentsSearchPopover, AgentsTopSearch } from './AgentsSearchBox';
 import { EngineSignInModal, type EngineSetup } from './EngineSignInModal';
 import { AgentChat } from './AgentChat';
 import { PaneBoundary, SidebarBoundary } from './AgentsErrorBoundary';
 import { AgentsTeamView } from './AgentsTeamView';
-import { MissionPage, useMissions } from './MissionPage';
-import { getMissions, missionIdOf, reconnectMessage } from '../../lib/missions';
 import { AgentBriefingModal } from './AgentWorkDetail';
 import { AgentsRoutinesView, type BulkAsk } from './AgentsRoutinesView';
 import { ROUTINES_ID } from '../../lib/agentDesk';
@@ -46,14 +44,10 @@ import {
 import { AgentEditorModal, type EditorTab } from './AgentEditorModal';
 import { NewAgentDialog } from './NewAgentDialog';
 import { AgentProjectsProvider } from './AgentProject';
-import { TakeoverProvider, useTakeover } from './AgentTakeover';
 import { OpenReachContext } from './openReach';
 import { ImportAgentsModal, type ImportPath } from './ImportAgentsModal';
 import { AgentAppsModal } from './AgentAppsModal';
 import { AgentOnItsOwnModal } from './AgentOnItsOwn';
-import { AgentRecipeModal } from './AgentRecipeModal';
-import { useRecipeDrop } from './useRecipeDrop';
-import { recipeTitle } from '../../lib/agentRecipe';
 import { onItsOwnTitle } from '../../lib/agentOnItsOwn';
 import { ChiefIdeasModal } from './ChiefIdeasModal';
 import { TeamLoginsModal } from './TeamLogins';
@@ -65,18 +59,16 @@ import { Button } from '../primitives/Button';
 import { TextButton } from '../primitives/TextButton';
 import {
   answerApproval,
-  canTakeOver,
   deleteAgent,
   focusAgent,
   markAgentUnread,
   needsAttention,
   needsYou,
   noEngineInstalled,
-  sendAgentMessage,
   sortAgents,
   stopAgent,
   TEAM_ID,
-  CATCHUP_ID,
+  NEEDS_YOU_ID,
   updateAgent,
   type Agent,
   type AgentEngine,
@@ -123,8 +115,6 @@ import {
   RoutineIcon,
   ShieldCheckIcon,
   TrashIcon,
-  UploadIcon,
-  TerminalIcon,
 } from '@/components/icons';
 import { useAgentProjects } from './AgentProject';
 import { AccountSwitcher } from './AccountSwitcher';
@@ -134,11 +124,15 @@ import { RoomChat } from './RoomChat';
 import { RoomEditorModal } from './RoomEditorModal';
 import { AgentPreviewPane } from './AgentPreviewPane';
 import { AgentBrowserPane } from './AgentBrowserLive';
+import { DeleteAgentBody } from './DeleteAgentBody';
+import { requestSettingsTabOnOpen } from '../../lib/settings';
 import {
   AgentPreviewProvider,
   useAgentPreview,
   useAgentPreviewRequest,
+  usePreviewRoom,
 } from './AgentPreviewContext';
+import { usePreviewColumns } from './usePreviewColumns';
 import type { AgentPreviewServer } from '../../lib/agentPreview';
 import { useRoomRows, type RoomActions } from './AgentRoomParts';
 import {
@@ -156,16 +150,18 @@ import { useResumableTeamSetup, useTeamSetup, withoutHeldLogins } from '../../li
 import { THIS_COMPUTER } from '../../lib/computer';
 
 const SELECTED_KEY = 'shipstudio.agents.selected';
+/** How long a chat still reading its lines is waited on before it shows with its loading rows. */
+const SLOW_CHAT_MS = 250;
 
 function readSelected(): string | null {
   try {
     // "What's in flight" (the sidebar’s bell, or ⌘K) is a detour, never where Agents reopens.
     const id = localStorage.getItem(SELECTED_KEY);
     return id === TEAM_ID ||
-      id === CATCHUP_ID ||
       id === USAGE_ID ||
       id === ROUTINES_ID ||
-      missionIdOf(id) !== null
+      // A mission's page, from before Missions were removed (17 Dec 2026).
+      id?.startsWith('mission:')
       ? null
       : id;
   } catch {
@@ -192,11 +188,9 @@ interface AgentsViewProps {
 export function AgentsView(props: AgentsViewProps) {
   return (
     <AgentProjectsProvider onOpenProject={props.sidebarProps.onSelectProject}>
-      <TakeoverProvider>
-        <AgentPreviewProvider>
-          <AgentsModeView {...props} />
-        </AgentPreviewProvider>
-      </TakeoverProvider>
+      <AgentPreviewProvider>
+        <AgentsModeView {...props} />
+      </AgentPreviewProvider>
     </AgentProjectsProvider>
   );
 }
@@ -214,7 +208,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   const error = useAgentsSelector((s) => s.error);
   const engines = useAgentsSelector((s) => s.engines);
   const { showToast } = useOptionalToast();
-  const takeover = useTakeover();
   const [selectedId, setSelectedId] = useState<string | null>(readSelected);
   const [editor, setEditor] = useState<{
     open: boolean;
@@ -238,8 +231,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   const [appsFor, setAppsFor] = useState<string | null>(null);
   /** "What can it do on its own?" is open for this agent. */
   const [onItsOwnFor, setOnItsOwnFor] = useState<string | null>(null);
-  /** Its recipe is being shared. */
-  const [recipeFor, setRecipeFor] = useState<string | null>(null);
   // "What it was told" (the … menu): the newest briefing, read-only.
   const [briefingFor, setBriefingFor] = useState<Agent | null>(null);
   const [deleting, setDeleting] = useState<Agent | null>(null);
@@ -263,19 +254,13 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   const [deletingRoom, setDeletingRoom] = useState<Room | null>(null);
   // "What's in flight" (the sidebar’s bell or ⌘K), else the last agent you had open, else the Chief of Staff.
   const teamOpen = selectedId === TEAM_ID;
-  // A mission's page (`mission:<id>`), opened from What's in flight.
-  const missions = useMissions(getMissions);
-  const openMissionId = missionIdOf(selectedId);
-  const openMission = openMissionId ? (missions.find((m) => m.id === openMissionId) ?? null) : null;
-  // Catch up (the sidebar's top row, the bell, ⌘K): what waits on you, one at a time.
-  const catchUpOpen = selectedId === CATCHUP_ID;
   // Usage (the sidebar's usage row, ⌘K, a chat's account chip): a detour too.
   const usageOpen = selectedId === USAGE_ID;
   // Routines (the sidebar's Routines row, ⌘K): every agent's routines in one list.
   const routinesOpen = selectedId === ROUTINES_ID;
   const roomOpen = room !== null;
   const selected =
-    teamOpen || catchUpOpen || usageOpen || routinesOpen || roomOpen
+    teamOpen || usageOpen || routinesOpen || roomOpen
       ? null
       : (selectedId && agentsById.get(selectedId)) ||
         agents.find((a) => a.isMain) ||
@@ -289,7 +274,17 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   const selectedReady = useAgentsSelector(
     (s) => selectedKey !== null && s.messages[selectedKey] !== undefined
   );
-  if (selectedReady && selectedKey !== null && shownId !== selectedKey) setShownId(selectedKey);
+  // Nothing on screen yet: the chat at once, with its own loading rows.
+  if ((selectedReady || shownId === null) && selectedKey !== null && shownId !== selectedKey)
+    setShownId(selectedKey);
+  // A chat slow to read (a 27 MB log) isn't waited on for long: it shows
+  // after a moment with its own loading rows, rather than the previous
+  // agent's chat standing in.
+  useEffect(() => {
+    if (selectedReady || selectedKey === null || shownId === selectedKey) return;
+    const timer = window.setTimeout(() => setShownId(selectedKey), SLOW_CHAT_MS);
+    return () => window.clearTimeout(timer);
+  }, [selectedReady, selectedKey, shownId]);
   const shown = (shownId && agentsById.get(shownId)) || null;
 
   // Opening an agent on purpose (a dialog, ⌘K, ⌘J, a notification) puts you
@@ -321,18 +316,18 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   useEffect(() => {
     if (!selected) {
       // On "What's in flight" no conversation is on screen, so replies still count as unread.
-      if (teamOpen || catchUpOpen || usageOpen || openMissionId) void focusAgent(null);
+      if (teamOpen || usageOpen) void focusAgent(null);
       return;
     }
     writeSelected(selected.id);
     void focusAgent(selected.id);
     readChat(selected.id);
-  }, [selected?.id, teamOpen, catchUpOpen, usageOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected?.id, teamOpen, usageOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   // On launch the chat Agents reopens on is known before the list of agents
   // is: its reads start now, beside the list's, rather than after it.
   useEffect(() => {
     const id = readSelected();
-    if (id && roomIdOf(id) === null && missionIdOf(id) === null) readChat(id);
+    if (id && roomIdOf(id) === null) readChat(id);
   }, []);
 
   // Leaving Agents mode: nothing is on screen any more, so new replies count as unread.
@@ -375,8 +370,9 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   }, []);
   const openAppsForAll = useCallback(() => openApps(), [openApps]);
   const openInFlight = useCallback(() => setSelectedId(TEAM_ID), []);
-  const openCatchUp = useCallback(() => setSelectedId(CATCHUP_ID), []);
-  const closeCatchUp = useCallback(() => setSelectedId(null), []);
+  // Needs you (the sidebar's top row, the bell, ⌘K, a chat's bar): one queue over whatever is open.
+  const openNeedsYou = useOpenNeedsYou();
+  const openQueue = useCallback(() => openNeedsYou(), [openNeedsYou]);
   const openUsage = useCallback(() => setSelectedId(USAGE_ID), []);
   // ⌘K "Pause all routines…" opens Routines on that question.
   const [routinesAsk, setRoutinesAsk] = useState<BulkAsk | null>(null);
@@ -501,17 +497,21 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
     onNewAgent: openNew,
     onImportAgents: openImportFrom,
     onApps: openAppsForAll,
-    onOpenAgent: openAgent,
+    onOpenAgent: (id) => (id === NEEDS_YOU_ID ? openNeedsYou() : openAgent(id)),
+    onNotification: ({ agentId, messageId, conversation, roomId }) => {
+      // A card still waiting opens in Needs you; anything else where it was said.
+      const said = getAgentsSnapshot().messages[roomId ? roomKey(roomId) : agentId];
+      if (said?.some((m) => m.id === messageId && m.approval?.status === 'pending')) {
+        openNeedsYou(messageId);
+      } else if (roomId) openAgent(roomKey(roomId));
+      else openMessage(agentId, messageId, conversation);
+    },
     onSearch: focusSearch,
     onIdeas: openIdeas,
     onLogins: openLogins,
     onBrowser: openBrowser,
-    onShareRecipe: setRecipeFor,
     onRoutines: openRoutines,
   });
-  // A recipe file dropped anywhere on the window (not on Import, which
-  // reads it itself): its review card goes up in the Chief's chat.
-  useRecipeDrop(!importOpen, (chiefId) => openAgent(chiefId));
   // Each agent's bound key opens it (outside text fields, dialogs and menus).
   useAgentKeyShortcuts(agents, openAgent);
 
@@ -613,7 +613,7 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   // (the review bar, the phone's Home bar and tab badge, the Dock badge).
   // An agent whose only requests are the checklist's logins is counted once, there.
   const teamSetup = useTeamSetup();
-  // Who is waiting on you (Catch up names them) and how many: one count everywhere.
+  // Who is waiting on you (Needs you names them) and how many: one count everywhere.
   const waitingNames = useMemo(
     () => sortAgents(agentsNeedingYou(agents, teamSetup)),
     [agents, teamSetup]
@@ -665,13 +665,10 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
         setSelectedId(a.id);
         void run(() => startConversation(a.id));
       },
-      onTakeOver: takeover?.takeOver,
-      onHandBack: takeover?.handBack,
       onOnItsOwn: (a: Agent) => setOnItsOwnFor(a.id),
-      onShareRecipe: (a: Agent) => setRecipeFor(a.id),
       onWhatItWasTold: (a: Agent) => setBriefingFor(a),
     }),
-    [run, takeover]
+    [run]
   );
   const agentProjects = useAgentProjects();
 
@@ -849,7 +846,16 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
               title: `Edit ${selected.name}…`,
               icon: <EditIcon size={14} />,
               category: 'action' as const,
-              keywords: ['agents', 'settings', 'instructions', 'role', 'model', 'rename'],
+              keywords: [
+                'agents',
+                'settings',
+                'instructions',
+                'role',
+                'model',
+                'engine',
+                'effort',
+                'rename',
+              ],
               run: () => actions.onEdit(selected),
             },
             {
@@ -933,17 +939,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
           ],
           run: () => setOnItsOwnFor(a.id),
         })),
-      // "Share <agent> as a recipe" for every agent but the Chief.
-      ...agents
-        .filter((a) => !a.isMain && (!a.hidden || a.id === selected?.id))
-        .map((a) => ({
-          id: `agents.shareRecipe.${a.id}`,
-          title: recipeTitle(a.name),
-          icon: <UploadIcon size={14} />,
-          category: 'action' as const,
-          keywords: ['agents', 'recipe', 'share', 'export', 'template', 'send', 'friend'],
-          run: () => setRecipeFor(a.id),
-        })),
       ...(selected
         ? [
             {
@@ -969,39 +964,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
             },
           ]
         : []),
-      // Take over is for the agent you're looking at, not one line per agent:
-      // most people never take over, and seven terminal commands drown the
-      // palette. Hand back stays for any agent you're driving (it's how you
-      // get it back from anywhere).
-      ...(takeover
-        ? agents
-            .filter((a) => a.takeover || a.id === selected?.id)
-            .flatMap((a) =>
-              a.takeover
-                ? [
-                    {
-                      id: `agents.handBack.${a.id}`,
-                      title: `Hand ${a.name} back`,
-                      icon: <TerminalIcon size={14} />,
-                      category: 'action' as const,
-                      keywords: ['agents', 'take over', 'terminal', 'resume', 'give back'],
-                      run: () => takeover.handBack(a),
-                    },
-                  ]
-                : canTakeOver(a)
-                  ? [
-                      {
-                        id: 'agents.takeOver',
-                        title: `Take over ${a.name}`,
-                        icon: <TerminalIcon size={14} />,
-                        category: 'action' as const,
-                        keywords: ['agents', 'terminal', 'conversation', 'drive', 'by hand'],
-                        run: () => takeover.takeOver(a),
-                      },
-                    ]
-                  : []
-            )
-        : []),
       ...agents
         .filter((a) => a.status.state !== 'idle')
         .map((a) => ({
@@ -1023,7 +985,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
       selected,
       actions,
       agentProjects,
-      takeover,
       rooms,
       room,
       roomActions,
@@ -1113,6 +1074,13 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
         />
       );
 
+  // Who gets the room beside the sidebar (`lib/agentColumns`): the chat keeps
+  // a usable width, the preview narrows, and narrower still it covers the chat.
+  const [rowRef, rowStyle, previewCovers] = usePreviewColumns(
+    Boolean(preview) && !isCompact,
+    usePreviewRoom()
+  );
+
   const chatCompact = useMemo(
     () => (isCompact ? { onGoHome, onGoProjects } : undefined),
     [isCompact, onGoHome, onGoProjects]
@@ -1126,7 +1094,12 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   return (
     <OpenReachContext.Provider value={openReach}>
       <div className="app workspace workspace-home agents-mode">
-        <div className={`projects-with-rail${isCompact ? ' is-compact' : ''}`} key="view-agents">
+        <div
+          className={`projects-with-rail${isCompact ? ' is-compact' : ''}${previewCovers ? ' is-preview-cover' : ''}`}
+          key="view-agents"
+          ref={rowRef}
+          style={rowStyle}
+        >
           {!isCompact && (
             <HomeSidebar
               {...sidebarProps}
@@ -1140,8 +1113,8 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                 <>
                   <InFlightBell
                     count={needsYouCount}
-                    current={teamOpen || catchUpOpen}
-                    onOpen={needsYouCount > 0 ? openCatchUp : openInFlight}
+                    current={teamOpen}
+                    onOpen={needsYouCount > 0 ? openQueue : openInFlight}
                   />
                   <SideBySideToggle />
                 </>
@@ -1191,12 +1164,11 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                 </>
               }
               pinnedContent={
-                <CatchUpRow
+                <NeedsYouRow
                   count={needsYouCount}
                   waiting={waitingNames}
-                  open={catchUpOpen}
                   collapsed={sidebarProps.isSidebarHidden ?? false}
-                  onOpen={openCatchUp}
+                  onOpen={openQueue}
                 />
               }
               listContent={
@@ -1236,17 +1208,13 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
               resetKey={
                 room
                   ? roomKey(room.id)
-                  : openMission
-                    ? selectedId
-                    : teamOpen
-                      ? TEAM_ID
-                      : catchUpOpen
-                        ? CATCHUP_ID
-                        : usageOpen
-                          ? USAGE_ID
-                          : routinesOpen
-                            ? ROUTINES_ID
-                            : (shown?.id ?? null)
+                  : teamOpen
+                    ? TEAM_ID
+                    : usageOpen
+                      ? USAGE_ID
+                      : routinesOpen
+                        ? ROUTINES_ID
+                        : (shown?.id ?? null)
               }
             >
               {error && !loaded ? (
@@ -1265,31 +1233,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                   compact={pageCompact}
                   {...roomActions}
                 />
-              ) : openMission ? (
-                <div className="agent-chat agents-mission-pane">
-                  <div
-                    className="agent-chat__scroll"
-                    tabIndex={0}
-                    role="region"
-                    aria-label="Mission"
-                  >
-                    <MissionPage
-                      mission={openMission}
-                      onReconnect={() => {
-                        const chief = agents.find((x) => x.isMain);
-                        if (!chief) return;
-                        void sendAgentMessage(chief.id, reconnectMessage(openMission)).catch(
-                          () => {}
-                        );
-                        openAgent(chief.id);
-                      }}
-                      onOpenChief={() => {
-                        const chief = agents.find((x) => x.isMain);
-                        if (chief) openAgent(chief.id);
-                      }}
-                    />
-                  </div>
-                </div>
               ) : usageOpen ? (
                 <AgentsUsageView compact={pageCompact} onOpenAgent={openAgent} />
               ) : routinesOpen ? (
@@ -1298,13 +1241,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                   onOpenAgent={openAgent}
                   ask={routinesAsk}
                   onAsked={clearRoutinesAsk}
-                />
-              ) : catchUpOpen ? (
-                <AgentsCatchUp
-                  onOpenAgent={openAgent}
-                  onOpenMessage={openMessage}
-                  onClose={closeCatchUp}
-                  onOpenInFlight={openInFlight}
                 />
               ) : teamOpen ? (
                 <AgentsTeamView
@@ -1407,6 +1343,12 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
           onSetUpEngine={(engine, step) => setEngineSetup({ engine, step })}
         />
         <ChiefIdeasModal onPick={pickIdea} onReadyMade={() => openNew(ROLE_TEMPLATES[0]?.id)} />
+        <NeedsYouQueue
+          onOpenMessage={(agentId, messageId, conversation, roomId) => {
+            if (roomId) openAgent(roomKey(roomId));
+            else openMessage(agentId, messageId, conversation);
+          }}
+        />
         <ImportAgentsModal
           isOpen={importOpen}
           initialPath={importPath}
@@ -1427,13 +1369,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
             agentId={briefingFor.id}
             agentName={briefingFor.name}
             onClose={() => setBriefingFor(null)}
-          />
-        )}
-        {recipeFor && (
-          <AgentRecipeModal
-            key={recipeFor}
-            agentId={recipeFor}
-            onClose={() => setRecipeFor(null)}
           />
         )}
         <AgentAppsModal
@@ -1504,7 +1439,16 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
           <AccentScope color={deleting.color}>
             <ProjectActionConfirmModal
               title={`Delete ${deleting.name}?`}
-              body={<p>Its memory and its whole conversation are deleted with it.</p>}
+              body={
+                <DeleteAgentBody
+                  onOpenChromeSettings={() => {
+                    setDeleting(null);
+                    setEditor({ open: false, agent: null });
+                    requestSettingsTabOnOpen('chrome');
+                    openModal('settings');
+                  }}
+                />
+              }
               hint="This can't be undone."
               loading={deleteBusy}
               confirmLabel="Delete"

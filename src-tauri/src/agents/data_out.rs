@@ -24,12 +24,139 @@ use super::go_hard::{base, commands, unwrapped};
 static ALLOWED: LazyLock<Mutex<HashMap<String, HashSet<String>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// A turn starts: no host is allowed yet.
-pub fn begin_turn(agent_id: &str) {
-    ALLOWED
+/// Hosts allowed on a card answered after its turn had moved on (a late
+/// Allow, or a hand-off's go-live card): kept for the turn that Allow wakes,
+/// with when. The card said "Allow lets it send there again without asking,
+/// until the task finishes", and the task is done by that next turn.
+/// Observed 18 Dec 2026: the same site asked three times in four minutes,
+/// each Allow granting one exact call and nothing for the retry after it
+/// (a header added after a 406, then the same call again after a 502).
+static CARRIED: LazyLock<Mutex<HashMap<String, Vec<Carried>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// One late Allow's hosts: the conversation its card was in (`None`: not
+/// known, so whichever turn comes next), and when it was given.
+struct Carried {
+    conversation: Option<String>,
+    hosts: HashSet<String>,
+    at: std::time::SystemTime,
+}
+
+/// How long a late Allow's hosts wait for the turn it wakes (the same hour
+/// its one call stays granted, `mcp`'s late grants).
+const CARRY_FOR: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// A turn starts: no host is allowed yet, except those the user allowed on
+/// a card since the last one ([`carry`]), for a turn in that card's
+/// conversation. Never for a turn answering outside text (`outside`): what
+/// is carried waits for the turn the Allow woke.
+pub fn begin_turn(agent_id: &str, conversation: &str, outside: bool) {
+    begin_turn_at(
+        agent_id,
+        conversation,
+        outside,
+        std::time::SystemTime::now(),
+    );
+}
+
+fn begin_turn_at(agent_id: &str, conversation: &str, outside: bool, now: std::time::SystemTime) {
+    let mut hosts: HashSet<String> = HashSet::new();
+    {
+        let mut carried = CARRIED.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(list) = carried.get_mut(agent_id) {
+            // By the wall clock: a clock set back ends it (a card, never more).
+            list.retain(|c| now.duration_since(c.at).is_ok_and(|age| age < CARRY_FOR));
+            if !outside {
+                list.retain(|c| {
+                    let here = c
+                        .conversation
+                        .as_deref()
+                        .is_none_or(|at| at == conversation);
+                    if here {
+                        hosts.extend(c.hosts.iter().cloned());
+                    }
+                    !here
+                });
+            }
+            if list.is_empty() {
+                carried.remove(agent_id);
+            }
+        }
+    }
+    let mut allowed = ALLOWED.lock().unwrap_or_else(|e| e.into_inner());
+    if hosts.is_empty() {
+        allowed.remove(agent_id);
+    } else {
+        allowed.insert(agent_id.to_string(), hosts);
+    }
+}
+
+/// The user allowed this call on a card nobody was waiting on any more
+/// (`mcp::answer_late`, `runner::go_live`): the hosts it sends data to are
+/// allowed for the turn that Allow starts, as the card said. Nothing for a
+/// call that sends no data. `conversation`: where that turn will run, when
+/// known. `shown`: the words the user allowed when they weren't the call's
+/// own card (a go-live card's step); only a site named there is carried.
+pub fn carry(
+    agent_id: &str,
+    conversation: Option<&str>,
+    tool: &str,
+    input: &serde_json::Value,
+    shown: Option<&str>,
+) {
+    carry_at(
+        agent_id,
+        conversation,
+        tool,
+        input,
+        shown,
+        std::time::SystemTime::now(),
+    );
+}
+
+fn carry_at(
+    agent_id: &str,
+    conversation: Option<&str>,
+    tool: &str,
+    input: &serde_json::Value,
+    shown: Option<&str>,
+    at: std::time::SystemTime,
+) {
+    let hosts: HashSet<String> = of_call(tool, input)
+        .into_iter()
+        .filter(|h| shown.is_none_or(|words| names_host(words, h)))
+        .collect();
+    if hosts.is_empty() {
+        return;
+    }
+    CARRIED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .remove(agent_id);
+        .entry(agent_id.to_string())
+        .or_default()
+        .push(Carried {
+            conversation: conversation.map(str::to_string),
+            hosts,
+            at,
+        });
+}
+
+/// Whether `words` name `host` as a whole host: `maps.example` isn't named
+/// by `notmaps.example` or `maps.example.evil.test`.
+fn names_host(words: &str, host: &str) -> bool {
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    words.match_indices(host).any(|(at, _)| {
+        let before = words[..at].chars().next_back();
+        let after = &words[at + host.len()..];
+        let mut next = after.chars();
+        let joined_after = match next.next() {
+            Some(c) if part(c) => true,
+            // A dot that carries on the name (a full stop ends a sentence).
+            Some('.') => next.next().is_some_and(part),
+            _ => false,
+        };
+        !before.is_some_and(|c| part(c) || c == '.') && !joined_after
+    })
 }
 
 /// The hosts allowed so far in the agent's turn.
@@ -162,6 +289,7 @@ pub fn new_hosts(command: &str, allowed: &[String]) -> Vec<String> {
 /// Every outside host the command line sends a body or a file to.
 pub fn hosts(command: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    let dynamic = super::go_hard::curl_dynamic(command, 0);
     for words in commands(command) {
         let all: Vec<&str> = words.iter().map(String::as_str).collect();
         let rest = unwrapped(&all);
@@ -170,7 +298,7 @@ pub fn hosts(command: &str) -> Vec<String> {
         };
         let name = base(prog).to_ascii_lowercase();
         let name = name.strip_suffix(".exe").unwrap_or(&name).to_string();
-        let mut found = sends_to(&name, args);
+        let mut found = sends_to(&name, args, dynamic);
         // `ssh host 'cat > k' < ~/.ssh/id_rsa`: a network client fed a
         // file or a here-string sends it there.
         let fed = args.iter().enumerate().any(|(i, a)| {
@@ -301,7 +429,175 @@ fn client_host(prog: &str, args: &[&str]) -> Vec<String> {
     }
 }
 
-fn sends_to(prog: &str, args: &[&str]) -> Vec<String> {
+/// A `curl` short-flag word that sends a body: `-d`, `-F` or `-T`, alone
+/// or in a cluster (`-sSd`, `-sGd`), before any flag that takes a value
+/// (what follows that one is its value, not flags).
+fn short_cluster_sends(a: &str) -> bool {
+    let Some(flags) = a.strip_prefix('-').filter(|f| !f.starts_with('-')) else {
+        return false;
+    };
+    for ch in flags.chars() {
+        if matches!(ch, 'd' | 'F' | 'T') {
+            return true;
+        }
+        if "owHuAebcKxmXrCEUYyz".contains(ch) {
+            return false;
+        }
+    }
+    false
+}
+
+/// `curl -G` / `--get` with every `-d` / `--data*` value written on the
+/// line: curl puts that data in the address and sends a GET, so it is a
+/// read with a query, like the same address typed out (`go_hard`'s `curl`
+/// reads `-G` the same way). Observed 18 Dec 2026: an OpenStreetMap query
+/// (`curl -G … --data-urlencode 'data=…'`) asked "sends data to" four times
+/// in one afternoon.
+///
+/// Never when something other than the words on the line would go out: a
+/// value read from a file (`@file`, `--data-urlencode name@file`), a form or
+/// upload (`-F`, `-T`, `--json`), `--variable` / `--expand-*`, or a method
+/// named that writes. A value worked out as the line runs (`$VAR`, `$(…)`,
+/// a backtick) is the caller's to refuse (`dynamic` in [`sends_to`]).
+///
+/// Every word has to be one this knows ([`GET_PLAIN`], [`GET_VALUED`], the
+/// data flags, `-X GET`): anything else is not read as a GET. A flag this
+/// didn't know took a value had its value read as `-G` (`--stderr -G -d x`,
+/// `-DG -d x`: curl POSTs), and `--next` / `-:` start a second request the
+/// `-G` no longer covers (security review, 18 Dec 2026).
+fn get_with_query_on_the_line(args: &[&str]) -> bool {
+    let reads = |m: &str| matches!(m.to_ascii_uppercase().as_str(), "GET" | "HEAD");
+    // On the line, and not a file: `@f`, or `name@f` for `--data-urlencode`.
+    let inline = |v: Option<&str>, urlencode: bool| {
+        v.is_some_and(|v| {
+            let named_file = urlencode && v.split_once('@').is_some_and(|(n, _)| !n.contains('='));
+            !v.starts_with('@') && !named_file
+        })
+    };
+    // A valued flag's value that reads no file into the request.
+    let plain_value = |flag: Option<char>, v: Option<&str>| {
+        v.is_some_and(|v| match flag {
+            Some('H') => !v.contains('@'),
+            Some('w') => !v.starts_with('@'),
+            _ => true,
+        })
+    };
+    let mut get = false;
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        let next = args.get(i + 1).copied();
+        if a == "--get" {
+            get = true;
+        } else if a == "--request" {
+            if !next.is_some_and(reads) {
+                return false;
+            }
+            i += 1;
+        } else if matches!(
+            a,
+            "--data" | "--data-raw" | "--data-ascii" | "--data-binary" | "--data-urlencode"
+        ) {
+            if !inline(next, a == "--data-urlencode") {
+                return false;
+            }
+            i += 1;
+        } else if let Some(&(_, short)) = GET_VALUED.iter().find(|(long, _)| *long == a) {
+            if !plain_value(short, next) {
+                return false;
+            }
+            i += 1;
+        } else if a.starts_with("--") {
+            if !GET_PLAIN_LONG.contains(&a) {
+                return false;
+            }
+        } else if let Some(flags) = a.strip_prefix('-').filter(|f| !f.is_empty()) {
+            for (n, ch) in flags.char_indices() {
+                let rest = &flags[n + ch.len_utf8()..];
+                let value = if rest.is_empty() { next } else { Some(rest) };
+                let valued = match ch {
+                    'G' => {
+                        get = true;
+                        false
+                    }
+                    'X' => {
+                        if !value.is_some_and(reads) {
+                            return false;
+                        }
+                        true
+                    }
+                    'd' => {
+                        if !inline(value, false) {
+                            return false;
+                        }
+                        true
+                    }
+                    c if GET_VALUED.iter().any(|(_, short)| *short == Some(c)) => {
+                        if !plain_value(Some(c), value) {
+                            return false;
+                        }
+                        true
+                    }
+                    c if GET_PLAIN_SHORT.contains(c) => false,
+                    _ => return false,
+                };
+                if valued {
+                    // The rest of the word, or the next word, is its value.
+                    if rest.is_empty() {
+                        i += 1;
+                    }
+                    break;
+                }
+            }
+        }
+        // Anything else is an address.
+        i += 1;
+    }
+    get
+}
+
+/// `curl` flags that take no value and change nothing about what is sent,
+/// as [`get_with_query_on_the_line`] reads them.
+const GET_PLAIN_SHORT: &str = "sSfLkgiIvN46#";
+const GET_PLAIN_LONG: &[&str] = &[
+    "--silent",
+    "--show-error",
+    "--fail",
+    "--fail-with-body",
+    "--location",
+    "--insecure",
+    "--globoff",
+    "--include",
+    "--head",
+    "--verbose",
+    "--no-buffer",
+    "--ipv4",
+    "--ipv6",
+    "--compressed",
+    "--no-progress-meter",
+    "--http1.1",
+    "--http2",
+];
+
+/// `curl` flags whose next word is a value that sends nothing more than
+/// itself (a header or a user agent written on the line) or stays on this
+/// Mac (where the answer is saved, how long to wait), with its short form.
+const GET_VALUED: &[(&str, Option<char>)] = &[
+    ("--header", Some('H')),
+    ("--user-agent", Some('A')),
+    ("--output", Some('o')),
+    ("--write-out", Some('w')),
+    ("--max-time", Some('m')),
+    ("--connect-timeout", None),
+    ("--retry", None),
+    ("--retry-delay", None),
+    ("--retry-max-time", None),
+    ("--url", None),
+];
+
+/// `dynamic`: the line's `curl` words are worked out as it runs
+/// (`go_hard::curl_dynamic`), so what goes out can't be read from them.
+fn sends_to(prog: &str, args: &[&str], dynamic: bool) -> Vec<String> {
     let lower: Vec<String> = args.iter().map(|a| a.to_ascii_lowercase()).collect();
     let flag = |f: &[&str]| lower.iter().any(|a| f.iter().any(|f| a.starts_with(f)));
     let urls = || url_hosts(args);
@@ -312,15 +608,13 @@ fn sends_to(prog: &str, args: &[&str]) -> Vec<String> {
         "curl" => {
             // Case matters: `-f` is --fail and `-D` dumps headers.
             let body = args.iter().any(|a| {
-                (a.starts_with("-d") && !a.starts_with("--"))
-                    || a.starts_with("--data")
+                a.starts_with("--data")
                     || *a == "--json"
-                    || a.starts_with("-F")
                     || a.starts_with("--form")
-                    || a.starts_with("-T")
                     || a.starts_with("--upload-file")
+                    || short_cluster_sends(a)
             });
-            if body {
+            if body && (dynamic || !get_with_query_on_the_line(args)) {
                 curl_hosts(args)
             } else {
                 Vec::new()
@@ -395,62 +689,81 @@ fn ps_writes(lower: &[String]) -> bool {
             .any(|a| a.starts_with("-method:") && !a.ends_with(":get") && !a.ends_with(":head"))
 }
 
-/// The hosts of a request's URL arguments: anything with a scheme, else the
-/// first word that isn't a flag or a flag's value and looks like a host.
+/// The hosts of a request's URL arguments: anything with a scheme, and
+/// every word that isn't a flag or a flag's value and looks like a host
+/// (`curl -d x https://a.example/ b.example/up` sends to both).
 fn curl_hosts(args: &[&str]) -> Vec<String> {
-    let with_scheme = url_hosts(args);
-    if !with_scheme.is_empty() {
-        return with_scheme;
-    }
+    let mut out = url_hosts(args);
     // Flags whose next word is a value, not the URL.
     const VALUED: &[&str] = &[
-        "-d",
-        "-F",
-        "-T",
-        "-H",
-        "-X",
-        "-o",
-        "-u",
-        "-A",
-        "-e",
-        "-b",
-        "-c",
-        "-x",
-        "-K",
-        "-w",
         "--data",
         "--data-raw",
+        "--data-ascii",
         "--data-binary",
         "--data-urlencode",
         "--json",
         "--form",
+        "--form-string",
         "--upload-file",
         "--header",
         "--request",
         "--output",
         "--user",
+        "--user-agent",
+        "--referer",
+        "--cookie",
+        "--cookie-jar",
+        "--dump-header",
+        "--write-out",
+        "--max-time",
+        "--connect-timeout",
+        "--retry",
+        "--retry-delay",
+        "--retry-max-time",
+        "--cacert",
+        "--cert",
+        "--key",
+        "--resolve",
+        "--connect-to",
         "--post-data",
         "--post-file",
         "--body-data",
         "--body-file",
-        "-O",
         "--method",
+        "-O",
     ];
     let mut i = 0;
     while i < args.len() {
         let a = args[i];
-        if VALUED.contains(&a) {
+        // A flag's value, or where the shell sends the output (`> out.json`).
+        if VALUED.contains(&a) || a.ends_with(['>', '<']) {
             i += 2;
             continue;
         }
-        if !a.starts_with('-') {
+        if a.contains(['>', '<']) {
+            i += 1;
+            continue;
+        }
+        if let Some(flags) = a.strip_prefix('-').filter(|f| !f.starts_with('-')) {
+            // A short flag that takes a value, with nothing after it in
+            // its word (`-o out.json`, `-sSo out.json`): the next word.
+            let valued = flags
+                .char_indices()
+                .find(|(_, c)| "dFTHXouAebcKwxmrCEUYyzDPQt".contains(*c));
+            if valued.is_some_and(|(n, _)| n + 1 == flags.len()) {
+                i += 2;
+                continue;
+            }
+        } else if !a.starts_with('-') && !a.contains("://") {
             if let Some(h) = host_of(a).filter(|h| h.contains('.') || h.contains('$')) {
-                return vec![h];
+                if !out.contains(&h) {
+                    out.push(h);
+                }
             }
         }
         i += 1;
     }
-    Vec::new()
+    out
 }
 
 fn url_hosts(args: &[&str]) -> Vec<String> {

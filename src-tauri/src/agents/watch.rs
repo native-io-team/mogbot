@@ -2153,10 +2153,6 @@ fn tick(app: &AppHandle) {
                     continue;
                 }
             }
-            // Driven in a terminal: it waits, and whatever arrives is found after.
-            if runner::driven(&agent.id) {
-                continue;
-            }
             // Past its agent's routines cap (`routine_cap`): not checked (a
             // check can be a model call), and nothing starts. Said once on
             // its row; what arrives is found by the first check after.

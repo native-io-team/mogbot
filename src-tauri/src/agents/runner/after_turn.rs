@@ -1,148 +1,8 @@
-//! Between and after turns: tidying a long conversation, usage, room and follow-up bookkeeping, answers owed to delegators, and the changed-files card.
+//! Between and after turns: tidying a long conversation, usage and follow-up bookkeeping, answers owed to delegators, and the changed-files card.
 
 use super::*;
 
 /// Whether anything is queued for the agent.
-pub(super) fn has_queue(agent_id: &str) -> bool {
-    RUNTIMES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(agent_id)
-        .is_some_and(|r| !r.queue.is_empty())
-}
-
-/// After a turn: tidy the conversation if its reading says so and nothing
-/// needs the agent first (`tidy::between_turns`).
-pub(super) async fn maybe_tidy(app: &AppHandle, agent_id: &str, finished: bool) {
-    if QUITTING.load(Ordering::SeqCst) {
-        return;
-    }
-    let Ok(agent) = store::get(agent_id) else {
-        return;
-    };
-    if !super::tidy::due(agent.context.as_ref()) {
-        return;
-    }
-    let moment = super::tidy::Moment {
-        finished,
-        queued: has_queue(agent_id),
-        waiting_on_user: store::pending_approvals(agent_id).map_or(true, |p| !p.is_empty()),
-        driven: driven(agent_id),
-        outside: from_outside(agent_id),
-    };
-    if !super::tidy::between_turns(moment) {
-        return;
-    }
-    tidy(app, agent_id, &agent).await;
-    // Its cost is the agent's, never a routine's.
-    let _ = take_turn_usage(agent_id);
-    set_status(app, agent_id, Status::idle());
-}
-
-/// Tidy the agent's conversation: memory first, then the engine compacts, or
-/// (when it can't) the next message starts fresh. Either way one quiet line.
-pub(super) async fn tidy(app: &AppHandle, agent_id: &str, agent: &store::Agent) {
-    use super::tidy::{QuietTurn, Way};
-    let Some(binary) = super::engine::binary(agent.engine).await else {
-        return;
-    };
-    let way = super::tidy::way(Driver::pick(agent.engine, &binary).await);
-    let Ok(home) = store::agent_home(agent_id) else {
-        return;
-    };
-    let claude_md = home.join("CLAUDE.md").to_string_lossy().into_owned();
-    tracing::info!("[Agents] tidying {agent_id}'s conversation ({way:?})");
-    let working = |activity: &str| Status {
-        state: "working",
-        activity: Some(activity.to_string()),
-        since: Some(store::now_ms()),
-        work: None,
-        room: None,
-    };
-    set_status(app, agent_id, working(super::tidy::ACTIVITY));
-    let memory = {
-        let _quiet = QuietTurn::begin(agent_id, false);
-        let prompt = super::tidy::memory_prompt(&claude_md, way == Way::Fresh);
-        run_on_accounts(app, agent_id, &prompt, false, 0).await
-    };
-    clear_mark(agent_id);
-    if !matches!(memory, Ok(Ended::Finished)) {
-        tracing::warn!(
-            "[Agents] {agent_id}'s memory update before a tidy didn't finish; left as it was"
-        );
-        return;
-    }
-    // What arrived meanwhile goes first; the next turn's end tries again.
-    if has_queue(agent_id) || QUITTING.load(Ordering::SeqCst) {
-        return;
-    }
-    let mut fresh = way == Way::Fresh;
-    if !fresh {
-        set_status(app, agent_id, working(super::tidy::ACTIVITY));
-        let quiet = QuietTurn::begin(agent_id, true);
-        let prompt = match agent.engine {
-            Engine::Claude => super::tidy::claude_compact_prompt(),
-            // Codex is asked with `thread/compact/start`, not a prompt;
-            // OpenCode tidies by starting fresh (`tidy::way`).
-            Engine::Codex | Engine::OpenCode => String::new(),
-        };
-        let result = run_on_accounts(app, agent_id, &prompt, false, 0).await;
-        let compacted = quiet.compacted();
-        drop(quiet);
-        clear_mark(agent_id);
-        if matches!(result, Ok(Ended::Stopped(_) | Ended::Interrupted)) {
-            return;
-        }
-        if !compacted {
-            tracing::warn!(
-                "[Agents] {agent_id}'s engine didn't compact ({result:?}); starting fresh instead"
-            );
-            fresh = true;
-        }
-    }
-    if fresh {
-        match begin_fresh_as(agent_id, super::tidy::LINE, true) {
-            Ok((_, line)) => {
-                let _ = announce(app, line, false);
-            }
-            Err(e) => tracing::info!("[Agents] {agent_id} not started fresh after its tidy: {e}"),
-        }
-        return;
-    }
-    // The reading was the conversation before it was summarised.
-    store::update(agent_id, |a| a.context = None).or_log("an agent's cleared context reading");
-    let _ = app.emit(EVENT_REGISTRY, ());
-    let _ = record(
-        app,
-        new_message(agent_id, MessageKind::Note, super::tidy::LINE),
-    );
-}
-
-/// The room's line for a member's turn there that was cut off for a message
-/// in its own chat: the ask isn't answered, and the room is told so.
-pub(super) fn interrupted_in_room_line(agent_id: &str) -> String {
-    let name = store::get(agent_id).map(|a| a.name).unwrap_or_default();
-    format!("{name} was interrupted for a message in its own chat, so it didn't answer here.")
-}
-
-/// The room's line for a member whose turn there panicked.
-pub(super) fn panicked_in_room_line(agent_id: &str) -> String {
-    let name = store::get(agent_id)
-        .map(|a| a.name)
-        .unwrap_or_else(|_| "a member".into());
-    format!("Something went wrong running {name}, so it didn't answer here.")
-}
-
-/// The turn's room is over: what is recorded from now on is the agent's own.
-pub(super) fn clear_room(agent_id: &str) {
-    if let Some(r) = RUNTIMES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_mut(agent_id)
-    {
-        r.room = None;
-    }
-}
 
 /// What the turn (and any it replaced) cost, and whether anything but a
 /// routine was in it; reset for the next.
@@ -234,20 +94,6 @@ pub(super) fn set_labels_only_note(agent_id: &str, user_said: &str, replies: &[A
     runtimes.entry(agent_id.to_string()).or_default().nudge = Some(note);
 }
 
-/// The turn in progress may leave a follow-up (`follow_up`): it answered
-/// the user or an agent's reply in its own chat, not a scheduled run (a
-/// routine, a check-in, a follow-up: no loops), a room, outside text, or
-/// another agent's request (its answer goes back to them).
-pub(super) fn follow_up_eligible(agent_id: &str) -> bool {
-    RUNTIMES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(agent_id)
-        .is_some_and(|r| {
-            r.tickets.is_empty() && !r.outside && r.room.is_none() && r.owed.is_empty()
-        })
-}
-
 /// Add a hidden note for the agent's next turn in its own chat, after any
 /// already waiting.
 pub(super) fn add_nudge(agent_id: &str, note: &str) {
@@ -269,6 +115,7 @@ pub(super) fn take_owed(agent_id: &str) -> Vec<AgentRef> {
 /// reports back and the agent never has to spend a tool call on it.
 pub(super) fn return_results(app: &AppHandle, agent_id: &str, since: i64, error: Option<String>) {
     let owed = take_owed(agent_id);
+    let calls = take_calls(agent_id);
     if owed.is_empty() {
         return;
     }
@@ -277,32 +124,94 @@ pub(super) fn return_results(app: &AppHandle, agent_id: &str, since: i64, error:
     // A turn answering outside text passes the taint to whoever it answers.
     let outside = from_outside(agent_id);
     let Ok(me) = store::get(agent_id) else { return };
-    let said: Vec<String> = store::messages(agent_id, 40)
+    let said = final_answer(&store::messages(agent_id, 40).unwrap_or_default(), since);
+    let stopped = error
+        .as_deref()
+        .is_some_and(|e| e.starts_with("it was stopped"));
+    let text = match (error, said) {
+        (Some(e), _) => format!("{} couldn't finish: {e}", me.name),
+        (None, None) => format!("{} finished without saying anything.", me.name),
+        (None, Some(said)) => said,
+    };
+    // What it parked goes up with its answer, onto one go-live card (`parked`).
+    let waiting = super::parked::take_told_up(agent_id);
+    let text = match &waiting {
+        Some(line) => format!("{text}\n\n[{line}]"),
+        None => text,
+    };
+    // The result card it shared, by title, so the asker can name it.
+    let cards: Vec<String> = store::messages(agent_id, 40)
         .unwrap_or_default()
         .into_iter()
-        .filter(|m| m.kind == MessageKind::Agent && m.ts >= since && !m.text.trim().is_empty())
-        .map(|m| m.text)
+        .filter(|m| m.ts >= since)
+        .filter_map(|m| m.result.map(|r| r.title))
         .collect();
-    let text = match (error, said.is_empty()) {
-        (Some(e), _) => format!("{} couldn't finish: {e}", me.name),
-        (None, true) => format!("{} finished without saying anything.", me.name),
-        (None, false) => said.join(
-            "
-
-",
+    let reply = match cards.as_slice() {
+        [] => text.clone(),
+        titles => format!(
+            "{text}\n\n[Result card in {}'s chat: {}]",
+            me.name,
+            titles.join("; ")
         ),
     };
     let sender = AgentRef {
         id: me.id.clone(),
         name: me.name.clone(),
     };
-    for to in owed {
-        match &error_for_tasks {
-            Some(_) => crate::agents::tasks::failed(agent_id, &to.id, &text),
-            None => crate::agents::tasks::answered(agent_id, &to.id),
+    let outcome = match (&error_for_tasks, stopped) {
+        (None, _) if waiting.is_some() => "waiting on you",
+        (None, _) => "answered",
+        (Some(_), true) => "stopped",
+        (Some(_), false) => "failed",
+    };
+    // A call still waited on gets the reply as its tool result, in the
+    // asker's own turn (`switchboard`). Every other call was written down
+    // when its asker stopped waiting: settled here, and the asker's turn is
+    // started with the answer, marked as work for the user.
+    let mut answered: Vec<String> = Vec::new();
+    let mut later: Vec<&(String, String)> = Vec::new();
+    for c in &calls {
+        if super::switchboard::answer(&c.0, &reply) {
+            answered.push(c.1.clone());
+        } else {
+            later.push(c);
         }
-        give_answer(app, &to, &sender, text.clone(), hop, outside);
     }
+    // Given before its hand-off is settled: an asker with one open hears it
+    // as the answer it waits for (a turn); anyone else, as news (`give_answer`).
+    for to in owed {
+        if answered.contains(&to.id) {
+            continue;
+        }
+        let destination = later
+            .iter()
+            .find(|(_, asker)| asker == &to.id)
+            .and_then(|(call, asker)| super::handoffs::destination(asker, call));
+        give_answer_in(app, &to, &sender, reply.clone(), hop, outside, destination);
+    }
+    for (call, asker) in later {
+        super::handoffs::settle(asker, call, outcome);
+    }
+}
+
+/// The answer a turn gives a teammate that asked: its last words, not every
+/// line it said on the way (a teammate gets one answer per ask, and the
+/// lines before it were the turn thinking aloud). `None`: it said nothing.
+pub(super) fn final_answer(messages: &[AgentMessage], since: i64) -> Option<String> {
+    messages
+        .iter()
+        .rev()
+        .find(|m| m.kind == MessageKind::Agent && m.ts >= since && !m.text.trim().is_empty())
+        .map(|m| m.text.clone())
+}
+
+/// The `message_agent` calls the turn in progress answered (see `Runtime::calls`).
+pub(super) fn take_calls(agent_id: &str) -> Vec<(String, String)> {
+    let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
+    runtimes
+        .get_mut(agent_id)
+        .map(|r| std::mem::take(&mut r.calls))
+        .unwrap_or_default()
 }
 
 /// For a bound agent whose project is a git repository: where it works (its

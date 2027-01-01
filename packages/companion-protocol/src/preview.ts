@@ -53,9 +53,17 @@ export function firstSentence(text: string): string {
   return end ? text.slice(0, end.index + 1) : text;
 }
 
+/**
+ * Hand-off chatter between agents ("Messaged Chief of Staff", "Message from
+ * Finance"): what older builds stored as a row's preview. It isn't the
+ * agent's state, so a row never shows it (the Mac no longer stores it).
+ */
+export const isPeerChatter = (raw: string): boolean =>
+  /^(?:Messaged|Message from) [^\n.!?:,]{1,40}$/.test(raw.trim());
+
 /** The row's words for an agent's preview; null when there are none. */
 export function previewText(raw: string | null | undefined): string | null {
-  if (!raw) return null;
+  if (!raw || isPeerChatter(raw)) return null;
   const lines = raw.split(/\r?\n/).filter((l) => !isEmpty(l));
   if (lines.length === 0) return null;
   const plain = lines.map(plainLine);

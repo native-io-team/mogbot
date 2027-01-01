@@ -20,6 +20,8 @@ export interface BlockReplies {
   answerOf: (messageId: string) => string | null;
   /** Send the words as the user (or stage them, from outside text). */
   reply: (agentId: string, text: string, stageOnly: boolean) => void;
+  /** The newest message said in this chat: only it gets prose quick replies. */
+  newest?: string | null;
 }
 
 export const BlockRepliesContext = createContext<BlockReplies | null>(null);

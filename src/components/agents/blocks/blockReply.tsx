@@ -6,7 +6,7 @@
  * the user said after a message, if anything: an answered block shows its
  * answer and sends nothing again.
  *
- * Outside a chat that provides one (a room, a search result) blocks still
+ * Outside a chat that provides one (a search result) blocks still
  * draw, and their answers are off.
  *
  * @module components/agents/blocks/blockReply
@@ -18,6 +18,8 @@ export interface BlockReply {
   send: (text: string) => void;
   stage: (text: string) => void;
   answerOf: (messageId: string) => string | null;
+  /** The newest message said in this chat: only it gets prose quick replies. */
+  newest?: () => string | null;
 }
 
 export const BlockReplyContext = createContext<BlockReply | null>(null);

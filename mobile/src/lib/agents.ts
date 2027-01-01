@@ -599,33 +599,7 @@ export function commandLine(command: string): string {
  * (`commandLine`), never a diff's `@@ -18,3 +18,3 @@` or a file header. An
  * edit says which file ("Wants to edit Header.tsx").
  */
-/** A key as a label: `thread_id` → "Thread id", `sendAt` → "Send at". */
-const fieldLabel = (key: string) => {
-  const words = key.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
-  return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
-};
-
-/**
- * A connector tool's input (an email to send, a record to write) as labelled
- * fields, as the desk shows it, rather than its JSON. Null for anything else:
- * Claude Code's own tools come with a one-line detail. Every value in full:
- * it is what you're agreeing to.
- */
-export function approvalFields(
-  tool: string | undefined,
-  input: unknown
-): [string, string][] | null {
-  if (!tool?.startsWith('mcp__') || !input || typeof input !== 'object' || Array.isArray(input)) {
-    return null;
-  }
-  const fields = Object.entries(input as Record<string, unknown>).map(
-    ([key, value]): [string, string] => [
-      fieldLabel(key),
-      typeof value === 'string' ? value : JSON.stringify(value, null, 2),
-    ]
-  );
-  return fields.length ? fields : null;
-}
+export { approvalFields, isBrowserTool } from '@shipstudio/companion-protocol';
 
 /**
  * How many lines a pending card's detail shows before "Show all": enough to

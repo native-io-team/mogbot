@@ -72,6 +72,10 @@ pub struct Sessions {
     /// The other conversations' sessions, until a turn loads one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parked: Vec<Parked>,
+    /// First turn the native session missed, by conversation. Cleared when
+    /// that conversation confirms its session back on the original engine.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub missed_since: BTreeMap<String, i64>,
     /// An agent that works on several projects: each conversation's project
     /// (conversation id → its path). Empty: one project or none, the agent's
     /// own `project`, as always. Not empty: loading a conversation makes its
@@ -84,7 +88,10 @@ pub struct Sessions {
 
 impl Sessions {
     pub fn is_empty(&self) -> bool {
-        self.loaded.is_none() && self.parked.is_empty() && self.projects.is_empty()
+        self.loaded.is_none()
+            && self.parked.is_empty()
+            && self.missed_since.is_empty()
+            && self.projects.is_empty()
     }
 }
 
@@ -219,14 +226,46 @@ pub fn swap(agent: &mut Agent, to: &str) -> bool {
 /// a session is handed a recap of its own chat on its next turn, as the
 /// loaded one is (`Agent::switch_engine`).
 pub fn engine_switched(agent: &mut Agent) {
+    agent.conversations.missed_since.clear();
     for parked in &mut agent.conversations.parked {
-        let had = parked.session_id.is_some() || parked.new_engine;
+        let had = parked.session_id.is_some() || parked.away_session.is_some() || parked.new_engine;
         parked.session_id = None;
         parked.away_session = None;
         parked.context = None;
         parked.new_engine = had;
     }
     agent.conversations.parked.retain(|p| !p.is_blank());
+}
+
+/// On return keep native sessions intact. Each chat catches up only on
+/// its own next turn, even after a restart or another outage.
+pub fn returned(agent: &mut Agent) {
+    let Some(away) = agent.away.take() else {
+        return;
+    };
+    let current = loaded(agent).to_string();
+    let sessions = &mut agent.conversations;
+    if !away.fresh && away.session_id.is_some() {
+        sessions.missed_since.entry(current).or_insert(away.since);
+    }
+    for parked in &mut sessions.parked {
+        if parked.away_session.take().is_some() {
+            if parked.session_id.is_none() {
+                parked.new_engine = true;
+            } else {
+                sessions
+                    .missed_since
+                    .entry(parked.id.clone())
+                    .or_insert(away.since);
+            }
+        }
+    }
+    sessions.parked.retain(|p| !p.is_blank());
+}
+
+pub fn caught_up(agent: &mut Agent) {
+    let id = agent.conversations.loaded.as_deref().unwrap_or(FIRST);
+    agent.conversations.missed_since.remove(id);
 }
 
 /// Its model changed: a reading against the old model's window is no
@@ -930,6 +969,7 @@ pub fn title_of(agent_id: &str, id: &str) -> String {
 /// own (from a branch point, `rewind`). Loaded or parked alike; the
 /// transcript stays on disk.
 pub fn forget_session(agent: &mut Agent, id: &str) {
+    agent.conversations.missed_since.remove(id);
     if loaded(agent) == id {
         agent.session_id = None;
         agent.new_engine = false;

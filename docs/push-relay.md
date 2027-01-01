@@ -92,6 +92,20 @@ there are no `console` calls (a test asserts it) and Workers Logs are off in
 1. **Phone.** After the user allows notifications (the "Turn on alerts" card
    after pairing, or Settings, and never at launch), an official build calls
    `devices.setPush { token, environment }` on every connect.
+   - The environment is the provisioning profile's `aps-environment`; an App
+     Store or TestFlight install has no profile (expo-application answers
+     null), so a null profile with release type `APP_STORE` is `production`.
+     Until phone 1.1.3 that null was read as "no entitlement" and no store
+     iPhone ever sent its token.
+   - Sent on every connect whatever the phone stored, so a phone that once
+     registered a development token replaces it (token and environment) on
+     its first connect after updating, without pairing again.
+   - A build with no known push environment sends a null token. A temporary
+     failure to get a token from Apple or Google leaves the last registration
+     in place. The phone reports the failure and retries on its next connection.
+     Turning off notifications in iOS Settings also keeps the registration.
+   - The Mac logs every `devices.setPush` (device, environment, whether it has
+     a token, changed or not; never the token): `[Companion] devices.setPush`.
    - A self-built app doesn't ask, and Settings says "Needs the official
      build".
 2. **Mac.** `companion/push.rs` keeps the token on the device record. When
@@ -223,3 +237,10 @@ $5 a month. APNs and FCM are free.
   (the Mac logs `[Companion] push outcome sent` and the phone shows it).
 - The phone side on a device: getting the token and opening the chat from a
   real push. These are covered by unit tests only.
+
+**Switched off on the phone.** With notifications off for the app in the phone's
+own settings, a phone tells a Mac that lists `push.off`
+(`devices.setPush {token: null, off: true}`), on connect and as the app comes
+back to the front. The Mac keeps the token, so switching them back on works at
+once with the app closed, and the Phone panel names the phone until it registers
+again (`DeviceRecord.push_off`, `PushView.without_token`).

@@ -143,6 +143,8 @@ fn finish_if_idle_keeps_the_hop_for_telling_delegators() {
 
 fn chief_asks(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: store::new_id(),
         text: text.into(),
         from: From::Agent {
@@ -165,6 +167,8 @@ fn chief_asks(text: &str) -> Inbound {
 
 fn user_says(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: store::new_id(),
         text: text.into(),
         from: From::User,

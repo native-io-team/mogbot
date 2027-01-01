@@ -3,8 +3,6 @@ import {
   SAVE_MS,
   flushChatRestore,
   keepDraft,
-  keepReadTo,
-  readTo,
   resetChatRestoreForTests,
   unsentDraft,
 } from './chatRestore';
@@ -48,24 +46,22 @@ describe('chatRestore', () => {
     expect(unsentDraft('a1')).toBe('');
   });
 
-  it('remembers where a chat was read to, and that the newest line is no place', () => {
-    keepReadTo('a1', { id: 'm-12', offset: -40 });
-    keepReadTo('a2', { id: 'm-3', offset: 8 });
-    keepReadTo('a2', null);
-    relaunch();
-    expect(readTo('a1')).toEqual({ id: 'm-12', offset: -40 });
-    expect(readTo('a2')).toBeNull();
+  // A chat opens at its newest line. Older builds put a chat back where it
+  // had been read to, once per launch, and the Chief's opened hours up on a
+  // place noted mid-layout; what they left is dropped, never read.
+  it('drops where older builds kept chats read to', async () => {
+    localStorage.setItem(
+      'shipstudio.agents.readTo',
+      JSON.stringify({ a1: { v: { id: 'm-12', offset: -40 }, at: 1 } })
+    );
+    vi.resetModules();
+    await import('./chatRestore');
+    expect(localStorage.getItem('shipstudio.agents.readTo')).toBeNull();
   });
 
   it('reads nothing from storage that is broken or the wrong shape', () => {
     localStorage.setItem('shipstudio.agents.drafts', '{not json');
-    localStorage.setItem(
-      'shipstudio.agents.readTo',
-      JSON.stringify({ a1: { v: { id: 3, offset: 'x' }, at: 1 }, a2: { v: null, at: 1 } })
-    );
     expect(unsentDraft('a1')).toBe('');
-    expect(readTo('a1')).toBeNull();
-    expect(readTo('a2')).toBeNull();
     // And it still keeps new ones.
     keepDraft('a1', 'fresh');
     relaunch();

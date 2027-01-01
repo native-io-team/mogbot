@@ -510,113 +510,12 @@ export const agentsTasks = {
 } satisfies Result<'agents.tasks'>;
 export const agentsEndOfDay = {
   "at": 1080,
-  "on": true
+  "on": false
 } satisfies Result<'agents.endOfDay'>;
-export const agentsSetEndOfDay = {
-  "at": 1080,
-  "on": true
-} satisfies Result<'agents.setEndOfDay'>;
-export const agentsMissions = [
-  {
-    "agents": [
-      {
-        "engine": "claude",
-        "name": "Scout",
-        "status": "Working"
-      }
-    ],
-    "asks": [
-      {
-        "detail": "Nothing goes out until you approve.",
-        "id": "a1",
-        "text": "Your OK on 12 intro emails"
-      }
-    ],
-    "asksFirst": [
-      "Never email a client"
-    ],
-    "blocked": {
-      "affects": "Scout",
-      "app": "Native OS",
-      "what": "Can't read Native OS"
-    },
-    "checkedBy": "codex",
-    "criteria": [
-      {
-        "id": "c1",
-        "kind": "count",
-        "note": "6 from agencies",
-        "source": "Native OS · read 11:02 pm",
-        "start": 0.0,
-        "status": "in_progress",
-        "target": 20.0,
-        "text": "20 leads with a call booked",
-        "unit": "leads",
-        "value": 11.0
-      }
-    ],
-    "endAt": 1763000000000,
-    "events": [
-      {
-        "agent": "Scout",
-        "at": 1762675300000,
-        "text": "Booked 2 calls."
-      }
-    ],
-    "finishedAt": 1762675400000,
-    "goal": "Get the pipeline to 20 qualified leads",
-    "heartbeatAt": 1762675390000,
-    "id": "m1",
-    "pausedBy": "claude",
-    "shares": [
-      {
-        "accountId": "acct1",
-        "engine": "claude",
-        "kind": "usage",
-        "pct": 30.0,
-        "readAt": 1762675350000,
-        "spentMs": 0,
-        "usedPct": 11.0
-      },
-      {
-        "capMs": 86400000,
-        "engine": "opencode",
-        "kind": "time",
-        "pct": 0.0,
-        "spentMs": 0,
-        "usedPct": 0.0
-      }
-    ],
-    "startedAt": 1762675200000,
-    "state": "blocked",
-    "summary": "3 more are in conversation.",
-    "updates": {
-      "dailyAt": 1080,
-      "eachMilestone": true,
-      "whenBlocked": true
-    },
-    "verdicts": [
-      {
-        "criterion": "c1",
-        "evidence": "Native OS shows 20",
-        "result": "met"
-      }
-    ]
-  }
-] satisfies Result<'agents.missions'>;
-export const agentsMissionsAct = {
-  "said": "pause"
-} satisfies Result<'agents.missions.act'>;
-export const agentsMissionsSetup = {
-  "said": "save"
-} satisfies Result<'agents.missions.setup'>;
+export const agentsMissions = [] satisfies Result<'agents.missions'>;
 export const agentsSetImportChoice = {
   "choice": "declined"
 } satisfies Result<'agents.setImportChoice'>;
-export const agentsSetAdmin = {
-  "admin": true,
-  "agentId": "a1"
-} satisfies Result<'agents.setAdmin'>;
 export const agentsSetAgentIndependence = {
   "agentId": "a1",
   "level": "full_send"
@@ -983,25 +882,6 @@ export const agentsAccountsReorder = [
 export const agentsUsagePlan = {
   "accounts": [
     {
-      "changes": [
-        {
-          "from": 20.0,
-          "kind": "five_hour",
-          "nothingHere": false,
-          "runs": [
-            {
-              "agentId": "a1",
-              "name": "Riley",
-              "routine": "Morning brief",
-              "tokens": 90000,
-              "turns": 2
-            }
-          ],
-          "since": 1762280000000,
-          "to": 38.0,
-          "until": 1762290000000
-        }
-      ],
       "check": {
         "at": 1762294000000,
         "outcome": "read"
@@ -1026,14 +906,6 @@ export const agentsUsagePlan = {
         }
       ],
       "signedIn": true,
-      "spent": [
-        {
-          "agentId": "a1",
-          "name": "Riley",
-          "tokens": 182000,
-          "turns": 4
-        }
-      ],
       "thisMac": true,
       "windows": [
         {
@@ -1111,28 +983,10 @@ export const agentsUsagePlan = {
       "id": "a1",
       "isMain": false,
       "model": "sonnet",
-      "name": "Finance",
-      "perTurn": {
-        "days": 5,
-        "estimate": true,
-        "high": 90000,
-        "low": 12000,
-        "runs": 37,
-        "tokens": 41000
-      }
+      "name": "Finance"
     }
   ],
-  "backlog": [
-    {
-      "addedAt": 1762100000000,
-      "addedBy": "you",
-      "agentId": "a1",
-      "id": "s1",
-      "startedAt": 1762295000000,
-      "state": "started",
-      "text": "Read the three papers in Downloads and summarise them"
-    }
-  ],
+  "backlog": [],
   "engines": [
     {
       "agents": 3,
@@ -1141,14 +995,6 @@ export const agentsUsagePlan = {
       "installed": true,
       "label": "Claude Code",
       "nextAccount": "This Mac",
-      "perTurn": {
-        "days": 5,
-        "estimate": true,
-        "high": 90000,
-        "low": 12000,
-        "runs": 37,
-        "tokens": 41000
-      },
       "signedIn": true
     }
   ],
@@ -1165,21 +1011,12 @@ export const agentsUsagePlan = {
       "name": "OpenCode"
     }
   ],
-  "mode": "use_it_all",
-  "modeSetAt": 1762200000000,
+  "mode": "normal",
   "now": 1762295000000,
   "routines": [
     {
       "agentId": "a1",
       "id": "r1",
-      "perRun": {
-        "days": 5,
-        "estimate": true,
-        "high": 90000,
-        "low": 12000,
-        "runs": 37,
-        "tokens": 41000
-      },
       "what": "Morning brief",
       "when": false
     }
@@ -1197,19 +1034,7 @@ export const agentsUsagePlan = {
       "nowWeeklyReset": 1762596000000
     }
   ],
-  "spare": [
-    {
-      "accountId": "default",
-      "accountName": "This Mac",
-      "engine": "claude",
-      "kind": "five_hour",
-      "next": true,
-      "observedAt": 1762290000000,
-      "resetsAt": 1762300000000,
-      "usedPercent": 38.0,
-      "windowMinutes": 300
-    }
-  ],
+  "spare": [],
   "totals": {
     "accounts": 3,
     "engines": [
@@ -1259,567 +1084,6 @@ export const agentsUsagePlan = {
     ]
   }
 } satisfies Result<'agents.usagePlan'>;
-export const agentsUsageSetMode = {
-  "accounts": [
-    {
-      "changes": [
-        {
-          "from": 20.0,
-          "kind": "five_hour",
-          "nothingHere": false,
-          "runs": [
-            {
-              "agentId": "a1",
-              "name": "Riley",
-              "routine": "Morning brief",
-              "tokens": 90000,
-              "turns": 2
-            }
-          ],
-          "since": 1762280000000,
-          "to": 38.0,
-          "until": 1762290000000
-        }
-      ],
-      "check": {
-        "at": 1762294000000,
-        "outcome": "read"
-      },
-      "engine": "claude",
-      "id": "default",
-      "learned": [
-        "five_hour"
-      ],
-      "name": "This Mac",
-      "next": true,
-      "orgName": "Example",
-      "out": false,
-      "pace": [
-        {
-          "estimate": true,
-          "kind": "five_hour",
-          "reachesAt": 1762298000000,
-          "readings": 6,
-          "resetsAt": 1762300000000,
-          "spanMinutes": 95
-        }
-      ],
-      "signedIn": true,
-      "spent": [
-        {
-          "agentId": "a1",
-          "name": "Riley",
-          "tokens": 182000,
-          "turns": 4
-        }
-      ],
-      "thisMac": true,
-      "windows": [
-        {
-          "kind": "five_hour",
-          "limited": false,
-          "observedAt": 1762290000000,
-          "resetsAt": 1762300000000,
-          "usedPercent": 38.0,
-          "windowMinutes": 300
-        }
-      ]
-    },
-    {
-      "engine": "claude",
-      "id": "w1",
-      "learned": [],
-      "name": "Work",
-      "next": false,
-      "out": false,
-      "pace": [
-        {
-          "estimate": true,
-          "kind": "five_hour",
-          "reachesAt": 1762297000000,
-          "readings": 5,
-          "resetsAt": 1762301000000,
-          "spanMinutes": 70
-        }
-      ],
-      "plan": "max",
-      "signedIn": true,
-      "thisMac": false,
-      "windows": [
-        {
-          "kind": "five_hour",
-          "limited": false,
-          "observedAt": 1762290000000,
-          "resetsAt": 1762301000000,
-          "usedPercent": 80.0,
-          "windowMinutes": 300
-        }
-      ]
-    },
-    {
-      "check": {
-        "at": 1762294000000,
-        "outcome": "failed",
-        "why": "Codex didn't answer in time"
-      },
-      "engine": "codex",
-      "id": "c1",
-      "learned": [],
-      "name": "Plus",
-      "next": false,
-      "out": true,
-      "outUntil": 1762400000000,
-      "plan": "plus",
-      "signedIn": true,
-      "thisMac": false,
-      "windows": [
-        {
-          "kind": "primary",
-          "limited": true,
-          "observedAt": 1762290000000,
-          "resetsAt": 1762400000000,
-          "usedPercent": 100.0,
-          "windowMinutes": 300
-        }
-      ]
-    }
-  ],
-  "agents": [
-    {
-      "engine": "claude",
-      "id": "a1",
-      "isMain": false,
-      "model": "sonnet",
-      "name": "Finance",
-      "perTurn": {
-        "days": 5,
-        "estimate": true,
-        "high": 90000,
-        "low": 12000,
-        "runs": 37,
-        "tokens": 41000
-      }
-    }
-  ],
-  "backlog": [
-    {
-      "addedAt": 1762100000000,
-      "addedBy": "you",
-      "agentId": "a1",
-      "id": "s1",
-      "startedAt": 1762295000000,
-      "state": "started",
-      "text": "Read the three papers in Downloads and summarise them"
-    }
-  ],
-  "engines": [
-    {
-      "agents": 3,
-      "allOut": false,
-      "id": "claude",
-      "installed": true,
-      "label": "Claude Code",
-      "nextAccount": "This Mac",
-      "perTurn": {
-        "days": 5,
-        "estimate": true,
-        "high": 90000,
-        "low": 12000,
-        "runs": 37,
-        "tokens": 41000
-      },
-      "signedIn": true
-    }
-  ],
-  "local": [
-    {
-      "models": [
-        "llama3.2:3b"
-      ],
-      "name": "Ollama",
-      "running": true
-    },
-    {
-      "models": [],
-      "name": "OpenCode"
-    }
-  ],
-  "mode": "use_it_all",
-  "modeSetAt": 1762200000000,
-  "now": 1762295000000,
-  "routines": [
-    {
-      "agentId": "a1",
-      "id": "r1",
-      "perRun": {
-        "days": 5,
-        "estimate": true,
-        "high": 90000,
-        "low": 12000,
-        "runs": 37,
-        "tokens": 41000
-      },
-      "what": "Morning brief",
-      "when": false
-    }
-  ],
-  "signInChanges": [
-    {
-      "at": 1762290000000,
-      "beforeEmail": "work@example.com",
-      "beforeOrgName": "Northwind",
-      "beforeWeeklyReset": 1762185600000,
-      "byReset": false,
-      "engine": "claude",
-      "key": "claude:1762290000000",
-      "nowEmail": "me@example.com",
-      "nowWeeklyReset": 1762596000000
-    }
-  ],
-  "spare": [
-    {
-      "accountId": "default",
-      "accountName": "This Mac",
-      "engine": "claude",
-      "kind": "five_hour",
-      "next": true,
-      "observedAt": 1762290000000,
-      "resetsAt": 1762300000000,
-      "usedPercent": 38.0,
-      "windowMinutes": 300
-    }
-  ],
-  "totals": {
-    "accounts": 3,
-    "engines": [
-      {
-        "accounts": 2,
-        "engine": "claude",
-        "read": 2,
-        "room": 2
-      },
-      {
-        "accounts": 1,
-        "engine": "codex",
-        "read": 1,
-        "room": 0
-      }
-    ],
-    "nextRoom": {
-      "accountId": "c1",
-      "accountName": "Plus",
-      "at": 1762400000000,
-      "engine": "codex"
-    },
-    "read": 3,
-    "room": 2,
-    "runOut": [
-      {
-        "accounts": 2,
-        "engine": "claude",
-        "estimate": true,
-        "reachesAt": 1762298000000,
-        "readings": 11
-      }
-    ],
-    "signedIn": 3,
-    "windows": [
-      {
-        "family": "session",
-        "read": 3,
-        "room": 2,
-        "soonestReset": {
-          "accountId": "default",
-          "accountName": "This Mac",
-          "at": 1762300000000,
-          "engine": "claude"
-        }
-      }
-    ]
-  }
-} satisfies Result<'agents.usage.setMode'>;
-export const agentsSpareAdd = {
-  "accounts": [
-    {
-      "changes": [
-        {
-          "from": 20.0,
-          "kind": "five_hour",
-          "nothingHere": false,
-          "runs": [
-            {
-              "agentId": "a1",
-              "name": "Riley",
-              "routine": "Morning brief",
-              "tokens": 90000,
-              "turns": 2
-            }
-          ],
-          "since": 1762280000000,
-          "to": 38.0,
-          "until": 1762290000000
-        }
-      ],
-      "check": {
-        "at": 1762294000000,
-        "outcome": "read"
-      },
-      "engine": "claude",
-      "id": "default",
-      "learned": [
-        "five_hour"
-      ],
-      "name": "This Mac",
-      "next": true,
-      "orgName": "Example",
-      "out": false,
-      "pace": [
-        {
-          "estimate": true,
-          "kind": "five_hour",
-          "reachesAt": 1762298000000,
-          "readings": 6,
-          "resetsAt": 1762300000000,
-          "spanMinutes": 95
-        }
-      ],
-      "signedIn": true,
-      "spent": [
-        {
-          "agentId": "a1",
-          "name": "Riley",
-          "tokens": 182000,
-          "turns": 4
-        }
-      ],
-      "thisMac": true,
-      "windows": [
-        {
-          "kind": "five_hour",
-          "limited": false,
-          "observedAt": 1762290000000,
-          "resetsAt": 1762300000000,
-          "usedPercent": 38.0,
-          "windowMinutes": 300
-        }
-      ]
-    },
-    {
-      "engine": "claude",
-      "id": "w1",
-      "learned": [],
-      "name": "Work",
-      "next": false,
-      "out": false,
-      "pace": [
-        {
-          "estimate": true,
-          "kind": "five_hour",
-          "reachesAt": 1762297000000,
-          "readings": 5,
-          "resetsAt": 1762301000000,
-          "spanMinutes": 70
-        }
-      ],
-      "plan": "max",
-      "signedIn": true,
-      "thisMac": false,
-      "windows": [
-        {
-          "kind": "five_hour",
-          "limited": false,
-          "observedAt": 1762290000000,
-          "resetsAt": 1762301000000,
-          "usedPercent": 80.0,
-          "windowMinutes": 300
-        }
-      ]
-    },
-    {
-      "check": {
-        "at": 1762294000000,
-        "outcome": "failed",
-        "why": "Codex didn't answer in time"
-      },
-      "engine": "codex",
-      "id": "c1",
-      "learned": [],
-      "name": "Plus",
-      "next": false,
-      "out": true,
-      "outUntil": 1762400000000,
-      "plan": "plus",
-      "signedIn": true,
-      "thisMac": false,
-      "windows": [
-        {
-          "kind": "primary",
-          "limited": true,
-          "observedAt": 1762290000000,
-          "resetsAt": 1762400000000,
-          "usedPercent": 100.0,
-          "windowMinutes": 300
-        }
-      ]
-    }
-  ],
-  "agents": [
-    {
-      "engine": "claude",
-      "id": "a1",
-      "isMain": false,
-      "model": "sonnet",
-      "name": "Finance",
-      "perTurn": {
-        "days": 5,
-        "estimate": true,
-        "high": 90000,
-        "low": 12000,
-        "runs": 37,
-        "tokens": 41000
-      }
-    }
-  ],
-  "backlog": [
-    {
-      "addedAt": 1762100000000,
-      "addedBy": "you",
-      "agentId": "a1",
-      "id": "s1",
-      "startedAt": 1762295000000,
-      "state": "started",
-      "text": "Read the three papers in Downloads and summarise them"
-    }
-  ],
-  "engines": [
-    {
-      "agents": 3,
-      "allOut": false,
-      "id": "claude",
-      "installed": true,
-      "label": "Claude Code",
-      "nextAccount": "This Mac",
-      "perTurn": {
-        "days": 5,
-        "estimate": true,
-        "high": 90000,
-        "low": 12000,
-        "runs": 37,
-        "tokens": 41000
-      },
-      "signedIn": true
-    }
-  ],
-  "local": [
-    {
-      "models": [
-        "llama3.2:3b"
-      ],
-      "name": "Ollama",
-      "running": true
-    },
-    {
-      "models": [],
-      "name": "OpenCode"
-    }
-  ],
-  "mode": "use_it_all",
-  "modeSetAt": 1762200000000,
-  "now": 1762295000000,
-  "routines": [
-    {
-      "agentId": "a1",
-      "id": "r1",
-      "perRun": {
-        "days": 5,
-        "estimate": true,
-        "high": 90000,
-        "low": 12000,
-        "runs": 37,
-        "tokens": 41000
-      },
-      "what": "Morning brief",
-      "when": false
-    }
-  ],
-  "signInChanges": [
-    {
-      "at": 1762290000000,
-      "beforeEmail": "work@example.com",
-      "beforeOrgName": "Northwind",
-      "beforeWeeklyReset": 1762185600000,
-      "byReset": false,
-      "engine": "claude",
-      "key": "claude:1762290000000",
-      "nowEmail": "me@example.com",
-      "nowWeeklyReset": 1762596000000
-    }
-  ],
-  "spare": [
-    {
-      "accountId": "default",
-      "accountName": "This Mac",
-      "engine": "claude",
-      "kind": "five_hour",
-      "next": true,
-      "observedAt": 1762290000000,
-      "resetsAt": 1762300000000,
-      "usedPercent": 38.0,
-      "windowMinutes": 300
-    }
-  ],
-  "totals": {
-    "accounts": 3,
-    "engines": [
-      {
-        "accounts": 2,
-        "engine": "claude",
-        "read": 2,
-        "room": 2
-      },
-      {
-        "accounts": 1,
-        "engine": "codex",
-        "read": 1,
-        "room": 0
-      }
-    ],
-    "nextRoom": {
-      "accountId": "c1",
-      "accountName": "Plus",
-      "at": 1762400000000,
-      "engine": "codex"
-    },
-    "read": 3,
-    "room": 2,
-    "runOut": [
-      {
-        "accounts": 2,
-        "engine": "claude",
-        "estimate": true,
-        "reachesAt": 1762298000000,
-        "readings": 11
-      }
-    ],
-    "signedIn": 3,
-    "windows": [
-      {
-        "family": "session",
-        "read": 3,
-        "room": 2,
-        "soonestReset": {
-          "accountId": "default",
-          "accountName": "This Mac",
-          "at": 1762300000000,
-          "engine": "claude"
-        }
-      }
-    ]
-  }
-} satisfies Result<'agents.spare.add'>;
-export const agentsSpareSpendNow = {
-  "line": "Chief of Staff is starting your ideas for leftover usage (2 waiting)."
-} satisfies Result<'agents.spare.spendNow'>;
 export const agentsMessages = {
   "asOf": {
     "epoch": "epoch-test",
@@ -3063,6 +2327,7 @@ export const agentsMessagesSummary = {
         "files": [
           "Header.tsx"
         ],
+        "lastStepAt": 1762290022000,
         "startedAt": 1762290013000,
         "stepCount": 17,
         "steps": [],
@@ -3559,13 +2824,6 @@ export const agentsPolicy = {
     },
     {
       "enforced": "app",
-      "key": "admin",
-      "label": "Admin",
-      "team": true,
-      "value": "No"
-    },
-    {
-      "enforced": "app",
       "key": "outward_text",
       "label": "Sent under your name",
       "team": true,
@@ -3676,28 +2934,6 @@ export const agentsOnItsOwn = {
         }
       ],
       "text": "Opens pages in your Chrome, where you’re signed in, and in the agents’ own browser"
-    },
-    {
-      "detail": "Never spending, sending, publishing, pushing or keys: those come to you",
-      "key": "admin",
-      "kind": "admin",
-      "narrow": [
-        {
-          "kind": "admin"
-        }
-      ],
-      "text": "Manages the team: answers other agents’ local requests, pauses them, changes their routines"
-    },
-    {
-      "detail": "Only to what you asked there yourself, in a turn that read nothing from outside",
-      "key": "slack",
-      "kind": "slack",
-      "narrow": [
-        {
-          "kind": "exact_text"
-        }
-      ],
-      "text": "Replies in Slack by itself, under your name"
     },
     {
       "detail": "Waits when it runs out; change it in Edit agent",
@@ -3824,28 +3060,6 @@ export const agentsOnItsOwnNarrow = {
         }
       ],
       "text": "Opens pages in your Chrome, where you’re signed in, and in the agents’ own browser"
-    },
-    {
-      "detail": "Never spending, sending, publishing, pushing or keys: those come to you",
-      "key": "admin",
-      "kind": "admin",
-      "narrow": [
-        {
-          "kind": "admin"
-        }
-      ],
-      "text": "Manages the team: answers other agents’ local requests, pauses them, changes their routines"
-    },
-    {
-      "detail": "Only to what you asked there yourself, in a turn that read nothing from outside",
-      "key": "slack",
-      "kind": "slack",
-      "narrow": [
-        {
-          "kind": "exact_text"
-        }
-      ],
-      "text": "Replies in Slack by itself, under your name"
     },
     {
       "detail": "Waits when it runs out; change it in Edit agent",
@@ -5687,6 +4901,7 @@ export const frames = [
       "agents.signinDone",
       "agents.signinStop",
       "agents.signinFallback",
+      "agents.stepInBegin",
       "agents.focus",
       "agents.markUnread",
       "agents.startFresh",
@@ -5729,9 +4944,6 @@ export const frames = [
       "agents.setMorningBrief",
       "agents.tasks",
       "agents.pause",
-      "agents.taskAdd",
-      "agents.taskMove",
-      "agents.taskDrop",
       "agents.endOfDay",
       "agents.setEndOfDay",
       "agents.missions",
@@ -5804,7 +5016,8 @@ export const frames = [
       "routines.steps",
       "import.export",
       "alerts",
-      "dictation.transcribe"
+      "dictation.transcribe",
+      "push.off"
     ]
   },
   {
@@ -6105,6 +5318,7 @@ export const frames = [
             "quiet": true,
             "replaces": "q8",
             "service": "gmail",
+            "site": "mail.google.com",
             "title": "Gmail",
             "why": "Read invoices that arrive by email"
           },

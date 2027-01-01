@@ -22,6 +22,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import {
   ArrowLeftIcon,
   CloseIcon,
@@ -32,6 +33,7 @@ import {
   GlobeIcon,
   LaptopIcon,
   MobileIcon,
+  PanelLayoutIcon,
   PlayIcon,
   ResetIcon,
   SuccessIcon,
@@ -43,6 +45,7 @@ import { IconButton } from '../primitives/IconButton';
 import { SegmentedControl } from '../primitives/SegmentedControl';
 import { TextButton } from '../primitives/TextButton';
 import { Spinner } from '../primitives/Spinner';
+import { Tooltip } from '../primitives/Tooltip';
 import { AgentActivityOverlay } from '../preview/AgentActivityOverlay';
 import { DevServerConsentPrompt } from '../preview/DevServerConsentPrompt';
 import { AttachmentLightbox } from './AgentAttachments';
@@ -51,7 +54,7 @@ import { useAgentBridge } from '../../hooks/useAgentBridge';
 import { useCommands } from '../../commands/useCommands';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { usePendingDevServerConsent } from '../../lib/devServerConsent';
-import { parsePreviewAddress } from '../../lib/previewUrl';
+import { parsePreviewAddress, previewBrowserUrl } from '../../lib/previewUrl';
 import { preferredPortForProject } from '../../lib/ports';
 import { findAndReservePort } from '../../lib/window';
 import { asCommandError, formatCommandError } from '../../lib/errors';
@@ -242,16 +245,33 @@ export function AgentPreviewPane({
   const testing = run?.state === 'running';
   const startTest = useCallback(async () => {
     try {
-      await startPreviewTest(request.agentId, request.messageId);
+      await startPreviewTest(request.agentId, request.messageId, request.link);
     } catch (e) {
       showToast(formatCommandError(asCommandError(e)), 'error');
     }
-  }, [request.agentId, request.messageId, showToast]);
+  }, [request.agentId, request.messageId, request.link, showToast]);
   const stopTest = useCallback(() => {
     void stopPreviewTest(agent.id).catch((e: unknown) =>
       showToast(formatCommandError(asCommandError(e)), 'error')
     );
   }, [agent.id, showToast]);
+
+  // Where a browser can reach the page on show: the frame's to say, and only
+  // while its server answers. Null: no "Open in browser" anywhere.
+  const [browserUrl, setBrowserUrl] = useState<string | null>(null);
+  const openInBrowser = useCallback(() => {
+    if (!browserUrl) return;
+    void Promise.resolve()
+      .then(() => openUrl(browserUrl))
+      .catch((e: unknown) => showToast(formatCommandError(asCommandError(e)), 'error'));
+  }, [browserUrl, showToast]);
+  // "Open in browser" pressed on the card: once, when the site has an address.
+  const browserOpened = useRef<number | null>(null);
+  useEffect(() => {
+    if (!request.inBrowser || !browserUrl || browserOpened.current === request.n) return;
+    browserOpened.current = request.n;
+    openInBrowser();
+  }, [request.inBrowser, request.n, browserUrl, openInBrowser]);
 
   // "Test it" pressed on the card: once, when the site is up.
   const autoStarted = useRef<number | null>(null);
@@ -298,8 +318,20 @@ export function AgentPreviewPane({
             },
           ]
         : []),
+      ...(browserUrl
+        ? [
+            {
+              id: 'agents.preview.openInBrowser',
+              title: 'Open preview in browser',
+              icon: <ExternalLinkIcon size={14} />,
+              category: 'navigation' as const,
+              keywords: ['browser', 'safari', 'chrome', 'preview', 'site', 'localhost'],
+              run: openInBrowser,
+            },
+          ]
+        : []),
     ],
-    [close, ready, testing, working, startTest, openInWorkspace]
+    [close, ready, testing, working, startTest, openInWorkspace, browserUrl, openInBrowser]
   );
 
   const testButton = testing ? (
@@ -334,10 +366,29 @@ export function AgentPreviewPane({
         </div>
         <div className="agent-preview__header-actions">
           {(!down || testing) && testButton}
+          {/* Two quiet ways out, beside the one thing to do here. */}
           {openInWorkspace && !bodyOpens && (
-            <Button variant="ghost" size="compact" onClick={openInWorkspace}>
-              Open in workspace
-            </Button>
+            <Tooltip content="Open in workspace">
+              <IconButton
+                variant="ghost"
+                size="compact"
+                icon={<PanelLayoutIcon size={14} />}
+                onClick={openInWorkspace}
+                aria-label="Open in workspace"
+              />
+            </Tooltip>
+          )}
+          {browserUrl && (
+            <Tooltip content={`Open in browser · ${browserUrl.replace(/^https?:\/\//, '')}`}>
+              <IconButton
+                variant="ghost"
+                size="compact"
+                icon={<ExternalLinkIcon size={14} />}
+                onClick={openInBrowser}
+                aria-label="Open in browser"
+                data-browser-url={browserUrl}
+              />
+            </Tooltip>
           )}
           <IconButton
             variant="ghost"
@@ -352,7 +403,12 @@ export function AgentPreviewPane({
       <div className="agent-preview__body">
         <div className="agent-preview__stage">
           {state.kind === 'ready' && target ? (
-            <PaneFrame target={target} port={state.port} server={server} />
+            <PaneFrame
+              target={target}
+              port={state.port}
+              server={server}
+              onBrowserUrl={setBrowserUrl}
+            />
           ) : (
             <PaneStatus
               state={state}
@@ -612,10 +668,13 @@ function PaneFrame({
   target,
   port,
   server,
+  onBrowserUrl,
 }: {
   target: PreviewTarget;
   port: number;
   server?: AgentPreviewServer;
+  /** The page on show, as an address a browser can open; null while there is none. */
+  onBrowserUrl?: (url: string | null) => void;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [width, setWidth] = useState<Width>('full');
@@ -636,6 +695,11 @@ function PaneFrame({
   });
 
   const location = conn.currentLocation;
+  const browserUrl = conn.serverReady ? previewBrowserUrl(conn.externalUrl, location) : null;
+  useEffect(() => {
+    onBrowserUrl?.(browserUrl);
+    return () => onBrowserUrl?.(null);
+  }, [browserUrl, onBrowserUrl]);
   useEffect(() => {
     setHistory((h) => pushLocation(h, location));
   }, [location]);

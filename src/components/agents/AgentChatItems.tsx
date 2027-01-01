@@ -6,7 +6,13 @@
  */
 
 import { AgentDraftCard } from './AgentDraftCard';
-import { planScope, plainApprovalTitle } from '../../lib/approvalTitle';
+import {
+  approvalFields,
+  isBrowserTool,
+  PLAN_LASTS,
+  planScope,
+  plainApprovalTitle,
+} from '../../lib/approvalTitle';
 import { draftOf } from '../../lib/draftCard';
 import {
   memo,
@@ -67,6 +73,7 @@ import {
   type GoBackState,
 } from './AgentGoBack';
 import { GO_BACK_LABELS, goBackBlocked } from '../../../packages/companion-protocol/src/rewind';
+import { expiredHead, expiredItems } from '../../../packages/companion-protocol/src/expiredNotes';
 import { AgentPeerStatus } from './AgentPeerStatus';
 import { SecretCard } from './AgentSecretCard';
 import { LoginCard } from './AgentLoginCard';
@@ -75,10 +82,7 @@ import {
   answeredWords,
   cantAlwaysAllow,
 } from '../../../packages/companion-protocol/src/answeredFrom';
-import {
-  checkInHead,
-  STEP_IN_RETIRED_LINE,
-} from '../../../packages/companion-protocol/src/cardWords';
+import { STEP_IN_RETIRED_LINE } from '../../../packages/companion-protocol/src/cardWords';
 import { viaLabel } from '../../../packages/companion-protocol/src/model';
 import { AgentSettingsChange } from './AgentSettingsChange';
 import { AgentSkillCardBody } from './AgentSkills';
@@ -89,7 +93,7 @@ import {
   skillOutcome,
 } from '../../../packages/companion-protocol/src/skills';
 import { readPlan } from '../../lib/cardShapes';
-import { AgentPlanList } from './AgentPlanList';
+import { AgentPlanList, planHeading } from './AgentPlanList';
 import { AgentGateBody } from './AgentRoutineSteps';
 import { AgentCard } from './AgentCard';
 import { ApprovalFallback } from './AgentApprovalFallback';
@@ -104,6 +108,8 @@ import {
   attachmentsOutsideBlocks,
   readBlocks,
 } from '../../../packages/companion-protocol/src/blocks';
+import { proseChoiceBlocks } from '../../../packages/companion-protocol/src/proseChoices';
+import { useBlockReply } from './blocks/blockReply';
 import { NoteFixLine } from './AgentNoteFix';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { requestSwitcher, switcherMounted } from '../../lib/agentAccounts';
@@ -301,8 +307,10 @@ export const AgentBubble = memo(function AgentBubble({
 }: AgentBubbleProps) {
   const onClick = useProseLinks(agent.id);
   const streamIn = useStreamIn(message.id, message.text, message.ts, !!scripted);
-  // Blocks (`show`) draw in place of the text, which is their plain version.
-  const blocks = readBlocks(message);
+  // Blocks (`show`) draw in place of the text, which is their plain version;
+  // the newest reply ending on an obvious question gets its answers as choices.
+  const newest = useBlockReply()?.newest?.() === message.id;
+  const blocks = readBlocks(message) ?? proseChoiceBlocks(message, newest);
   // Paths in the finished reply: images drawn under it, the rest marked.
   const proseRef = useRef<HTMLDivElement>(null);
   const pathImages = useProsePaths(
@@ -419,7 +427,7 @@ interface UserBubbleProps extends Arrival {
   handed?: boolean;
   /** Read by the turn in progress, mid-turn. */
   heard?: boolean;
-  onInterrupt?: () => void;
+  onInterrupt?: (id: string) => void;
   /** You're driving the agent's session: it waits for the hand-back, and nothing interrupts. */
   driven?: boolean;
   /** Still copying its files in: the files as staged, shown while it sends. */
@@ -592,7 +600,7 @@ export const UserBubble = memo(function UserBubble({
           <span aria-hidden>·</span>
           <TextButton
             tabIndex={0}
-            onClick={onInterrupt}
+            onClick={() => onInterrupt?.(message.id)}
             title="Stop what it’s doing and send this now (⌘↵ when sending)"
           >
             Send now
@@ -647,6 +655,10 @@ export const ErrorLine = memo(function ErrorLine({
 }: ErrorLineProps) {
   const remedy = errorRemedy(message);
   const signIn = remedy === 'sign-in' && onSignIn;
+  // The engine's own sign-in is this Mac's login only. A line that names an
+  // added account (`failure.account`) opens the accounts, where that one
+  // signs in again; any other signed-out line keeps the one-click sign-in.
+  const chooseAccount = Boolean(message.failure?.account) && switcherMounted();
   const install = remedy === 'install' && onInstall;
   const resetsAt = message.failure?.kind === 'usage_limit' ? message.failure.resetsAt : undefined;
   // Offered only while the reset is still ahead (as of when the line was shown).
@@ -744,8 +756,16 @@ export const ErrorLine = memo(function ErrorLine({
                 </Button>
               )}
               {signIn && (
-                <Button tabIndex={0} variant="secondary" onClick={onSignIn}>
-                  {failureFixLabel('sign-in', ENGINE_LABEL[engine])}
+                <Button
+                  tabIndex={0}
+                  variant="secondary"
+                  onClick={() => {
+                    if (!chooseAccount || !requestSwitcher('open')) onSignIn?.();
+                  }}
+                >
+                  {chooseAccount
+                    ? 'Accounts & usage'
+                    : failureFixLabel('sign-in', ENGINE_LABEL[engine])}
                 </Button>
               )}
               {install && (
@@ -792,32 +812,8 @@ function ErrorText({ message }: { message: AgentMessage }) {
   );
 }
 
-/**
- * "Scheduled" (one-time) or "Routine" (repeating), centred like the agent-to-agent lines, with the note
- * the agent left itself. A late one says so: the app was closed when it was due.
- * One you ran from the schedule popover says that instead.
- */
-export const CheckInLine = memo(function CheckInLine({
-  message,
-  arrived,
-}: { message: AgentMessage } & Arrival) {
-  // Worded once for the desk and the phone (`checkInHead`).
-  const [label, ...rest] = checkInHead(message.checkIn).split(' · ');
-  return (
-    <div
-      className="agent-checkin"
-      data-arrived={arrived || undefined}
-      data-message-ids={message.id}
-    >
-      <span className="agent-peer__line">
-        <RoutineIcon size={12} />
-        {label}
-        {rest.length > 0 && <span className="agent-checkin__late">· {rest.join(' · ')}</span>}
-      </span>
-      <span className="agent-checkin__note">{message.text}</span>
-    </div>
-  );
-});
+/** A routine's run: its name as the line, the instruction behind Show (`AgentRoutineLine`). */
+export { CheckInLine } from './AgentRoutineLine';
 
 /**
  * Something Ship Studio did for the agent, said quietly so it never happens
@@ -848,6 +844,33 @@ function TakeoverEndedLine({
   );
 }
 
+/**
+ * "12 requests expired unanswered · Show": one sweep's expired cards (or a
+ * run of older one-per-card lines, `foldExpiredNotes`), listed on Show.
+ */
+function ExpiredLine({
+  message,
+  arrived,
+  items,
+}: { message: AgentMessage; items: string[] } & Arrival) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="agent-note" data-arrived={arrived || undefined} data-message-ids={message.id}>
+      {expiredHead(items.length)}{' '}
+      <TextButton tabIndex={0} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? 'Hide' : 'Show'}
+      </TextButton>
+      {open && (
+        <ul className="agent-note__list">
+          {items.map((item, i) => (
+            <li key={i}>{item}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export const NoteLine = memo(function NoteLine({
   message,
   arrived,
@@ -873,6 +896,9 @@ export const NoteLine = memo(function NoteLine({
       </div>
     );
   }
+  const expired = expiredItems(message.text);
+  if (expired && expired.length > 1)
+    return <ExpiredLine message={message} arrived={arrived} items={expired} />;
   // A take-over's terminal that closed by itself: quiet, as any note, with
   // what it last showed. The agent didn't fail, so nothing offers a Retry.
   const tail = screenTail(message);
@@ -1173,31 +1199,6 @@ interface ApprovalCardProps extends Arrival {
   series?: { index: number; total: number };
 }
 
-/** "subject" → "Subject", "cc_list" → "Cc list". */
-const fieldLabel = (key: string) => {
-  const words = key.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
-  return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
-};
-
-/**
- * The exact thing being approved, readable. A connector tool's input (an
- * email to send, a record to write) is shown as labelled fields rather than
- * raw JSON; Claude Code's own tools already come with a one-line detail.
- * Every value is shown in full: this is what the user is agreeing to.
- */
-function approvalFields(tool: string | undefined, input: unknown): [string, string][] | null {
-  if (!tool?.startsWith('mcp__') || !input || typeof input !== 'object' || Array.isArray(input)) {
-    return null;
-  }
-  const fields = Object.entries(input as Record<string, unknown>).map(
-    ([key, value]): [string, string] => [
-      fieldLabel(key),
-      typeof value === 'string' ? value : JSON.stringify(value, null, 2),
-    ]
-  );
-  return fields.length ? fields : null;
-}
-
 /** What the card resolved to; Team says what happens next, since the chat isn't in view. */
 function outcomeText(approval: Approval, agentName: string, compact: boolean): ReactNode {
   if (approval.alwaysAllowed && approval.always) {
@@ -1225,7 +1226,7 @@ function outcomeText(approval: Approval, agentName: string, compact: boolean): R
     return 'Changed · from each agent’s next message';
   }
   if (approval.plan && approval.status === 'allowed') {
-    return 'Allowed · each step runs without asking for an hour';
+    return `Allowed · each step runs without asking ${PLAN_LASTS}`;
   }
   if (approval.handoff && approval.status === 'allowed') {
     return `Saving to memory · ${agentName} is keeping it and briefing your agents`;
@@ -1410,10 +1411,16 @@ const ApprovalCardBody = memo(function ApprovalCard({
   // The Mac says this can't be always allowed: its sentence stands where the item was.
   const noAlways = cantAlwaysAllow(approval);
   const pending = approval.status === 'pending';
-  const fields = approvalFields(approval.tool, approval.input);
+  // A connector's input field by field; a browser step as the Mac's own
+  // rows (the control, the page), never its refs or tab ids (`approvalFields`).
+  const fields = approvalFields(approval.tool, approval.input, approval.detail);
+  const browserStep = isBrowserTool(approval.tool);
   // A command the app can name says what happens in the title; its raw text is
   // one click away behind Details.
-  const { title: shownTitle, plain: plainCommand } = plainApprovalTitle(approval);
+  const { title: macTitle, plain: plainCommand } = plainApprovalTitle(approval);
+  // A plan leads with where it goes, its own why, not "Do these under your name?".
+  const planTitle = planHeading(plan);
+  const shownTitle = planTitle ?? macTitle;
   const rawCommand =
     typeof (approval.input as { command?: unknown } | undefined)?.command === 'string'
       ? (approval.input as { command: string }).command
@@ -1609,7 +1616,7 @@ const ApprovalCardBody = memo(function ApprovalCard({
         ) : gate ? (
           <AgentGateBody gate={gate} produced={approval.detail} />
         ) : plan ? (
-          <AgentPlanList plan={plan} />
+          <AgentPlanList plan={plan} led={!!planTitle} />
         ) : plainCommand ? (
           <>
             {approval.summary && (
@@ -1628,14 +1635,22 @@ const ApprovalCardBody = memo(function ApprovalCard({
             {details && <pre className="agent-approval__detail">{rawCommand}</pre>}
           </>
         ) : fields ? (
-          <dl className="agent-approval__fields">
-            {fields.map(([label, value]) => (
-              <div key={label} className="agent-approval__field">
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <>
+            {/* A browser step says what it would do and why before its rows. */}
+            {browserStep && approval.summary && (
+              <p className="agent-approval__detail agent-approval__detail--prose">
+                {approval.summary}
+              </p>
+            )}
+            <dl className="agent-approval__fields">
+              {fields.map(([label, value]) => (
+                <div key={label} className="agent-approval__field">
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
         ) : approval.summary ? (
           <>
             <p className="agent-approval__detail agent-approval__detail--prose">

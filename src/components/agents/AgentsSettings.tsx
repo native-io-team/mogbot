@@ -14,7 +14,8 @@
  *   slider (Careful, Steady, Bold, Unleashed; `AgentIndependenceSettings`),
  *   what agents can reach (`AgentTeamPolicySettings`, `agents/policy.rs`),
  *   each agent's independence beyond its level (`OnItsOwnTeamSettings`,
- *   `agents/on_its_own.rs`), and admins (`AgentAdminSettings`).
+ *   `agents/on_its_own.rs`), admins (`AgentAdminSettings`), and apps you
+ *   said no to, when there are any (`DeclinedAppsSettings`).
  * - **Accounts & usage** (`AccountsPage`): the Usage view's own panel
  *   (`AgentsUsageView` `UsagePanel`), the one rendering of usage and accounts.
  * - **Phone** (`PhonePage`): the phone panel and Remote access, drawn on the page.
@@ -22,7 +23,6 @@
  *   and the morning brief (`AgentMorningBriefSetting`, `agents/brief.rs`)
  *   first, then what notifies you and where to mute one agent.
  * - **Chrome** (`ChromePage`): the agents' own browser and Your Chrome.
- * - **Apps** (`AppsPage`): Slack (`agents/slack.rs`) and apps you said no to.
  *
  * Every description is one line.
  *
@@ -43,12 +43,11 @@ import { SectionBoundary } from './AgentsErrorBoundary';
 import { AgentTeamPolicySettings } from './AgentTeamPolicySettings';
 import { OnItsOwnTeamSettings } from './AgentOnItsOwn';
 import { AgentsUserChromeSettings } from './AgentsUserChromeSettings';
-import { AgentsSlackSettings } from './AgentsSlackSettings';
+import { SharedBrowserSettings } from './SharedBrowserSettings';
 import { AgentPreviewFixSetting } from './AgentPreviewFixSetting';
 import { AgentLowPowerSetting } from './AgentLowPowerSetting';
 import { AgentQuietHoursSetting } from './AgentQuietHoursSetting';
 import { AgentMorningBriefSetting } from './AgentMorningBriefSetting';
-import { AgentEndOfDaySetting } from './AgentEndOfDaySetting';
 import { PhoneSettingsPanel } from '../phone/PhoneModal';
 import { RemoteAccessSettingsPanel } from '../remote/RemoteAccessModal';
 import { useStayOn } from '../../hooks/useStayOn';
@@ -177,7 +176,7 @@ export function AgentsPage({ onImport }: { onImport: () => void }) {
   );
 }
 
-/** The one scale, what it reaches, each agent beyond its level, and admins. */
+/** The one scale, what it reaches, each agent beyond its level, admins, apps said no to. */
 export function IndependencePage() {
   return (
     <div className="agents-settings">
@@ -192,6 +191,9 @@ export function IndependencePage() {
       </SectionBoundary>
       <SectionBoundary name="admin">
         <AgentAdminSettings />
+      </SectionBoundary>
+      <SectionBoundary name="declined-apps">
+        <DeclinedAppsSettings />
       </SectionBoundary>
     </div>
   );
@@ -266,7 +268,6 @@ export function NotificationsPage() {
           </SectionBoundary>
           <SectionBoundary name="morning-brief">
             <AgentMorningBriefSetting />
-            <AgentEndOfDaySetting />
           </SectionBoundary>
         </div>
       </section>
@@ -307,18 +308,8 @@ export function ChromePage() {
       <SectionBoundary name="user-chrome">
         <AgentsUserChromeSettings />
       </SectionBoundary>
-    </div>
-  );
-}
-
-export function AppsPage() {
-  return (
-    <div className="agents-settings">
-      <SectionBoundary name="slack">
-        <AgentsSlackSettings />
-      </SectionBoundary>
-      <SectionBoundary name="declined-apps">
-        <DeclinedAppsSettings />
+      <SectionBoundary name="shared-browser">
+        <SharedBrowserSettings />
       </SectionBoundary>
     </div>
   );

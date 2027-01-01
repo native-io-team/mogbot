@@ -18,7 +18,7 @@ mod metadata;
 mod pins;
 mod sessions;
 mod templates;
-mod ui_state;
+pub(crate) mod ui_state;
 mod window_registry;
 
 pub use detection::*;

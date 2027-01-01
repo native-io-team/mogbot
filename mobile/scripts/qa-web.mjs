@@ -33,6 +33,7 @@
  *   pnpm qa:web --phases tasks           # the task line, the ⋯ menu's Tasks row, the list sheet
  *   pnpm qa:web --phases dictation-words # Settings → Dictation words: the list, and Remove (not in the default run)
  *   pnpm qa:web --phases quiet-drops     # a short drop shows nothing; a 4-minute one shows the bar (not in the default run)
+ *   pnpm qa:web --phases mac-asleep      # the Mac said it was going to sleep: the bar (not in the default run)
  *   pnpm qa:web --phases link-down       # the connection bar: away, back, the Mac's app stuck or closing (not in the default run)
  *   pnpm qa:web --out /tmp/shots
  *   pnpm qa:web --font-scale 3.1         # Dynamic Type stand-in (AX5 ≈ 3.1): every T at min(scale, its clamp)
@@ -374,6 +375,14 @@ class Page {
     return this.clickWhere(
       `() => [...document.querySelectorAll('body *')].filter((e) => e.innerText?.trim() === ${JSON.stringify(text)} && e.getBoundingClientRect().width).pop()`,
       text
+    );
+  }
+
+  /** The first visible element with this `testID`. */
+  clickTestId(id) {
+    return this.clickWhere(
+      `() => [...document.querySelectorAll('[data-testid=${JSON.stringify(id).slice(1, -1)}]')].find((e) => e.getBoundingClientRect().width)`,
+      id
     );
   }
 
@@ -1199,153 +1208,6 @@ const PROBE = [
       'Accounts, one list per engine: the three Claude accounts, sam@example.com in use; Work out of usage with when it refills and Builder running only on it; Personal not signed in; each row opens its own page',
   },
   {
-    // Missions: the desk's page as a card, from the shared rules. One running
-    // with something waiting on the user, one paused at its share, one ready.
-    name: 'probe-mission-running',
-    route: '/missions?id=m-standard',
-    ready: 'Usage to spend',
-    check:
-      'Running, day 2: “11 of 20 leads with a call booked”, 11 of 20 ticks lit; Claude Code “About 11% of about 30%”, Codex “About 10% of about 50%”; Waiting on you with one ask and a real Review button; three agents with their engines; the note “It stops at about 30% of Claude’s week, 50% of Codex’s week, or on …”; Pause',
-  },
-  {
-    name: 'probe-mission-over-cap',
-    route: '/missions?id=m-over-cap',
-    ready: 'Usage to spend',
-    check:
-      'Amber banner “Reached about 30% of Claude’s week” with Add 10% of Claude and Stop here; Claude’s share “About 31% of about 30% · over” with amber beyond the marker; agents say Paused',
-  },
-  {
-    name: 'probe-mission-asleep',
-    route: '/missions?id=m-asleep',
-    ready: 'Usage to spend',
-    check:
-      'Chip and banner both say “Paused while your Mac sleeps”, no buttons and no Pause; the last numbers read; never “Running”',
-  },
-  {
-    name: 'probe-mission-blocked',
-    route: '/missions?id=m-blocked',
-    ready: 'Usage to spend',
-    check:
-      'Red-outlined banner “Can’t read Native OS” saying who it affects and that usage isn’t being spent, with Reconnect Native OS and Pause mission',
-  },
-  {
-    name: 'probe-mission-new',
-    route: '/mission-new',
-    ready: 'What do you want to be true?',
-    check:
-      'One question to a screen: “Question 1 of 5”, “What do you want to be true?”, one box, Next; no other fields on the screen',
-  },
-  {
-    name: 'probe-mission-new-summary',
-    route: '/mission-new?id=m-draft',
-    ready: 'Start mission',
-    check:
-      'A saved draft reopened on its summary card: the goal, two criteria, “Codex: about 40% of its week”, then Start mission, Save for later and, if Start is off, the reason in a muted line',
-  },
-  {
-    // Real taps through the phone's set-up: with no criterion Start is off,
-    // says why, and a tap on it does nothing.
-    name: 'probe-mission-new-start-off',
-    route: '/mission-new',
-    ready: 'What do you want to be true?',
-    check:
-      'The summary card with a goal and no criterion: Start mission is dimmed, Save for later is on, and the muted line says “Add what counts as done”',
-    act: async (page) => {
-      await page.type('Clean up the support inbox', 'textarea');
-      for (let i = 0; i < 5; i++) {
-        await page.clickText('Next');
-        await sleep(500);
-      }
-      await page.waitFor(
-        `document.body.innerText.includes('Save for later')`,
-        10_000,
-        'the summary'
-      );
-      const off = await page.eval(`(() => {
-        const el = [...document.querySelectorAll('body *')].filter((e) => e.innerText?.trim() === 'Start mission').pop();
-        let n = el;
-        while (n) {
-          if (n.getAttribute?.('aria-disabled') === 'true' || n.disabled) return true;
-          n = n.parentElement;
-        }
-        return false;
-      })()`);
-      if (!off) throw new Error('Start mission was not disabled with no criterion');
-      if (!(await page.eval(`document.body.innerText.includes('Add what counts as done')`))) {
-        throw new Error('no reason line under the buttons');
-      }
-      await page.clickText('Start mission').catch(() => {});
-      await sleep(600);
-      if (!(await page.eval(`document.body.innerText.includes('Save for later')`))) {
-        throw new Error('a tap on a disabled Start left the summary');
-      }
-    },
-  },
-  {
-    // Save for later, then reopen the draft from the list: the fields come back.
-    name: 'probe-mission-new-save-reopen',
-    route: '/mission-new',
-    ready: 'What do you want to be true?',
-    check:
-      'A draft saved and reopened from the Missions list: the summary card has the goal “Answer the easy support emails” and the criterion “Inbox under 20 unread”, Start mission on, no reason line',
-    act: async (page) => {
-      await page.type('Answer the easy support emails', 'textarea');
-      await page.clickText('Next');
-      await sleep(500);
-      await page.clickText('Add what counts as done');
-      await sleep(500);
-      await page.type('Inbox under 20 unread', 'input[aria-label="Criterion 1"]');
-      for (let i = 0; i < 4; i++) {
-        await page.clickText('Next');
-        await sleep(500);
-      }
-      await page.waitFor(
-        `document.body.innerText.includes('Save for later')`,
-        10_000,
-        'the summary'
-      );
-      if (
-        await page.eval(
-          `document.body.innerText.includes('Add a goal') || document.body.innerText.includes('Add what counts as done')`
-        )
-      ) {
-        throw new Error('Start was offered a reason with a goal, a criterion and a share');
-      }
-      await page.clickText('Save for later');
-      await sleep(1200);
-      await page.goto(`${WEB}/missions`);
-      await page.waitFor(`document.body.innerText.includes('Draft ·')`, 15_000, 'the draft row');
-      await page.clickWhere(
-        `() => [...document.querySelectorAll('body *')].filter((e) => e.innerText?.trim().startsWith('Draft ·') && e.innerText.includes('Answer the easy') && e.getBoundingClientRect().width).pop()`,
-        'the draft row'
-      );
-      await page.waitFor(
-        `document.body.innerText.includes('Start mission')`,
-        15_000,
-        'the summary again'
-      );
-      if (await page.eval(`document.body.innerText.includes('Choose how much usage to spend')`)) {
-        throw new Error('the reopened draft lost its usage share');
-      }
-      for (const want of [
-        'Answer the easy support emails',
-        'Inbox under 20 unread',
-        'about 30% of its week',
-      ]) {
-        if (!(await page.eval(`document.body.innerText.includes(${JSON.stringify(want)})`))) {
-          throw new Error(`the reopened draft lost "${want}"`);
-        }
-      }
-    },
-  },
-  {
-    name: 'probe-mission-done',
-    route: '/missions?id=m-done',
-    ready: 'Usage to spend',
-    check:
-      'Ready for review, “Took 2 days 6 hours”: “Your call” with Accept; 20 of 20; the note “It used about 11% of Claude’s week, 10% of Codex’s week. Nothing more is spent.”; agents say Done',
-  },
-  {
     name: 'probe-runs-on',
     route: '/controls?id=builder',
     ready: 'Builder',
@@ -1497,15 +1359,20 @@ const LIVE = [
       'Usage: context 90%, 5-hour with its pace line ("At this pace you’ll hit the limit in about an hour, before it resets at …" + "Estimate from 6 readings…"), weekly (All models, Opus), every account',
   },
   {
-    name: 'usage-plan-controls',
+    name: 'usage-conversation',
     route: '/usage?id=site',
     ready: 'Usage',
     act: async (page) => {
-      await sleep(1500);
-      await scrollToText('Ideas for leftover usage')(page);
+      await scrollToText('Conversation length')(page);
+      const text = (await page.text()).toLowerCase();
+      if (
+        text.includes('ideas for leftover usage') ||
+        text.includes('how agents use your limits')
+      ) {
+        throw new Error('Usage still shows removed plan controls');
+      }
     },
-    check:
-      'Usage, under the accounts: "How agents use your limits" as a segmented Normal / Save / Use it all (the mode in force raised, neutral), its full name and one line under it; then "Ideas for leftover usage" with how many wait, a field with Add, and "Give agents something to do"',
+    check: 'Conversation length follows the account meters and shows Acme Site’s conversation.',
   },
   {
     name: 'catchup-done',
@@ -1751,7 +1618,7 @@ const LIVE = [
     name: 'show-checkpoint',
     route: '/chat/design',
     ready: 'Designer',
-    act: scrollToText('Moss & Co. refresh · v1 · earlier version'),
+    act: scrollToIncludes('Moss & Co. refresh · v1 · earlier version'),
     check:
       'The checkpoint (v1, “Partway through”) folds to a line under v2; the reply’s links are chips: After with Watch live, localhost:5173 a plain “Running on your Mac” chip',
   },
@@ -2014,47 +1881,21 @@ const LIVE = [
       await sleep(800);
     },
   },
-  // Listen: hold a reply, pick Listen; the web's voice is a silent stand-in (dev/web/expo-speech.ts).
+  // Verify the reply menu in the current app. Standalone Listen was removed.
   {
-    name: 'listen-reading',
+    name: 'reply-menu',
     route: '/chat/design',
-    ready: 'Designer',
+    ready: 'Both versions are running',
     act: async (page) => {
-      const box = await page.eval(`(() => {
-        const rows = [...document.querySelectorAll('[tabindex="0"]')].filter(
-          (e) => (e.innerText ?? '').trim().length > 40 && !e.querySelector('textarea') && e.getBoundingClientRect().height > 20
-        );
-        const el = rows.pop();
-        if (!el) return null;
-        el.scrollIntoView({ block: 'center' });
-        const r = el.getBoundingClientRect();
-        return { x: r.x + Math.min(r.width / 2, 120), y: r.y + Math.min(r.height / 2, 20) };
-      })()`);
-      if (!box) throw new Error('No reply to hold');
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...box });
-      await page.send('Input.dispatchMouseEvent', {
-        type: 'mousePressed',
-        ...box,
-        button: 'left',
-        buttons: 1,
-        clickCount: 1,
-      });
-      await sleep(700);
-      await page.send('Input.dispatchMouseEvent', {
-        type: 'mouseReleased',
-        ...box,
-        button: 'left',
-        buttons: 0,
-        clickCount: 1,
-      });
-      await sleep(600);
-      await page.clickText('Listen');
-      await sleep(600);
+      await holdMessage(page, 'Both versions are running');
+      await page.waitFor("document.body.innerText.includes('Copy')", 5000, 'the reply menu');
+      if ((await page.text()).split('\n').some((line) => line.trim() === 'Listen')) {
+        throw new Error('The reply menu still offers the retired Listen action');
+      }
     },
-    check:
-      'Reading aloud: a bar over the composer with the speaker icon, “Reading aloud”, a line saying how to pause (or, on Android, media volume), and an ✕ to stop',
+    check: 'Holding a reply offers Copy and Reply.',
     after: async (page) => {
-      await page.clickLabel('Stop reading').catch(() => {});
+      await page.clickText('Cancel').catch(() => {});
       await sleep(400);
     },
   },
@@ -3081,6 +2922,29 @@ async function quietDropShots(page) {
   }
 }
 
+/** The Mac said it was going to sleep, then went (`--phases mac-asleep`): the bar once it's due. */
+async function macAsleepShots(page) {
+  for (const theme of THEMES) {
+    await setTheme(page, theme);
+    await startMock();
+    await page.goto(WEB + '/chat/chief');
+    await sleep(5000);
+    await fetch(`http://127.0.0.1:${MOCK_PORT}/dev/sleep`);
+    await sleep(300);
+    await killMock();
+    await sleep(1000);
+    await page.eval(
+      `(() => { window.__realNow = Date.now.bind(Date); Date.now = () => window.__realNow() + 4 * 60000; })()`
+    );
+    await sleep(9000);
+    await screen(page, theme, {
+      name: 'mac-asleep-chat',
+      check: 'The bar: “Your Mac went to sleep” and when it was last heard; no guess, no Tailscale',
+    });
+    await page.eval(`(() => { Date.now = window.__realNow; })()`);
+  }
+}
+
 async function reconnectingShots(page) {
   for (const theme of THEMES) {
     await setTheme(page, theme);
@@ -3386,21 +3250,33 @@ const LIVE_WORK = [
     ready: 'QA 2',
     settle: 2500,
     check:
-      'Working row, one line, no bubble: QA 2’s small key cap, “Running the Cypress tests” (breathing gently), then muted “· 3 steps · 5:3x”; under it, on the words’ edge, “Test runs usually take a few minutes”. No dots, no “Show output” under the line',
+      'A running turn: the chat ends on what was asked (“Run the full regression…”), with none of what it said on the way and no “Messaged Designer” line. Above the composer one framed row, 44pt: QA 2’s key pressed, “Running the Cypress tests” (breathing), muted “· 7 steps · 15m”, a chevron. Nothing else under the chat',
   },
   {
-    name: 'live-output',
+    name: 'live-sheet',
     route: '/chat/qa',
     ready: 'QA 2',
     settle: 2500,
     act: async (page) => {
-      await page.clickText('Running the Cypress tests');
-      await sleep(600);
+      await page.clickTestId('live-step');
+      await sleep(1200);
+    },
+    check:
+      'The row opened the sheet: QA 2’s key and name, “Working · 15m …”, Stop and ×. Steps oldest first on one grid (icon, words, time right-aligned); its own words (“Starting with the latest changes.”, “To Designer”, “Pricing table is patched…”) led by its small key at their moment; “Tried to run the linter · 5s · 2 errors” with a red warning triangle; last the step it’s on: a blue dot, “Running the Cypress tests” in strong ink, its timer, “Last activity …”, the slow hint, “Show output”',
+  },
+  {
+    name: 'live-sheet-output',
+    route: '/chat/qa',
+    ready: 'QA 2',
+    settle: 2500,
+    act: async (page) => {
+      await page.clickTestId('live-step');
+      await sleep(1200);
       await page.clickText('Show output');
       await sleep(600);
     },
     check:
-      'The line opened: the steps so far under it (icons under the key cap, words on the line’s edge), ending on “Running the Cypress tests” with its own timer, “Last activity … · using the CPU” and the last lines Cypress printed in mono on a quiet panel, all inside that step; the hint after the list',
+      'The same sheet with the running step’s output open: Cypress’s last lines in mono on a quiet panel',
   },
   {
     name: 'live-finished',
@@ -3409,12 +3285,12 @@ const LIVE_WORK = [
     settle: 2500,
     act: async (page) => {
       await page.clickText('Worked 8 min · 3 steps');
-      await sleep(600);
+      await sleep(1200);
       await page.clickText('Show output');
       await sleep(600);
     },
     check:
-      'Finished timeline: “Tried to run the Cypress tests · 6m 12s · 42 passed, 3 failed”, its last output lines open under it',
+      'A finished turn’s sheet, from “Worked 8 min · 3 steps” under the reply: “Finished · 8 min · 3 steps”, no Stop; “Tried to run the Cypress tests · 6m 12s · 42 passed, 3 failed” with the red triangle and its last output lines open under it',
   },
   {
     name: 'live-stalled',
@@ -3422,18 +3298,73 @@ const LIVE_WORK = [
     ready: 'Finance',
     settle: 2500,
     check:
-      'The working line reads “No progress for 5 min · Building the project” with Finance’s key at rest (its side showing, not pressed) and the words not breathing, “Last activity …” under it on the words’ edge, then quiet text actions “Check on it” and “Stop” at the right edge',
+      'The row reads “No progress for 5 min · Getting the latest changes” with Finance’s key at rest (not pressed), the words not breathing, no count, a chevron. No actions under the chat',
   },
   {
-    name: 'live-check',
+    name: 'live-stalled-sheet',
     route: '/chat/fin',
     ready: 'Finance',
     settle: 2500,
     act: async (page) => {
+      await page.clickTestId('live-step');
+      await sleep(1200);
       await page.clickText('Check on it');
       await sleep(900);
     },
-    check: 'What the Mac saw, one quiet line under the line, on the words’ edge, above the actions',
+    check:
+      'The quiet turn’s sheet: the last step with a grey dot (not blue), “No progress for 5 min”, “Last activity …”, what the Mac saw when asked, and “Check on it” as a quiet text action; Stop in the header',
+  },
+  {
+    name: 'live-delegated',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    settle: 2500,
+    check:
+      'The Chief waiting on a teammate: the row leads with Ops’s key (whose step it is) and “Ops: Deploying to staging” (“Ops: Still working” once a minute passes with nothing new), muted “· 2 steps · 1m …”, a chevron. “Two things to check; asking Designer and Ops.” is not a bubble',
+  },
+  {
+    name: 'live-delegated-sheet',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    settle: 2500,
+    act: async (page) => {
+      await page.clickTestId('live-step');
+      await sleep(1200);
+    },
+    check:
+      'Two teammates, each under its own key and name: “Asked Designer to check the button tokens” led by Designer’s key, then behind a rule “Designer · Working · 1m 4xs” and Designer’s three steps ending on its blue-dot current step; “Waiting on Ops” led by Ops’s key with its timer, then “Ops · Working · 1m …” and Ops’s steps. The Chief’s own remark is led by the Chief’s key',
+  },
+  {
+    name: 'live-waiting-sheet',
+    route: '/activity?agentId=site',
+    ready: 'Acme Site',
+    settle: 2500,
+    check:
+      'A turn stopped at a card: “Waiting for you” under the name, no Stop; its three steps, then last an amber dot, “Needs your OK on 1 request” and a Review button (closes the sheet and goes to the card)',
+  },
+];
+
+/** `--just-started`: Finance two seconds into a turn. */
+const JUST_STARTED = [
+  {
+    name: 'live-started',
+    route: '/chat/fin',
+    ready: 'Finance',
+    settle: 1500,
+    check:
+      'Just sent: the row above the composer says “Working on it” with Finance’s key pressed, no count yet (the timer from 8s), a chevron',
+  },
+  {
+    name: 'live-started-sheet',
+    route: '/chat/fin',
+    ready: 'Finance',
+    settle: 1500,
+    act: async (page) => {
+      await page.clickTestId('live-step');
+      await sleep(1200);
+    },
+    check:
+      'Its sheet before any step: “Working · …s”, Stop, and “No steps yet. They appear here as it works.”',
   },
 ];
 
@@ -4650,6 +4581,13 @@ async function main() {
     await each(LIVE_WORK);
   }
 
+  if (phase('live-work')) {
+    await startMock('--just-started');
+    await page.goto(`${WEB}/agents`);
+    await sleep(4000);
+    await each(JUST_STARTED);
+  }
+
   if (phase('importing')) {
     await startMock('--importing');
     await page.goto(`${WEB}/agents`);
@@ -5383,6 +5321,30 @@ async function main() {
         check:
           'QA 2’s Gmail card: “The sign-in window was closed before it finished.” in red, Try again on that way',
       });
+      // A sign-in in their Chrome: two choices here, then waiting for them there.
+      await page.goto(`${WEB}/chat/ops`);
+      await sleep(5000);
+      await scrollToText('Tell me how to get in')(page).catch(() => {});
+      await sleep(700);
+      await screen(page, theme, {
+        name: 'login-chrome-choose',
+        check:
+          '“Sign in to acme.com in your Chrome”: why, then exactly two buttons, stacked: Go to your Mac and sign in (neutral filled), Tell me how to get in (outline); no key, no Other ways',
+      });
+      await page.clickText('Go to your Mac and sign in');
+      await sleep(700);
+      await screen(page, theme, {
+        name: 'login-chrome-waiting',
+        check:
+          'The same card: “Waiting for you on your Mac…”, then Tell me how to get in and Not now',
+      });
+      await page.clickText('Tell me how to get in');
+      await sleep(3000);
+      await screen(page, theme, {
+        name: 'login-chrome-how',
+        check:
+          'Your message “How do I get in to acme.com?” under the card, which stays open; the answer is a normal reply',
+      });
       // A Slack post draft, and an email already sent (its answered line).
       await page.goto(`${WEB}/chat/design`);
       await sleep(5000);
@@ -5668,6 +5630,7 @@ async function main() {
 
   if (phase('reconnecting')) await reconnectingShots(page);
   if (phase('quiet-drops')) await quietDropShots(page);
+  if (phase('mac-asleep')) await macAsleepShots(page);
   if (phase('link-down')) await linkDownShots(page);
 
   if (phase('perf')) {

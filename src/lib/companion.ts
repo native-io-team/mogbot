@@ -111,6 +111,8 @@ export const relayReady = (r: RelayStatus | undefined) =>
 export interface PushView {
   available: boolean;
   enabled: boolean;
+  /** Phones on the official app that can't show a push, by name: no token, or switched off there. */
+  withoutToken: string[];
 }
 
 export interface PairingCode {
@@ -140,6 +142,41 @@ export const setPhoneAccess = (enabled: boolean) =>
 
 export const setPhonePush = (enabled: boolean) =>
   invoke<PhoneStatus>('companion_set_push', { enabled });
+
+/** `push::TestPush`: how a test push to one phone went, as far as the computer knows. */
+export interface TestPush {
+  deviceId: string;
+  name: string;
+  /** `accepted` is the notification service taking it, never the phone showing it. */
+  outcome: 'not_sent' | 'not_accepted' | 'accepted';
+  /** A plain sentence for `not_sent` and `not_accepted`. */
+  reason?: string;
+}
+
+/** One test push to every paired phone, or to the one named. */
+export const sendTestPush = (deviceId?: string) =>
+  invoke<TestPush[]>('companion_test_push', { deviceId: deviceId ?? null });
+
+/**
+ * The test's words. "Accepted" is all the computer can know: Apple or Google
+ * delivers, and nothing reports back, so no line here says "delivered".
+ */
+export const TEST_PUSH_COPY = {
+  button: 'Send a test notification',
+  sending: 'Sending…',
+  hint: 'Close the app on your phone first. It arrives as “New message from an agent”.',
+  none: 'No phone is paired.',
+} as const;
+
+/** One result as one sentence. */
+export function testPushLine(r: TestPush): string {
+  const why = r.reason ? ` ${r.reason}` : '';
+  if (r.outcome === 'accepted')
+    return `${r.name}: accepted by the notification service. That doesn’t confirm it arrived, so check the phone.`;
+  if (r.outcome === 'not_accepted')
+    return `${r.name}: not accepted by the notification service.${why}`;
+  return `${r.name}: not sent.${why}`;
+}
 
 export const retryPhoneTailscale = () => invoke<PhoneStatus>('companion_retry_tailscale');
 
@@ -361,6 +398,19 @@ export const PUSH_COPY = {
   officialOnly:
     'Needs the official app from TestFlight or the App Store. A self-built app can’t receive push.',
 } as const;
+
+/** Said while a phone can't be woken, or null. Why is the phone's to say. */
+export function noPushLine(push: PushView): string | null {
+  const names = push.withoutToken;
+  if (!push.enabled || names.length === 0) return null;
+  const who =
+    names.length === 1
+      ? names[0]
+      : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return names.length === 1
+    ? `${who} hears nothing while its app is closed. Open the app on it, then Settings: Notifications says what’s missing.`
+    : `${who} hear nothing while their app is closed. Open the app on each, then Settings: Notifications says what’s missing.`;
+}
 
 /** How long the phone's Tailscale step looks quietly before it says how to fix it. */
 export const PHONE_TAILNET_PATIENCE_MS = 15_000;

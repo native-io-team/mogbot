@@ -25,7 +25,14 @@ doesn't have (the 31st in November) runs on that month's last day. Routines can'
 than every 30 minutes.
 
 Each routine can be paused, edited, cancelled, or run now with **Run now** (which doesn't move its
-next time). **Past runs** shows what came of the last 10.
+next time). **Past runs** shows what came of the last 10. When you stop a run, it shows
+**Stopped**. The app skips the failure alert and leaves the next scheduled time in place.
+
+In the chat, each run starts with one quiet line naming the routine ("Routine · Services health
+check"); **Show** opens the full instruction you gave it. When a routine runs several times in a row
+and gives the same short answer each time, the chat shows one line for all of them ("ran 3 times,
+same answer") with the answer once; **Show** lists every run. Anything different, a question, a
+result or a request is always shown on its own.
 
 To see every agent's routines in one list, open the **gear** at the foot of the sidebar and choose **Routines**. **Pause all
 routines…** and **Resume all routines…** are there too.
@@ -107,19 +114,3 @@ records, so it doesn't use any of your plan.
   brief is skipped.
 - You can add up to four of your own checks, like today's calendar events, through apps you've
   connected. These checks do use a small model call each.
-
-## End-of-day check-in
-
-Once a day, at 6:00 PM, the Chief posts a short message in its chat: "Today · 7 done, 1 waits on
-you", what is still open, and one question with three buttons: **All good**, **Something missed** or
-**Not tonight**. Say something missed and the Chief asks what, at most three times, and puts any
-fix to an agent on a card rather than changing it quietly. It's built from the agents' task lists,
-so it doesn't use any of your plan.
-
-- On by default. Change the time or turn it off by telling the Chief ("stop the end-of-day
-  check-in", "check in at 7"), or in **Settings → Notifications**, on the desk or on the phone (the
-  phone offers the common evenings, 4:30 to 7:00 PM, and Off, on a 12-hour clock).
-- A day with nothing done and nothing open posts nothing. If you talked to the Chief in the last
-  hour, it waits.
-- If your computer was asleep or the app was closed for more than 3 hours past the time, that day's
-  check-in is skipped.

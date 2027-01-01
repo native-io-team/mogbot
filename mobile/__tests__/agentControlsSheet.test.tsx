@@ -1,8 +1,8 @@
 /**
  * Agent controls, rendered: only the controls the Mac serves, each through
  * its own path; the model and effort locked while a turn runs (the level
- * isn't); raising the level past the team's asks first; the team's usage
- * mode read-only, a tap from the usage sheet.
+ * isn't); raising the level past the team's asks first; the usage sheet a
+ * tap away.
  */
 
 import type { AgentIndependence } from '@shipstudio/companion-protocol';
@@ -103,7 +103,9 @@ describe('Agent controls', () => {
     // One control: "Same as team" and the slider, never a list of the four levels.
     expect(screen.getByText('Same as team (Steady)')).toBeTruthy();
     expect(screen.getByTestId('independence-slider')).toBeTruthy();
-    expect(screen.getByText(/^Save my limits, for the whole team/)).toBeTruthy();
+    // Usage modes were removed: the row leads to the usage sheet, no mode.
+    expect(screen.getByText('What is left of the accounts your agents run on.')).toBeTruthy();
+    expect(screen.queryByText(/Save my limits/)).toBeNull();
     expect(screen.getByText('More about Designer')).toBeTruthy();
   });
 
@@ -125,7 +127,7 @@ describe('Agent controls', () => {
     expect(screen.queryByText('Effort')).toBeNull();
     expect(screen.queryByText('Independence')).toBeNull();
     expect(screen.getByText('Model')).toBeTruthy();
-    // No usage plan served: the row is there, without a mode.
+    // The Usage row is there, never a mode.
     expect(screen.queryByText(/Save my limits/)).toBeNull();
   });
 

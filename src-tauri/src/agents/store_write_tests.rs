@@ -74,3 +74,25 @@ fn a_failed_write_leaves_nothing_behind() {
         .collect();
     assert_eq!(names, vec!["inbox.json".to_string()]);
 }
+
+/// Every other writer waits while one saves the agents list, and the flush is
+/// the slow part of it: one per save, for the file itself, never the backup.
+#[test]
+fn saving_the_agents_list_flushes_once_and_the_backup_is_the_same() {
+    let _serial = tests_lock();
+    let dir = tempfile::tempdir().unwrap();
+    set_root_for_tests(Some(dir.path().to_path_buf()));
+    let registry = Registry::default();
+    FLUSHES.with(|f| f.set(0));
+    write_registry(&registry).unwrap();
+    let flushes = FLUSHES.with(|f| f.get());
+    let path = registry_path().unwrap();
+    let (file, backup) = (
+        std::fs::read(&path).unwrap(),
+        std::fs::read(path.with_extension("json.bak")).unwrap(),
+    );
+    set_root_for_tests(None);
+    assert_eq!(flushes, 1);
+    assert!(!file.is_empty());
+    assert_eq!(file, backup);
+}

@@ -24,7 +24,7 @@ export async function handle(op, { tabs, cdp }) {
     case 'tab_close':
       return tabs.close(op.agent, tabId(op));
     case 'tab_focus':
-      return tabs.focus(op.agent, tabId(op));
+      return tabs.focus(op.agent, tabId(op), op.raise === true);
     case 'release':
       await cdp.release(op.agent);
       return tabs.release(op.agent);

@@ -54,6 +54,7 @@ import {
   engineIsReady,
   defaultEngine,
   newAgentEngine,
+  newAgentChoices,
   newAgentModel,
   noEngineInstalled,
   engineCantAsk,
@@ -266,6 +267,8 @@ describe('schedule helpers', () => {
       `Didn’t run · retrying today ${at(9, 7)}`
     );
     expect(describeRun({ ...run, outcome: 'failed', attempt: 8 })).toBe('Didn’t run after 8 tries');
+    expect(describeRun({ ...run, outcome: 'declined' })).toBe('Stopped');
+    expect(describeRun({ ...run, outcome: 'declined', step: 2 })).toBe('Stopped after step 2');
     expect(describeRun({ ...run, outcome: 'unknown' })).toBe('Unknown');
   });
 
@@ -416,6 +419,31 @@ describe('formatUsage', () => {
     // A model the engine doesn't offer (any more) is its default, never invented.
     expect(newAgentModel(chosen, 'codex', modelChoices('codex', []))).toBe('');
     expect(newAgentModel(null, 'claude', modelChoices('claude', engines))).toBe('');
+  });
+
+  it('shows an OpenCode model that’s gone as gone, never as Default', () => {
+    const defaults = {
+      engine: 'opencode' as const,
+      models: { claude: null, codex: null, opencode: null },
+      startsOn: 'opencode' as const,
+      model: null,
+      missingOpencode: 'ollama/private',
+    };
+    const listed = [
+      { value: '', label: 'Default' },
+      { value: 'ollama/llama', label: 'Llama' },
+    ];
+    const choices = newAgentChoices(defaults, 'opencode', listed);
+    expect(choices[choices.length - 1]).toEqual({
+      value: 'ollama/private',
+      label: 'ollama/private (not offered)',
+    });
+    expect(newAgentModel(defaults, 'opencode', choices)).toBe('ollama/private');
+    // Only OpenCode's, and only when it's gone.
+    expect(newAgentChoices(defaults, 'codex', listed)).toBe(listed);
+    expect(newAgentChoices({ ...defaults, missingOpencode: undefined }, 'opencode', listed)).toBe(
+      listed
+    );
   });
 
   it('says what an engine needs, and only claims protection the engine enforces', () => {

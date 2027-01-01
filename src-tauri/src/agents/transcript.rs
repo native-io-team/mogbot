@@ -50,6 +50,15 @@ fn best(found: &[PathBuf]) -> Option<&PathBuf> {
     found.iter().max_by_key(|p| (len(p), modified(p)))
 }
 
+/// The copy to put back: the most complete, and on a tie the engine's own
+/// over the app's (`own`), which is masked ([`mask`]): a masked copy only
+/// when it is all there is or holds more.
+fn best_put_back<'a>(found: &'a [PathBuf], own: &Path) -> Option<&'a PathBuf> {
+    found
+        .iter()
+        .max_by_key(|p| (len(p), !p.starts_with(own), modified(p)))
+}
+
 /// Every `<root>/projects/*/<session>.jsonl`.
 fn claude_copies(roots: &[PathBuf], session: &str) -> Vec<PathBuf> {
     let name = format!("{session}.jsonl");
@@ -144,7 +153,7 @@ pub fn ensure_in(
             if kept.is_file() {
                 found.push(kept);
             }
-            let Some(source) = best(&found).cloned() else {
+            let Some(source) = best_put_back(&found, &own).cloned() else {
                 return Ok(false);
             };
             if source == dest || (dest.is_file() && len(&dest) >= len(&source)) {
@@ -166,7 +175,7 @@ pub fn ensure_in(
             found.extend(codex_copies(&[own.join("codex")], session));
             let Some((source, rel)) = found
                 .iter()
-                .max_by_key(|(p, _)| (len(p), modified(p)))
+                .max_by_key(|(p, _)| (len(p), !p.starts_with(&own), modified(p)))
                 .cloned()
             else {
                 return Ok(false);
@@ -201,7 +210,8 @@ const SECRET_OVERLAP: u64 = 4096;
 pub fn mask(buf: &mut [u8], secrets: &[String]) -> bool {
     // Keys the agent read from a file (`.env`) aren't in the Keychain:
     // anything shaped like one (`egress::token_shaped`) goes too.
-    let mut changed = mask_shaped(buf);
+    let media = media_spans(buf);
+    let mut changed = mask_shaped(buf, &media);
     for secret in secrets
         .iter()
         .map(String::as_bytes)
@@ -209,6 +219,10 @@ pub fn mask(buf: &mut [u8], secrets: &[String]) -> bool {
     {
         let mut i = 0;
         while i + secret.len() <= buf.len() {
+            if let Some(end) = inside(&media, i) {
+                i = end;
+                continue;
+            }
             if buf[i..i + secret.len()] == *secret {
                 buf[i..i + secret.len()].fill(b'*');
                 changed = true;
@@ -221,11 +235,50 @@ pub fn mask(buf: &mut [u8], secrets: &[String]) -> bool {
     changed
 }
 
+/// The shortest base64 payload [`media_spans`] leaves alone.
+const MEDIA_MIN: usize = 256;
+
+/// Where `buf` holds an image or file as base64 (Claude Code's
+/// `"data":"…"` and `"base64":"…"`, a `data:…;base64,…` URL): spans the
+/// masking never writes in. Random base64 holds runs shaped like a key
+/// (`AKIA` and 16 letters turn up every few megabytes), and writing `*`
+/// over one makes the image invalid: the API then refuses the whole
+/// conversation, so every request of every later turn failed once on it
+/// ("API Error: an image in the conversation could not be processed", 17
+/// Dec 2026). An image's bytes are not where a key the agent printed is.
+fn media_spans(buf: &[u8]) -> Vec<(usize, usize)> {
+    let b64 = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=');
+    let mut spans = Vec::new();
+    for key in [&b"\"data\":\""[..], b"\"base64\":\"", b";base64,"] {
+        let mut i = 0;
+        while let Some(p) = find(&buf[i..], key) {
+            let start = i + p + key.len();
+            let end = start + buf[start..].iter().take_while(|&&b| b64(b)).count();
+            // Only a whole string value: base64 up to its closing quote.
+            if end - start >= MEDIA_MIN && buf.get(end) == Some(&b'"') {
+                spans.push((start, end));
+            }
+            i = end.max(start);
+        }
+    }
+    spans.sort_unstable();
+    spans
+}
+
+/// The end of the span `at` is inside, if any.
+fn inside(spans: &[(usize, usize)], at: usize) -> Option<usize> {
+    let k = spans.partition_point(|&(s, _)| s <= at);
+    k.checked_sub(1)
+        .map(|k| spans[k])
+        .filter(|&(_, e)| at < e)
+        .map(|(_, e)| e)
+}
+
 /// Write over, byte for byte, every run in `buf` shaped like a credential
 /// (a known prefix and 16 or more letters and digits after it, a JWT) and
 /// every PEM block. A run right after a JSON escape (`\nghp_…`) counts from
 /// the escape's letter on.
-fn mask_shaped(buf: &mut [u8]) -> bool {
+fn mask_shaped(buf: &mut [u8], media: &[(usize, usize)]) -> bool {
     let mut changed = false;
     // PEM blocks: from `-----BEGIN` to the end of `-----END …-----`, or to
     // the end of the line when the block is cut off.
@@ -255,6 +308,10 @@ fn mask_shaped(buf: &mut [u8]) -> bool {
     let run_byte = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.');
     let mut i = 0;
     while i < buf.len() {
+        if let Some(end) = inside(media, i) {
+            i = end;
+            continue;
+        }
         if !run_byte(buf[i]) {
             i += 1;
             continue;
@@ -574,6 +631,66 @@ mod tests {
         // Ordinary text is left alone.
         let mut plain = b"{\"text\":\"sk-learn and npm_modules, task-123\"}".to_vec();
         assert!(!mask(&mut plain, &[]));
+    }
+
+    /// Random base64 holds key-shaped runs: an image's must stay whole, or
+    /// the API refuses the conversation ("an image in the conversation could
+    /// not be processed", 17 Dec 2026: 40 `*` over an `AKIA…` run).
+    #[test]
+    fn an_image_in_the_conversation_is_never_masked() {
+        let pad = "QUJD".repeat(80);
+        let data = format!("{pad}/AKIAABCDEFGHIJKLMNOP+{pad}=");
+        let line = format!(
+            "{{\"type\":\"user\",\"message\":{{\"content\":[{{\"type\":\"tool_result\",\"content\":[{{\"type\":\"image\",\"source\":{{\"type\":\"base64\",\"media_type\":\"image/jpeg\",\"data\":\"{data}\"}}}}]}}]}},\"toolUseResult\":{{\"type\":\"image\",\"file\":{{\"base64\":\"{data}\"}}}},\"codex\":\"data:image/png;base64,{data}\",\"text\":\"key AKIAABCDEFGHIJKLMNOP\"}}\n"
+        );
+        let mut buf = line.clone().into_bytes();
+        assert!(mask(&mut buf, &["ABCDEFGHIJKLMNOP".into()]));
+        let out = String::from_utf8(buf).unwrap();
+        // The key in the text goes; every copy of the image is as it was.
+        assert!(
+            out.ends_with("\"text\":\"key ********************\"}\n"),
+            "{out}"
+        );
+        assert_eq!(out.matches(data.as_str()).count(), 3, "{out}");
+        // Short or unterminated base64 is not taken for an image.
+        let mut short = b"{\"data\":\"x AKIAABCDEFGHIJKLMNOP\"}".to_vec();
+        assert!(mask(&mut short, &[]));
+    }
+
+    /// On a tie the engine's own copy goes back, not the app's masked one.
+    #[test]
+    fn the_engines_copy_wins_a_tie_with_the_masked_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mac, home, first, copy) = (
+            dir.path().join("mac"),
+            dir.path().join("home"),
+            dir.path().join("project"),
+            dir.path().join("copy-2"),
+        );
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&copy).unwrap();
+        let theirs = mac
+            .join("projects")
+            .join(claude_folder(&first).unwrap())
+            .join(format!("{SID}.jsonl"));
+        write(&theirs, "clean\n");
+        // The app's copy: as long, newer, masked.
+        write(&home.join(DIR).join(format!("{SID}.jsonl")), "*****\n");
+        let roots = [mac.clone()];
+        assert!(ensure_in(Engine::Claude, &roots, &mac, &copy, &home, SID).unwrap());
+        let moved = mac
+            .join("projects")
+            .join(claude_folder(&copy).unwrap())
+            .join(format!("{SID}.jsonl"));
+        assert_eq!(std::fs::read_to_string(&moved).unwrap(), "clean\n");
+        // Longer, the app's copy still comes back.
+        write(
+            &home.join(DIR).join(format!("{SID}.jsonl")),
+            "clean\nmore\n",
+        );
+        std::fs::remove_file(&moved).unwrap();
+        assert!(ensure_in(Engine::Claude, &roots, &mac, &copy, &home, SID).unwrap());
+        assert_eq!(std::fs::read_to_string(&moved).unwrap(), "clean\nmore\n");
     }
 
     #[test]

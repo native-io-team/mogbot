@@ -20,7 +20,9 @@ user message picks the first rule whose `match` it contains. Steps:
                                   any earlier user message Codex sent (so it
                                   only answers if the session kept them)
   {"sleep": seconds}
-After a tool result the reply is the rule's `then`. Each request is logged.
+After a tool result the reply is the rule's `then`, or with `then_recall` (a
+regex) its first group from the tool's output, so a reply can only carry what
+the tool returned. Each request is logged with the last tool output.
 """
 
 import json
@@ -30,7 +32,16 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT, RULES, LOG = int(sys.argv[1]), sys.argv[2], sys.argv[3]
-SERVER = "mcp__shipstudio_agents"
+SERVER = "mcp__app"  # prompts::SERVER_KEY; the request's own namespace wins
+
+
+def namespace_of(body, tool):
+    """The namespace Codex listed the app's tool under (it sends the app's
+    MCP tools as one `namespace` tool named after the server key)."""
+    for t in body.get("tools", []):
+        if t.get("type") == "namespace" and any(x.get("name") == tool for x in t.get("tools", [])):
+            return t["name"]
+    return SERVER
 
 
 def user_texts(items):
@@ -55,6 +66,12 @@ def plan(body):
     if rule is None:
         return [{"text": "ok"}]
     if after_tool:
+        if "then_recall" in rule:
+            output = items[-1].get("output", "")
+            if isinstance(output, list):
+                output = "".join(c.get("text", "") for c in output)
+            m = re.search(rule["then_recall"], output)
+            return [{"text": m.group(1) if m else "The tool said nothing I can use."}]
         return [{"text": rule.get("then", "Done.")}]
     steps = []
     for step in rule["steps"]:
@@ -89,7 +106,9 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(raw or b"{}")
         steps = plan(body)
         with open(LOG, "a") as f:
-            f.write(json.dumps({"latest": user_texts(body.get("input", []))[-1:], "steps": steps}) + "\n")
+            items = body.get("input", [])
+            out = [i.get("output") for i in items if i.get("type") == "function_call_output"][-1:]
+            f.write(json.dumps({"latest": user_texts(items)[-1:], "steps": steps, "tool_output": out}) + "\n")
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.send_header("connection", "close")
@@ -112,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
                 event({"type": "response.output_item.done", "output_index": i, "item": item})
             elif "call" in step:
                 item = {"type": "function_call", "id": f"fc_{i}", "call_id": f"call_{time.time_ns()}",
-                        "name": step["call"], "namespace": SERVER, "arguments": json.dumps(step["args"])}
+                        "name": step["call"], "namespace": namespace_of(body, step["call"]), "arguments": json.dumps(step["args"])}
                 event({"type": "response.output_item.added", "output_index": i, "item": item})
                 event({"type": "response.output_item.done", "output_index": i, "item": item})
             elif "exec" in step:

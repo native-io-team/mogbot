@@ -13,10 +13,19 @@ pub(super) struct Batch {
     /// What the user said in the turn's messages (empty when none was the
     /// user's): what the labels-only guard reads.
     pub(super) user_said: String,
-    /// Asked in a room: the prompt is the room's, written as the turn starts.
-    pub(super) room: Option<RoomBatch>,
     /// The conversation it answers in, when its messages said.
     pub(super) conversation: Option<String>,
+    /// Asked in a room: its prompt is the room's, written as the turn starts
+    /// (`rooms::prompt`), from who asked and what they said.
+    pub(super) room: Option<(super::rooms::RoomRef, Vec<(super::rooms::Asker, String)>)>,
+}
+
+/// Said by the user themselves: not a room ask another member made.
+fn users_own(m: &Inbound) -> bool {
+    matches!(m.from, From::User)
+        && m.room
+            .as_ref()
+            .is_none_or(|r| r.asker == super::rooms::Asker::User)
 }
 
 /// Take everything queued as the next turn, or `None` when the queue was
@@ -32,10 +41,56 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     }
     // Under the lock, like the inbox write below, so the two land in order
     // and name the same messages.
-    // One conversation per turn: what was said in a room is answered there,
-    // and never folded into a turn answering the agent's own chat (or
-    // another room). The rest waits for the next turn, in order.
+    // One conversation per turn: what was said in one is never folded into
+    // a turn answering another. The rest waits for the next turn, in order.
     let take = same_place_prefix(&runtime.queue);
+    // A turn answers the user or a teammate's ask, never both: what it says
+    // last goes back to the teammate, so the user's words must never be in
+    // it (`one_kind`). What waits goes back to the front, in order.
+    let prefix: Vec<Inbound> = runtime.queue.drain(..take).collect();
+    let (took, mut wait) = one_kind(agent_id, prefix, runtime.interrupted.is_some());
+    // The user's message joins a turn that was answering teammates (it was
+    // interrupted for it): the turn is the user's now. Their asks are put
+    // back, unanswered, for a turn of their own after this one, and nobody
+    // is owed this turn's words; a teammate still waiting is told its ask
+    // was put off, so no wait points at a turn that is now the user's.
+    let took_over = runtime.interrupted.is_some()
+        && took.iter().any(|m| matches!(m.from, From::User))
+        && !runtime.asks.is_empty();
+    let mut put_off: Vec<String> = Vec::new();
+    if took_over {
+        let mut back = std::mem::take(&mut runtime.asks);
+        for m in &back {
+            if let Some(call) = &m.call {
+                super::switchboard::put_off(call);
+            }
+            if let From::Agent { sender, .. } = &m.from {
+                if !put_off.contains(&sender.name) {
+                    put_off.push(sender.name.clone());
+                }
+            }
+        }
+        back.append(&mut wait);
+        wait = back;
+        runtime.owed.clear();
+        runtime.calls.clear();
+        runtime.level_cap = None;
+        runtime.for_user = false;
+        runtime.agent_in = false;
+    }
+    for m in wait.into_iter().rev() {
+        if !runtime
+            .queue
+            .iter()
+            .any(|q| !m.id.is_empty() && q.id == m.id)
+        {
+            runtime.queue.push_front(m);
+        }
+    }
+    let take = took.len();
+    for m in took.into_iter().rev() {
+        runtime.queue.push_front(m);
+    }
     let took: Vec<Inbound> = runtime.queue.iter().take(take).cloned().collect();
     write_mark(
         agent_id,
@@ -56,15 +111,6 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     save_inbox(agent_id, &runtime.queue);
     runtime.batch_ids = batch.iter().map(|m| m.id.clone()).collect();
     runtime.conversation = batch.first().and_then(|m| m.conversation.clone());
-    runtime.room = batch.first().and_then(|m| m.room.clone()).map(|mut room| {
-        // The deepest hop the turn answers, like an agent's request.
-        room.hop = batch
-            .iter()
-            .filter_map(|m| m.room.as_ref().map(|r| r.hop))
-            .max()
-            .unwrap_or(room.hop);
-        room
-    });
     let routine = batch.iter().all(|m| m.routine);
     let resume = batch.iter().map(|m| m.resume).max().unwrap_or(0);
     // Its cost is a routine's only if nothing else was in it, nor in the
@@ -72,8 +118,7 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     runtime.turn_mixed |= !routine;
     // The user's own words in it: carried over from an interrupted turn.
     let users = batch.iter().any(|m| {
-        matches!(m.from, From::User)
-            && m.room.is_none()
+        users_own(m)
             && (m.ticket.is_none() || m.ticket.as_deref().is_some_and(approved_ticket))
             && (!m.routine || m.ticket.as_deref().is_some_and(approved_ticket))
             && !m.outside
@@ -82,14 +127,7 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     runtime.user_asked = users || (runtime.interrupted.is_some() && runtime.user_asked);
     let mut words: Vec<String> = batch
         .iter()
-        .filter(|m| {
-            matches!(m.from, From::User)
-                && m.room.is_none()
-                && m.ticket.is_none()
-                && !m.routine
-                && !m.outside
-                && m.resume == 0
-        })
+        .filter(|m| users_own(m) && m.ticket.is_none() && !m.routine && !m.outside && m.resume == 0)
         .map(|m| m.text.clone())
         .collect();
     if batch
@@ -113,15 +151,6 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     runtime.outside =
         batch.iter().any(|m| m.outside) || (runtime.outside && runtime.interrupted.is_some());
     runtime.typed = typed_of(&batch, runtime.outside);
-    // Whether the turn answering a Slack ask read outside text (`slack::decide`).
-    // Which turn took it, too, so its reply is that turn's and no other's.
-    super::slack::note_batch(
-        agent_id,
-        &runtime.batch_ids,
-        runtime.outside,
-        runtime.interrupted.is_some(),
-        store::now_ms(),
-    );
     let request = batch.first().map(|m| m.text.clone()).unwrap_or_default();
     let user_said = batch
         .iter()
@@ -136,13 +165,6 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
         || (runtime.interrupted.is_some() && runtime.noted);
     runtime.agent_in = batch.iter().any(|m| matches!(m.from, From::Agent { .. }))
         || (runtime.interrupted.is_some() && runtime.agent_in);
-    runtime.answers_only = batch.iter().all(|m| {
-        matches!(m.from, From::Agent { .. })
-            && m.reply
-            && m.room.is_none()
-            && m.ticket.is_none()
-            && !m.outside
-    }) && (runtime.interrupted.is_none() || runtime.answers_only);
     runtime.origin = if batch.iter().any(|m| m.from.here()) {
         None
     } else {
@@ -163,22 +185,41 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
             .max()
             .unwrap_or(0)
     };
-    // A room's hand-offs are agents bringing each other in: a turn there
-    // starts as far along the chain as the room's hop, so a `message_agent`
-    // from it can't begin a fresh 6-hop chain of its own.
-    if let Some(room) = &runtime.room {
+    // Asked in a room: the deepest hop it answers, so a member it brings in
+    // can't begin a fresh chain of its own.
+    let room = batch.first().and_then(|m| m.room.clone()).map(|mut room| {
+        room.hop = batch
+            .iter()
+            .filter_map(|m| m.room.as_ref().map(|r| r.hop))
+            .max()
+            .unwrap_or(room.hop);
         runtime.hop = runtime.hop.max(room.hop);
-    }
+        let asked = batch
+            .iter()
+            .filter_map(|m| m.room.as_ref().map(|r| (r.asker.clone(), m.text.clone())))
+            .collect::<Vec<_>>();
+        (room, asked)
+    });
     // An interrupted turn's debts carry over to the turn that replaces it.
     // An answer to a request this agent made on someone else's behalf owes
     // them the outcome (see [`ONWARD`]), so it goes back up the chain.
     let mut onward: HashMap<String, Vec<AgentRef>> = HashMap::new();
+    // Answers to requests made for the user: told to the user (`switchboard`).
+    let mut for_user: HashSet<String> = HashSet::new();
+    // Past the hop cap nothing new can be handed out, so an answer that owes
+    // nobody further up is the chain's last word: the user hears it.
+    let spent = chain_spent(runtime.hop);
     for m in &batch {
         let From::Agent { sender, .. } = &m.from else {
             continue;
         };
         let to = if m.reply {
             let up = onward_for(agent_id, &sender.id);
+            // A teammate's answer that came after the asker stopped waiting
+            // is always told to the user (`switchboard`).
+            if up.is_empty() {
+                for_user.insert(sender.id.clone());
+            }
             onward.insert(sender.id.clone(), up.clone());
             up
         } else {
@@ -190,6 +231,32 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
             }
         }
     }
+    runtime.for_user = !for_user.is_empty() || (runtime.interrupted.is_some() && runtime.for_user);
+    // The calls it answers, and the lowest level among those who asked
+    // (`switchboard`): an interrupted turn's carry over to its replacement.
+    if runtime.interrupted.is_none() {
+        runtime.calls.clear();
+        runtime.level_cap = None;
+        runtime.asks.clear();
+    }
+    runtime.asks.extend(
+        batch
+            .iter()
+            .filter(|m| asks_an_answer(agent_id, m))
+            .cloned(),
+    );
+    for m in &batch {
+        if let (From::Agent { sender, .. }, false, Some(call)) = (&m.from, m.reply, &m.call) {
+            runtime.calls.push((call.clone(), sender.id.clone()));
+        }
+        // A teammate's level, or the member's that brought this one in.
+        if let (From::Agent { .. }, Some(cap)) | (From::User, Some(cap)) = (&m.from, m.cap) {
+            runtime.level_cap = Some(match runtime.level_cap {
+                Some(now) => super::switchboard::lower(now, cap),
+                None => cap,
+            });
+        }
+    }
     // So do its scheduled runs: settled when this turn ends.
     runtime
         .tickets
@@ -198,49 +265,57 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     runtime.waits = 0;
     runtime.cancel = Some(Arc::new(Notify::new()));
     runtime.interrupt = false;
-    let asked: Vec<(super::rooms::Asker, String)> = batch
-        .iter()
-        .filter_map(|m| m.room.as_ref().map(|r| (r.asker.clone(), m.text.clone())))
-        .collect();
-    // A room's asks are never the user's own words in the agent's chat: what
-    // the turn was asked is kept quoted, under who asked it.
-    let prompt = match runtime.room {
-        Some(_) => super::rooms::asks(&asked),
-        None => compose(&batch, &onward),
+    let prompt = match spent {
+        // What a room asked, quoted under who asked it: never the user's own
+        // words in this chat (the interruption note quotes it too).
+        _ if room.is_some() => {
+            super::rooms::asks(&room.as_ref().map(|r| r.1.clone()).unwrap_or_default())
+        }
+        true => format!(
+            "{}{}",
+            prompts::chain_spent(runtime.owed.is_empty()),
+            compose(&batch, &onward)
+        ),
+        false => compose(&batch, &onward),
     };
     runtime.prompt = Some(prompt.clone());
     // What an interrupted turn left is told only to a turn in the same place;
     // otherwise it waits for one (or goes when the agent is idle again).
-    let place = place_of(runtime.room.as_ref(), runtime.conversation.as_deref());
+    let place = place_of(runtime.conversation.as_deref());
     let preamble = if runtime.interrupted.is_some() && runtime.interrupted_in == place {
         runtime.interrupted_in = None;
-        runtime.interrupted.take().unwrap_or_default()
+        let was = runtime.interrupted.take().unwrap_or_default();
+        // What it was answering comes back as a turn of its own: this one
+        // answers the user only.
+        match put_off.is_empty() {
+            true => was,
+            false => prompts::interrupted_for_user(&put_off),
+        }
     } else {
         String::new()
     };
-    // The labels-only note belongs to the agent's own chat, where it was earned.
-    let nudge = if runtime.room.is_none() {
-        // And the Chief's notes about a level the user plainly wants changed (`level_hint`).
-        runtime.nudge.take().unwrap_or_default() + &super::level_hint::take(agent_id)
-    } else {
-        String::new()
+    // The labels-only note, and the Chief's notes about a level the user
+    // plainly wants changed (`level_hint`).
+    let nudge = match room {
+        // The labels-only note belongs to the agent's own chat, where it was earned.
+        Some(_) => String::new(),
+        None => runtime.nudge.take().unwrap_or_default() + &super::level_hint::take(agent_id),
     };
-    let room = runtime.room.clone();
     let conversation = runtime.conversation.clone();
     // Disk low: every turn opens with it, wherever it answers (`disk`).
     let disk = super::disk::turn_note();
     // A conversation with a page: one line, so the turn keeps it current (`page`).
-    let page = if room.is_none() {
-        super::page::turn_note(
-            agent_id,
-            conversation
-                .as_deref()
-                .unwrap_or(super::conversations::FIRST),
-        )
-    } else {
-        String::new()
+    let page = super::page::turn_note(
+        agent_id,
+        conversation
+            .as_deref()
+            .unwrap_or(super::conversations::FIRST),
+    );
+    // A room's prompt is written when the turn starts (`drain_turns`).
+    let prompt = match room {
+        Some(_) => format!("{disk}{preamble}"),
+        None => format!("{nudge}{disk}{page}{preamble}{prompt}"),
     };
-    let prompt = format!("{nudge}{disk}{page}{preamble}{prompt}");
     Some(Batch {
         prompt,
         routine,
@@ -248,46 +323,94 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
         request,
         user_said,
         conversation,
-        room: room.map(|room| RoomBatch {
-            room,
-            preamble,
-            asked,
-        }),
+        room,
     })
 }
 
-/// Where something was said, as one key: a room, one of the agent's own
+/// A teammate's message whose turn owes it an answer: its ask, or the
+/// answer to an ask this agent made on another's behalf (`ONWARD`).
+pub(super) fn asks_an_answer(agent_id: &str, m: &Inbound) -> bool {
+    match &m.from {
+        From::Agent { sender, .. } => !m.reply || !onward_for(agent_id, &sender.id).is_empty(),
+        _ => false,
+    }
+}
+
+/// What one turn takes of the queue's front (`prefix`, one place): the
+/// user's (and the app's, and plain answers) or one teammate's asks, never
+/// both, so a teammate's answer never carries words meant for the user. A
+/// turn that replaces an interrupted one (`joined`: the user interrupted
+/// for their message) takes the user's first; otherwise the front decides,
+/// so asks never starve behind the user. Returns (taken, put back).
+pub(super) fn one_kind(
+    agent_id: &str,
+    prefix: Vec<Inbound>,
+    joined: bool,
+) -> (Vec<Inbound>, Vec<Inbound>) {
+    let ask = |m: &Inbound| asks_an_answer(agent_id, m);
+    let asker = |m: &Inbound| match &m.from {
+        From::Agent { sender, .. } => Some(sender.id.clone()),
+        _ => None,
+    };
+    let first = match prefix.first() {
+        Some(m) => m,
+        None => return (prefix, Vec::new()),
+    };
+    let (took, wait): (Vec<Inbound>, Vec<Inbound>) = if !joined && ask(first) {
+        let who = asker(first);
+        // Each call has its own waiter or saved return conversation.
+        // Combining them can send a late answer to the live waiter.
+        let call = first.call.clone();
+        prefix
+            .into_iter()
+            .partition(|m| ask(m) && asker(m) == who && m.call == call)
+    } else {
+        prefix.into_iter().partition(|m| !ask(m))
+    };
+    match took.is_empty() {
+        // Only asks after an interruption. Still keep each call separate.
+        true => one_kind(agent_id, wait, false),
+        false => (took, wait),
+    }
+}
+
+#[test]
+fn two_calls_from_one_asker_keep_separate_answers() {
+    for interrupted in [false, true] {
+        let request = |id: &str| {
+            let sender = AgentRef {
+                id: "chief".into(),
+                name: "Chief".into(),
+            };
+            let mut m = agent_inbound(id.into(), sender, 1, false, false);
+            m.call = Some(id.into());
+            m
+        };
+        let (batch, rest) = one_kind("helper", vec![request("a"), request("b")], interrupted);
+        assert_eq!(batch.len(), 1);
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].call.as_deref(), Some("b"));
+    }
+}
+
+/// Where something was said, as one key: one of the agent's own
 /// conversations other than the first, or `None` for the first (and an
 /// inbox from before conversations, which is where it was said).
-pub(super) fn place_of(
-    room: Option<&super::rooms::RoomRef>,
-    conversation: Option<&str>,
-) -> Option<String> {
-    match (room, conversation) {
-        (Some(r), _) => Some(r.room_id.clone()),
-        (None, Some(c)) if c != super::conversations::FIRST => Some(format!("conversation:{c}")),
+pub(super) fn place_of(conversation: Option<&str>) -> Option<String> {
+    match conversation {
+        Some(c) if c != super::conversations::FIRST => Some(format!("conversation:{c}")),
         _ => None,
     }
 }
 
 /// How many of the queue's first messages were said in the same place (one
-/// of the agent's own conversations, or one room): what one turn takes.
+/// of the agent's own conversations): what one turn takes.
 pub(super) fn same_place_prefix(queue: &VecDeque<Inbound>) -> usize {
-    let place = |m: &Inbound| place_of(m.room.as_ref(), m.conversation.as_deref());
+    let place = |m: &Inbound| place_of(m.conversation.as_deref());
     let Some(first) = queue.front().map(place) else {
         return 0;
     };
     queue.iter().take_while(|m| place(m) == first).count()
-}
-
-/// A turn asked in a room: its prompt is written when it starts, from the
-/// room as it is then (`rooms::prompt`), not when it was queued.
-pub(super) struct RoomBatch {
-    pub(super) room: super::rooms::RoomRef,
-    /// What an interrupted turn left for this one to be told first.
-    pub(super) preamble: String,
-    /// Who asked and what they said, in order.
-    pub(super) asked: Vec<(super::rooms::Asker, String)>,
 }
 
 /// The queue is empty: the worker is done. Decided under the same lock
@@ -303,7 +426,6 @@ pub(super) fn finish_if_idle(agent_id: &str) -> Option<Idle> {
     runtime.running = false;
     runtime.queued = false;
     runtime.cancel = None;
-    runtime.room = None;
     let hop = std::mem::take(&mut runtime.hop);
     runtime.origin = None;
     runtime.prompt = None;
@@ -314,11 +436,15 @@ pub(super) fn finish_if_idle(agent_id: &str) -> Option<Idle> {
     runtime.outside = false;
     runtime.typed = None;
     runtime.user_asked = false;
+    runtime.for_user = false;
+    runtime.level_cap = None;
     runtime.noted = false;
     runtime.agent_in = false;
     runtime.user_text.clear();
+    runtime.asks.clear();
     Some(Idle {
         owed: std::mem::take(&mut runtime.owed),
+        calls: std::mem::take(&mut runtime.calls),
         tickets: std::mem::take(&mut runtime.tickets),
         hop,
     })
@@ -327,6 +453,7 @@ pub(super) fn finish_if_idle(agent_id: &str) -> Option<Idle> {
 /// What a worker going idle still owes (see [`finish_if_idle`]).
 pub(super) struct Idle {
     pub(super) owed: Vec<AgentRef>,
+    pub(super) calls: Vec<(String, String)>,
     pub(super) tickets: Vec<String>,
     /// The hop of the last turn, from before the reset: word sent for it
     /// travels one further, and not past [`MAX_HOPS`].
@@ -407,8 +534,6 @@ pub(super) struct PanicReset {
     /// Queued messages dropped with it (it died before taking them), whose
     /// senders are told.
     pub(super) dropped: Vec<Inbound>,
-    /// The room the dead turn was answering in: it hears the ask won't be.
-    pub(super) room: Option<String>,
 }
 
 /// Drain the agent's queue, one turn at a time, until it is empty. A panic
@@ -443,7 +568,18 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
             // Stale dependency and build folders in its home go (`disk`).
             super::disk::after_idle(&agent_id);
             // An interrupted turn whose replacement never ran (stopped).
-            for to in &idle.owed {
+            let why = "it was stopped before it finished.";
+            let name = store::get(&agent_id).map(|a| a.name).unwrap_or_default();
+            let mut answered: Vec<String> = Vec::new();
+            let mut later: Vec<&(String, String)> = Vec::new();
+            for c in &idle.calls {
+                if super::switchboard::answer(&c.0, &format!("{name} couldn't finish: {why}")) {
+                    answered.push(c.1.clone());
+                } else {
+                    later.push(c);
+                }
+            }
+            for to in idle.owed.iter().filter(|to| !answered.contains(&to.id)) {
                 tell_couldnt_finish(
                     &app,
                     &agent_id,
@@ -451,6 +587,9 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                     "it was stopped before it finished.",
                     idle.hop,
                 );
+            }
+            for (call, asker) in later {
+                super::handoffs::settle(asker, call, "stopped");
             }
             if !idle.tickets.is_empty() {
                 super::runs::turn_ended(&app, &agent_id, &idle.tickets, Some("Stopped"), None);
@@ -475,22 +614,22 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
             resume,
             request,
             user_said,
-            room,
             conversation,
+            room,
         } = batch;
         // Its conversation's session, loaded before anything reads the
         // agent's session for this turn (`conversations::swap`).
         if let Some(to) = conversation.as_deref() {
             load_conversation(&app, &agent_id, to);
         }
-        let room_ref = room.as_ref().map(|r| r.room.clone());
-        let prompt = match room {
-            // A room deleted while this waited: nothing to answer, nowhere to say it.
-            Some(r) => match super::rooms::prompt(&agent_id, &r.room, &r.asked) {
-                Some(text) => format!("{}{text}", r.preamble),
+        // A room's turn reads the room as it is now; one deleted or left
+        // while this waited has nothing to answer and nowhere to say it.
+        let prompt = match &room {
+            Some((r, asked)) => match super::rooms::prompt(&agent_id, r, asked) {
+                Some(text) => format!("{prompt}{text}"),
                 None => {
                     clear_mark(&agent_id);
-                    clear_room(&agent_id);
+                    super::rooms::left(&app, &agent_id);
                     continue;
                 }
             },
@@ -500,21 +639,18 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         // engine is spawned: its copy, its account and its engine are made
         // ready first, and that took 0.5 to 1.1s on the fake engine (more
         // for a bound agent's first copy), with the chat showing nothing.
-        // The working line says "Thinking" until the first step. A room's
-        // turn says so in its room, once the engine runs (`turn.rs`).
-        if room_ref.is_none() {
-            set_status(
-                &app,
-                &agent_id,
-                Status {
-                    state: "working",
-                    activity: None,
-                    since: Some(store::now_ms()),
-                    work: None,
-                    room: None,
-                },
-            );
-        }
+        // The working line says "Thinking" until the first step.
+        set_status(
+            &app,
+            &agent_id,
+            Status {
+                state: "working",
+                activity: None,
+                since: Some(store::now_ms()),
+                work: None,
+                room: None,
+            },
+        );
         // A bound agent works in its own copy of its project (`task`): the
         // open one, or one made now. Refused (too many copies, no disk) is
         // the turn's failure; it never falls back to the user's folder.
@@ -572,7 +708,15 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
             batch_outside(&agent_id) || forked_outside,
         );
         super::full_send::begin(&agent_id);
-        crate::agents::data_out::begin_turn(&agent_id);
+        // A site allowed on a late card is this turn's only in that card's
+        // conversation, and never when the turn answers outside text.
+        crate::agents::data_out::begin_turn(
+            &agent_id,
+            current.as_ref().map_or(super::conversations::FIRST, |a| {
+                super::conversations::loaded(a)
+            }),
+            batch_outside(&agent_id),
+        );
         super::results::discard(&agent_id);
         super::dev_servers::begin(&agent_id);
         if let Some(copy) = &made {
@@ -590,6 +734,11 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         // that died again is a failure like any other, said as interrupted.
         let result = result.and_then(|ended| match ended {
             Ended::Died(text) => Err(CommandError::expected(text)),
+            // Settled inside too; its own words, if it ever gets here.
+            Ended::ModelGone { detail, .. } => Err(CommandError::expected(
+                super::failure::cli_failure("The engine", &detail).unwrap_or(detail),
+            )),
+            Ended::ExpiredLogin => Err(CommandError::expected("Please sign in again.")),
             ended => Ok(ended),
         });
         if QUITTING.load(Ordering::SeqCst) {
@@ -637,6 +786,11 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                 }
             }
         }
+        // What it parked: under its reply, or up the hand-off with its answer
+        // (`parked`). An interrupted turn's carry over to the next.
+        if !matches!(result, Ok(Ended::Interrupted)) {
+            super::parked::end_turn(&app, &agent_id);
+        }
         // The error line (below) is the last thing a failed turn leaves, so
         // its timeline hangs under that; anything else's is settled now.
         if result.is_ok() {
@@ -646,16 +800,17 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         // own last line (an error, or not).
         let mut settle_as: Option<&str> = None;
         let finished = matches!(result, Ok(Ended::Finished));
+        // Signed out or out of usage: one "needs you" per account (`notify::account_out`).
+        let mut account_out: Option<(String, String)> = None;
         match result {
             // Made an error above.
-            Ok(Ended::Died(_)) => {}
+            Ok(Ended::Died(_) | Ended::ExpiredLogin | Ended::ModelGone { .. }) => {}
             Ok(Ended::Interrupted) => {
                 // Its debts and scheduled runs carry over to the next turn.
-                if let Some(room) = &room_ref {
-                    super::rooms::turn_ended(&app, &agent_id, room, since, false, false);
+                turn_notice(&app, &agent_id);
+                if room.is_some() {
+                    super::rooms::left(&app, &agent_id);
                 }
-                clear_room(&agent_id);
-                notify::turn_ended(&app, &agent_id);
                 continue;
             }
             Ok(Ended::Stopped(note)) => {
@@ -664,24 +819,10 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                 settle_as = Some(note.unwrap_or("Stopped"));
             }
             Ok(Ended::Finished) => {
-                if room_ref.is_none() {
-                    // Read before `return_results` takes what it owes.
-                    let eligible = follow_up_eligible(&agent_id);
-                    leave_labels_only_note(&agent_id, &user_said, since);
-                    // "I'll run it next" and nothing ran: a follow-up (`follow_up`).
-                    if let Some(note) =
-                        super::follow_up::after_turn(&app, &agent_id, since, eligible)
-                    {
-                        add_nudge(&agent_id, &note);
-                    }
-                    // Asks the agent missed go on its list (`tasks_keep`).
-                    crate::agents::tasks_keep::after_turn(
-                        &app,
-                        &agent_id,
-                        if routine { "" } else { &user_said },
-                        since,
-                    );
-                }
+                notify::account_back(&account_key(&agent_id));
+                // The engine keeps its own list: the app adds no follow-up,
+                // kept task or nudge after a turn (16 Dec 2026).
+                leave_labels_only_note(&agent_id, &user_said, since);
                 return_results(&app, &agent_id, since, None)
             }
             Err(err) => {
@@ -697,9 +838,24 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                         super::failure::Failure {
                             kind: super::failure::FailureKind::UsageLimit,
                             resets_at,
+                            account: None,
                         },
                     ),
                     None => super::failure::describe_now(engine, &err.to_string()),
+                };
+                // Signed out on an added account, as the try that failed
+                // saw it: the line names it and its button opens it.
+                let on = take_signed_out_on(&agent_id)
+                    .filter(|_| failure.kind == super::failure::FailureKind::SignedOut);
+                let (text, failure) = match on {
+                    Some(name) => (
+                        signed_out_on_line(Engine::Claude, &name),
+                        super::failure::Failure {
+                            account: Some(name),
+                            ..failure
+                        },
+                    ),
+                    None => (text, failure),
                 };
                 // Signed out: the plan reading kept belonged to a login that isn't here.
                 if failure.kind == super::failure::FailureKind::SignedOut {
@@ -712,6 +868,8 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                 {
                     let _ = app.emit(EVENT_QUOTA, ());
                 }
+                account_out = notify::account_out_words(failure.kind, &text)
+                    .map(|body| (account_key(&agent_id), body));
                 let mut line = new_message(&agent_id, MessageKind::Error, text.clone());
                 line.failure = Some(failure);
                 // Nothing goes silent: a line the disk couldn't take is still
@@ -736,14 +894,44 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         if !tickets.is_empty() {
             super::runs::turn_ended(&app, &agent_id, &tickets, settle_as, spent.as_ref());
         }
-        // A room hears who the reply brought in next (its @mentions).
-        if let Some(room) = &room_ref {
-            let outside = from_outside(&agent_id);
-            super::rooms::turn_ended(&app, &agent_id, room, since, finished, outside);
+        if let Some((key, body)) = account_out {
+            notify::account_out(&app, &agent_id, &key, &body);
         }
-        clear_room(&agent_id);
-        notify::turn_ended(&app, &agent_id);
-        // A long conversation is tidied now, between turns (`tidy`).
-        maybe_tidy(&app, &agent_id, finished).await;
+        // A room hears who the reply hands over to (its @mentions); an
+        // answer to a member's call went back to it instead.
+        if let Some((r, asked)) = &room {
+            let answered_call = asked
+                .iter()
+                .any(|(a, _)| matches!(a, super::rooms::Asker::Asks { .. }));
+            if !answered_call {
+                let outside = from_outside(&agent_id);
+                super::rooms::turn_ended(&app, &agent_id, r, since, finished, outside);
+            }
+            super::rooms::left(&app, &agent_id);
+        }
+        turn_notice(&app, &agent_id);
     }
+}
+
+/// The turn's notification, if the user is waiting on it (`user_waits_on`):
+/// a turn answering only other agents posts and pushes nothing.
+fn turn_notice(app: &AppHandle, agent_id: &str) {
+    if !user_waits_on(agent_id) && notify::drop_held(agent_id) {
+        tracing::info!(
+            agent = agent_id,
+            "[Agents] no notification: the turn answered only other agents"
+        );
+    }
+    notify::turn_ended(app, agent_id);
+}
+
+/// The account a turn of this agent runs on, as one key: its engine and the
+/// account it last ran on (`wallet::last_on`), else the engine's sign-in on
+/// this Mac.
+fn account_key(agent_id: &str) -> String {
+    let engine = store::get(agent_id).map(|a| a.engine).unwrap_or_default();
+    let account = super::wallet::last_on(agent_id, engine)
+        .map(|a| a.id)
+        .unwrap_or_else(|| "this-mac".into());
+    format!("{engine:?}:{account}")
 }

@@ -574,3 +574,14 @@
   font-size: var(--font-size-body-sm);
   color: var(--text-muted);
 }
+
+/* "Send a test notification": the button, then one quiet line per phone. */
+.phone-test-push {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--spacing-md);
+}
+
+.phone-test-push__lines:empty {
+  display: none;
+}

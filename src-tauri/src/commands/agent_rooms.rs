@@ -87,7 +87,7 @@ pub async fn agents_room_send(
     attachments: Option<Vec<crate::agents::attachments::OutgoingAttachment>>,
 ) -> Result<rooms::Sent, CommandError> {
     let app2 = app.clone();
-    blocking(move || {
+    let sent = blocking(move || {
         rooms::send(
             &app2,
             &room_id,
@@ -98,7 +98,11 @@ pub async fn agents_room_send(
             attachments.unwrap_or_default(),
         )
     })
-    .await
+    .await?;
+    // Off the blocking pool: the menu bar icon is built on the main thread,
+    // and waiting for it from a pool thread can hang (as in `agents_send`).
+    crate::agents::tray::mark_used(&app);
+    Ok(sent)
 }
 
 /// The room this window shows (`None`: none). While it is in front, the
@@ -119,7 +123,9 @@ pub(crate) fn focus_room_as(
     label: &str,
     room_id: Option<String>,
 ) -> Result<(), CommandError> {
-    notify::set_showing(label, room_id.as_ref().map(|id| format!("room:{id}")));
+    if !notify::set_showing(app, label, room_id.as_ref().map(|id| format!("room:{id}"))) {
+        return Ok(());
+    }
     if let Some(id) = room_id {
         if rooms::get(&id)?.unread > 0 {
             rooms::mark_read(&id)?;
@@ -139,7 +145,7 @@ pub async fn agents_room_stop(app: AppHandle, room_id: String) -> Result<usize, 
     let stopped = room
         .members
         .iter()
-        .filter(|member| runner::stop_in_room(member, &room_id))
+        .filter(|member| runner::stop_in_room(&app, member, &room_id))
         .count();
     changed(&app);
     Ok(stopped)

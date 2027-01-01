@@ -4,9 +4,7 @@ import {
   formatWorked,
   liveSteps,
   liveSummary,
-  rememberLiveOpen,
   stepOffset,
-  wasOpenLive,
   workSummary,
 } from './agentWork';
 import type { TurnWork } from './agents';
@@ -65,14 +63,6 @@ describe('steps', () => {
     const one = { at: 1, kind: 'read' as const, label: 'x' };
     expect(earlierSteps(work({ stepCount: 3, steps: [one] }))).toBe(2);
     expect(earlierSteps(work({ stepCount: 1, steps: [one] }))).toBe(0);
-  });
-
-  it('remember being opened live, for that turn only', () => {
-    rememberLiveOpen('a', 5, true);
-    expect(wasOpenLive('a', 5)).toBe(true);
-    expect(wasOpenLive('a', 6)).toBe(false);
-    rememberLiveOpen('a', 5, false);
-    expect(wasOpenLive('a', 5)).toBe(false);
   });
 });
 

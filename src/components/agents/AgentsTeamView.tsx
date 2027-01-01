@@ -36,30 +36,15 @@ import {
   type AgentLoad,
 } from '../../lib/agentTasks';
 import { usePolling } from '../../hooks/usePolling';
-import {
-  getMissions,
-  draftLabel,
-  metCount,
-  missionDraftOf,
-  missionKey,
-  MISSION_SETUP_EVENT,
-  ordered,
-  stateWord,
-  takeMissionSetupRequest,
-  type MissionDraft,
-} from '../../lib/missions';
-import { useMissions } from './MissionPage';
-import { MissionSetup } from './MissionSetup';
 import { AgentWorkingLine } from './AgentWorkingLine';
 import { AgentEngineBadge } from './AgentEngine';
-import { ApprovalCard, ErrorLine } from './AgentChatItems';
+import { ErrorLine } from './AgentChatItems';
+import { useOpenNeedsYou } from './NeedsYouQueue';
 import { AgentMark } from './AgentSwitcher';
 import { AgentsPageHeader, type AgentsPageCompact } from './AgentsPageHeader';
 import { useHeightReveal, useNewKeys } from './useAgentMotion';
 import {
-  answerApproval,
   CONTINUE_TEXT,
-  promptAnswer,
   createCheckIn,
   failedTurn,
   failurePill,
@@ -87,7 +72,6 @@ import { asCommandError, formatCommandError } from '../../lib/errors';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { AgentsStayOnNote } from './AgentsStayOn';
 import { AgentsQuota } from './AgentsQuota';
-import { AgentsSpareNote } from './AgentsUsage';
 import { kbd } from '../../lib/shortcuts';
 import { cardsGroup, groupLine, newestCardAt } from '../../lib/agentRequests';
 import { formatAgo } from '../../lib/formatAgo';
@@ -98,7 +82,7 @@ import {
   SETUP_TITLE,
   useResumableTeamSetup,
 } from '../../lib/teamSetup';
-import { withRoomCards } from '../../lib/catchUpDesk';
+import { withRoomCards } from '../../lib/needsYouQueue';
 
 /** Lines read per chat: enough for its latest reply. A chat with a card open reads a page. */
 const RECENT_LINES = 20;
@@ -333,15 +317,8 @@ function Row({
   );
 }
 
-/**
- * The first agents needing you open with their cards in view, so the answer
- * is right there; the rest wait as one line each, in the order they asked,
- * and the next opens as one is answered. Five open cards were a screen and a
- * half: Working and Finished fell below the fold, and so did the queue.
- */
+/** The first rows with a failure open with its next step in view. */
 const OPEN_FIRST = 2;
-/** Cards shown under an open row before "Show N more": the first is what it's waiting on. */
-const CARDS_SHOWN = 2;
 /** Routines listed under Coming up; the rest are in Routines. */
 const COMING_UP_MAX = 3;
 
@@ -378,18 +355,6 @@ function Fold({ open, children }: { open: boolean; children: ReactNode }) {
       {children}
     </div>
   ) : null;
-}
-
-/** How long an answered card shows what it resolved to before it folds away. */
-const ANSWERED_HOLD_MS = 1200;
-/** Then the fold's own motion; after it the card is forgotten. */
-const FOLD_MS = 700;
-
-/** A card answered here, kept on screen (resolved) for a beat so you see what you did. */
-interface Held {
-  agentId: string;
-  message: AgentMessage;
-  folding: boolean;
 }
 
 interface AgentsTeamViewProps {
@@ -446,100 +411,13 @@ export function AgentsTeamView({
     { intervalMs: 15_000, name: 'task-board' }
   );
   const asks = useMemo(() => withOpenAsks(loads), [loads]);
-  const missions = useMissions(getMissions);
-  const [setupOpen, setSetupOpen] = useState(() => takeMissionSetupRequest());
-  const [setupDraft, setSetupDraft] = useState<MissionDraft | undefined>(undefined);
-  useEffect(() => {
-    const open = () => {
-      if (takeMissionSetupRequest()) {
-        setSetupDraft(undefined);
-        setSetupOpen(true);
-      }
-    };
-    window.addEventListener(MISSION_SETUP_EVENT, open);
-    return () => window.removeEventListener(MISSION_SETUP_EVENT, open);
-  }, []);
-  const openMissions = useMemo(
-    () => ordered(missions).filter((m) => m.state !== 'done' && m.state !== 'stopped'),
-    [missions]
-  );
   const columnRef = useRef<HTMLDivElement>(null);
-  const [held, setHeld] = useState<Record<string, Held>>({});
   // Rows you opened or closed; the rest follow the count (see OPEN_FIRST).
   const [opened, setOpened] = useState<Record<string, boolean>>({});
-  // Agents whose every card is shown, past the first CARDS_SHOWN.
-  const [showAll, setShowAll] = useState<Record<string, boolean>>({});
-  const timers = useRef<number[]>([]);
-  useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
+  const openNeedsYou = useOpenNeedsYou();
 
   const toastError = (error: unknown) =>
     showToast(formatCommandError(asCommandError(error)), 'error');
-
-  /** After answering, focus moves on to the next card's Allow, or the next row. */
-  const focusNext = (from: HTMLElement | null) => {
-    const column = columnRef.current;
-    if (!column) return;
-    const targets = Array.from(
-      column.querySelectorAll<HTMLElement>('[data-allow]:not(:disabled), .agents-team__row')
-    );
-    const after = from
-      ? targets.find((t) => from.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)
-      : undefined;
-    (after ?? targets[0])?.focus({ preventScroll: false });
-  };
-
-  const answer = async (
-    agent: Agent,
-    message: AgentMessage,
-    allow: boolean,
-    always?: boolean,
-    note?: string,
-    choice?: number
-  ) => {
-    const approval = message.approval;
-    if (!approval) return;
-    const card = columnRef.current?.querySelector<HTMLElement>(
-      `[data-message-ids~="${CSS.escape(message.id)}"]`
-    );
-    try {
-      await answerApproval(agent.id, approval.requestId, allow, always, note, choice);
-    } catch (error) {
-      toastError(error);
-      return;
-    }
-    const resolved: AgentMessage = {
-      ...message,
-      approval: {
-        ...approval,
-        status: allow ? 'allowed' : 'denied',
-        alwaysAllowed: always && allow ? true : approval.alwaysAllowed,
-        note: allow ? undefined : note?.trim() || undefined,
-        ...(approval.prompt && promptAnswer(approval.prompt, allow, choice)),
-      },
-    };
-    setHeld((h) => ({
-      ...h,
-      [message.id]: { agentId: agent.id, message: resolved, folding: false },
-    }));
-    requestAnimationFrame(() => focusNext(card ?? null));
-    timers.current.push(
-      window.setTimeout(
-        () =>
-          setHeld((h) =>
-            h[message.id] ? { ...h, [message.id]: { ...h[message.id], folding: true } } : h
-          ),
-        ANSWERED_HOLD_MS
-      ),
-      window.setTimeout(
-        () =>
-          setHeld((h) => {
-            const { [message.id]: _gone, ...rest } = h;
-            return rest;
-          }),
-        ANSWERED_HOLD_MS + FOLD_MS
-      )
-    );
-  };
 
   const retry = async (agent: Agent, failure: AgentMessage) => {
     // Cut off part-way: Continue carries on in the same conversation, never
@@ -583,8 +461,7 @@ export function AgentsTeamView({
   );
   const chief = agents.find((a) => a.isMain);
 
-  // Needs you, with the cards waiting in rooms and those just answered here
-  // still in their places.
+  // Needs you, with the cards waiting in rooms.
   const groups = useMemo(() => {
     const byAgent = new Map(
       team.needsYou.flatMap((g) => {
@@ -596,18 +473,8 @@ export function AgentsTeamView({
         return [[g.agent.id, { ...g, approvals }] as [string, typeof g]];
       })
     );
-    for (const g of withRoomCards([...byAgent.values()], roomCards)) byAgent.set(g.agent.id, g);
-    for (const h of Object.values(held)) {
-      const agent = agents.find((a) => a.id === h.agentId);
-      if (!agent) continue;
-      const group = byAgent.get(agent.id) ?? { agent, approvals: [], failure: null };
-      group.approvals = [...group.approvals.filter((m) => m.id !== h.message.id), h.message].sort(
-        (a, b) => a.ts - b.ts
-      );
-      byAgent.set(agent.id, group);
-    }
-    return [...byAgent.values()];
-  }, [team.needsYou, held, agents, roomCards, setupLogins]);
+    return withRoomCards([...byAgent.values()], roomCards);
+  }, [team.needsYou, roomCards, setupLogins]);
 
   // Rows that join a section while this view is open rise in once; what was
   // there when it opened holds still. Replies load after the view mounts, so
@@ -762,13 +629,7 @@ export function AgentsTeamView({
               const room =
                 approvals.find((m) => m.approval?.status === 'pending')?.room ??
                 (needsYou(agent) ? agent.status.room : undefined);
-              // The group folds with its last answered card, rather than vanish after it.
-              const stays =
-                pending ||
-                Boolean(failure && kind) ||
-                approvals.some((m) => held[m.id] && !held[m.id].folding) ||
-                // Waiting on a card whose line hasn't loaded yet: the row alone.
-                (needsYou(agent) && !approvals.some((m) => held[m.id]));
+              const stays = pending || Boolean(failure && kind) || needsYou(agent);
               // One line: what it's about, in the review panel's words, and when.
               const asked = cardsGroup(agent, approvals);
               const open = asked.pending + asked.older;
@@ -777,8 +638,9 @@ export function AgentsTeamView({
                   ? failurePill(kind, previewText(agent.preview), agent.engine)
                   : null;
               const waiting = pending || needsYou(agent);
-              // Something to open under the row: its cards, or the failure's next step.
-              const foldable = approvals.length > 0 || Boolean(failure && kind && !pending);
+              // Its cards are answered in Needs you; a failure's next step opens under the row.
+              const first = approvals.find((m) => m.approval?.status === 'pending');
+              const foldable = !first && Boolean(failure && kind);
               const expanded = foldable && (opened[agent.id] ?? place < OPEN_FIRST);
               const said = failed
                 ? failed.rest
@@ -794,10 +656,6 @@ export function AgentsTeamView({
               const pill = failed ? { tone: failed.tone, label: failed.label } : undefined;
               const at = newestCardAt(approvals) ?? (kind ? failure?.ts : undefined);
               const cardsId = `agents-team-cards-${agent.id}`;
-              const shownCards = showAll[agent.id]
-                ? approvals
-                : approvals.filter((m, i) => i < CARDS_SHOWN || held[m.id]);
-              const more = approvals.length - shownCards.length;
               return (
                 <Fold key={agent.id} open={stays}>
                   <div
@@ -823,9 +681,11 @@ export function AgentsTeamView({
                         meta={at ? formatAgo(at) : <AgentMark agent={agent} />}
                         fold={foldable ? { expanded, controls: cardsId } : undefined}
                         onOpen={() =>
-                          foldable
-                            ? setOpened((o) => ({ ...o, [agent.id]: !expanded }))
-                            : openWhere(agent, room)
+                          first
+                            ? openNeedsYou(first.id)
+                            : foldable
+                              ? setOpened((o) => ({ ...o, [agent.id]: !expanded }))
+                              : openWhere(agent, room)
                         }
                       />
                       <TextButton
@@ -839,29 +699,7 @@ export function AgentsTeamView({
                     </div>
                     {expanded && (
                       <div id={cardsId} className="agents-team__cards">
-                        {shownCards.map((m) => (
-                          <Fold key={m.id} open={!held[m.id]?.folding}>
-                            <ApprovalCard
-                              message={m}
-                              agentName={agent.name}
-                              paused={agent.status.state === 'idle'}
-                              compact
-                              onAnswer={(_requestId, allow, always, note, choice) =>
-                                answer(agent, m, allow, always, note, choice)
-                              }
-                              arrived={false}
-                            />
-                          </Fold>
-                        ))}
-                        {more > 0 && (
-                          <TextButton
-                            className="agents-team__more"
-                            onClick={() => setShowAll((o) => ({ ...o, [agent.id]: true }))}
-                          >
-                            {`Show ${more} more`}
-                          </TextButton>
-                        )}
-                        {failure && kind && !pending && (
+                        {failure && kind && (
                           <ErrorLine
                             message={failure}
                             engine={agent.engine}
@@ -886,50 +724,6 @@ export function AgentsTeamView({
               );
             })}
           </Section>
-
-          {openMissions.length > 0 && (
-            <Section title="Missions" count={openMissions.length} empty="">
-              {openMissions.map((m) => {
-                const chief = agents.find((a) => a.isMain);
-                if (!chief) return null;
-                const draft = m.state === 'draft';
-                return (
-                  <ActionColumn key={m.id}>
-                    <Row
-                      agent={chief}
-                      line={m.goal || 'Untitled mission'}
-                      pill={
-                        m.state === 'paused_cap' || m.state === 'blocked' || m.state === 'ready'
-                          ? {
-                              tone:
-                                m.state === 'blocked' ? ('failed' as const) : ('waiting' as const),
-                              label: stateWord(m, Date.now()),
-                            }
-                          : undefined
-                      }
-                      meta={draft ? draftLabel(m) : `${metCount(m)} of ${m.criteria.length} met`}
-                      onOpen={() => {
-                        if (draft) {
-                          setSetupDraft(missionDraftOf(m));
-                          setSetupOpen(true);
-                        } else {
-                          onOpenAgent(missionKey(m.id));
-                        }
-                      }}
-                    />
-                  </ActionColumn>
-                );
-              })}
-              <TextButton
-                onClick={() => {
-                  setSetupDraft(undefined);
-                  setSetupOpen(true);
-                }}
-              >
-                + New mission
-              </TextButton>
-            </Section>
-          )}
 
           {asks.length > 0 && (
             <Section
@@ -1094,11 +888,8 @@ export function AgentsTeamView({
 
           {/* The plan's usage, when an engine reported it: before the wall, not at it. */}
           <AgentsQuota place="team" />
-          {/* A reset near, with capacity left on the account turns run on: worth knowing. */}
-          <AgentsSpareNote />
         </div>
       </div>
-      <MissionSetup open={setupOpen} initial={setupDraft} onClose={() => setSetupOpen(false)} />
     </section>
   );
 }

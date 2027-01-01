@@ -91,10 +91,8 @@ describe('AgentKey', () => {
     expect(animations.filter((a) => a !== 'none').sort()).toEqual(
       [
         'agent-key-breathe var(--motion-breathe) infinite',
-        'agent-key-breathe var(--motion-breathe) infinite',
         'agent-key-glow-in var(--motion-breathe) infinite',
         'agent-key-glow-out var(--motion-breathe) infinite',
-        'agent-key-pulse var(--motion-pulse) infinite',
         'agent-key-pulse var(--motion-pulse) infinite',
         'agent-key-seat var(--agent-key-seat) var(--agent-key-ease-arrive) both',
         'agent-key-socket-in var(--agent-key-socket-in) var(--agent-key-ease-arrive) both',
@@ -111,15 +109,24 @@ describe('AgentKey', () => {
     expect(reduced).toMatch(
       /\[data-state='needsOk'\] \.agent-key__legend,[\s\S]*?animation: none;/
     );
-    expect(reduced).toContain(".agent-key[data-state='working']::before");
+    expect(reduced).toContain(".agent-key[data-state='working'] .agent-key__face::after");
+  });
+
+  it('lights only the face and its legend: no underglow under or round the cap', () => {
+    // The owner, 17 Dec 2026: the key's underglow is gone; only the icon/face glows.
+    // The one ::before left is the empty socket's switch stem.
+    const befores = (sheet: string) =>
+      [...sheet.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^\s,{}]+)::before/g)].map((m) => m[1]);
+    expect(befores(css).every((sel) => sel.endsWith('.agent-key__stem'))).toBe(true);
+    expect(css).not.toMatch(/--agent-key-(ask-)?spill/);
+    expect(befores(readFileSync('src/styles/features/agents-look.css', 'utf8'))).toEqual([]);
   });
 
   it('tells working, free and needs-you apart without motion', () => {
-    // Needs you: its own amber legend and spill, raised; working: pressed and warm-lit.
+    // Needs you: its own amber legend, pulsing, raised; working: pressed and warm-lit.
     expect(css).toMatch(
-      /\[data-state='needsOk'\] \.agent-key__legend \{\s*stroke: var\(--agent-key-ask\)/
+      /\[data-state='needsOk'\] \.agent-key__legend \{\s*stroke: var\(--agent-key-ask\)[^}]*agent-key-pulse/
     );
-    expect(css).toMatch(/\[data-state='needsOk'\]::before \{[^}]*--agent-key-ask-spill/);
     expect(css).toMatch(
       /\[data-state='working'\] \{\s*--agent-key-ty: calc\(var\(--agent-key-rest-depth\)/
     );
@@ -164,7 +171,10 @@ describe('AgentKey', () => {
       expect(at).toBeGreaterThan(-1);
       return css.slice(at, css.indexOf('}', at));
     };
-    expect(rule('.agent-key__legend')).toMatch(/filter: none;[\s\S]*animation: none;/);
+    // Sharp, yet still pulsing (opacity only): with no underglow, the legend's
+    // pulse is what keeps it the loudest key on a list.
+    expect(rule('.agent-key__legend')).toContain('filter: none;');
+    expect(rule('.agent-key__legend')).not.toContain('animation: none');
     expect(rule('.agent-key__face::after')).toContain('content: none');
     // The shared numbers (KEY_GEOMETRY.needsOk), the phone's too.
     expect(css).toContain(`--agent-key-keyline: ${KEY_GEOMETRY.needsOk.smallKeyline};`);
@@ -187,7 +197,9 @@ describe('AgentKey', () => {
 
   it('holds every looping animation still in a hidden window', () => {
     const hidden = css.slice(css.indexOf(':root:is([data-app-hidden], [data-app-background])'));
-    expect(hidden).toContain("[data-state='working'], [data-state='needsOk'])::before");
+    expect(hidden).toContain(
+      "[data-state='working'], [data-state='needsOk'])\n  .agent-key__legend"
+    );
     expect(hidden).toContain('.agent-key__face::after');
     expect(hidden).toContain("[data-state='needsOk']");
     expect(hidden).toContain('animation-play-state: paused');

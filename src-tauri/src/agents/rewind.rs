@@ -332,11 +332,6 @@ fn refuse_while_busy(agent_id: &str, name: &str, what: &str) -> Result<(), Comma
             "{name} is working. Wait for it to finish, or Stop it, then {what}."
         )));
     }
-    if super::takeover::view(agent_id).is_some() {
-        return Err(CommandError::expected(format!(
-            "You're driving {name}'s session. Hand it back first, then {what}."
-        )));
-    }
     Ok(())
 }
 

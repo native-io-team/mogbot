@@ -272,6 +272,8 @@ export interface MockOptions {
    * step that took 6m 12s (42 passed, 3 failed).
    */
   liveWork?: boolean;
+  /** Finance two seconds into a turn: no steps yet. */
+  justStarted?: boolean;
   /** The states the other phases miss (dev/mock-probe.ts) and its `/dev/probe` driver. */
   probe?: boolean;
   /** With `probe`: the same Mac after a restart that cut Builder's turn off. */
@@ -793,7 +795,11 @@ export function createMockServer(opts: MockOptions = {}) {
   if (opts.heavy) addHeavyAccount(agents, messages, agentBase(now), now);
   if (opts.load) addLoadAccount(agents, messages, agentBase(now), now);
   if (opts.torture) addTortureAccount(agents, messages, agentBase(now), now);
-  if (opts.liveWork) addLiveWork(agents, messages, now);
+  if (opts.liveWork) {
+    addLiveWork(agents, messages, now);
+    addLiveTeam(agents, messages, now);
+  }
+  if (opts.justStarted) addJustStarted(agents, messages, now);
   if (opts.probe) addProbeAccount(agents, messages, agentBase(now), now, !!opts.restarted);
   // "Setting up your team": what the Mac's team_setup.rs answers after an import.
   let teamSetup: TeamSetupView | null = null;
@@ -1713,207 +1719,6 @@ export function createMockServer(opts: MockOptions = {}) {
   let quietWindow: { start: number; end: number } | null = { start: 22 * 60, end: 7 * 60 };
   let morningBrief = { on: true, at: 8 * 60, always: false };
   // The end-of-day check-in (`agents::eod`): on, 18:00.
-  let endOfDay = { on: true, at: 18 * 60 };
-  // Missions (`agents.missions`): a running one with something waiting on the
-  // user, one paused at its share, one ready for review.
-  const H = 3_600_000;
-  const missionBase = {
-    asksFirst: [] as string[],
-    updates: { whenBlocked: true, eachMilestone: false, dailyAt: 18 * 60 },
-    events: [] as { agent: string; text: string; at: number }[],
-    verdicts: [] as { criterion: string; result: 'met' | 'not_met' | 'couldnt_check' }[],
-    agents: [
-      { name: 'Scout', engine: 'claude' as const, status: 'Working' },
-      { name: 'Lead Gen', engine: 'codex' as const, status: 'Waiting on you' },
-      { name: 'Mail', engine: 'claude' as const, status: 'Working' },
-    ],
-    asks: [] as { id: string; text: string; detail?: string }[],
-  };
-  const leadsCriterion = (value: number, status: 'in_progress' | 'met') => ({
-    id: 'c1',
-    text: '20 leads with a call booked',
-    kind: 'count' as const,
-    target: 20,
-    value,
-    unit: 'leads with a call booked',
-    status,
-    source: 'Native OS · read 11:02 pm',
-  });
-  type MockMission = import('@shipstudio/companion-protocol').Mission;
-  let missions: MockMission[] = [
-    {
-      ...missionBase,
-      id: 'm-standard',
-      goal: "Get Native's pipeline to 20 qualified leads this month",
-      state: 'running',
-      startedAt: Date.now() - 30 * H,
-      endAt: Date.now() + 10 * 24 * H,
-      summary: '3 more are in conversation.',
-      criteria: [
-        leadsCriterion(11, 'in_progress'),
-        { id: 'c2', text: 'Each has a company and an owner', kind: 'check', status: 'met' },
-        { id: 'c3', text: 'No lead contacted twice', kind: 'check', status: 'holding' },
-      ],
-      shares: [
-        {
-          engine: 'claude',
-          kind: 'usage',
-          pct: 30,
-          usedPct: 11,
-          readAt: Date.now() - 600_000,
-          spentMs: 0,
-        },
-        {
-          engine: 'codex',
-          kind: 'usage',
-          pct: 50,
-          usedPct: 10,
-          readAt: Date.now() - 600_000,
-          spentMs: 0,
-        },
-      ],
-      asks: [
-        {
-          id: 'a1',
-          text: 'Your OK on 12 intro emails',
-          detail: 'Nothing goes out until you approve the exact words.',
-        },
-      ],
-    },
-    {
-      ...missionBase,
-      id: 'm-over-cap',
-      goal: "Get Native's pipeline to 20 qualified leads this month",
-      state: 'paused_cap',
-      pausedBy: 'claude',
-      startedAt: Date.now() - 50 * H,
-      endAt: Date.now() + 10 * 24 * H,
-      summary: '14 of 20 done. Everything so far is saved.',
-      criteria: [leadsCriterion(14, 'in_progress')],
-      shares: [
-        {
-          engine: 'claude',
-          kind: 'usage',
-          pct: 30,
-          usedPct: 31,
-          readAt: Date.now() - 300_000,
-          spentMs: 0,
-        },
-        {
-          engine: 'codex',
-          kind: 'usage',
-          pct: 50,
-          usedPct: 20,
-          readAt: Date.now() - 300_000,
-          spentMs: 0,
-        },
-      ],
-    },
-    {
-      ...missionBase,
-      id: 'm-draft',
-      goal: 'Clean up the support inbox and answer the easy ones',
-      state: 'draft',
-      startedAt: Date.now() - 3 * H,
-      criteria: [
-        { id: 'c1', text: 'Inbox under 20 unread', kind: 'check', status: 'not_started' },
-        { id: 'c2', text: 'Every reply asks you first', kind: 'check', status: 'not_started' },
-      ],
-      shares: [{ engine: 'codex', kind: 'usage', pct: 40, usedPct: 0, spentMs: 0 }],
-      agents: [],
-    },
-    {
-      ...missionBase,
-      id: 'm-blocked',
-      goal: "Get Native's pipeline to 20 qualified leads this month",
-      state: 'blocked',
-      startedAt: Date.now() - 30 * H,
-      endAt: Date.now() + 10 * 24 * H,
-      heartbeatAt: Date.now() - 60_000,
-      blocked: {
-        what: "Can't read Native OS",
-        app: 'Native OS',
-        affects:
-          "The login expired at 11:02 pm. Scout and Lead Gen can't count leads until it's back.",
-      },
-      criteria: [leadsCriterion(11, 'in_progress')],
-      shares: [
-        {
-          engine: 'claude',
-          kind: 'usage',
-          pct: 30,
-          usedPct: 11,
-          readAt: Date.now() - 600_000,
-          spentMs: 0,
-        },
-      ],
-    },
-    {
-      ...missionBase,
-      id: 'm-asleep',
-      goal: "Get Native's pipeline to 20 qualified leads this month",
-      state: 'running',
-      startedAt: Date.now() - 40 * H,
-      endAt: Date.now() + 10 * 24 * H,
-      // The Mac went to sleep eight hours ago: a record read from a cache.
-      heartbeatAt: Date.now() - 8 * H,
-      summary: 'Last looked at 8 hours ago.',
-      criteria: [leadsCriterion(11, 'in_progress')],
-      shares: [
-        {
-          engine: 'claude',
-          kind: 'usage',
-          pct: 30,
-          usedPct: 11,
-          readAt: Date.now() - 8 * H,
-          spentMs: 0,
-        },
-      ],
-    },
-    {
-      ...missionBase,
-      id: 'm-done',
-      goal: "Get Native's pipeline to 20 qualified leads this month",
-      state: 'ready',
-      startedAt: Date.now() - 54 * H,
-      finishedAt: Date.now(),
-      checkedBy: 'codex',
-      summary: '2 of 3 met. 1 could not be checked.',
-      criteria: [
-        { ...leadsCriterion(20, 'met'), note: 'Native OS shows 20, read 11:58 pm.' },
-        { id: 'c2', text: 'Each has a company and an owner', kind: 'check', status: 'met' },
-        {
-          id: 'c3',
-          text: 'No lead contacted twice',
-          kind: 'check',
-          status: 'couldnt_check',
-          note: "One lead was emailed on 12 Nov, before the mission. The check couldn't see emails sent outside Mail.",
-        },
-      ],
-      shares: [
-        {
-          engine: 'claude',
-          kind: 'usage',
-          pct: 30,
-          usedPct: 11,
-          readAt: Date.now() - 300_000,
-          spentMs: 0,
-        },
-        {
-          engine: 'codex',
-          kind: 'usage',
-          pct: 50,
-          usedPct: 10,
-          readAt: Date.now() - 300_000,
-          spentMs: 0,
-        },
-      ],
-      agents: [
-        { name: 'Scout', engine: 'claude', status: 'Working' },
-        { name: 'Lead Gen', engine: 'claude', status: 'Working' },
-      ],
-    },
-  ];
   // Every agent's key, as the Mac's `keys::fill` gives one saved before keys: its
   // colour's nearest colourway, an icon from its name then role, the first free
   // letter of its name, the Chief first.
@@ -2124,6 +1929,29 @@ export function createMockServer(opts: MockOptions = {}) {
     }
     const ops = agents.find((a) => a.id === 'ops');
     if (ops) ops.muted = true;
+    // A site in the user's Chrome that needs them signed in.
+    messages.get('ops')?.push({
+      id: 'sb_chrome',
+      agentId: 'ops',
+      ts: t - 5 * 60_000,
+      kind: 'approval',
+      text: '',
+      approval: {
+        requestId: 'req_sb_chrome',
+        title: 'Sign in to acme.com in your Chrome',
+        detail: 'Add the 2 approved experts in Acme’s Studio',
+        status: 'pending',
+        login: {
+          service: 'other',
+          title: 'Sanity Studio',
+          site: 'acme.com',
+          chromeSignIn: true,
+          why: 'Add the 2 approved experts in Acme’s Studio',
+          abilities: [],
+          options: [{ id: 'browser', method: 'browser', label: 'Open it', detail: '' }],
+        },
+      },
+    });
     const design = messages.get('design') ?? [];
     design.push(
       {
@@ -4476,70 +4304,12 @@ export function createMockServer(opts: MockOptions = {}) {
     },
     'agents.quietHours': () => ({ window: quietWindow }),
     'agents.morningBrief': () => morningBrief,
-    'agents.missions': () => missions,
-    'agents.missions.setup': (p) => {
-      const d = (p.draft ?? {}) as Record<string, unknown>;
-      if (p.action === 'save') {
-        const draft: MockMission = {
-          ...missionBase,
-          id: typeof d.id === 'string' ? d.id : `m-${missions.length + 1}`,
-          goal: asText(d.goal ?? ''),
-          state: 'draft',
-          startedAt: Date.now(),
-          criteria: ((d.criteria as { text: string }[]) ?? []).map((c, i) => ({
-            id: `c${i + 1}`,
-            text: c.text,
-            kind: 'check' as const,
-            status: 'not_started' as const,
-          })),
-          shares: (
-            (d.shares as {
-              engine: 'claude' | 'codex' | 'opencode';
-              percent?: number;
-              hours?: number;
-            }[]) ?? []
-          ).map((s) =>
-            s.hours !== undefined
-              ? {
-                  engine: s.engine,
-                  kind: 'time' as const,
-                  pct: 0,
-                  usedPct: 0,
-                  capMs: s.hours * H,
-                  spentMs: 0,
-                }
-              : {
-                  engine: s.engine,
-                  kind: 'usage' as const,
-                  pct: s.percent ?? 0,
-                  usedPct: 0,
-                  spentMs: 0,
-                }
-          ),
-        };
-        missions = [draft, ...missions.filter((x) => x.id !== draft.id)];
-      } else if (p.action === 'start' && typeof d.id === 'string') {
-        missions = missions.map((x) => (x.id === d.id ? { ...x, state: 'starting' as const } : x));
-      }
-      return { said: String(p.action) };
-    },
-    'agents.missions.act': (p) => {
-      const m = missions.find((x) => x.id === p.id);
-      if (!m) return fail({ type: 'Validation', field: 'id', reason: 'No such mission' });
-      const next: Record<string, MockMission['state']> = {
-        pause: 'paused',
-        resume: 'running',
-        stop: 'stopped',
-        accept: 'done',
-      };
-      if (p.action === 'add_more') {
-        m.shares = m.shares.map((s) => (s.engine === p.engine ? { ...s, pct: s.pct + 10 } : s));
-        if (m.state === 'paused_cap') m.state = 'running';
-      } else if (typeof p.action === 'string' && next[p.action]) {
-        m.state = next[p.action];
-      }
-      return { said: String(p.action) };
-    },
+    // Missions were removed: an empty list, and calls refused (as the Mac).
+    'agents.missions': () => [],
+    'agents.missions.setup': () =>
+      fail({ type: 'Protocol', code: 'refused', message: 'Missions are no longer available.' }),
+    'agents.missions.act': () =>
+      fail({ type: 'Protocol', code: 'refused', message: 'Missions are no longer available.' }),
     // As the router does: `on` and `at` (0 to 1439) required.
     'agents.setMorningBrief': (p) => {
       const at = p.at;
@@ -4649,25 +4419,14 @@ export function createMockServer(opts: MockOptions = {}) {
         stuck: 0,
       };
     },
-    'agents.endOfDay': () => endOfDay,
-    'agents.setEndOfDay': (p) => {
-      const at = p.at;
-      if (
-        typeof p.on !== 'boolean' ||
-        !Number.isInteger(at) ||
-        (at as number) < 0 ||
-        (at as number) >= 1440
-      ) {
-        return fail({
-          type: 'Protocol',
-          code: 'bad_params',
-          message:
-            'The end-of-day check-in takes `on` (true or false) and `at`, minutes after midnight (0 to 1439).',
-        });
-      }
-      endOfDay = { on: p.on, at: at as number };
-      return endOfDay;
-    },
+    // The end-of-day check-in was removed: read as off, set refused (as the Mac).
+    'agents.endOfDay': () => ({ on: false, at: 18 * 60 }),
+    'agents.setEndOfDay': () =>
+      fail({
+        type: 'Protocol',
+        code: 'refused',
+        message: 'The end-of-day check-in is no longer available.',
+      }),
     // As `quiet::checked` does: whole minutes in a day, start ≠ end.
     'agents.setQuietHours': (p) => {
       const w = p.window as { start: number; end: number } | null | undefined;
@@ -4715,20 +4474,13 @@ export function createMockServer(opts: MockOptions = {}) {
       emit({ type: 'agents.registry', overview: overview() });
       return { agentId: a.id, level: a.independence ?? null };
     },
-    // The user's own Admin switch (`agents_set_admin`): kept on the agent.
-    'agents.setAdmin': (p) => {
-      const a = agents.find((x) => x.id === p.agentId);
-      if (!a || typeof p.admin !== 'boolean') {
-        return fail({
-          type: 'Protocol',
-          code: 'bad_params',
-          message: 'Admin takes an agentId and admin: true or false.',
-        });
-      }
-      a.admin = p.admin;
-      emit({ type: 'agents.registry', overview: overview() });
-      return { agentId: a.id, admin: p.admin };
-    },
+    // Admin agents were removed: an older phone's switch is refused (as the Mac).
+    'agents.setAdmin': () =>
+      fail({
+        type: 'Protocol',
+        code: 'refused',
+        message: "Admin agents are no longer available: each agent's requests come to you.",
+      }),
     // "Setting up your team" (null without --team-setup, as a Mac with none answers).
     'agents.teamSetup': (p) => {
       if (teamSetup && p.any) teamSetup.dismissed = false;
@@ -5582,6 +5334,12 @@ export function createMockServer(opts: MockOptions = {}) {
       res.writeHead(200, { 'Content-Type': 'text/plain' }).end('unrewound');
       return;
     }
+    // The Mac going to sleep: every phone is told, and its socket is left open.
+    if (req.method === 'GET' && req.url === '/dev/sleep') {
+      conns.forEach((c) => c.ws.send(JSON.stringify({ t: 'bye', why: 'sleep' })));
+      res.writeHead(200).end();
+      return;
+    }
     if (req.method === 'GET' && req.url === '/dev/link') {
       res.writeHead(200, { 'Content-Type': 'text/plain' }).end(pairingLink());
       return;
@@ -6032,7 +5790,7 @@ function addLiveWork(agents: Agent[], messages: Map<string, AgentMessage[]>, now
       since: started,
       work: {
         startedAt: started,
-        stepCount: 6,
+        stepCount: 7,
         fileCount: 1,
         steps: [
           {
@@ -6065,6 +5823,14 @@ function addLiveWork(agents: Agent[], messages: Map<string, AgentMessage[]>, now
             label: 'Looked up PR #248 on GitHub',
             endedAt: started + 92_000,
           },
+          {
+            at: started + 96_000,
+            kind: 'command',
+            label: 'Tried to run the linter',
+            outcome: 'failed',
+            endedAt: started + 101_000,
+            summary: '2 errors',
+          },
           { at: call, kind: 'command', label: 'Ran the Cypress tests' },
         ],
         doing: 'Running the Cypress tests',
@@ -6094,6 +5860,25 @@ function addLiveWork(agents: Agent[], messages: Map<string, AgentMessage[]>, now
     };
     const list = messages.get('qa') ?? [];
     const last = [...list].reverse().find((m) => m.kind === 'agent');
+    // The running turn, as the chat log has it: what was asked, then what it
+    // said on the way and sent a teammate. The phone shows the ask; the rest
+    // belongs to the turn's steps (`turnSideLines`).
+    const line = (n: number, ts: number, kind: AgentMessage['kind'], text: string) =>
+      ({ id: `qa_live_${n}`, agentId: 'qa', ts, kind, text }) as AgentMessage;
+    list.push(
+      line(1, started, 'user', 'Run the full regression before tonight’s release.'),
+      line(2, started + 2_000, 'agent', 'Starting with the latest changes.'),
+      {
+        ...line(
+          3,
+          started + 85_000,
+          'sent_to_agent',
+          'Is the yearly price on the pricing page final?'
+        ),
+        peer: { id: 'design', name: 'Designer', shape: 2, color: 'purple' },
+      } as AgentMessage,
+      line(4, started + 88_000, 'agent', 'Pricing table is patched; running the whole suite now.')
+    );
     if (last) {
       const t = last.ts - 8 * 60_000;
       last.work = {
@@ -6164,6 +5949,205 @@ function addLiveWork(agents: Agent[], messages: Map<string, AgentMessage[]>, now
       },
     };
   }
+}
+
+/**
+ * `liveWork`, the rest: the Chief waiting on two teammates it asked (Designer
+ * and Ops, each on its own turn), and Acme Site stopped at a card.
+ */
+function addLiveTeam(agents: Agent[], messages: Map<string, AgentMessage[]>, now: number) {
+  const of = (id: string) => agents.find((a) => a.id === id);
+  const design = of('design');
+  if (design) {
+    const started = now - 100_000;
+    design.status = {
+      state: 'working',
+      activity: 'Checking the button tokens',
+      since: started,
+      work: {
+        startedAt: started,
+        stepCount: 3,
+        fileCount: 0,
+        steps: [
+          { at: started + 3_000, kind: 'read', label: 'Read tokens.css', endedAt: started + 3_400 },
+          {
+            at: started + 14_000,
+            kind: 'search',
+            label: 'Searched for “--button-”',
+            endedAt: started + 15_000,
+          },
+          { at: started + 40_000, kind: 'read', label: 'Checked the button tokens' },
+        ],
+        doing: 'Checking the button tokens',
+        current: {
+          kind: 'read',
+          label: 'Checking the button tokens',
+          startedAt: started + 40_000,
+          streams: false,
+          canStop: false,
+        },
+        lastSignAt: now - 3_000,
+      },
+    };
+  }
+  const ops = of('ops');
+  if (ops) {
+    const started = now - 62_000;
+    ops.pendingApprovals = 0;
+    ops.status = {
+      state: 'working',
+      activity: 'Deploying to staging',
+      since: started,
+      work: {
+        startedAt: started,
+        stepCount: 2,
+        fileCount: 0,
+        steps: [
+          {
+            at: started + 4_000,
+            kind: 'command',
+            label: 'Built the release',
+            endedAt: started + 31_000,
+          },
+          { at: started + 33_000, kind: 'command', label: 'Deployed to staging' },
+        ],
+        doing: 'Deploying to staging',
+        current: {
+          kind: 'command',
+          label: 'Deploying to staging',
+          startedAt: started + 33_000,
+          slow: 'deploy',
+          streams: true,
+          busy: true,
+          canStop: true,
+        },
+        lastSignAt: now - 2_000,
+      },
+    };
+  }
+  const chief = of('chief');
+  if (chief) {
+    const started = now - 2 * 60_000;
+    chief.pendingApprovals = 0;
+    chief.status = {
+      state: 'working',
+      activity: 'Waiting on Ops',
+      since: started,
+      work: {
+        startedAt: started,
+        stepCount: 4,
+        fileCount: 0,
+        steps: [
+          { at: started + 2_000, kind: 'plan', label: 'Planned the release check' },
+          {
+            at: started + 6_000,
+            kind: 'read',
+            label: 'Read the release checklist',
+            endedAt: started + 6_500,
+          },
+          {
+            at: started + 20_000,
+            kind: 'delegate',
+            label: 'Asked Designer to check the button tokens',
+            agentId: 'design',
+            endedAt: started + 20_400,
+          },
+          {
+            at: started + 58_000,
+            kind: 'delegate',
+            label: 'Asked Ops to deploy to staging',
+            agentId: 'ops',
+          },
+        ],
+        doing: 'Waiting on Ops',
+        current: {
+          kind: 'delegate',
+          label: 'Waiting on Ops',
+          startedAt: started + 58_000,
+          streams: false,
+          canStop: false,
+          agentId: 'ops',
+        },
+        lastSignAt: now - 2_000,
+      },
+    };
+    const list = messages.get('chief') ?? [];
+    for (const m of list) {
+      if (m.approval?.status === 'pending') m.approval.status = 'allowed';
+      if (m.decide) m.decide = [];
+    }
+    list.push(
+      {
+        id: 'chief_live_1',
+        agentId: 'chief',
+        ts: started,
+        kind: 'user',
+        text: 'Is tonight’s release ready? Check the design tokens and get it on staging.',
+      } as AgentMessage,
+      {
+        id: 'chief_live_2',
+        agentId: 'chief',
+        ts: started + 1_000,
+        kind: 'agent',
+        text: 'Two things to check; asking Designer and Ops.',
+      } as AgentMessage
+    );
+    messages.set('chief', list);
+  }
+  const site = of('site');
+  if (site) {
+    const started = now - 4 * 60_000;
+    site.status = {
+      state: 'waiting',
+      activity: 'Waiting for your OK',
+      since: started,
+      work: {
+        startedAt: started,
+        stepCount: 3,
+        fileCount: 1,
+        steps: [
+          { at: started + 3_000, kind: 'read', label: 'Read Hero.tsx', endedAt: started + 3_300 },
+          {
+            at: started + 30_000,
+            kind: 'edit',
+            label: 'Edited Hero.tsx',
+            endedAt: started + 31_000,
+          },
+          {
+            at: started + 70_000,
+            kind: 'command',
+            label: 'Ran the tests',
+            endedAt: started + 110_000,
+            summary: '18 passed',
+          },
+        ],
+        lastSignAt: now - 120_000,
+      },
+    };
+  }
+}
+
+/** `justStarted`: Finance two seconds into a turn, nothing observed yet. */
+function addJustStarted(agents: Agent[], messages: Map<string, AgentMessage[]>, now: number) {
+  const fin = agents.find((a) => a.id === 'fin');
+  if (!fin) return;
+  fin.failure = undefined;
+  fin.pendingApprovals = 0;
+  fin.status = {
+    state: 'working',
+    activity: null,
+    since: now - 2_000,
+    work: { startedAt: now - 2_000, stepCount: 0, fileCount: 0, steps: [] },
+  };
+  const list = messages.get('fin') ?? [];
+  list.push({
+    id: 'fin_start_1',
+    agentId: 'fin',
+    ts: now - 2_000,
+    kind: 'user',
+    text: 'Which invoices are overdue this week?',
+  } as AgentMessage);
+  messages.set('fin', list);
 }
 
 function seedAgents(now: number): Agent[] {
@@ -6291,8 +6275,8 @@ function seedMessages(a: Agent, now: number): AgentMessage[] {
     }
     add({ ts: now - 6 * 60_000, kind: 'user', text: 'Where are we on the launch?' });
     add({ ts: now - 4 * 60_000, kind: 'agent', text: RICH });
-    // The Chief is an admin: it answered the team's local work and brought
-    // the rest here, as `admin::bring_to_user` writes it.
+    // A batch an admin left before admins were removed, as
+    // `admin::bring_to_user` wrote it: still answerable here.
     add({
       ts: now - 3.5 * 60_000,
       kind: 'agent',

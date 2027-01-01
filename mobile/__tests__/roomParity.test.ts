@@ -100,7 +100,8 @@ describe('room parity with the desk', () => {
 
   it('never says a room’s agents see only the room', () => {
     expect(ROOM_INTRO).not.toMatch(/only what/);
-    expect(ROOM_INTRO).toMatch(/remembers its own chat/);
+    expect(ROOM_INTRO).toMatch(/brings its memory/);
+    expect(ROOM_INTRO).toMatch(/remembers what was said here/);
     expect(ROOM_INTRO).toMatch(/posted for everyone/);
   });
 });

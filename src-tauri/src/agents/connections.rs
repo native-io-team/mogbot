@@ -1073,14 +1073,12 @@ fn take_cleared(agent_id: &str, tool: &str) -> bool {
 /// The grant, enforced at the relay whatever the engine: a read-only grant
 /// refuses a write; a plain read goes through; anything else (a write, or
 /// any call in a turn answering outside text) must have been allowed by the
-/// engine's approval, or it's put on a card. A take-over (`takeover`) is
-/// answered at the keyboard, so only the read-only rule applies there.
+/// engine's approval, or it's put on a card.
 pub fn relay_check(
     agent_id: &str,
     target: &RelayTarget,
     tool_name: &str,
     outside: bool,
-    takeover: bool,
 ) -> RelayCall {
     let key_tool = list()
         .unwrap_or_default()
@@ -1098,7 +1096,7 @@ pub fn relay_check(
     if take_cleared(agent_id, &key_tool) {
         return RelayCall::Pass;
     }
-    if takeover || (read && !outside) {
+    if read && !outside {
         return RelayCall::Pass;
     }
     RelayCall::Decide
@@ -1625,44 +1623,44 @@ mod tests {
             };
             let r = target("reader", Access::Read);
             assert_eq!(
-                relay_check("reader", &r, "list_issues", false, false),
+                relay_check("reader", &r, "list_issues", false),
                 RelayCall::Pass
             );
             assert!(matches!(
-                relay_check("reader", &r, "create_issue", false, false),
+                relay_check("reader", &r, "create_issue", false),
                 RelayCall::Refuse(_)
             ));
             // Even cleared, a read-only grant never writes.
             note_cleared("reader", "mcp__linear__create_issue");
             assert!(matches!(
-                relay_check("reader", &r, "create_issue", false, false),
+                relay_check("reader", &r, "create_issue", false),
                 RelayCall::Refuse(_)
             ));
             let w = target("writer", Access::Full);
             // Not asked by the engine (Codex exec): a card here.
             assert_eq!(
-                relay_check("writer", &w, "create_issue", false, false),
+                relay_check("writer", &w, "create_issue", false),
                 RelayCall::Decide
             );
             // Asked and allowed: through once.
             note_cleared("writer", "mcp__linear__create_issue");
             assert_eq!(
-                relay_check("writer", &w, "create_issue", false, false),
+                relay_check("writer", &w, "create_issue", false),
                 RelayCall::Pass
             );
             assert_eq!(
-                relay_check("writer", &w, "create_issue", false, false),
+                relay_check("writer", &w, "create_issue", false),
                 RelayCall::Decide
             );
             // Outside text: reads ask too.
             assert_eq!(
-                relay_check("writer", &w, "list_issues", true, false),
+                relay_check("writer", &w, "list_issues", true),
                 RelayCall::Decide
             );
-            // A take-over answers at the keyboard.
+            // A write without the engine's approval: decided, never passed.
             assert_eq!(
-                relay_check("writer", &w, "create_issue", false, true),
-                RelayCall::Pass
+                relay_check("writer", &w, "create_issue", false),
+                RelayCall::Decide
             );
             assert!(is_connection_tool("mcp__linear__list_issues"));
             assert!(!is_connection_tool("mcp__other__list"));

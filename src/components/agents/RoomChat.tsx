@@ -60,7 +60,16 @@ import {
   type DraftAttachment,
 } from './useComposerAttachments';
 import { useInlineImages } from './useInlineImages';
+import { BlockReplyContext, type BlockReply } from './blocks/blockReply';
 import { useArrivals, useFollowBottom, usePresence } from './useAgentMotion';
+import {
+  ActivityDock,
+  ActivityProvider,
+  autoTurn,
+  useActivityPanel,
+  useFitsBeside,
+} from './AgentActivity';
+import { usePanelBesidePreview } from './usePanelBesidePreview';
 import {
   AgentBubble,
   ApprovalCard,
@@ -110,7 +119,7 @@ import {
   useAgentsList,
   useAgentsSelector,
 } from '../../lib/agentsStore';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, errorText } from '../../lib/errors';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { composerDraft, setComposerDraft, useComposerDraft } from '../../lib/composerDraft';
 import { accentScopeProps, useAccentScope } from '../../lib/accent';
@@ -204,7 +213,7 @@ export function RoomChat({
   );
   const { pick } = attachments;
   const pickFiles = useCallback(() => {
-    pick().catch((error: unknown) => toastError(String(error)));
+    pick().catch((error: unknown) => toastError(errorText(error)));
   }, [pick, toastError]);
   const getDraft = useCallback(() => composerDraft(draftKey), [draftKey]);
   const getVocabulary = useCallback(
@@ -295,6 +304,23 @@ export function RoomChat({
     [onOpenAgent]
   );
   const indicator = usePresence(working.length > 0 || waiting.length > 0);
+  // The panel opens by itself on a member's running turn, as in an agent's chat.
+  const [dockRef, panelFits] = useFitsBeside();
+  const offered = autoTurn(working);
+  const offeredAgent = offered?.agentId;
+  const offeredAt = offered?.startedAt;
+  const autoActivity = useMemo(
+    () => ({
+      turn:
+        offeredAgent !== undefined && offeredAt !== undefined
+          ? { agentId: offeredAgent, startedAt: offeredAt }
+          : null,
+      fits: panelFits,
+    }),
+    [offeredAgent, offeredAt, panelFits]
+  );
+  // Beside an open preview with no room for it, it is tucked, not laid over the chat.
+  const activityPanel = usePanelBesidePreview(useActivityPanel(room.id, autoActivity));
   const jump = usePresence(!atBottom);
   const { follow, isGliding } = useFollowBottom(scrollRef, messagesRef, atBottomRef);
   useNextLine(messagesRef);
@@ -369,6 +395,43 @@ export function RoomChat({
     }
   };
 
+  /** A choice tapped on a member's question: sent to that member, as typed. */
+  const replyTo = (speaker: Agent, text: string) => {
+    const entry: Pending = {
+      key: `pending-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      text,
+      ts: Date.now(),
+      mentions: [{ id: speaker.id, name: speaker.name }],
+    };
+    setPending((list) => [...list, entry]);
+    atBottomRef.current = true;
+    void deliver(entry, [speaker.id], false);
+  };
+  const replyRef = useRef(replyTo);
+  replyRef.current = replyTo;
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  /** How a member's blocks answer here: to that member, in the room. */
+  const blockReplies = useMemo(() => {
+    const made = new Map<string, BlockReply>();
+    return (speaker: Agent): BlockReply => {
+      const known = made.get(speaker.id);
+      if (known) return known;
+      const reply: BlockReply = {
+        send: (text) => replyRef.current(speaker, text),
+        stage: (text) => setDraft(text),
+        answerOf: (id) => {
+          const list = shownRef.current;
+          const at = list.findIndex((x) => x.id === id);
+          const next = at < 0 ? undefined : list.slice(at + 1).find((x) => x.kind === 'user');
+          return next?.text ?? null;
+        },
+      };
+      made.set(speaker.id, reply);
+      return reply;
+    };
+  }, [setDraft]);
+
   /** Send what's typed to `target`, or to whoever it names. */
   const send = (target?: Addressed) => {
     const text = composerDraft(draftKey).trim();
@@ -434,7 +497,9 @@ export function RoomChat({
     if (item.type === 'day') return <DayDivider key={`day-${item.ts}`} ts={item.ts} />;
     if (item.type !== 'message') {
       // Agent-to-agent lines in a room are each speaker's own: shown as notes.
-      return item.messages.map((m) => <SpeakerLine key={m.id} m={m} />);
+      return item.messages.map((m) => (
+        <SpeakerLine key={m.id} m={m} from={agentsById.get(m.agentId)?.name} />
+      ));
     }
     const m = item.message;
     const arrived = isArrived(m.id);
@@ -497,6 +562,7 @@ export function RoomChat({
           newestResult={newestResult.has(m.id)}
           onAskForChanges={askForChanges}
           members={members}
+          blockReply={speaker ? blockReplies(speaker) : undefined}
         />
       </SpeakerBlock>
     );
@@ -518,245 +584,254 @@ export function RoomChat({
 
   return (
     <AccentScopeProvider scope={accentScope}>
-      <section
-        ref={sectionRef}
-        className="agent-chat agent-room"
-        aria-label={`Room ${room.name}`}
-        data-dropping={dropping || undefined}
-        {...accentScope}
-        {...dropHandlers}
-      >
-        <header className="agent-chat__header" data-window-drag>
-          {compact && (
-            <CompactModeToggle
-              mode="agents"
-              onProjects={compact.onGoProjects}
-              className="agent-chat__mode"
-            />
-          )}
-          <div className="agent-chat__title agent-room__title">
-            <RoomAvatars members={members} />
-            <span className="agent-room__heading">
-              <span className="agent-room__name">{room.name}</span>
-              <span className="agent-room__members" title={memberLine}>
-                {memberLine}
-              </span>
-            </span>
-          </div>
-          <div className="agent-chat__actions">
-            <Dropdown
-              align="right"
-              portal
-              menuClassName="agent-model-menu"
-              className="agent-chat__menu"
-              trigger={(p) => (
-                <IconButton
-                  {...p}
-                  tabIndex={0}
-                  variant="ghost"
-                  icon={<MoreHorizontalIcon size={14} />}
-                  title="Room actions"
-                  aria-label={`Actions for ${room.name}`}
+      <div className="agent-chat-dock" ref={dockRef}>
+        <ActivityProvider value={activityPanel.api}>
+          <section
+            ref={sectionRef}
+            className="agent-chat agent-room"
+            aria-label={`Room ${room.name}`}
+            data-dropping={dropping || undefined}
+            {...accentScope}
+            {...dropHandlers}
+          >
+            <header className="agent-chat__header" data-window-drag>
+              {compact && (
+                <CompactModeToggle
+                  mode="agents"
+                  onProjects={compact.onGoProjects}
+                  className="agent-chat__mode"
                 />
               )}
-            >
-              <DropdownItem icon={<EditIcon size={12} />} onSelect={() => onEditRoom(room)}>
-                Members and name…
-              </DropdownItem>
-              <DropdownItem
-                icon={room.muted ? <BellIcon size={12} /> : <BellOffIcon size={12} />}
-                onSelect={() => onToggleRoomMuted(room)}
-              >
-                {room.muted ? 'Unmute' : 'Mute'}
-              </DropdownItem>
-              {replying && (
-                <DropdownItem icon={<CloseIcon size={12} />} onSelect={stop}>
-                  Stop replies here
-                </DropdownItem>
-              )}
-              <DropdownDivider />
-              <DropdownItem
-                icon={<TrashIcon size={12} />}
-                variant="danger"
-                onSelect={() => onDeleteRoom(room)}
-              >
-                Delete room…
-              </DropdownItem>
-            </Dropdown>
-          </div>
-        </header>
+              <div className="agent-chat__title agent-room__title">
+                <RoomAvatars members={members} />
+                <span className="agent-room__heading">
+                  <span className="agent-room__name">{room.name}</span>
+                  <span className="agent-room__members" title={memberLine}>
+                    {memberLine}
+                  </span>
+                </span>
+              </div>
+              <div className="agent-chat__actions">
+                <Dropdown
+                  align="right"
+                  portal
+                  menuClassName="agent-model-menu"
+                  className="agent-chat__menu"
+                  trigger={(p) => (
+                    <IconButton
+                      {...p}
+                      tabIndex={0}
+                      variant="ghost"
+                      icon={<MoreHorizontalIcon size={14} />}
+                      title="Room actions"
+                      aria-label={`Actions for ${room.name}`}
+                    />
+                  )}
+                >
+                  <DropdownItem icon={<EditIcon size={12} />} onSelect={() => onEditRoom(room)}>
+                    Members and name…
+                  </DropdownItem>
+                  <DropdownItem
+                    icon={room.muted ? <BellIcon size={12} /> : <BellOffIcon size={12} />}
+                    onSelect={() => onToggleRoomMuted(room)}
+                  >
+                    {room.muted ? 'Unmute' : 'Mute'}
+                  </DropdownItem>
+                  {replying && (
+                    <DropdownItem icon={<CloseIcon size={12} />} onSelect={stop}>
+                      Stop replies here
+                    </DropdownItem>
+                  )}
+                  <DropdownDivider />
+                  <DropdownItem
+                    icon={<TrashIcon size={12} />}
+                    variant="danger"
+                    onSelect={() => onDeleteRoom(room)}
+                  >
+                    Delete room…
+                  </DropdownItem>
+                </Dropdown>
+              </div>
+            </header>
 
-        <div
-          className="agent-chat__scroll"
-          ref={scrollRef}
-          onScroll={onScroll}
-          tabIndex={0}
-          role="region"
-          aria-label="Messages"
-        >
-          <div className="agent-chat__messages" ref={messagesRef}>
-            {items.length === 0 && messages !== undefined ? (
-              <RoomEmpty
+            <div
+              className="agent-chat__scroll"
+              ref={scrollRef}
+              onScroll={onScroll}
+              tabIndex={0}
+              role="region"
+              aria-label="Messages"
+            >
+              <div className="agent-chat__messages" ref={messagesRef}>
+                {items.length === 0 && messages !== undefined ? (
+                  <RoomEmpty
+                    room={room}
+                    members={members}
+                    madeBy={room.createdBy ? agentsById.get(room.createdBy)?.name : undefined}
+                    onPick={(a) => insertMention(a)}
+                    onStart={(t) => {
+                      setDraft(t);
+                      requestAnimationFrame(() => {
+                        const el = inputRef.current;
+                        if (!el) return;
+                        el.focus();
+                        el.setSelectionRange(el.value.length, el.value.length);
+                      });
+                    }}
+                  />
+                ) : (
+                  rows
+                )}
+                {indicator.mounted && (
+                  <RoomWorking
+                    room={room}
+                    working={working}
+                    waiting={waiting}
+                    theme={theme}
+                    entering={indicator.entering}
+                    leaving={indicator.leaving}
+                    onExited={indicator.onExited}
+                  />
+                )}
+              </div>
+            </div>
+
+            <div className="agent-chat__footer">
+              {jump.mounted && (
+                <IconButton
+                  tabIndex={0}
+                  size="compact"
+                  className="agent-chat__jump"
+                  data-leaving={jump.leaving || undefined}
+                  onAnimationEnd={jump.leaving ? jump.onExited : undefined}
+                  icon={<ArrowDownIcon size={14} />}
+                  onClick={() =>
+                    scrollRef.current?.scrollTo({
+                      top: scrollRef.current.scrollHeight,
+                      behavior: scrollMotion(),
+                    })
+                  }
+                  aria-label="Jump to latest"
+                  title="Jump to latest"
+                />
+              )}
+              <ConversationBars
+                bars={[
+                  {
+                    id: 'dictation',
+                    node: blocked && (
+                      <ConversationBar
+                        role="alert"
+                        state="waiting"
+                        title={blocked.message}
+                        actions={
+                          <>
+                            <TextButton onClick={dictation.dismissBlocked}>Dismiss</TextButton>
+                            {blocked.settings && (
+                              <Button
+                                size="compact"
+                                variant="secondary"
+                                onClick={() => {
+                                  const url = blocked.settings;
+                                  if (url) void openPrivacySettings(url);
+                                }}
+                              >
+                                Open System Settings
+                              </Button>
+                            )}
+                          </>
+                        }
+                      />
+                    ),
+                  },
+                ]}
+              />
+              {members.length < MIN_ROOM_MEMBERS && (
+                <ConversationBars
+                  bars={[
+                    {
+                      id: 'engine',
+                      node: (
+                        <ConversationBar
+                          icon={<CollaboratorsIcon size={14} />}
+                          data-testid="room-too-few"
+                          title={
+                            members.length === 1
+                              ? `Only ${members[0].name} is left in this room`
+                              : 'Nobody is left in this room'
+                          }
+                          detail="A room needs two members. Add someone, or delete it."
+                          actions={
+                            <>
+                              <Button
+                                tabIndex={0}
+                                size="compact"
+                                variant="secondary"
+                                onClick={() => onDeleteRoom(room)}
+                              >
+                                Delete room
+                              </Button>
+                              <Button
+                                tabIndex={0}
+                                size="compact"
+                                variant="strong"
+                                onClick={() => onEditRoom(room)}
+                              >
+                                Add members
+                              </Button>
+                            </>
+                          }
+                        />
+                      ),
+                    },
+                  ]}
+                />
+              )}
+              {asking && (
+                <WhoShouldAnswer
+                  members={members}
+                  onPick={(target) => send(target)}
+                  onCancel={() => {
+                    setAsking(false);
+                    inputRef.current?.focus();
+                  }}
+                />
+              )}
+              <RoomComposer
                 room={room}
                 members={members}
-                madeBy={room.createdBy ? agentsById.get(room.createdBy)?.name : undefined}
-                onPick={(a) => insertMention(a)}
-                onStart={(t) => {
-                  setDraft(t);
-                  requestAnimationFrame(() => {
-                    const el = inputRef.current;
-                    if (!el) return;
-                    el.focus();
-                    el.setSelectionRange(el.value.length, el.value.length);
-                  });
-                }}
+                draftKey={draftKey}
+                inputRef={inputRef}
+                micRef={micRef}
+                dictation={dictation}
+                staged={staged}
+                attachments={attachments}
+                engineReady={engineReady}
+                pickFiles={pickFiles}
+                asking={asking}
+                setAsking={setAsking}
+                replying={replying}
+                onSend={() => send()}
+                onStop={stop}
               />
-            ) : (
-              rows
-            )}
-            {indicator.mounted && (
-              <RoomWorking
-                room={room}
-                working={working}
-                waiting={waiting}
-                theme={theme}
-                entering={indicator.entering}
-                leaving={indicator.leaving}
-                onExited={indicator.onExited}
-              />
-            )}
-          </div>
-        </div>
+            </div>
 
-        <div className="agent-chat__footer">
-          {jump.mounted && (
-            <IconButton
-              tabIndex={0}
-              size="compact"
-              className="agent-chat__jump"
-              data-leaving={jump.leaving || undefined}
-              onAnimationEnd={jump.leaving ? jump.onExited : undefined}
-              icon={<ArrowDownIcon size={14} />}
-              onClick={() =>
-                scrollRef.current?.scrollTo({
-                  top: scrollRef.current.scrollHeight,
-                  behavior: scrollMotion(),
-                })
-              }
-              aria-label="Jump to latest"
-              title="Jump to latest"
-            />
-          )}
-          <ConversationBars
-            bars={[
-              {
-                id: 'dictation',
-                node: blocked && (
-                  <ConversationBar
-                    role="alert"
-                    state="waiting"
-                    title={blocked.message}
-                    actions={
-                      <>
-                        <TextButton onClick={dictation.dismissBlocked}>Dismiss</TextButton>
-                        {blocked.settings && (
-                          <Button
-                            size="compact"
-                            variant="secondary"
-                            onClick={() => {
-                              const url = blocked.settings;
-                              if (url) void openPrivacySettings(url);
-                            }}
-                          >
-                            Open System Settings
-                          </Button>
-                        )}
-                      </>
-                    }
-                  />
-                ),
-              },
-            ]}
+            <div className="agent-chat__drop" aria-hidden={!dropping}>
+              <div className="agent-chat__drop-label">
+                <span className="agent-chat__drop-icon">
+                  <PaperclipIcon size={18} />
+                </span>
+                Drop files for {room.name}
+              </div>
+            </div>
+          </section>
+          <ActivityDock
+            target={activityPanel.target}
+            messages={shown}
+            onClose={activityPanel.close}
           />
-          {members.length < MIN_ROOM_MEMBERS && (
-            <ConversationBars
-              bars={[
-                {
-                  id: 'engine',
-                  node: (
-                    <ConversationBar
-                      icon={<CollaboratorsIcon size={14} />}
-                      data-testid="room-too-few"
-                      title={
-                        members.length === 1
-                          ? `Only ${members[0].name} is left in this room`
-                          : 'Nobody is left in this room'
-                      }
-                      detail="A room needs two members. Add someone, or delete it."
-                      actions={
-                        <>
-                          <Button
-                            tabIndex={0}
-                            size="compact"
-                            variant="secondary"
-                            onClick={() => onDeleteRoom(room)}
-                          >
-                            Delete room
-                          </Button>
-                          <Button
-                            tabIndex={0}
-                            size="compact"
-                            variant="strong"
-                            onClick={() => onEditRoom(room)}
-                          >
-                            Add members
-                          </Button>
-                        </>
-                      }
-                    />
-                  ),
-                },
-              ]}
-            />
-          )}
-          {asking && (
-            <WhoShouldAnswer
-              members={members}
-              onPick={(target) => send(target)}
-              onCancel={() => {
-                setAsking(false);
-                inputRef.current?.focus();
-              }}
-            />
-          )}
-          <RoomComposer
-            room={room}
-            members={members}
-            draftKey={draftKey}
-            inputRef={inputRef}
-            micRef={micRef}
-            dictation={dictation}
-            staged={staged}
-            attachments={attachments}
-            engineReady={engineReady}
-            pickFiles={pickFiles}
-            asking={asking}
-            setAsking={setAsking}
-            replying={replying}
-            onSend={() => send()}
-            onStop={stop}
-          />
-        </div>
-
-        <div className="agent-chat__drop" aria-hidden={!dropping}>
-          <div className="agent-chat__drop-label">
-            <span className="agent-chat__drop-icon">
-              <PaperclipIcon size={18} />
-            </span>
-            Drop files for {room.name}
-          </div>
-        </div>
-      </section>
+        </ActivityProvider>
+      </div>
     </AccentScopeProvider>
   );
 
@@ -1001,9 +1076,12 @@ const MemberRow = memo(function MemberRow({
   newestResult,
   onAskForChanges,
   members,
+  blockReply,
 }: {
   m: AgentMessage;
   speaker: Agent | undefined;
+  /** How this member's question choices answer: to it, in the room. */
+  blockReply?: BlockReply;
   /** The room's members: an @ of one of them in this reply is tinted its colour. */
   members: Agent[];
   arrived: boolean;
@@ -1043,9 +1121,11 @@ const MemberRow = memo(function MemberRow({
         );
       }
       return (
-        <TintedMentions text={m.text} members={members} author={speaker.id}>
-          <AgentBubble message={m} agent={speaker} arrived={arrived} />
-        </TintedMentions>
+        <BlockReplyContext.Provider value={blockReply ?? null}>
+          <TintedMentions text={m.text} members={members} author={speaker.id}>
+            <AgentBubble message={m} agent={speaker} arrived={arrived} />
+          </TintedMentions>
+        </BlockReplyContext.Provider>
       );
     case 'approval':
       return (
@@ -1077,7 +1157,7 @@ const MemberRow = memo(function MemberRow({
       return <SessionCard message={m} agent={speaker} arrived={arrived} />;
     case 'sent_to_agent':
     case 'from_agent':
-      return <SpeakerLine m={m} />;
+      return <SpeakerLine m={m} from={speaker.name} />;
     default:
       return null;
   }
@@ -1149,11 +1229,16 @@ function MemberNote({
 }
 
 /** "Messaged Ops": an agent handing work on outside the room. */
-function SpeakerLine({ m }: { m: AgentMessage }) {
+function SpeakerLine({ m, from }: { m: AgentMessage; from?: string }) {
   if (!m.peer) return null;
+  // A member asking another here: who asked whom, and what (the answer follows).
+  const said =
+    m.kind === 'sent_to_agent'
+      ? `${from ? `${from} asked` : 'Messaged'} ${m.peer.name}${m.text ? `: ${m.text}` : ''}`
+      : `Message from ${m.peer.name}`;
   return (
     <div className="agent-note" data-message-ids={m.id}>
-      {m.kind === 'sent_to_agent' ? `Messaged ${m.peer.name}` : `Message from ${m.peer.name}`}
+      {said}
     </div>
   );
 }

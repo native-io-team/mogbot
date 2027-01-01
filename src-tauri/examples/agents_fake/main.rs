@@ -1379,7 +1379,9 @@ async fn interrupt(h: &H) -> Check {
         .await?;
     h.send(&a.id, &fake(json!([{"say": "switched"}]))).await?;
     ensure(
-        cmd::agents_interrupt(a.id.clone()).await.unwrap_or(false),
+        cmd::agents_interrupt(a.id.clone(), None)
+            .await
+            .unwrap_or(false),
         "interrupt refused",
     )?;
     h.turn(&a.id).await?;

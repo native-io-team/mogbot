@@ -58,7 +58,9 @@ export function apnsPayload(send: SendBody) {
   const needsYou = send.kind === 'needs_you';
   return {
     aps: {
-      alert: { title: TITLES[send.kind] },
+      // Body, not title: iOS can buzz and show nothing for an alert with a title
+      // and no body. The app's name is the heading iOS adds itself.
+      alert: { body: TITLES[send.kind] },
       ...(send.badge !== undefined ? { badge: send.badge } : {}),
       ...(needsYou ? { sound: 'default' } : {}),
       // The agent is blocked on an answer; Focus may let that through.

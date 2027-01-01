@@ -63,6 +63,7 @@ fn card(id: &str, version: u32, project: Option<&str>) -> ResultCard {
         project: project.map(str::to_string),
         test: None,
         checkpoint: false,
+        reviewed: false,
     }
 }
 

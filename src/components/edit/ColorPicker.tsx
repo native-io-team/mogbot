@@ -65,6 +65,7 @@ import { ToggleButton } from '../primitives/ToggleButton';
 import { ColorContrastOverlay } from './ColorContrastOverlay';
 import { ColorPickerVariables } from './ColorPickerVariables';
 import { useColorPickerRecent } from './useColorPickerRecent';
+import { errorText } from '../../lib/errors';
 
 const toHsl = converter('hsl');
 const toOklch = converter('oklch');
@@ -567,7 +568,7 @@ export function ColorPicker({
   );
   const nativeSampler = useAsyncState(sampleScreenColor, {
     onError: (error) => {
-      logger.warn('[ColorPicker] Native color sampler failed', { error: String(error) });
+      logger.warn('[ColorPicker] Native color sampler failed', { error: errorText(error) });
     },
   });
   const eyeDropperAvailable = Boolean(eyeDropper || nativeSamplerSupport?.available);
@@ -739,7 +740,7 @@ export function ColorPicker({
       }
     } catch (error) {
       if (!isEyeDropperCancellation(error)) {
-        logger.warn('[ColorPicker] EyeDropper failed', { error: String(error) });
+        logger.warn('[ColorPicker] EyeDropper failed', { error: errorText(error) });
       }
     } finally {
       eyeDropperActiveRef.current = false;

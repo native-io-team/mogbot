@@ -1,29 +1,29 @@
 /**
- * The working line under the last message while an agent works. One line,
- * no bubble: the agent's key (`AgentKey`), pressed while it works, then what it's doing in
- * calm text with a soft shimmer while it's live, and muted at the end how
- * many steps so far and how long the turn has run:
+ * The live row at the end of the chat while an agent works, the top of the
+ * composer's stack (8px above it, a clear gap under the last line). One row:
+ * the agent's key (`AgentKey`) at rest, what it's doing now in body text with a soft shimmer, then
+ * muted how many steps so far and how long the turn has run, and "View":
  *
- *   [key] Running the Cypress tests · 5 steps · 6:02          Stop this step
+ *   [key] Running the Cypress tests  5 steps · 6:02      View ›   Stop this step
  *         Test runs usually take a few minutes
  *         [its browser, live]
  *
- * The line itself is the toggle: pressing it opens the steps under it, in the
- * column the finished timeline uses, ending on the step it's on now with its
- * timer and output. Anything that hangs under the line (a hint, what a check
- * found, the live browser card) sits on the text's left edge; actions are
- * quiet text buttons at the line's right end. When the turn ends the line
- * gives way to "› Worked 6 min · 5 steps" in the same place, its chevron in
- * the column the key held.
+ * The whole row is one button: it opens the activity panel beside the chat
+ * (`AgentActivity`) on this turn, where the steps and what it said on the way
+ * are. Nothing opens inside the chat. A hint, what a check found and the live
+ * browser card hang under the row on the text's left edge; "Stop this step"
+ * and "Check on it" sit outside the button at the row's right end. When the
+ * turn ends the row gives way to "› Worked 6 min · 5 steps" under the reply,
+ * which opens the same panel.
  *
  * The words are steadied (`useSteadyLine`), so they don't flicker step to
- * step; the time sits in tabular figures at the end, so ticking moves nothing.
+ * step; the time sits in tabular figures, so ticking moves nothing.
  *
  * @module components/agents/AgentWorkingIndicator
  */
 
 import { useState, type ReactNode } from 'react';
-import { TextButton } from '../primitives/TextButton';
+import { ChevronRightIcon } from '@/components/icons';
 import { TypingDots } from '../primitives/TypingDots';
 import { useSteadyLine } from '../../hooks/useSteadyLine';
 import type { Agent, TurnWork } from '../../lib/agents';
@@ -31,8 +31,9 @@ import { indicatorWords } from '../../../packages/companion-protocol/src/workInd
 import { Button } from '../primitives/Button';
 import { AgentKey } from './AgentKey';
 import { useLiveStep } from './AgentLiveStep';
-import { WorkMenu } from './AgentTakeover';
-import { useLiveWork } from './AgentWork';
+import { helperWork, useHelper } from './AgentWork';
+import { showsTurn, useActivity } from './AgentActivity';
+import { plainActivity } from '../../lib/agents';
 
 interface WorkingIndicatorProps {
   activity: string | null;
@@ -91,10 +92,13 @@ export function WorkingIndicator({
   // Only a change of activity crossfades; the first one is just there.
   const [first] = useState(shown);
   const step = useLiveStep({ agent, work, activity, leaving });
-  const live = useLiveWork({ work, agent, activity, leaving, current: step.current });
+  // The row opens the panel on this turn (and closes it again).
+  const panel = useActivity();
+  const turn =
+    panel && work && agent && !leaving ? { agentId: agent.id, startedAt: work.startedAt } : null;
+  const viewing = Boolean(turn && showsTurn(panel?.target ?? null, turn.agentId, turn.startedAt));
   const [frozen, setFrozen] = useState<string | null>(null);
-  // Once it has opened it stops clipping (the open clips its height, and the
-  // key leading the line reaches a little past it).
+  // Once it has opened it stops clipping (the open clips its height).
   const [opened, setOpened] = useState(false);
   if (!entering && opened) setOpened(false);
 
@@ -102,13 +106,26 @@ export function WorkingIndicator({
   // "Working on it" before any, "Still working" when quiet, "3 of 8" only when
   // the step reports it, the timer from 8s. The Mac's own "No progress" line
   // (`step.text`) still wins when it says so.
-  const said = indicatorWords(shown, work, step.now);
+  // Waiting on a teammate it asked (`message_agent`): what that teammate is
+  // doing now, from its own turn: "Native Builder: Running the tests".
+  const helper = useHelper(work?.current?.agentId);
+  const helped = helperWork(helper);
+  const own = indicatorWords(shown, work, step.now);
+  const said = helped
+    ? indicatorWords(plainActivity(helper?.status.activity), helped, step.now)
+    : own;
+  const counted = helped ?? work;
+  const phrase = helped && helper ? `${helper.name}: ${said.phrase}` : said.phrase;
   const words = needsOk
     ? needsOk.line
-    : (step.text ??
-      (bare || leaving ? null : shown && !work ? shown : (said.phrase ?? NO_STEP_YET)));
+    : ((helped && !step.quiet ? null : step.text) ??
+      (bare || leaving ? null : shown && !work ? shown : (phrase ?? NO_STEP_YET)));
+  const steps =
+    counted && counted.stepCount > 0
+      ? `${counted.stepCount} ${counted.stepCount === 1 ? 'step' : 'steps'}`
+      : null;
   const meta =
-    needsOk || step.quiet ? '' : [said.progress, said.elapsed].filter(Boolean).join(' · ');
+    needsOk || step.quiet ? '' : [said.progress, steps, said.elapsed].filter(Boolean).join(' · ');
   // While it collapses the time holds where it was.
   if (!leaving && frozen !== meta) setFrozen(meta);
   const tail = leaving ? frozen : meta;
@@ -138,8 +155,24 @@ export function WorkingIndicator({
       {/* The time ticks every second: read when asked, never announced. */}
       {tail && (
         <span className="agent-working__meta" aria-live="off">
-          {words ? ` · ${tail}` : tail}
+          {tail}
         </span>
+      )}
+    </span>
+  );
+  const lead = (
+    <span className="agent-working__lead" aria-hidden>
+      {agent ? (
+        <AgentKey
+          id={agent.id}
+          name={agent.name}
+          color={agent.color}
+          // At rest: the words' shimmer says it is working, the key says who.
+          state="idle"
+          size="sm"
+        />
+      ) : (
+        <TypingDots />
       )}
     </span>
   );
@@ -148,7 +181,7 @@ export function WorkingIndicator({
     <div
       className="agent-chat__row agent-chat__row--agent agent-chat__row--working"
       data-work={work ? true : undefined}
-      data-open={live.open || undefined}
+      data-open={viewing || undefined}
       data-entering={(entering && !opened) || undefined}
       data-leaving={leaving || undefined}
       onAnimationEnd={(e) => {
@@ -163,46 +196,31 @@ export function WorkingIndicator({
         data-quiet={step.quiet || said.quiet || undefined}
         data-needs-ok={needsOk ? true : undefined}
       >
-        <span className="agent-working__lead" aria-hidden>
-          {agent ? (
-            <AgentKey
-              id={agent.id}
-              name={agent.name}
-              color={agent.color}
-              state={!step.quiet && !leaving ? 'working' : 'idle'}
-              size="sm"
-            />
-          ) : (
-            <TypingDots />
-          )}
-        </span>
+        {!(turn && !needsOk && !typing) && lead}
         {place && <span className="agent-working__place">{place}</span>}
         {typing ? (
           // The reply is being written: the three dots in a pill, and nothing else.
           <span className="agent-working__pill" role="status">
             <TypingDots label={`${agent?.name ?? 'It'} is writing`} />
           </span>
-        ) : live.toggle ? (
-          <TextButton
-            tabIndex={0}
+        ) : turn && !needsOk ? (
+          // A plain button, not a text link: the row is the control.
+          <button
+            type="button"
             className="agent-working__toggle"
-            aria-expanded={live.open}
-            aria-controls={live.controls}
-            // The row shows the timer only; the steps so far are said to assistive tech.
-            aria-label={[
-              words,
-              tail,
-              work && work.stepCount > 0
-                ? `${work.stepCount} ${work.stepCount === 1 ? 'step' : 'steps'}`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-            title={live.open ? 'Hide the steps' : 'Show the steps'}
-            onClick={live.toggle}
+            aria-expanded={viewing}
+            // The clock ticks every second; assistive tech reads it when asked.
+            aria-label={[words, tail].filter(Boolean).join(' · ')}
+            title={viewing ? 'Hide what it’s doing' : 'Show what it’s doing'}
+            onClick={() => panel?.toggle(turn)}
           >
+            {lead}
             {text}
-          </TextButton>
+            <span className="agent-working__view" aria-hidden="true">
+              {viewing ? 'Hide' : 'View'}
+              <ChevronRightIcon size={12} />
+            </span>
+          </button>
         ) : (
           text
         )}
@@ -217,16 +235,8 @@ export function WorkingIndicator({
             Review
           </Button>
         )}
-        {(step.actions || (!leaving && agent)) && (
-          <span className="agent-working__actions">
-            {/* Its project and its session, one ⋯ away: not a row under every turn.
-                First, so the text actions keep the right edge while it's hidden. */}
-            {!leaving && agent && <WorkMenu agent={agent} />}
-            {step.actions}
-          </span>
-        )}
+        {step.actions && <span className="agent-working__actions">{step.actions}</span>}
       </div>
-      {live.list}
       {under && (
         <div className="agent-working__under">
           {step.under}

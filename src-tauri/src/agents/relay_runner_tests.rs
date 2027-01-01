@@ -21,6 +21,8 @@ fn running_with(id: &str, items: Vec<Inbound>) {
 
 fn users(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: store::new_id(),
         text: text.into(),
         from: From::User,

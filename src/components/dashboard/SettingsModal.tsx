@@ -11,7 +11,7 @@
  *
  * Pages (`lib/settingsPages.ts`): Account (only with our hosted relay,
  * `AccountPage`), Agents, Independence, Accounts & usage,
- * Phone, Notifications, Chrome, Apps (the agents' pages, in
+ * Phone, Notifications, Chrome (the agents' pages, in
  * `agents/AgentsSettings.tsx`), then Projects, Appearance and Advanced
  * (analytics and the experimental switches). It opens on the page a command
  * asked for (a part of a page, the accounts area, or a page by name), else
@@ -26,7 +26,6 @@ import { ModalFrame } from '../primitives/ModalFrame';
 import {
   AccountsPage,
   AgentsPage,
-  AppsPage,
   ChromePage,
   IndependencePage,
   NotificationsPage,
@@ -98,7 +97,6 @@ import {
   MobileIcon,
   MoveToFolderIcon,
   PlugIcon,
-  PuzzleIcon,
   SettingsSlidersIcon,
   ShieldCheckIcon,
 } from '@/components/icons';
@@ -138,7 +136,6 @@ const NAV_ICONS: Record<SettingsPage, React.ReactNode> = {
   phone: <MobileIcon size={14} />,
   notifications: <BellIcon size={14} />,
   chrome: <GlobeIcon size={14} />,
-  apps: <PuzzleIcon size={14} />,
   projects: <FolderIcon size={14} />,
   appearance: <ContrastIcon size={14} />,
   advanced: <SettingsSlidersIcon size={14} />,
@@ -597,8 +594,6 @@ export function SettingsModal({
         return <ConnectedPage onGo={setPage} />;
       case 'chrome':
         return <ChromePage />;
-      case 'apps':
-        return <AppsPage />;
       default:
         return null;
     }

@@ -242,9 +242,9 @@ impl Conversation {
 
     /// The user's message for the turn in progress, where the engine takes
     /// one mid-turn (Codex's `turn/steer`); `None` otherwise.
-    pub fn steer(&self, text: &str) -> Option<serde_json::Value> {
+    pub fn steer(&self, id: &str, text: &str) -> Option<serde_json::Value> {
         match self {
-            Conversation::Codex(c) => c.steer(text),
+            Conversation::Codex(c) => c.steer(id, text),
             Conversation::OpenCode(_) => None,
         }
     }

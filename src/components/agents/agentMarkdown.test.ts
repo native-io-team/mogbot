@@ -37,6 +37,8 @@ const DOCS: Record<string, string> = {
   'links, autolinks and a path across blocks':
     'See https://example.com/a and <https://b.example>.\n\nThen [x](https://c.example "t") and ~/ShipStudio/p/a.ts.\n\nDone ![img](https://d.example/i.png).',
   'carriage returns': 'One\r\n\r\nTwo\r\n\r\n- a\r\n- b\r\n\r\nThree',
+  'a show fence written as words':
+    'Fixed the jump.\n\n```show\n✓ Mobile and desktop checked\n✓ 58 tests passed\n```\n\nPhone untested.\n\n```sh\npnpm test\n```\n\nDone',
   'script-ish text the sanitizer must still see':
     'Hi\n\n[click](javascript:alert(1))\n\nand `<img src=x onerror=alert(1)>` too\n\nEnd',
 };
@@ -115,5 +117,24 @@ describe('tables', () => {
     const stream = createStreamingSegments();
     stream(table.slice(0, 40));
     expect(plain(stream(`${table}\n\nDone.`))).toEqual(toSegments(`${table}\n\nDone.`));
+  });
+});
+
+describe('a show fence', () => {
+  it('is drawn as a list of its lines, never a box of code', () => {
+    const got = toSegments(
+      'Fixed.\n\n```show\n✓ Mobile and desktop checked\n✓ 58 tests passed\n```'
+    );
+    expect(got).toHaveLength(1);
+    expect(got[0].type).toBe('html');
+    const html = got[0].type === 'html' ? got[0].html : '';
+    expect(html).toContain('<li>✓ Mobile and desktop checked</li>');
+    expect(html).toContain('<li>✓ 58 tests passed</li>');
+    expect(html).not.toContain('show');
+  });
+
+  it('holding data stays code', () => {
+    const got = toSegments('```show\n{"blocks":[]}\n```');
+    expect(got).toEqual([{ type: 'code', text: '{"blocks":[]}', lang: 'show' }]);
   });
 });

@@ -141,6 +141,12 @@ export interface Scenario {
    */
   phoneOffer?: true;
   /**
+   * Leave the Chief's one-time announcement unanswered (`ChiefAnnouncement`).
+   * Every other capture seeds it as answered: it shows in any Chief chat the
+   * user has typed in, so without this it would sit in most agents scenarios.
+   */
+  announcement?: true;
+  /**
    * Draw a build with our hosted relay (`brand.json`'s `links.relay`, null
    * in this repo): sign-in screens, Settings → Account, the phone through an
    * account. Applied before the app renders (`resetStorage.ts`).

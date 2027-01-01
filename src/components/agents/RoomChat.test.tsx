@@ -273,8 +273,8 @@ describe('RoomChat', () => {
     await open(room());
     expect(screen.queryByText(/made this room/)).toBeNull();
     // How it works, including what the agents bring with them.
-    expect(screen.getByText('They bring what they already know')).toBeTruthy();
-    expect(screen.getByText(/remembers its own chats with you/)).toBeTruthy();
+    expect(screen.getByText('They bring what they know')).toBeTruthy();
+    expect(screen.getByText(/remembers what was said here/)).toBeTruthy();
   });
 });
 

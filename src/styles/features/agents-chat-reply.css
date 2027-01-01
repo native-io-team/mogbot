@@ -205,8 +205,8 @@
 
 .agent-task-line__dot {
   flex: none;
-  width: var(--catchup-dot);
-  height: var(--catchup-dot);
+  width: var(--size-task-line-dot);
+  height: var(--size-task-line-dot);
   border-radius: var(--radius-full);
   background: var(--status-running);
 }

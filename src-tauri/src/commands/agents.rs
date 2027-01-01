@@ -6,7 +6,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::agents::{
     self, apps, attachments, conversations, engine, files, import, mcp, memory, notify, project,
-    prompts, runner, schedule, search, secrets, store, takeover, templates, usage,
+    prompts, runner, schedule, search, secrets, store, templates, usage,
 };
 use crate::errors::CommandError;
 use engine::Engine;
@@ -19,9 +19,6 @@ pub struct AgentView {
     pub status: runner::Status,
     /// The agent's home, which attachment paths are relative to.
     pub home: String,
-    /// The user is driving its session in a terminal; omitted otherwise.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub takeover: Option<takeover::View>,
     /// Its own independence level (`policy`); omitted when it's the team's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub independence: Option<agents::independence::Level>,
@@ -107,86 +104,45 @@ fn emit_registry(app: &AppHandle) {
     let _ = app.emit(runner::EVENT_REGISTRY, ());
 }
 
-/// Settings → Notifications, "End-of-day check-in" (`agents::eod`).
-#[tauri::command]
-#[tracing::instrument]
-pub async fn agents_end_of_day() -> Result<agents::eod::Settings, CommandError> {
-    blocking(|| Ok(agents::eod::get())).await
-}
+/// The task list's own actions (desk row and phone sheet). The app no longer
+/// keeps task lists (16 Dec 2026): each engine keeps its own, so these refuse
+/// in one line, kept so an older phone gets an answer rather than an
+/// unknown method.
+pub const NO_TASK_LISTS: &str = "Agents keep their own to-do lists now: ask the agent in its chat.";
 
 #[tauri::command]
-#[tracing::instrument(skip(app))]
-pub async fn agents_set_end_of_day(
-    app: AppHandle,
-    on: bool,
-    at: u32,
-) -> Result<agents::eod::Settings, CommandError> {
-    let saved = blocking(move || agents::eod::set(agents::eod::Settings { on, at })).await?;
-    let _ = app.emit(agents::eod::EVENT, ());
-    Ok(saved)
-}
-
-/// The missions, for the desk (`agents::missions`).
-#[tauri::command]
-#[tracing::instrument]
-pub async fn agents_missions() -> Result<Vec<agents::missions::Mission>, CommandError> {
-    blocking(|| Ok(agents::missions::list())).await
-}
-
-/// The task list's own actions, the user's (desk row and phone sheet): add a
-/// line in Next, move one a place in its group, drop one with a reason.
-#[tauri::command]
-#[tracing::instrument(skip(app, title))]
+#[tracing::instrument(skip(_app, _title))]
 pub async fn agents_task_add(
-    app: AppHandle,
+    _app: AppHandle,
     agent_id: String,
-    title: String,
+    _title: String,
 ) -> Result<agents::tasks::Task, CommandError> {
     store::get(&agent_id)?;
-    let task = blocking(move || {
-        agents::tasks::user_add(&agent_id, &title).map_err(CommandError::expected)
-    })
-    .await?;
-    let _ = app.emit(runner::EVENT_REGISTRY, ());
-    Ok(task)
+    Err(CommandError::expected(NO_TASK_LISTS))
 }
 
 #[tauri::command]
-#[tracing::instrument(skip(app))]
+#[tracing::instrument(skip(_app))]
 pub async fn agents_task_move(
-    app: AppHandle,
+    _app: AppHandle,
     agent_id: String,
-    task_id: String,
-    up: bool,
+    _task_id: String,
+    _up: bool,
 ) -> Result<bool, CommandError> {
     store::get(&agent_id)?;
-    let moved = blocking(move || {
-        agents::tasks::move_line(&agent_id, &task_id, up).map_err(CommandError::expected)
-    })
-    .await?;
-    if moved {
-        let _ = app.emit(runner::EVENT_REGISTRY, ());
-    }
-    Ok(moved)
+    Err(CommandError::expected(NO_TASK_LISTS))
 }
 
 #[tauri::command]
-#[tracing::instrument(skip(app, reason))]
+#[tracing::instrument(skip(_app, _reason))]
 pub async fn agents_task_drop(
-    app: AppHandle,
+    _app: AppHandle,
     agent_id: String,
-    task_id: String,
-    reason: Option<String>,
+    _task_id: String,
+    _reason: Option<String>,
 ) -> Result<bool, CommandError> {
     store::get(&agent_id)?;
-    blocking(move || {
-        agents::tasks::drop_line(&agent_id, &task_id, reason.as_deref())
-            .map(|_| ())
-            .map_err(CommandError::expected)
-    })
-    .await?;
-    let _ = app.emit(runner::EVENT_REGISTRY, ());
-    Ok(true)
+    Err(CommandError::expected(NO_TASK_LISTS))
 }
 
 /// "Pause this agent" / "Resume" in its ⋯ menu (desk and phone): its
@@ -206,50 +162,39 @@ pub async fn agents_agent_pause(
     Ok(serde_json::json!({ "paused": paused, "routines": routines, "stopped": stopped }))
 }
 
-/// The set-up screen's "Save for later" and "Start": the user's own call
-/// (`agents::missions_run::act` with `save`, `start`, `discard`).
+/// An agent's to-dos from before this update, while its card is unanswered
+/// (`agents::old_todos`).
 #[tauri::command]
-#[tracing::instrument(skip(app, draft))]
-pub async fn agents_mission_setup(
-    app: AppHandle,
-    action: String,
-    draft: serde_json::Value,
-) -> Result<String, CommandError> {
-    let said = blocking(move || {
-        agents::missions_run::act(&action, &draft, true, agents::store::now_ms())
-            .map_err(CommandError::expected)
-    })
-    .await?;
-    let _ = app.emit(agents::missions_run::EVENT, ());
-    Ok(said)
+#[tracing::instrument]
+pub async fn agents_old_todos(
+    agent_id: String,
+) -> Result<Option<agents::old_todos::OldTodos>, CommandError> {
+    blocking(move || Ok(agents::old_todos::card(&agent_id))).await
 }
 
-/// A button on a mission page: the user's own call (add more, stop, pause,
-/// resume, accept).
+/// Keep in memory (`keep`) or Clear the old to-dos card; the old file is kept, renamed.
 #[tauri::command]
 #[tracing::instrument(skip(app))]
-pub async fn agents_mission_act(
+pub async fn agents_old_todos_answer(
     app: AppHandle,
-    id: String,
-    action: String,
-    engine: Option<String>,
-    points: Option<f64>,
-) -> Result<String, CommandError> {
-    let said = blocking(move || {
-        let args = serde_json::json!({ "id": id, "engine": engine, "points": points });
-        agents::missions_run::act(&action, &args, true, agents::store::now_ms())
-            .map_err(CommandError::expected)
-    })
-    .await?;
-    let _ = app.emit(agents::missions_run::EVENT, ());
-    Ok(said)
+    agent_id: String,
+    keep: bool,
+) -> Result<(), CommandError> {
+    blocking(move || agents::old_todos::answer(&agent_id, keep)).await?;
+    let _ = tauri::Emitter::emit(&app, agents::runner::EVENT_REGISTRY, ());
+    Ok(())
 }
 
 /// Every agent's open asks and load, for What's in flight (`agents::tasks`).
 #[tauri::command]
 #[tracing::instrument]
 pub async fn agents_task_board() -> Result<Vec<agents::tasks::Load>, CommandError> {
-    blocking(|| Ok(agents::tasks::all_loads(crate::agents::store::now_ms()))).await
+    blocking(|| {
+        Ok(agents::runner::handoffs::all_loads(
+            crate::agents::store::now_ms(),
+        ))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -337,11 +282,10 @@ fn agent_views() -> Result<Vec<AgentView>, CommandError> {
                 .then(|| status.activity.clone())
                 .flatten();
             Ok(AgentView {
-                tasks: agents::tasks::counts_of(&agent.id, working),
+                tasks: agents::runner::handoffs::counts(&agent.id, working),
                 ran_on: ran_on(&agent, &counts),
                 starters: agents::starters::load(&agent.id),
                 independence: agents::policy::own_independence(&policy, &agent.id),
-                takeover: takeover::view(&agent.id),
                 status,
                 home: store::agent_home(&agent.id)?.display().to_string(),
                 agent,
@@ -364,8 +308,20 @@ fn put_chief_on_a_ready_engine(engines: &[engine::EngineInfo]) -> Result<bool, C
     if has_run || ready(chief.engine) || !ready(target) || target == chief.engine {
         return Ok(false);
     }
+    // OpenCode's default may be anyone's: the model chosen for new agents, or
+    // (it's gone) not moved until the user picks.
+    let model = if target == Engine::OpenCode {
+        let view = agents::defaults::view_of(&agents::defaults::saved(), engines);
+        match view.model_for_new(target) {
+            Ok(model) => model,
+            Err(_) => return Ok(false),
+        }
+    } else {
+        None
+    };
     store::update(&chief.id, |a| {
         a.switch_engine(target);
+        a.model = model;
         // Nothing to carry over: it has never had a conversation.
         a.new_engine = false;
     })?;
@@ -393,7 +349,6 @@ pub async fn agents_with_projects() -> Result<Vec<AgentView>, CommandError> {
                     ran_on: None,
                     starters: agents::starters::load(&agent.id),
                     independence: agents::policy::own_independence(&policy, &agent.id),
-                    takeover: takeover::view(&agent.id),
                     status: runner::status_with_work(&agent.id),
                     home: store::agent_home(&agent.id)?.display().to_string(),
                     agent,
@@ -419,15 +374,23 @@ pub async fn agents_messages(
     let of = agent_id.clone();
     let page = blocking(move || {
         let limit = limit.unwrap_or(400).min(MAX);
-        // The newest page reaches back to a card still waiting on the user,
-        // so the chat always holds what its row says needs your OK.
-        let through = through.or_else(|| {
-            before
-                .is_none()
-                .then(|| store::oldest_open_card(&agent_id, conversation.as_deref()))
-                .flatten()
-        });
-        let through = through.as_deref().map(|id| (id, MAX));
+        // The newest page reaches back to a card still waiting on the user
+        // when it is near (within `REACH_BACK` lines), so a chat opens with it.
+        // Never further: reaching a week-old card read, parsed and sent 5,000
+        // lines (5 MB, 0.5–0.9 s) on every open of a 27 MB chat, and the chat
+        // mounted them all. A card further up is in the open cards
+        // (`agents_open_cards`) and its chat loads back to it when it's opened.
+        let (through, cap) = match through {
+            Some(id) => (Some(id), MAX),
+            None => (
+                before
+                    .is_none()
+                    .then(|| store::oldest_open_card(&agent_id, conversation.as_deref()))
+                    .flatten(),
+                reach_back_cap(limit),
+            ),
+        };
+        let through = through.as_deref().map(|id| (id, cap));
         // One conversation's lines; without one (an older client), all of them.
         let mut page = match conversation.as_deref() {
             Some(c) => store::conversation_page(&agent_id, c, limit, before.as_deref(), through)?,
@@ -447,6 +410,32 @@ pub async fn agents_messages(
         crate::timing::json_bytes(&page)
     });
     Ok(page)
+}
+
+/// How far a newest page of `limit` lines reaches back on its own to a card
+/// still waiting on the user: three pages in all, at most.
+pub(crate) fn reach_back_cap(limit: usize) -> usize {
+    limit.saturating_mul(3).min(1500)
+}
+
+/// How far back the closed cards `agents_open_cards` returns go (7 days).
+const CLOSED_CARDS_SINCE_MS: i64 = 7 * 24 * 3600 * 1000;
+
+/// An agent's cards still waiting on the user, wherever they are in its log,
+/// and those the app closed unanswered in the last week (`expired`): what
+/// Catch up lists, without reading the chat back to them. Oldest first.
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_open_cards(agent_id: String) -> Result<Vec<store::AgentMessage>, CommandError> {
+    blocking(move || {
+        store::agent_home(&agent_id)?;
+        let since = store::now_ms() - CLOSED_CARDS_SINCE_MS;
+        let mut cards = store::open_and_closed_cards(&agent_id, since)?;
+        agents::as_shown(&agent_id, &mut cards);
+        crate::agents::work::omit_steps(&mut cards);
+        Ok(cards)
+    })
+    .await
 }
 
 /// What the turn that ended on `message_id` did, steps and all: a "What it
@@ -693,6 +682,11 @@ pub(crate) async fn send_in(
         && agents::typed_answer::fresh(written, store::now_ms());
     let message = runner::record(&app, message)?;
     crate::timing::send_stored(&agent_id, &message.id, began.elapsed());
+    // The answer to the engine's own question its turn waits on
+    // (`agents::question`): it goes back in that turn, and starts none.
+    if agents::question::answer(&agent_id, &conversation, &said) {
+        return Ok(message);
+    }
     // "Approve it", typed by the user into a chat with one open card: that
     // card is allowed as their answer (`typed_answer`). Only this, the user's
     // own send, gets here.
@@ -1005,7 +999,7 @@ pub async fn agents_create(
     engine::require_ready(engine).await?;
     let model = match (input.model.as_deref(), &defaults) {
         (Some(m), _) => engine::normalize_model(engine, m)?,
-        (None, Some(d)) => d.model_for(engine),
+        (None, Some(d)) => d.model_for_new(engine)?,
         (None, None) => None,
     };
     let project = match input.project.as_deref() {
@@ -1158,12 +1152,6 @@ pub async fn agents_update(
     .map_err(|e| agents::err_invalid("key", e))?;
     let engine = match input.engine.as_deref().map(Engine::parse).transpose()? {
         Some(engine) if engine != current.engine => {
-            // The terminal is in this engine's session; switching would
-            // leave it, and the agent, in two conversations. Checked again,
-            // atomically, by `update_settings` below.
-            if runner::driven(&agent_id) {
-                return Err(runner::driven_refusal(&current.name));
-            }
             engine::require_ready(engine).await?;
             Some(engine)
         }
@@ -1510,9 +1498,8 @@ pub async fn agents_memory_suggest(text: String) -> Result<String, CommandError>
 #[tauri::command]
 #[tracing::instrument(skip(app))]
 pub async fn agents_delete(app: AppHandle, agent_id: String) -> Result<(), CommandError> {
-    // Stopped, the take-over ended (its terminal gone from the copy), then
-    // deleted.
-    let removed = takeover::delete_agent(&app, &agent_id).await?;
+    // Stopped, then deleted.
+    let removed = agents::delete_agent(&app, &agent_id).await?;
     // Its copy's folder goes once pending work is committed on its branch;
     // a branch with work on it stays.
     for copy in conversations::copies(&removed) {
@@ -1543,45 +1530,6 @@ pub async fn agents_stop(app: AppHandle, agent_id: String) -> Result<bool, Comma
         Ok(stopped || import)
     })
     .await
-}
-
-/// Step into the agent's own session in a terminal: the agent pauses (no
-/// turn starts; what arrives waits) until it's handed back. Refused while a
-/// turn is in the session; `stop_first` stops that turn (as Stop does,
-/// dropping what was queued) and takes over once it has ended.
-#[tauri::command]
-#[tracing::instrument(skip(app))]
-pub async fn agents_take_over(
-    app: AppHandle,
-    agent_id: String,
-    cols: u16,
-    rows: u16,
-    stop_first: Option<bool>,
-    conversation: Option<String>,
-) -> Result<takeover::View, CommandError> {
-    if stop_first.unwrap_or(false) && takeover::view(&agent_id).is_none() {
-        runner::stop(&app, &agent_id);
-        // The turn's process tree gets ~1.5s to go, then its exit is waited
-        // on for at most 10s (`runner::finish`); wait that out.
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
-        while runner::in_turn(&agent_id) && tokio::time::Instant::now() < deadline {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-    }
-    takeover::begin(&app, &agent_id, cols, rows, conversation.as_deref()).await
-}
-
-/// Give the session back: the terminal's process ends, the agent resumes,
-/// and its next turn continues the same session. Without `force`, refused
-/// (`busy`) while the terminal is printing, so the UI can ask first.
-#[tauri::command]
-#[tracing::instrument(skip(app))]
-pub async fn agents_hand_back(
-    app: AppHandle,
-    agent_id: String,
-    force: Option<bool>,
-) -> Result<takeover::HandBack, CommandError> {
-    Ok(takeover::hand_back(&app, &agent_id, force.unwrap_or(false)).await)
 }
 
 /// Start the agent's next message in a new conversation: its instructions
@@ -1799,8 +1747,11 @@ pub async fn agents_check_on(agent_id: String) -> Result<String, CommandError> {
 /// next turn is told what it was doing when it was cut off.
 #[tauri::command]
 #[tracing::instrument]
-pub async fn agents_interrupt(agent_id: String) -> Result<bool, CommandError> {
-    Ok(runner::interrupt(&agent_id))
+pub async fn agents_interrupt(
+    agent_id: String,
+    message_id: Option<String>,
+) -> Result<bool, CommandError> {
+    Ok(runner::interrupt(&agent_id, message_id.as_deref()))
 }
 
 /// `always`: allow, and keep allowing what the card offered to (its stored
@@ -2251,9 +2202,7 @@ pub(crate) fn answer_card_from(
     let note = note
         .map(|n| n.trim().chars().take(MAX_DENY_NOTE).collect::<String>())
         .filter(|n| !n.is_empty());
-    // On an Allow a note is only ever a draft the user edited (a Slack reply's
-    // words, below); anywhere else it is dropped as before.
-    let edited = if allow { note.clone() } else { None };
+    // On an Allow a note is dropped.
     let note = note.filter(|_| !allow);
     let status = if allow {
         store::ApprovalStatus::Allowed
@@ -2311,9 +2260,10 @@ pub(crate) fn answer_card_from(
     if approval.account_switch.is_some() {
         return agents::usage_tools::answer_switch(app, agent_id, &approval, allow);
     }
-    // "Reply in Slack?": Allow posts the exact words shown, as the user.
+    // "Reply in Slack?" from an older build: the Slack trigger was removed,
+    // so the card closes and nothing is posted.
     if approval.slack_reply.is_some() {
-        return agents::slack::answer_card(app, agent_id, &approval, allow, edited);
+        return answer_retired_slack_card(app, agent_id, &approval, allow);
     }
     // "Save “…” as a skill?": Save writes it, Not now saves nothing.
     if approval.skill.is_some() {
@@ -2367,6 +2317,14 @@ pub(crate) fn answer_card_from(
     // "Do these under your name?": Allow is the user's OK for each listed
     // action, here and only here (`plan_grant`).
     if let (true, Some(plan)) = (allow, &approval.plan) {
+        // A combined card dispatches exact grants to the agents that
+        // prepared the steps. Its display plan must never also authorize
+        // the agent showing the card, or anyone it delegates to later.
+        if runner::go_live(app, agent_id, request_id, true) {
+            emit_registry(app);
+            notify::refresh_badge(app);
+            return Ok(());
+        }
         agents::plan_grant::grant(agent_id, plan, store::now_ms());
     }
     emit_registry(app);
@@ -2544,6 +2502,24 @@ pub async fn agents_revoke_permission(
     Ok(())
 }
 
+/// "Looks good" on a result card: that version no longer waits on the user
+/// (`agents::reviewed`). The chat's own card and the activity panel both
+/// follow from the lines sent back.
+#[tauri::command]
+#[tracing::instrument(skip(app))]
+pub async fn agents_result_reviewed(
+    app: AppHandle,
+    agent_id: String,
+    result_id: String,
+    version: u32,
+) -> Result<(), CommandError> {
+    let lines = blocking(move || agents::reviewed::mark(&agent_id, &result_id, version)).await?;
+    for message in lines {
+        let _ = app.emit(agents::runner::EVENT_MESSAGE, &message);
+    }
+    Ok(())
+}
+
 /// The agent this window shows (`None` once it leaves Agents mode). While the
 /// window has focus, that agent's messages don't count as unread and don't
 /// notify; opening it clears what had piled up.
@@ -2565,7 +2541,9 @@ pub(crate) fn focus_as(
     label: &str,
     agent_id: Option<String>,
 ) -> Result<(), CommandError> {
-    notify::set_showing(label, agent_id.clone());
+    if !notify::set_showing(app, label, agent_id.clone()) {
+        return Ok(());
+    }
     if let Some(id) = agent_id {
         let before = store::get(&id)?;
         if before.unread > 0 {
@@ -2764,28 +2742,6 @@ pub async fn agents_import_file_review(
         )
     })
     .await
-}
-
-/// An agent as a recipe, exactly as it would be saved or copied: its
-/// definition with anything personal removed and counted (`agents::recipe`).
-#[tauri::command]
-#[tracing::instrument]
-pub async fn agents_recipe_preview(
-    agent_id: String,
-) -> Result<agents::recipe::Preview, CommandError> {
-    blocking(move || agents::recipe::for_agent(&agent_id)).await
-}
-
-/// Save the recipe where the user picked, only if it's still what the
-/// preview showed (`shown`: its JSON).
-#[tauri::command]
-#[tracing::instrument(skip(shown))]
-pub async fn agents_recipe_save(
-    agent_id: String,
-    path: String,
-    shown: String,
-) -> Result<(), CommandError> {
-    blocking(move || agents::recipe::save(&agent_id, std::path::Path::new(&path), &shown)).await
 }
 
 /// "Skills": its "Save new skills" setting and the
@@ -3163,45 +3119,7 @@ pub async fn agents_terminal_model(agent_id: String) -> Result<Option<String>, C
     blocking(move || Ok(agents::defaults::terminal_model(&agent_id))).await
 }
 
-/// The user's own switch (the agent editor, the phone): "Admin — can manage
-/// and approve for other agents". No agent tool reaches it. Takes effect from
-/// the agent's next call; its chat gets a line saying so.
-#[tauri::command]
-#[tracing::instrument(skip(app))]
-pub async fn agents_set_admin(
-    app: AppHandle,
-    agent_id: String,
-    admin: bool,
-) -> Result<store::Agent, CommandError> {
-    let agent = blocking(move || {
-        let agent = agents::admin::set_admin(&agent_id, admin)?;
-        let line = if admin {
-            "You made this agent an admin: it can manage the other agents and answer their local requests"
-        } else {
-            "Admin turned off: it no longer manages or answers for other agents"
-        };
-        store::append_message(&runner::new_message(
-            &agent.id,
-            store::MessageKind::Note,
-            line,
-        )).or_log("the admin switch's chat line");
-        Ok(agent)
-    })
-    .await?;
-    emit_registry(&app);
-    Ok(agent)
-}
-
-/// Settings → Independence → Admin activity: what admins did, newest first.
-#[tauri::command]
-#[tracing::instrument]
-pub async fn agents_admin_activity(
-    limit: Option<usize>,
-) -> Result<Vec<agents::admin::Activity>, CommandError> {
-    blocking(move || Ok(agents::admin::activity(limit.unwrap_or(100).min(500)))).await
-}
-
-/// Settings → Independence → Recently deleted: agents an admin deleted, restorable
+/// Settings → Independence → Recently deleted: agents the Chief deleted, restorable
 /// for 30 days. Ones past that are purged here.
 #[tauri::command]
 #[tracing::instrument]
@@ -4070,6 +3988,31 @@ pub async fn agents_agent_browser_status() -> Result<crate::agent_browser::Statu
         .map_err(agents::err_other)
 }
 
+/// Settings → Chrome: the browser all the agents shared, and the sites it may
+/// still be signed in to (`agent_browser::leftover`).
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_shared_browser(
+) -> Result<crate::agent_browser::leftover::Leftover, CommandError> {
+    tokio::task::spawn_blocking(crate::agent_browser::leftover::look)
+        .await
+        .map_err(agents::err_other)
+}
+
+/// Deletes it, sign-ins and all: the button on the confirm that said
+/// whether there was one (`existed`) and listed `seen`.
+#[tauri::command]
+#[tracing::instrument(skip(seen))]
+pub async fn agents_shared_browser_clear(
+    existed: bool,
+    seen: Option<Vec<String>>,
+) -> Result<crate::agent_browser::leftover::Leftover, CommandError> {
+    tokio::task::spawn_blocking(move || crate::agent_browser::leftover::clear(existed, seen))
+        .await
+        .map_err(agents::err_other)?
+        .map_err(CommandError::expected)
+}
+
 /// Settings → Agents → "Your Chrome": the switch, the host, the extension
 /// and the connected profiles, read back from the Mac.
 #[tauri::command]
@@ -4372,4 +4315,36 @@ pub async fn agents_team_setup_later(
             "connect, not_needed or when_needed",
         )),
     }
+}
+
+/// Closes a "Reply in Slack?" card an older build left: the Slack trigger
+/// was removed (17 Dec 2026), so nothing is posted either way.
+fn answer_retired_slack_card(
+    app: &AppHandle,
+    agent_id: &str,
+    approval: &agents::store::Approval,
+    allow: bool,
+) -> Result<(), CommandError> {
+    let status = if allow {
+        agents::store::ApprovalStatus::Allowed
+    } else {
+        agents::store::ApprovalStatus::Denied
+    };
+    let Some(m) = agents::store::set_approval_status(agent_id, &approval.request_id, status)?
+    else {
+        return Err(agents::answer_gate::lost(agent_id, &approval.request_id));
+    };
+    let _ = app.emit(runner::EVENT_MESSAGE, &m);
+    agents::store::refresh_pending(agent_id);
+    let _ = app.emit(runner::EVENT_REGISTRY, ());
+    agents::notify::refresh_badge(app);
+    let _ = runner::record_own(
+        app,
+        runner::new_message(
+            agent_id,
+            agents::store::MessageKind::Note,
+            "Not posted: Slack replies were removed from the app.",
+        ),
+    );
+    Ok(())
 }

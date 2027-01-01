@@ -30,6 +30,7 @@
 import type { ILink, ILinkHandler, ITerminalAddon, IDisposable, Terminal } from '@xterm/xterm';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { logger } from './logger';
+import { errorText } from './errors';
 
 // Matches http(s) URLs up to the first whitespace/quote, excluding trailing
 // interpunction and brackets. Copied from @xterm/addon-web-links (MIT).
@@ -321,7 +322,7 @@ export function openInBrowser(uri: string): void {
     return;
   }
   openUrl(uri).catch((err: unknown) => {
-    logger.warn('[terminalLinks] Failed to open link', { uri, error: String(err) });
+    logger.warn('[terminalLinks] Failed to open link', { uri, error: errorText(err) });
   });
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstSentence, plainLine, previewText } from './preview';
+import { firstSentence, isPeerChatter, plainLine, previewText } from './preview';
 
 describe('previewText: a row says plain words', () => {
   it('skips a bold heading and a label for what follows them', () => {
@@ -47,5 +47,17 @@ describe('previewText: a row says plain words', () => {
   it('nothing to say is null', () => {
     expect(previewText(null)).toBeNull();
     expect(previewText('  \n---\n')).toBeNull();
+  });
+});
+
+describe('hand-off chatter is not a row’s words', () => {
+  it('drops what older builds stored for a message to or from a teammate', () => {
+    expect(previewText('Messaged Chief of Staff')).toBeNull();
+    expect(previewText('Message from Chief of Staff')).toBeNull();
+    expect(isPeerChatter('Messaged Finance')).toBe(true);
+    // A reply that says more is the agent's own words.
+    expect(previewText('Messaged the client about the invoice. Waiting to hear.')).toBe(
+      'Messaged the client about the invoice.'
+    );
   });
 });

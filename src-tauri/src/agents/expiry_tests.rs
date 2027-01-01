@@ -384,3 +384,65 @@ fn a_plan_card_stays_up_until_it_is_answered() {
         assert_eq!(status(&a.id, "p1"), (ApprovalStatus::Pending, None));
     });
 }
+
+/// A plan nobody answered for days is history like any other card: it no
+/// longer counts as "Needs your OK" (17 Dec 2026: 28 plans 3–9 days old did).
+#[test]
+fn a_plan_left_for_days_closes_as_moved_on() {
+    with_root(|| {
+        let a = agent();
+        let now = store::now_ms();
+        let plan = crate::agents::plan_grant::parse(&json!({
+            "actions": [
+                { "kind": "pull_request", "target": "acme/site", "summary": "Open the pricing PR" }
+            ]
+        }))
+        .unwrap();
+        let mut card = super::super::mcp::new_card(
+            "p1".into(),
+            crate::agents::plan_grant::TITLE.into(),
+            crate::agents::plan_grant::card_detail(&plan),
+            None,
+        );
+        card.plan = Some(plan);
+        post(&a.id, card, now);
+        let nearly = now + (CARD_STAYS_SECS as i64) * 1000 - MIN;
+        assert!(sweep_store(&a.id, Moment::Tick, nearly, &|_| false).is_empty());
+        let days = now + (CARD_STAYS_SECS as i64) * 1000;
+        assert_eq!(sweep_store(&a.id, Moment::Tick, days, &|_| false).len(), 1);
+        assert_eq!(
+            status(&a.id, "p1"),
+            (ApprovalStatus::Expired, Some(Expiry::MovedOn))
+        );
+        assert_eq!(store::get(&a.id).unwrap().pending_approvals, 0);
+    });
+}
+
+/// The same ask posted again while the first is still open: only the newest
+/// counts; the older one closes as moved on. One a call still waits on stays.
+#[test]
+fn a_card_asked_again_replaces_the_older_one() {
+    with_root(|| {
+        let a = agent();
+        let now = store::now_ms();
+        post(&a.id, bash_card("r1", "npm test"), now - 10 * MIN);
+        post(&a.id, bash_card("r2", "npm run build"), now - 9 * MIN);
+        post(&a.id, bash_card("r3", "npm test"), now - MIN);
+        assert_eq!(store::get(&a.id).unwrap().pending_approvals, 3);
+        // r1 still has a call blocked on it: left alone.
+        assert!(sweep_store(&a.id, Moment::Tick, now, &|id| id == "r1").is_empty());
+        let changed = sweep_store(&a.id, Moment::Tick, now, &|_| false);
+        assert_eq!(changed.len(), 1);
+        assert_eq!(
+            status(&a.id, "r1"),
+            (ApprovalStatus::Expired, Some(Expiry::MovedOn))
+        );
+        assert_eq!(status(&a.id, "r2"), (ApprovalStatus::Pending, None));
+        assert_eq!(status(&a.id, "r3"), (ApprovalStatus::Pending, None));
+        assert_eq!(store::get(&a.id).unwrap().pending_approvals, 2);
+        // The open cards Catch up reads: the two open, and the one closed.
+        let cards = store::open_and_closed_cards(&a.id, now - 60 * MIN).unwrap();
+        assert_eq!(cards.len(), 3);
+        assert!(store::open_and_closed_cards(&a.id, now).unwrap().len() == 2);
+    });
+}

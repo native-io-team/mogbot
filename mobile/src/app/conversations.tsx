@@ -56,6 +56,8 @@ function ConversationsSheet() {
   const list = useApp((s) => s.conversations[id]);
   const viewing = useApp((s) => s.viewing[id] ?? s.conversations[id]?.current);
   const connected = useLinkLive();
+  // The UI stays live during short drops. Read when the Mac announces its methods.
+  const welcome = useApp((s) => s.welcome);
   const [query, setQuery] = useState('');
   const [renaming, setRenaming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -63,8 +65,12 @@ function ConversationsSheet() {
   const [now] = useState(() => Date.now());
 
   useEffect(() => {
-    if (connected) refreshConversations(id).catch((e: unknown) => setError(describeError(e)));
-  }, [connected, id]);
+    if (!welcome?.methods.includes('agents.conversations')) return;
+    refreshConversations(id).then(
+      () => setError(null),
+      (e: unknown) => setError(describeError(e))
+    );
+  }, [welcome, id]);
 
   const items = useMemo(() => filterConversations(list?.items ?? [], query), [list, query]);
   const current = list?.items.find((c) => c.id === viewing);

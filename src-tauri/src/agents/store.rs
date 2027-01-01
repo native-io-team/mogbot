@@ -232,6 +232,13 @@ impl AgentReach {
 }
 
 impl Agent {
+    /// Not one of the team as other agents see it: hidden. (Until 16 Dec
+    /// 2026 a "plain" agent was off the team too; every agent works that way
+    /// now, and an old `extra.plain` flag is carried on disk and ignored.)
+    pub fn off_team(&self) -> bool {
+        self.hidden
+    }
+
     /// Move it to another engine from its next turn. A session can't cross
     /// engines, and neither can a model.
     pub fn switch_engine(&mut self, engine: super::engine::Engine) {
@@ -272,6 +279,7 @@ impl Agent {
     /// instructions and memory (CLAUDE.md) and nothing else: no recap. The
     /// chat log is the user's and stays as it is.
     pub fn start_fresh(&mut self) {
+        super::conversations::caught_up(self);
         self.session_id = None;
         self.new_engine = false;
         self.context = None;
@@ -484,11 +492,10 @@ pub struct Approval {
     /// Older clients show a plain Allow / Deny over the same title and detail.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_switch: Option<super::usage_tools::AccountSwitch>,
-    /// "Reply in Slack?" (`agents/slack.rs`): the exact words, and the
-    /// thread they go to. Nothing waits on it; Allow posts it as the user.
-    /// Older clients show a plain Allow / Deny over the same summary.
+    /// "Reply in Slack?" from the removed Slack trigger. Kept so a card
+    /// saved by an older build still loads; answering one posts nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub slack_reply: Option<super::slack::ReplyCard>,
+    pub slack_reply: Option<SlackReply>,
     /// "Save “Export invoices” as a skill?" (`save_skill`,
     /// `agents/skills_learn.rs`): the skill exactly as it would be saved.
     /// Nothing waits on it; Save (Allow) writes it, Not now (Deny) doesn't.
@@ -618,9 +625,10 @@ pub struct AgentMessage {
     /// while it is in force. Older builds show the note alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remembered: Option<super::remember::Remembered>,
-    /// Came in from outside the app: a Slack message (`agents/slack.rs`),
-    /// shown with "From Slack · #launch". On the user's own message it is
-    /// theirs, written in Slack; on a note, someone else's (`from`).
+    /// Came in from outside the app: a Slack message from the removed Slack
+    /// trigger, shown with "From Slack · #launch" in older chats. On the
+    /// user's own message it is theirs, written in Slack; on a note, someone
+    /// else's (`from`). Nothing sets it now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<Via>,
     /// On a `note`: the one fix it names, as a button ("Set up Your
@@ -649,6 +657,9 @@ pub enum NoteFix {
     UserChromeCheck,
     /// Settings → Agents → Disk space, with Free up space.
     Disk,
+    /// "Waiting on you: …" under a turn's reply (`runner::parked`): Review
+    /// brings its open cards into view.
+    Waiting,
 }
 
 /// `agents.json`. Read and written losslessly: an entry this build can't
@@ -910,6 +921,18 @@ fn rebuild_registry(path: &Path, why: &str) -> Result<Registry, CommandError> {
 mod rebuild;
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CommandError> {
+    write_whole(path, bytes, true)
+}
+
+/// How many flushes to disk this thread asked for.
+#[cfg(test)]
+thread_local! {
+    static FLUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// [`write_atomic`], and `flush` false for a copy of what is already safely
+/// on disk: whole or absent to any reader, without waiting on the drive.
+fn write_whole(path: &Path, bytes: &[u8], flush: bool) -> Result<(), CommandError> {
     if let Some(dir) = path.parent() {
         ensure_private_dir(dir).map_err(|e| super::err_io(e.to_string()))?;
     }
@@ -927,6 +950,11 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CommandError
     // Mark Thurman, 2026-11-16).
     let written = write_private(&tmp, bytes)
         .and_then(|()| {
+            if !flush {
+                return Ok(());
+            }
+            #[cfg(test)]
+            FLUSHES.with(|f| f.set(f.get() + 1));
             std::fs::OpenOptions::new()
                 .write(true)
                 .open(&tmp)?
@@ -1038,7 +1066,10 @@ fn write_registry(registry: &Registry) -> Result<(), CommandError> {
                 Some((path.clone(), stamp, written));
         }
     }
-    if let Err(e) = write_atomic(&path.with_extension("json.bak"), &json) {
+    // Not flushed: these bytes are already on disk as the file itself, and a
+    // second flush doubled how long every other writer waits here. A busy
+    // drive takes seconds over each one ("Your agents list is busy", #100).
+    if let Err(e) = write_whole(&path.with_extension("json.bak"), &json, false) {
         tracing::warn!("[Agents] registry backup not written: {e}");
     }
     // What the user took away, beside each agent, for a rebuild to restore.
@@ -2452,7 +2483,18 @@ fn page_back_where(
         if page.len() == limit && !page.iter().any(|m| m.id == id) {
             let mut further: Vec<AgentMessage> = Vec::new();
             let mut found = false;
-            while let Some(line) = lines.next_line()? {
+            // Never read (or parse) further back than the cap allows: a card
+            // 30,000 lines up was read all the way to, then cut to the cap
+            // anyway. At the cap it is the newest `cap` lines, as before.
+            let mut capped = false;
+            loop {
+                if page.len() + further.len() >= cap {
+                    capped = true;
+                    break;
+                }
+                let Some(line) = lines.next_line()? else {
+                    break;
+                };
                 let Ok(m) = parse_line(&line) else {
                     continue;
                 };
@@ -2466,7 +2508,7 @@ fn page_back_where(
                     break;
                 }
             }
-            if found {
+            if found || capped {
                 page.extend(further);
                 page.truncate(cap);
             }
@@ -2890,6 +2932,26 @@ pub fn pending_card_messages(agent_id: &str) -> Result<Vec<AgentMessage>, Comman
     pending_cards(agent_id)
 }
 
+/// The cards still waiting on an answer, and those the app closed
+/// unanswered (`expired`) that were asked at or after `since` (ms), oldest
+/// first. Only lines that can be cards are parsed.
+pub fn open_and_closed_cards(
+    agent_id: &str,
+    since: i64,
+) -> Result<Vec<AgentMessage>, CommandError> {
+    let lock = log_lock(agent_id);
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(cards(agent_id, None)?
+        .into_iter()
+        .filter(|m| {
+            m.approval.as_ref().is_some_and(|a| {
+                a.status == ApprovalStatus::Pending
+                    || (a.status == ApprovalStatus::Expired && m.ts >= since)
+            })
+        })
+        .collect())
+}
+
 /// The oldest card still waiting on the user among one conversation's lines
 /// (every line with `None`): a chat's newest page reaches back to it
 /// (`through`), so a card the row counts as "Needs your OK" is never on a
@@ -2935,3 +2997,18 @@ pub fn expire_stale_approvals() {
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;
+
+/// What a "Reply in Slack?" card carried, from the removed Slack trigger
+/// (17 Dec 2026). Only read back from cards already saved, never made.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SlackReply {
+    pub channel: String,
+    pub thread_ts: String,
+    pub place: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_name: Option<String>,
+}

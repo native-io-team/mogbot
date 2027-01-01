@@ -5,6 +5,8 @@
 #   scripts/agents-e2e.sh                  # every scenario
 #   scripts/agents-e2e.sh memory burst     # some
 #   AGENTS_E2E_KEEP=1 scripts/agents-e2e.sh   # keep the temp HOME to inspect
+#   scripts/agents-e2e.sh rooms            # two agents in a room on sonnet: @everyone,
+#                                          # one asks the other and uses the answer
 #   scripts/agents-e2e.sh newfeat          # drafting, routine steps, follow-ups, quiet
 #                                          # hours, monthly, the Chief's draft, who can
 #                                          # reach, disk hygiene, a routine across a

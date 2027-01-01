@@ -22,7 +22,6 @@ export type SettingsPage =
   | 'phone'
   | 'notifications'
   | 'chrome'
-  | 'apps'
   | 'projects'
   | 'appearance'
   | 'advanced';
@@ -93,15 +92,15 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
       'unleashed',
       'what agents can reach',
       'rules',
-      'admins',
-      'admin activity',
       'recently deleted',
+      'declined',
+      'said no',
     ],
   },
   {
     id: 'accounts',
     title: 'Accounts & usage',
-    lead: 'The accounts your agents run on, and how they use their limits.',
+    lead: 'The accounts your agents run on, and what is left of their limits.',
     keywords: [
       'usage',
       'limits',
@@ -111,10 +110,7 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
       'plan',
       'refill',
       'reset',
-      'save my limits',
-      'use it all',
       'when every account is out',
-      'ideas for leftover usage',
     ],
   },
   {
@@ -154,12 +150,6 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
     title: 'Chrome',
     lead: 'Your Chrome, where your agents reach your accounts.',
     keywords: ['browser', 'your chrome', 'extension', 'signed in', 'google'],
-  },
-  {
-    id: 'apps',
-    title: 'Apps',
-    lead: 'Slack, and apps you said no to.',
-    keywords: ['slack', 'connections', 'declined', 'said no', 'integrations'],
   },
   {
     id: 'projects',
@@ -234,7 +224,6 @@ export const SECTION_PAGE: Record<SettingsSectionRequest, SettingsPage> = {
   'agent-on-its-own': 'independence',
   'agent-admins': 'independence',
   'agent-user-chrome': 'chrome',
-  'agent-slack': 'apps',
   'agent-quiet': 'notifications',
   'agent-brief': 'notifications',
 };

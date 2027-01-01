@@ -71,6 +71,27 @@
   color: var(--text-muted);
 }
 
+/* Our one-time note after an update (ChiefAnnouncement): body lines read
+   as prose, the card's own gap between them. */
+.agent-announcement__line {
+  margin: 0;
+}
+
+/* To-dos from before the update (OldTodosCard, a bar): the lines themselves,
+   under the bar's row once Show them is clicked, on the title's edge (past
+   the icon and its gap). */
+.agent-old-todos__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  margin: 0;
+  padding: var(--spacing-xs) 0 var(--spacing-xs) calc(var(--spacing-md) + var(--spacing-sm));
+  font-size: var(--font-size-body-sm);
+  line-height: var(--line-height-help);
+  list-style: none;
+  color: var(--text-secondary);
+}
+
 /* Right-aligned, the single affirmative last (the macOS order). A step
    further from the body (12px) than the title is (8px): the answer is its
    own group, not the body's last line. */
@@ -172,8 +193,8 @@
 .agent-bars {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-xs);
-  margin: 0 var(--agents-column-inset) var(--spacing-sm);
+  gap: var(--agents-dock-gap);
+  margin: 0 var(--agents-column-inset) var(--agents-dock-gap);
 }
 
 .agent-bars[data-empty] {
@@ -207,7 +228,9 @@
      themes, so a bar had no edge and its dot and button floated off the
      composer's edges. */
   background: var(--surface-panel);
-  border-radius: var(--radius-card);
+  /* And its edge and corners, so bar, live row and composer are one stack. */
+  border: var(--border-width-default) solid var(--border-default);
+  border-radius: var(--agents-composer-radius);
   animation: agents-motion-swap-in var(--agents-motion-enter) backwards;
 }
 
@@ -238,9 +261,13 @@
   background: var(--accent-warning);
 }
 
+/* The dot's column (4px and its margins), whatever the icon's own box: every
+   bar's title starts on one edge. */
 .agent-bar__icon {
   display: inline-flex;
   flex: none;
+  justify-content: center;
+  width: var(--spacing-md);
   color: var(--text-muted);
 }
 

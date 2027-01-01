@@ -43,8 +43,6 @@ pub(super) fn reset_after_panic(agent_id: &str, progressed: bool) -> PanicReset 
     runtime.noted = false;
     runtime.agent_in = false;
     runtime.user_text.clear();
-    // What is recorded from now on is the agent's own, not the dead turn's room's.
-    let room = runtime.room.take().map(|r| r.room_id);
     runtime.status = Some(Status::idle());
     // Messages that arrived during the dead turn are newer than what killed
     // it: a new worker sends them (or the hand-back does, while someone
@@ -57,7 +55,7 @@ pub(super) fn reset_after_panic(agent_id: &str, progressed: bool) -> PanicReset 
     } else {
         runtime.queue.drain(..).collect()
     };
-    let restart = keep && !runtime.driven;
+    let restart = keep;
     runtime.running = restart;
     PanicReset {
         owed: std::mem::take(&mut runtime.owed),
@@ -65,7 +63,6 @@ pub(super) fn reset_after_panic(agent_id: &str, progressed: bool) -> PanicReset 
         restart,
         hop,
         dropped,
-        room,
     }
 }
 
@@ -84,7 +81,7 @@ pub(super) fn after_panic(app: &AppHandle, agent_id: &str, reset: PanicReset) {
         let empty = VecDeque::new();
         let queue = runtimes.get(agent_id).map_or(&empty, |r| &r.queue);
         save_inbox(agent_id, queue);
-        runtimes.get(agent_id).is_some_and(|r| r.driven)
+        false
     };
     set_status(app, agent_id, Status::idle());
     // Working out the pick-up reads files; should that panic too, the turn
@@ -145,7 +142,7 @@ pub(super) fn plan_after_panic(
 pub(super) fn claim_idle_worker(agent_id: &str) -> bool {
     let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
     runtimes.get_mut(agent_id).is_some_and(|r| {
-        let idle_with_work = !r.running && !r.driven && !r.queue.is_empty();
+        let idle_with_work = !r.running && !r.queue.is_empty();
         if idle_with_work {
             r.running = true;
         }
@@ -205,9 +202,6 @@ pub(super) fn settle_after_panic(
         Some(Pickup::Stopped) => ("it was stopped before it finished.", Some("Stopped")),
         _ => ("something went wrong running it.", None),
     };
-    if let Some(room) = &reset.room {
-        super::rooms::say(app, room, panicked_in_room_line(agent_id));
-    }
     for to in &reset.owed {
         tell_couldnt_finish(app, agent_id, to, why, reset.hop);
     }
@@ -242,10 +236,6 @@ pub(super) fn failed_after_panic(app: &AppHandle, agent_id: &str, reset: PanicRe
     line.failure = Some(super::failure::Failure::OTHER);
     let _ = record(app, line);
     super::work::finish(app, agent_id, store::now_ms());
-    // A room it was answering in is told, so the ask doesn't just vanish.
-    if let Some(room) = &reset.room {
-        super::rooms::say(app, room, panicked_in_room_line(agent_id));
-    }
     for to in &reset.owed {
         tell_couldnt_finish(
             app,

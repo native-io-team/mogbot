@@ -14,6 +14,7 @@ import { GlobeIcon } from '@/components/icons';
 import { useModal } from '../../contexts/ModalContext';
 import { getI18nStatus, localeDisplayName, pathLocale, switchPathLocale } from '../../lib/i18n';
 import { logger } from '../../lib/logger';
+import { errorText } from '../../lib/errors';
 
 export interface PreviewLocaleConfig {
   locales: string[];
@@ -56,7 +57,7 @@ export function PreviewLocaleSwitcher({
     getI18nStatus(projectPath)
       .then(applyStatus)
       .catch((err) =>
-        logger.warn('[PreviewLocaleSwitcher] i18n status check failed', { error: String(err) })
+        logger.warn('[PreviewLocaleSwitcher] i18n status check failed', { error: errorText(err) })
       );
   }, [projectPath, applyStatus]);
 
@@ -67,7 +68,7 @@ export function PreviewLocaleSwitcher({
         if (!cancelled) applyStatus(status);
       })
       .catch((err) =>
-        logger.warn('[PreviewLocaleSwitcher] i18n status check failed', { error: String(err) })
+        logger.warn('[PreviewLocaleSwitcher] i18n status check failed', { error: errorText(err) })
       );
     return () => {
       cancelled = true;
@@ -93,7 +94,7 @@ export function PreviewLocaleSwitcher({
         if (!cancelled) applyStatus(status);
       })
       .catch((err) =>
-        logger.warn('[PreviewLocaleSwitcher] i18n status check failed', { error: String(err) })
+        logger.warn('[PreviewLocaleSwitcher] i18n status check failed', { error: errorText(err) })
       );
     return () => {
       cancelled = true;

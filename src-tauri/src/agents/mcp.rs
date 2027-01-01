@@ -23,25 +23,29 @@ use super::schedule;
 use super::store::{self, AgentRef, Approval, ApprovalStatus, MessageKind};
 use crate::errors::CommandError;
 
-/// How long a call to `approve` holds Claude Code before answering.
-///
-/// Claude Code abandons a permission prompt at 300s no matter what
-/// MCP_TOOL_TIMEOUT says (observed: two cards left unanswered were both given
-/// up on at exactly 300s, and the agent reported the commands as timed out).
-/// So we answer first, at 240s, with "paused for the user" — and the card stays
-/// live. A late Allow grants exactly that call and wakes the agent.
+/// The longest any app tool call may take (the engines' MCP timeouts are set
+/// a minute past it). Claude Code abandons a permission prompt at 300s no
+/// matter what MCP_TOOL_TIMEOUT says.
 pub const APPROVAL_WAIT_SECS: u64 = 240;
 
-/// The wait, shortened in debug builds by `SHIPSTUDIO_AGENTS_APPROVAL_WAIT_SECS`
-/// so the end-to-end suite (examples/agents_e2e/main.rs) can reach the late-Allow
-/// path without sitting out four minutes.
+/// How long a call that needs the user's OK holds the turn before it is
+/// parked. A card never stops the work (the owner, 17 Dec 2026: "it just
+/// runs into a card and then just forgets"; 288 cards allowed after the
+/// agent had stopped waiting, 143 jobs stuck): a user at the desk or phone
+/// who taps within this runs it inline as before; after it the call answers
+/// [`NOT_YET`] ("parked, not refused"), the turn carries on, and the card
+/// stays up for a late answer (`answer_late`).
+pub const PARK_GRACE_SECS: u64 = 20;
+
+/// The grace, shortened in debug builds by `SHIPSTUDIO_AGENTS_APPROVAL_WAIT_SECS`
+/// (the end-to-end suite, examples/agents_e2e/main.rs).
 pub(super) fn approval_wait() -> Duration {
     let override_secs = cfg!(debug_assertions)
         .then(|| std::env::var("SHIPSTUDIO_AGENTS_APPROVAL_WAIT_SECS").ok())
         .flatten()
         .and_then(|v| v.parse::<u64>().ok())
-        .filter(|s| *s < APPROVAL_WAIT_SECS);
-    Duration::from_secs(override_secs.unwrap_or(APPROVAL_WAIT_SECS))
+        .filter(|s| *s < PARK_GRACE_SECS);
+    Duration::from_secs(override_secs.unwrap_or(PARK_GRACE_SECS))
 }
 
 /// (agent id, tool, input, when granted).
@@ -71,12 +75,35 @@ pub fn grant_once(agent_id: &str, tool: &str, input: &Value) {
 }
 
 fn grant_once_at(agent_id: &str, tool: &str, input: &Value, at: SystemTime) {
+    // A browser step on something the app couldn't read: nothing would hold
+    // the Allow to it later, so the step asks again.
+    if super::browser_step::unknown(tool, input) {
+        return;
+    }
     GRANTS.lock().unwrap_or_else(|e| e.into_inner()).push((
         agent_id.to_string(),
         tool.to_string(),
-        input.clone(),
+        what_runs(tool, input),
         at,
     ));
+}
+
+/// A call's input as a grant compares it: what it does, without the label
+/// the engine writes beside it. Claude Code's Bash call carries a
+/// `description` it rewords on every retry; observed on this Mac
+/// (2026-11-25 to 12-16): 79 of 204 late Allows on "Run a command" were
+/// followed by a new card for the very same command, none with the same
+/// description, so the user's Allow went unused and they were asked again.
+/// The card shows the command, and only the command runs.
+pub(super) fn what_runs(tool: &str, input: &Value) -> Value {
+    let mut input = input.clone();
+    if tool == "Bash" {
+        if let Some(fields) = input.as_object_mut() {
+            fields.remove("description");
+        }
+    }
+    super::browser_step::compared(tool, &mut input);
+    input
 }
 
 /// The grant a late Allow makes for a card with no tool call behind it (a
@@ -85,7 +112,7 @@ fn grant_once_at(agent_id: &str, tool: &str, input: &Value, at: SystemTime) {
 /// Never a real tool's name, whose input is always an object.
 const CARD_GRANT: &str = "\u{0}card";
 
-fn grant_card_once(agent_id: &str, key: &str) {
+pub(super) fn grant_card_once(agent_id: &str, key: &str) {
     grant_once(agent_id, CARD_GRANT, &Value::String(key.to_string()));
 }
 
@@ -97,9 +124,10 @@ fn take_grant(agent_id: &str, tool: &str, input: &Value) -> bool {
     let mut grants = GRANTS.lock().unwrap_or_else(|e| e.into_inner());
     let now = SystemTime::now();
     grants.retain(|(.., at)| late_grant_live(*at, now));
+    let input = what_runs(tool, input);
     match grants
         .iter()
-        .position(|(a, t, i, _)| a == agent_id && t == tool && i == input)
+        .position(|(a, t, i, _)| a == agent_id && t == tool && *i == input)
     {
         Some(index) => {
             grants.remove(index);
@@ -175,14 +203,8 @@ struct Tool {
 
 const TOOLS: &[Tool] = &[
     Tool {
-        name: "list_agents",
-        description: "List every agent: name, role, whether it's busy right now. Use it to decide who should handle something.",
-        main_only: false,
-        schema: || json!({ "type": "object", "properties": {} }),
-    },
-    Tool {
         name: "message_agent",
-        description: "Hand another agent work, or answer one. Asynchronous: it returns once delivered; they work in their own conversation and their answer comes back to you as a new message. Brief them in a few lines: they don't see your conversation with the user. Pass on a file (one the user attached) by its full path, never just its name: they can read it there.",
+        description: "Ask another of the user's agents and wait for its answer, which comes back as this tool's result (up to 4 minutes; past that it says who is still on it and the answer comes to you later as a new message). It works as itself, with its own memory, logins and project. Brief it in a few lines: it doesn't see your conversation with the user. Pass on a file by its full path.",
         main_only: false,
         schema: || json!({
             "type": "object",
@@ -195,7 +217,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "search_my_chat",
-        description: "Search your own chat with the user (and your messages with other agents), whole messages, newest first: what you reported, an error you hit, what the user decided. Use it before asking the user anything they or you may already have said. With `agent`, a teammate's chat instead, or `\"team\"` for every agent's chat and memory at once (the Chief, admins, and at Bold or Unleashed).",
+        description: "Search your own chat with the user (and your messages with other agents), whole messages, newest first: what you reported, an error you hit, what the user decided. Use it before asking the user anything they or you may already have said. With `agent`, a teammate's chat instead, or `\"team\"` for every agent's chat and memory at once (the Chief, and at Bold or Unleashed).",
         main_only: false,
         schema: || json!({
             "type": "object",
@@ -206,48 +228,6 @@ const TOOLS: &[Tool] = &[
             },
             "required": ["query"]
         }),
-    },
-    Tool {
-        name: super::missions_run::TOOL,
-        description: super::missions_run::DESCRIPTION,
-        main_only: true,
-        schema: super::missions_run::schema,
-    },
-    Tool {
-        name: super::eod::TOOL,
-        description: super::eod::DESCRIPTION,
-        main_only: true,
-        schema: super::eod::schema,
-    },
-    Tool {
-        name: super::tasks::ADD_TOOL,
-        description: super::tasks::ADD_DESCRIPTION,
-        main_only: false,
-        schema: super::tasks::add_schema,
-    },
-    Tool {
-        name: super::tasks::UPDATE_TOOL,
-        description: super::tasks::UPDATE_DESCRIPTION,
-        main_only: false,
-        schema: super::tasks::update_schema,
-    },
-    Tool {
-        name: super::tasks::ASSIGN_TOOL,
-        description: super::tasks::ASSIGN_DESCRIPTION,
-        main_only: false,
-        schema: super::tasks::assign_schema,
-    },
-    Tool {
-        name: super::tasks::TOOL,
-        description: super::tasks::DESCRIPTION,
-        main_only: false,
-        schema: super::tasks::schema,
-    },
-    Tool {
-        name: super::team_record::TOOL,
-        description: super::team_record::DESCRIPTION,
-        main_only: false,
-        schema: super::team_record::schema,
     },
     Tool {
         name: "read_agent",
@@ -343,7 +323,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "delete_agent",
-        description: "Admin: delete another agent. It leaves the team at once and waits in Recently deleted for 30 days with its memory and conversation, where the user can restore it.",
+        description: "Chief of Staff only: delete another agent. It leaves the team at once and waits in Recently deleted for 30 days with its memory and conversation, where the user can restore it.",
         main_only: true,
         schema: || json!({
             "type": "object",
@@ -428,7 +408,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: super::quiet::TOOL,
         description: super::quiet::DESCRIPTION,
-        main_only: false,
+        main_only: true,
         schema: super::quiet::schema,
     },
     Tool {
@@ -438,15 +418,9 @@ const TOOLS: &[Tool] = &[
         schema: super::brief::schema,
     },
     Tool {
-        name: super::team_reach::TOOL,
-        description: super::team_reach::DESCRIPTION,
-        main_only: false,
-        schema: super::team_reach::schema,
-    },
-    Tool {
         name: super::on_its_own::TOOL,
         description: super::on_its_own::DESCRIPTION,
-        main_only: false,
+        main_only: true,
         schema: super::on_its_own::schema,
     },
     Tool {
@@ -510,7 +484,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "request_login",
-        description: "Get access to an app or account you're blocked on for the user's task (Gmail, Google Calendar, Slack, LinkedIn, X, GitHub, Linear, Notion, Figma…). Try first: your own tools for it, then the user's signed-in browser (mcp__claude-in-chrome__*) if you have it. This checks the same on the Mac before asking: it may answer that you can reach it already (and how), that the user already answered, or that someone else's card for it is waiting and you're on it. Only otherwise does one card appear in this chat, on their phone too, with a sign-in button (the app's own sign-in; for a site in their Chrome they can do it from the phone, \"Sign in from here\"; you never see a password). Use it, with signed_out: true, when a page in their browser asks for a sign-in or a password: never tell the user to go to their computer or to finish in a tab you left open. Never ask for a password or a login in chat, never up front, one at a time. When a card was raised, stop and tell the user in one line what it's for; you're woken when they answer.",
+        description: "Get access to an app or account you're blocked on for the user's task (Gmail, Google Calendar, Slack, LinkedIn, X, GitHub, Linear, Notion, Figma…). Try first: your own tools for it, the project's own env file, then the user's Chrome (mcp__user_chrome__*) if you have it. If a site there asks you to sign in, call this with signed_out: true: the user gets one sign-in card for their Chrome and you're woken once they're in; never ask for an API key for a site they can sign in to. This checks the same on the Mac before asking: it may answer that you can reach it already (and how), that the user already answered, or that someone else's card for it is waiting and you're on it. Only otherwise does one card appear in this chat, on their phone too, with a sign-in button (you never see a password). Never tell the user to go to their computer or to finish in a tab you left open. Never ask for a password or a login in chat, never up front, one at a time. When a card was raised, stop and tell the user in one line what it's for; you're woken when they answer.",
         main_only: false,
         schema: || json!({
             "type": "object",
@@ -520,7 +494,7 @@ const TOOLS: &[Tool] = &[
                 "scopes": { "type": "array", "items": { "type": "string" }, "description": "What you need: [\"read\"], or also [\"send\"], [\"post\"], [\"write\"]. Ask for the least that does the job." },
                 "why": { "type": "string", "description": "What you'll use it for, in one line. Shown on the card." },
                 "signed_out": { "type": "boolean", "description": "true when you opened it in a browser and the page asked you to sign in (or showed a signed-out product page)." },
-                "browser": { "type": "string", "enum": ["agents", "chrome"], "description": "With signed_out: which browser showed it: the agents' browser (mcp__browser__*) or the user's own Chrome (mcp__claude-in-chrome__*)." }
+                "browser": { "type": "string", "enum": ["agents", "chrome"], "description": "With signed_out: which browser showed it: the agents' browser (mcp__browser__*) or the user's own Chrome (mcp__user_chrome__*)." }
             },
             "required": ["service", "why"]
         }),
@@ -528,7 +502,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: super::policy_card::TOOL,
         description: super::policy_card::DESCRIPTION,
-        main_only: false,
+        main_only: true,
         schema: super::policy_card::schema,
     },
     Tool {
@@ -622,9 +596,9 @@ pub(super) fn tool_names(caller: &store::Agent) -> Vec<String> {
         .collect()
 }
 
-/// Whether `caller` is served `tool`. Admin tools (reading another agent,
-/// deleting one) follow the user's Admin switch, and are off in a turn
-/// answering outside text (`admin::admin_now`); the rest are the Chief's.
+/// Whether `caller` is served `tool`. Deleting an agent is the Chief's, off
+/// in a turn answering outside text (`admin::admin_now`); the rest are the
+/// Chief's too.
 fn serves(tool: &Tool, caller: &store::Agent) -> bool {
     match tool.name {
         "delete_agent" => super::admin::admin_now(caller),
@@ -641,30 +615,50 @@ pub(super) fn tools_list_for_tests(caller: &store::Agent) -> Value {
     tools_list(caller)
 }
 
+/// Tools retired for every agent: still answered when called (an older
+/// session or Codex thread holds the old list), in one line saying what
+/// replaced them, never offered on `tools/list`.
+pub(super) fn retired(name: &str) -> Option<&'static str> {
+    match name {
+        "list_agents" | "team_lookup" | "who_can_reach" => Some("This tool was retired. Ask a teammate directly with message_agent: it waits for the answer, and names who exists if a name doesn't match."),
+        "tasks" | "task_add" | "task_update" | "task_assign" => Some("This tool was retired: the app no longer keeps task lists. Keep your own to-do list with your own task tools; to get something from a teammate, ask it with message_agent, which waits for its answer."),
+        "slack_settings" => Some("The Slack trigger was removed: agents no longer listen in Slack, so there is nothing to change. Tell the user in one line."),
+        "set_end_of_day" => Some("The end-of-day check-in was removed: there is nothing to set. Tell the user in one line."),
+        "create_room" | "add_to_room" | "remove_from_room" => {
+            Some("Agents don't make rooms: the user makes one from the sidebar (New room). Ask a teammate directly with message_agent")
+        }
+        "mission" => Some("Missions were removed: there is no mission to start or change. Do the work directly, or ask a teammate with message_agent; tell the user in one line."),
+        "forecast_usage" | "add_spare_work" | "finish_spare_work" | "set_usage_mode" | "run_routine_now" => Some("Usage modes, forecasts and the list of ideas for leftover usage were removed: agents just run, and switch accounts when one runs out. usage_overview still shows each account's limits. Tell the user in one line."),
+        "ask_user_to_step_in" => Some("Step in was removed: ask the user to sign in in their own browser, then try again."),
+        "team_requests" | "answer_request" | "bring_to_user" => Some("Admin agents were removed: no agent answers another agent's requests any more. Each card waits for the user in the asking agent's chat; tell the user in one line if it matters."),
+        "share_recipe" => Some("Recipes were removed: sharing an agent as a file is no longer available. Tell the user in one line."),
+        "project_open" | "session_message" | "session_start" | "session_wait" | "session_read" | "session_key" | "session_close" | "session_progress" => Some("This tool was retired. Work on a project yourself in its folder (project_list says where each is), with your own sub-agents for parallel pieces."),
+        _ => None,
+    }
+}
+
+/// The project tools every agent keeps from `sessions`: listing and making
+/// projects. Its terminal-session tools are retired (`retired`).
+fn keeps_session_tool(name: &str) -> bool {
+    matches!(name, "project_list" | "project_create")
+}
+
 fn tools_list(caller: &store::Agent) -> Value {
+    // One list for every agent; the Chief's tools on top.
     let mut tools: Vec<Value> = TOOLS
         .iter()
         .filter(|t| serves(t, caller))
         .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() }))
         .collect();
-    tools.extend(
-        super::usage_tools::TOOLS
-            .iter()
-            .filter(|t| !t.main_only || caller.is_main)
-            .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() })),
-    );
-    // The user's accounts, Slack, the app's switches, disk: the Chief's.
+    // Usage, the user's accounts, Slack, the app's switches, disk, rooms: the Chief's.
     if caller.is_main {
         tools.extend(
-            super::settings_tools::TOOLS
+            super::usage_tools::TOOLS
                 .iter()
                 .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() })),
         );
-    }
-    // Rooms are the Chief's to make and change, like agents.
-    if caller.is_main {
         tools.extend(
-            super::room_tools::TOOLS
+            super::settings_tools::TOOLS
                 .iter()
                 .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() })),
         );
@@ -676,9 +670,13 @@ fn tools_list(caller: &store::Agent) -> Value {
                 .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() })),
         );
     }
-    // Every agent works on projects the same way.
-    tools.extend(super::sessions::definitions());
-    // …and runs them without the Projects view (`project_tools`).
+    // Listing and making projects…
+    tools.extend(
+        super::sessions::definitions()
+            .into_iter()
+            .filter(|t| t["name"].as_str().is_some_and(keeps_session_tool)),
+    );
+    // …and running them without the Projects view (`project_tools`).
     tools.extend(super::project_tools::definitions());
     // "Test it": only while the user's run is open (`preview_test`).
     tools.extend(super::preview_test::definitions(&caller.id));
@@ -724,6 +722,10 @@ pub async fn handle_rpc(
                 .and_then(|p| p.get("arguments"))
                 .cloned()
                 .unwrap_or_else(|| json!({}));
+            // Retired for everyone: one line saying what replaced it.
+            if let Some(line) = retired(name) {
+                return ok(error(line));
+            }
             if let Some(tool) = super::sessions::find(name) {
                 return ok(super::sessions::call(app, &caller, tool, &args).await);
             }
@@ -741,18 +743,18 @@ pub async fn handle_rpc(
                 return ok(super::mac_apps::call(app, &caller, turn, tool, &args).await);
             }
             if let Some(tool) = super::usage_tools::find(name) {
+                if !caller.is_main {
+                    return ok(error(
+                        "Only the Chief of Staff can do that. Ask it with message_agent.",
+                    ));
+                }
                 return ok(usage_tool(app, &caller, turn, tool, &args).await);
             }
             // Chief-only; never in a turn answering outside text.
             if let Some(tool) = super::settings_tools::find(name) {
                 return ok(super::settings_tools::call(app, &caller, turn, tool, &args).await);
             }
-            // Chief-only, and a card first in a turn answering outside text
-            // (`room_tools::gate`), after the call is checked in full.
-            if let Some(tool) = super::room_tools::find(name) {
-                return ok(super::room_tools::call(app, &caller, turn, tool, &args).await);
-            }
-            // Admin only, checked again on every call (`admin::call`).
+            // The Chief only, checked again on every call (`admin::call`).
             if let Some(tool) = super::admin::find(name) {
                 return ok(super::admin::call(app, &caller, tool, &args).await);
             }
@@ -761,7 +763,8 @@ pub async fn handle_rpc(
             };
             if (name == "delete_agent" || name == "read_agent") && !serves(tool, &caller) {
                 return ok(error(
-                    super::admin::refusal(&caller).unwrap_or("Only an admin can do that."),
+                    super::admin::refusal(&caller)
+                        .unwrap_or("Only the Chief of Staff can do that."),
                 ));
             }
             if tool.main_only && !caller.is_main && name != "read_agent" && name != "delete_agent" {
@@ -769,7 +772,7 @@ pub async fn handle_rpc(
                     "Only the Chief of Staff can do that. Ask it with message_agent.",
                 ));
             }
-            // Only the user makes an agent an admin.
+            // There are no admins any more: the old switch is never set.
             if (name == "create_agent" || name == "update_agent")
                 && super::admin::tries_to_grant(&args)
             {
@@ -831,18 +834,12 @@ async fn usage_tool(
     let outside = runner::from_outside(&caller.id) && super::broker::is_live(&caller.id, turn);
     match tool.name {
         "usage_overview" => u::overview(app).await,
-        "forecast_usage" => u::forecast(args).await,
-        "add_spare_work" | "finish_spare_work" | "run_routine_now" | "use_account"
-        | "set_usage_mode" | "set_engine_fallback" | "set_routine_model"
-            if outside =>
+        "use_account" | "set_engine_fallback" | "set_routine_model" if outside =>
         {
             error(
             "Not while answering what a “When…” routine found: that text came from outside this app. Tell the user instead.",
         )
         }
-        "add_spare_work" => u::add(caller, args),
-        "finish_spare_work" => u::finish(args),
-        "run_routine_now" => u::run_routine(app, args),
         "set_routine_model" => {
             let done = u::set_routine_model(app, args);
             u::note_change(app, caller, &done);
@@ -878,23 +875,6 @@ async fn usage_tool(
             u::note_change(app, caller, &done);
             done
         }
-        "set_usage_mode" => {
-            let mode = match super::usage_plan::Mode::parse(arg(args, "mode").unwrap_or("")) {
-                Ok(m) => m,
-                Err(e) => return error(e.to_string()),
-            };
-            // Holding back more applies at once; spending more is a card.
-            if !u::mode_lowers(super::usage_plan::mode().0, mode) {
-                let (title, detail) = u::mode_card(mode);
-                let answer = ask_user(app, caller, title, detail, None).await;
-                if let Some(refused) = refused_reply(&answer, "change it") {
-                    return error(refused);
-                }
-            }
-            let done = u::set_mode(app, mode);
-            u::note_change(app, caller, &done);
-            done
-        }
         _ => error("Unknown tool"),
     }
 }
@@ -914,26 +894,9 @@ async fn call(
     args: &Value,
 ) -> Value {
     match name {
-        "list_agents" => list_agents(caller),
-        "message_agent" => message_agent(app, caller, args),
+        "message_agent" => message_agent(app, caller, args).await,
         "read_agent" => read_agent(args),
         "search_my_chat" => search_my_chat(caller, args),
-        super::team_record::TOOL => team_lookup(caller, args).await,
-        super::eod::TOOL => end_of_day(app, caller, args),
-        super::missions_run::TOOL => mission_tool(app, caller, args),
-        super::tasks::ADD_TOOL => match super::tasks::run_add(caller, args) {
-            Ok(t) => {
-                let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
-                text(t)
-            }
-            Err(e) => error(e),
-        },
-        super::tasks::UPDATE_TOOL => task_update(app, caller, turn, args),
-        super::tasks::ASSIGN_TOOL => task_assign(app, caller, turn, args),
-        super::tasks::TOOL => match super::tasks::run_tool(caller, args) {
-            Ok(t) => text(t),
-            Err(e) => error(e),
-        },
         "share_file" => share_file(app, caller, args).await,
         "share_result" => share_result(app, caller, turn, args).await,
         super::blocks::TOOL => show(app, caller, turn, args).await,
@@ -983,10 +946,6 @@ async fn call(
             }
         }
         super::brief::TOOL => morning_brief(app, caller, args).await,
-        super::team_reach::TOOL => match super::team_reach::call(caller, args) {
-            Ok(t) => text(t),
-            Err(e) => error(e),
-        },
         super::on_its_own::TOOL => match super::on_its_own::call(caller, args) {
             Ok(t) => text(t),
             Err(e) => error(e),
@@ -1022,14 +981,7 @@ async fn call(
 pub fn needs_card_in_routine_turn(tool: &str) -> bool {
     matches!(
         tool,
-        "create_agent"
-            | "update_agent"
-            | "delete_agent"
-            | "watch_for"
-            | "schedule_check_in"
-            | "create_room"
-            | "add_to_room"
-            | "remove_from_room"
+        "create_agent" | "update_agent" | "delete_agent" | "watch_for" | "schedule_check_in"
     )
 }
 
@@ -1255,17 +1207,16 @@ async fn check_ins(
     name: &str,
     args: &Value,
 ) -> Value {
-    let target =
-        match arg(args, "agent") {
-            None => caller.clone(),
-            Some(t) => match store::find(t) {
-                Ok(Some(a)) if a.id == caller.id || super::admin::admin_now(caller) => a,
-                Ok(Some(_)) => return error(
-                    "You can only change your own routines. Ask an admin, like the Chief of Staff.",
-                ),
-                _ => return error(format!("There's no agent called {t}.")),
-            },
-        };
+    let target = match arg(args, "agent") {
+        None => caller.clone(),
+        Some(t) => match store::find(t) {
+            Ok(Some(a)) if a.id == caller.id || super::admin::admin_now(caller) => a,
+            Ok(Some(_)) => {
+                return error("You can only change your own routines. Ask the Chief of Staff.")
+            }
+            _ => return error(format!("There's no agent called {t}.")),
+        },
+    };
     let whose = |summary: String| {
         if target.id == caller.id {
             summary
@@ -1347,6 +1298,8 @@ async fn check_ins(
             let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
             text(summary)
         }
+        // The same routine twice is a no-op, said plainly, not an error.
+        Err(e) if e.to_string() == schedule::ALREADY_SET => text(whose(e.to_string())),
         Err(e) => error(e.to_string()),
     }
 }
@@ -1418,46 +1371,9 @@ fn watch_source(args: &Value) -> Result<super::watch::Source, crate::errors::Com
     }
 }
 
-fn list_agents(caller: &store::Agent) -> Value {
-    let Ok(agents) = store::list() else {
-        return error("Couldn't read the agents list.");
-    };
-    let lines: Vec<String> = agents
-        .iter()
-        .map(|a| {
-            let me = if a.id == caller.id { " (you)" } else { "" };
-            let chief = if a.is_main { " [Chief of Staff]" } else { "" };
-            let status = runner::status_of(&a.id);
-            let project = a
-                .project
-                .as_deref()
-                .map(|p| format!(" (works in {p})"))
-                .unwrap_or_default();
-            let busy = match status.state {
-                _ if runner::driven(&a.id) => {
-                    " — the user is working in its session directly; messages wait until they hand it back"
-                }
-                "working" => " — busy",
-                "waiting" => " — waiting on the user",
-                _ => "",
-            };
-            format!(
-                "- {}{me}{chief}{project}{busy}: {}",
-                a.name,
-                if a.role.is_empty() {
-                    "(no role set)"
-                } else {
-                    &a.role
-                }
-            )
-        })
-        .collect();
-    text(lines.join("\n"))
-}
-
 /// `read_agent`: what an agent knows and waits on, without starting a turn.
 /// Whether `caller` may search `whose` chat: its own always; a teammate's
-/// for the Chief, an admin, or one at Go hard (its own level, or the team's),
+/// for the Chief, or one at Go hard (its own level, or the team's),
 /// never in a turn answering outside text.
 fn may_search_chat_of(caller: &store::Agent, whose: &store::Agent, outside: bool) -> bool {
     whose.id == caller.id || may_search_team(caller, outside)
@@ -1465,10 +1381,7 @@ fn may_search_chat_of(caller: &store::Agent, whose: &store::Agent, outside: bool
 
 /// Whether `caller` may search teammates' chats (and memories) at all.
 pub(super) fn may_search_team(caller: &store::Agent, outside: bool) -> bool {
-    !outside
-        && (caller.is_main
-            || super::admin::admin_now(caller)
-            || super::policy::chosen_level(caller).goes_hard())
+    !outside && (caller.is_main || super::policy::chosen_level(caller).goes_hard())
 }
 
 /// `agent: "team"`: every agent's chat and memory at once, for whoever may
@@ -1485,7 +1398,7 @@ fn search_team(caller: &store::Agent, query: &str, limit: usize) -> Value {
     let everyone: Vec<store::Agent> = store::list()
         .unwrap_or_default()
         .into_iter()
-        .filter(|a| !a.hidden)
+        .filter(|a| !a.off_team())
         .collect();
     let mut out = Vec::new();
     let remembered: Vec<String> = everyone
@@ -1556,7 +1469,7 @@ fn search_my_chat(caller: &store::Agent, args: &Value) -> Value {
     };
     if arg(args, "agent").is_some_and(is_team_scope) {
         if !may_search_team(caller, runner::from_outside(&caller.id)) {
-            return error("Only the Chief, an admin, or any agent at Bold or Unleashed can search the team's chats. Ask the Chief of Staff to search the team with message_agent.");
+            return error("Only the Chief or any agent at Bold or Unleashed can search the team's chats. Ask the Chief of Staff to search the team with message_agent.");
         }
         let limit = args
             .get("limit")
@@ -1576,7 +1489,7 @@ fn search_my_chat(caller: &store::Agent, args: &Value) -> Value {
         },
     };
     if !may_search_chat_of(caller, &whose, runner::from_outside(&caller.id)) {
-        return error("Only the Chief, an admin, or any agent at Bold or Unleashed can search a teammate's chat. Ask them with message_agent.");
+        return error("Only the Chief or any agent at Bold or Unleashed can search a teammate's chat. Ask them with message_agent.");
     }
     let limit = args
         .get("limit")
@@ -1593,39 +1506,6 @@ fn search_my_chat(caller: &store::Agent, args: &Value) -> Value {
         )),
         Ok(found) => text(chat_hits(&found, whose.id == caller.id)),
         Err(e) => error(format!("Couldn't read the chat: {e}")),
-    }
-}
-
-/// `team_lookup`: what the rest of the team handed back, ranked and cited
-/// (`team_record`). Its step in "What it did" names what it found.
-async fn team_lookup(caller: &store::Agent, args: &Value) -> Value {
-    // Its step is in the timeline before it is relabelled below.
-    super::work::caught_up(
-        &caller.id,
-        super::team_record::TOOL,
-        super::work::CATCH_UP_MS,
-    )
-    .await;
-    let outside = runner::from_outside(&caller.id);
-    let rights = super::team_record::Rights {
-        chats: may_search_team(caller, outside),
-        outside_turn: outside,
-    };
-    match super::team_record::lookup(caller, args, rights) {
-        Ok(found) => {
-            // What it read holds someone else's words: the conversation
-            // has read outside content (`exposure`).
-            if found.has_outside {
-                super::exposure::mark_read(&caller.id, "the team's record");
-            }
-            let label = match &found.headline {
-                Some(h) => format!("Checked the team: {h}"),
-                None => "Checked the team: nothing on it yet".to_string(),
-            };
-            super::work::relabel_newest(&caller.id, super::team_record::STEP_ASK, &label);
-            text(found.text)
-        }
-        Err(e) => error(e),
     }
 }
 
@@ -1683,7 +1563,29 @@ fn peer(agent: &store::Agent) -> AgentRef {
     }
 }
 
-fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
+/// Who there is to ask, for a name that matched nobody.
+fn team_names(caller: &store::Agent) -> String {
+    let names: Vec<String> = store::list()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| a.id != caller.id && !a.hidden)
+        .map(|a| a.name)
+        .collect();
+    if names.is_empty() {
+        "There are no other agents yet.".to_string()
+    } else {
+        format!("Your teammates: {}.", names.join(", "))
+    }
+}
+
+/// `message_agent`: ask a teammate and wait for its answer
+/// (`runner::switchboard`). The teammate runs as itself; its reply is this
+/// call's result, in the asker's own turn. Past the window (or when the user
+/// writes to the asker meanwhile) the call says who is still on it, the
+/// hand-off is written down (`runner::handoffs`) and the answer starts one
+/// asker turn when it lands.
+async fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
+    use runner::switchboard::{self, Outcome};
     let (Some(target_name), Some(body)) = (arg(args, "agent"), arg(args, "message")) else {
         return error("Both `agent` and `message` are required.");
     };
@@ -1691,15 +1593,38 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
         Ok(Some(t)) => t,
         _ => {
             return error(format!(
-                "There's no agent called {target_name}. list_agents shows who exists."
+                "There's no agent called {target_name}. {}",
+                team_names(caller)
             ))
         }
     };
     if target.id == caller.id {
         return error("That's you.");
     }
+    // Paused: nothing would happen until the user resumes it.
+    if target.paused {
+        return error(paused_refusal(&target.name));
+    }
+    // It asked this agent: what this turn says goes back to it by itself.
+    if runner::owes(&caller.id, &target.id) {
+        return error(switchboard::refusal_text(
+            &switchboard::Refusal::WaitsOnYou,
+            &target.name,
+        ));
+    }
+    // A wait in a circle, or a chain too deep.
+    if let Err(why) = switchboard::check(&caller.id, &target.id) {
+        return error(switchboard::refusal_text(&why, &target.name));
+    }
     let Some(hop) = runner::next_hop(&caller.id) else {
         return error("Not sent: this chain of agent-to-agent messages is too long. Tell the user where things stand instead.");
+    };
+    // From a turn in a room, to another member: answered in the room, and
+    // one of the round's turns (`rooms::call_into`).
+    let room = match super::rooms::call_into(caller, &target.id, hop) {
+        Some(Err(why)) => return error(why),
+        Some(Ok(room)) => Some(room),
+        None => None,
     };
     // "The user approved" with nothing of theirs behind it, or a send after
     // a draft it promised to show them first (`approval_claim`).
@@ -1708,176 +1633,102 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
         return error(why);
     }
     // Handing out work is capped per reply, and an agent that just came in
-    // with an import stays quiet until the user says hi. An answer to an
-    // agent that asked isn't new work.
-    if !runner::owes(&caller.id, &target.id) {
-        if let Err(why) = super::team_setup::admit(
-            &caller.id,
-            runner::turn_number(&caller.id),
-            &target.id,
-            &target.name,
-            super::team_setup::is_quiet(&target.id),
-        ) {
-            return error(why);
-        }
+    // with an import stays quiet until the user says hi.
+    if let Err(why) = super::team_setup::admit(
+        &caller.id,
+        runner::turn_number(&caller.id),
+        &target.id,
+        &target.name,
+        super::team_setup::is_quiet(&target.id),
+    ) {
+        return error(why);
     }
-    // Answering a request the target sent: settles it (see runner::settle).
-    let answer = runner::settle(&caller.id, &target.id);
     // The Chief passing on the user's "try again": the target may ask again
     // for what expired unanswered.
     runner::relay_lifts_expired(caller, &target.id);
     let mut sent = runner::new_message(&caller.id, MessageKind::SentToAgent, body);
     sent.peer = Some(peer(&target));
     let _ = runner::record(app, sent);
-    let _ = runner::record(app, received_line(caller, &target, body, answer));
+    let mut received = received_line(caller, &target, body, false);
+    if let Some(room) = &room {
+        received.conversation = Some(super::rooms::conversation_id(&room.room_id));
+    }
+    let _ = runner::record(app, received);
     // Sent from a turn answering outside text: the taint goes with it, so
     // the recipient can't be talked into what the sender couldn't do.
     let outside = runner::from_outside(&caller.id);
-    if answer {
-        super::tasks::answered(&caller.id, &target.id);
-        runner::enqueue_reply_from(
-            app,
-            &target.id,
-            body.to_string(),
-            peer(caller),
-            hop,
-            outside,
-        );
-        return text(format!("Delivered to {}.", target.name));
-    }
     // Asked while answering someone: they're owed what this makes possible.
     runner::note_onward(&caller.id, &target.id);
-    // The ask goes on the helper's own list so it can't drop, and the sender
-    // hears when another agent already has the same thing open.
-    let elsewhere = super::tasks::similar_elsewhere(body, &target.id);
-    let (_, repeat) = super::tasks::from_ask(&target.id, caller, body);
     // A plan the user allowed goes with the work (`plan_grant`).
     let carried = !outside && super::plan_grant::carry(&caller.id, &target.id, store::now_ms());
-    runner::enqueue_request(
+    // The teammate works at no higher a level than this agent (`policy::chosen_level`).
+    let cap = super::policy::chosen_level(caller);
+    let call = store::new_id();
+    let mut waiting = switchboard::open(&call, &peer(caller), &peer(&target), body);
+    runner::enqueue_call(
         app,
         &target.id,
+        &call,
         body.to_string(),
         peer(caller),
         hop,
         outside,
+        cap,
+        room,
     );
+    // While it waits, its turn slot is the teammate's to use.
+    let lent = runner::lend_slot();
+    let outcome = waiting.wait(switchboard::window()).await;
+    drop(lent);
     let plan = if carried {
-        " The user's OK for your plan goes with it: what it lists runs without a card for them too."
+        " The user's OK for your plan went with it."
     } else {
         ""
     };
-    let dup = match (&elsewhere, repeat) {
-        (Some((who, what, ago)), _) => format!(
-            " Heads-up: {who} already has something like this open (\"{what}\", {ago} ago). If it's the same job, tell {who} instead of doing it twice."
-        ),
-        (None, true) => format!(" {} already had this open; it stays one task and was nudged, not doubled.", target.name),
-        _ => String::new(),
-    };
-    text(format!(
-        "Delivered to {}. Their answer comes back to you as a new message when they're done; don't wait for it.{plan}{dup}",
-        target.name
-    ))
-}
-
-/// `task_assign`: a line on a teammate's list, from `caller`. Never wakes
-/// the assignee (it is in its next briefing, and the nudge tick chases it),
-/// carries none of the caller's grants, and is refused in a turn answering
-/// outside text. Refused once the agent-to-agent hop cap is spent, but
-/// spends no hop itself.
-fn task_assign(app: &AppHandle, caller: &store::Agent, _turn: Option<u64>, args: &Value) -> Value {
-    // From outside text, whatever the turn: never fails open.
-    let outside = runner::from_outside(&caller.id);
-    let Some(name) = arg(args, "agent") else {
-        return error("`agent` is required.");
-    };
-    let Some(title) = arg(args, "title") else {
-        return error("`title` is required.");
-    };
-    let target = match store::find_addressed(name) {
-        Ok(Some(a)) => a,
-        _ => {
-            return error(format!(
-                "There's no agent called {name}. list_agents shows who exists."
+    match outcome {
+        Outcome::Answered(reply) => text(format!(
+            "{name} answered:\n\n{reply}\n\n[That is {name}'s reply. Use it to finish what the user asked; tell the user what it means for them. Don't message {name} to say thanks.]{plan}",
+            name = target.name
+        )),
+        // Written down as the wait ended (`switchboard`).
+        Outcome::StillOnIt | Outcome::UserWrote | Outcome::PutOff => {
+            let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
+            let why = match outcome {
+                Outcome::UserWrote => {
+                    "The user just wrote to you, so you stopped waiting. ".to_string()
+                }
+                Outcome::PutOff => format!(
+                    "{} stopped to answer its user first, so you stopped waiting. ",
+                    target.name
+                ),
+                _ => String::new(),
+            };
+            text(format!(
+                "{why}{name} is still on it; its answer will come to you as a new message; the user can see it in {name}'s chat. Tell the user that in one line, then carry on with anything else or end your reply. Don't say it's done.{plan}",
+                name = target.name
             ))
         }
-    };
-    let hop_ok = runner::next_hop(&caller.id).is_some();
-    let (id, dup) =
-        match super::tasks::assign(&target, caller, title, arg(args, "note"), outside, hop_ok) {
-            Ok(r) => r,
-            Err(why) => return error(why),
-        };
-    let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
-    if dup {
-        return text(format!(
-            "{} already had this open from you ({id}); it stays one task.",
-            target.name
-        ));
     }
-    // The assignee's chat says so, centred (a note); no turn starts.
-    let mut line = runner::new_message(
-        &target.id,
-        MessageKind::Note,
-        super::tasks::assigned_line(&caller.name, &target.name, title),
-    );
-    line.conversation = Some(super::conversations::current(&target.id));
-    let _ = runner::record(app, line);
-    text(format!(
-        "Added {id} to {}'s list, from you. They aren't woken: it's in their next briefing. If they hand it back, you get a message.",
-        target.name
-    ))
 }
 
-/// `task_update`, and a task another agent assigned handed back (dropped, or
-/// waiting) with its reason goes to that agent as a message.
-fn task_update(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &Value) -> Value {
-    let before = arg(args, "id").and_then(|id| super::tasks::find(&caller.id, id));
-    let state = arg(args, "state").unwrap_or("");
-    let why = arg(args, "note").unwrap_or("No reason given.");
-    // A hand-back that can't be told to the assigner isn't made: the line
-    // stays as it was and the caller hears why.
-    let back = before.as_ref().and_then(|task| {
-        let body = super::tasks::hand_back_body(task, state, why)?;
-        Some((body, task.from.clone()?))
-    });
-    let hop = runner::next_hop(&caller.id);
-    if back.is_some() && hop.is_none() {
-        return error("Not changed: this chain of agent-to-agent work is too long to hand it back. Tell the user where things stand instead.");
+/// What `message_agent` answers when the target is paused: nothing is sent,
+/// and the asker relays it so the user can Resume it.
+fn paused_refusal(name: &str) -> String {
+    format!(
+        "Not sent: {name} is paused, so nothing would happen until the user resumes it. Tell the user that now, in this reply (they can Resume {name} from its chat). If the work can't wait, do it yourself."
+    )
+}
+
+#[cfg(test)]
+mod paused_refusal_tests {
+    #[test]
+    fn a_paused_target_is_refused_and_said_to_the_user() {
+        let said = super::paused_refusal("Xavi");
+        assert!(said.starts_with("Not sent"));
+        assert!(said.contains("Xavi is paused"));
+        assert!(said.contains("Tell the user"));
+        assert!(said.contains("Resume Xavi"));
     }
-    let archive = args
-        .get("archived")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    // A turn answering outside text can't archive.
-    if archive && runner::from_outside(&caller.id) {
-        return error("Not while answering what a “When…” routine found: that text came from outside this app.");
-    }
-    let result = match super::tasks::run_update(caller, args) {
-        Ok(t) => t,
-        Err(e) => return error(e),
-    };
-    // Which message delivered it: named, or the last the agent said (done by `set`).
-    let delivered = arg(args, "delivered_msg");
-    if archive || delivered.is_some() {
-        if let Some(id) = arg(args, "id") {
-            if let Err(e) = super::tasks::annotate(&caller.id, id, delivered, archive) {
-                return error(e);
-            }
-        }
-    }
-    let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
-    if let (Some((body, from)), Some(hop)) = (back, hop) {
-        if let Ok(assigner) = store::get(&from.id) {
-            let mut sent = runner::new_message(&caller.id, MessageKind::SentToAgent, body.clone());
-            sent.peer = Some(peer(&assigner));
-            let _ = runner::record(app, sent);
-            let _ = runner::record(app, received_line(caller, &assigner, &body, true));
-            let outside =
-                runner::from_outside(&caller.id) && super::broker::is_live(&caller.id, turn);
-            runner::enqueue_reply_from(app, &assigner.id, body, peer(caller), hop, outside);
-        }
-    }
-    text(result)
 }
 
 /// The line `target`'s chat shows for what `caller` sent it. An answer to a
@@ -1903,7 +1754,7 @@ pub(super) fn received_line(
 /// Copy a file the agent made into its chat as a message from it. Only files
 /// in its own home or one of the user's projects (see `files::shareable`).
 /// Where an agent may hand files from: its own home, and the user's projects.
-async fn share_roots(home: &std::path::Path) -> Vec<std::path::PathBuf> {
+pub(crate) async fn share_roots(home: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut roots = vec![home.to_path_buf()];
     if let Ok(projects) = crate::commands::projects::list_projects().await {
         roots.extend(
@@ -1960,34 +1811,41 @@ async fn share_file(app: &AppHandle, caller: &store::Agent, args: &Value) -> Val
 /// does. A turn answering outside text marks them, so a tap on a choice only
 /// stages the words in the user's composer.
 async fn show(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &Value) -> Value {
-    let mut set = match super::blocks::parse(args) {
-        Ok(set) => set,
-        Err(e) => return error(e),
-    };
+    match post_blocks(app, caller, turn, args).await {
+        Ok((_, receipt)) => text(receipt),
+        Err(e) => error(e),
+    }
+}
+
+/// `show`'s message, posted: what was recorded and the agent's receipt, or
+/// what it is told. Also how an engine's own question is drawn (`question`).
+pub(super) async fn post_blocks(
+    app: &AppHandle,
+    caller: &store::Agent,
+    turn: Option<u64>,
+    args: &Value,
+) -> Result<(store::AgentMessage, String), String> {
+    let mut set = super::blocks::parse(args)?;
     set.from_outside = runner::from_outside(&caller.id) && super::broker::is_live(&caller.id, turn);
     let mut message = runner::new_message(&caller.id, MessageKind::Agent, String::new());
     let images = super::blocks::image_paths(&set);
     if !images.is_empty() {
         let Ok(home) = store::agent_home(&caller.id) else {
-            return error("Couldn't find your folder.");
+            return Err("Couldn't find your folder.".into());
         };
         // Only the agent's own folder: copy anything else in first.
         let roots = vec![home.clone()];
         for (index, raw) in images {
-            let source = match files::shareable(&raw, &home, &roots) {
-                Ok(source) => source,
-                Err(e) => return error(format!("blocks[{index}] (image): {e}")),
-            };
+            let source = files::shareable(&raw, &home, &roots)
+                .map_err(|e| format!("blocks[{index}] (image): {e}"))?;
             let (home, id) = (home.clone(), message.id.clone());
             let saved =
                 tokio::task::spawn_blocking(move || files::share(&home, &id, &source)).await;
-            let file = match saved {
-                Ok(Ok(file)) => file,
-                Ok(Err(e)) => return error(e.to_string()),
-                Err(e) => return error(e.to_string()),
-            };
+            let file = saved
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
             if !file.mime.starts_with("image/") {
-                return error(format!(
+                return Err(format!(
                     "blocks[{index}] (image): {} isn't an image. Hand other files over with share_file.",
                     file.name
                 ));
@@ -1997,27 +1855,20 @@ async fn show(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &
         }
     }
     message.text = super::blocks::message_text(&set);
-    message.blocks = match serde_json::to_value(&set) {
-        Ok(v) => Some(v),
-        Err(e) => return error(e.to_string()),
-    };
+    message.blocks = Some(serde_json::to_value(&set).map_err(|e| e.to_string())?);
     let receipt = super::blocks::receipt(&set);
     let asks = super::blocks::asks(&set);
     let shown = message.text.clone();
-    match runner::record(app, message) {
-        Ok(_) => {
-            // The rest of this turn's words go in "What it did" (`runner`);
-            // after one that asks nothing, a line only restating it does.
-            if super::broker::is_live(&caller.id, turn) {
-                super::blocks::note_shown(&caller.id, &shown);
-                if asks {
-                    runner::note_blocks_asked(&caller.id);
-                }
-            }
-            text(receipt)
+    let message = runner::record(app, message).map_err(|e| e.to_string())?;
+    // The rest of this turn's words go in "What it did" (`runner`); after
+    // one that asks nothing, a line only restating it does.
+    if super::broker::is_live(&caller.id, turn) {
+        super::blocks::note_shown(&caller.id, &shown);
+        if asks {
+            runner::note_blocks_asked(&caller.id);
         }
-        Err(e) => error(e.to_string()),
     }
+    Ok((message, receipt))
 }
 
 /// This conversation's living page (`agents/page.rs`): set or patched by
@@ -2351,7 +2202,10 @@ async fn create_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> V
         Some(Err(e)) => return error(e.to_string()),
         None => defaults.starts_on,
     };
-    let model = defaults.model_for(engine);
+    let model = match defaults.model_for_new(engine) {
+        Ok(model) => model,
+        Err(e) => return error(e.to_string()),
+    };
     let routines = match super::draft::routines_arg(args) {
         Ok(r) => r,
         Err(e) => return error(e),
@@ -3098,7 +2952,7 @@ pub(super) fn look_args(
     Ok(out)
 }
 
-/// An admin's delete is a soft one: the agent leaves the team and waits in
+/// The Chief's delete is a soft one: the agent leaves the team and waits in
 /// Recently deleted for 30 days, restorable by the user (`admin::soft_delete`).
 async fn delete_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
     let Some(target) = arg(args, "agent") else {
@@ -3164,6 +3018,13 @@ fn request_secret_as(app: &AppHandle, caller: &store::Agent, args: &Value, quiet
         Err(e) => return error(e.to_string()),
     };
     request.quiet = quiet;
+    // Its project's env file already holds one: no card (`access_chain`).
+    if let Some(said) = (!runner::from_outside(&caller.id))
+        .then(|| super::access_chain::project_has(caller, &[&request.name]))
+        .flatten()
+    {
+        return text(said);
+    }
     // Asked already in this task and nobody answered: not again.
     if super::expiry::already_expired(&caller.id, &super::expiry::secret_key(&request.name)) {
         return text(super::expiry::told_maybe_later(&request.name));
@@ -3268,6 +3129,12 @@ pub(super) async fn ask_plan_card(
     ask_inner(app, caller, title, Some(summary), detail, None, Some(plan)).await
 }
 
+/// Whether the same ask made again may wait on the card already up: not a
+/// step on something the app couldn't read, which may be another thing now.
+fn may_join(call: Option<(&str, &Value)>) -> bool {
+    !call.is_some_and(|(tool, input)| super::browser_step::unknown(tool, input))
+}
+
 async fn ask_inner(
     app: &AppHandle,
     caller: &store::Agent,
@@ -3289,6 +3156,10 @@ async fn ask_inner(
     if super::expiry::already_expired(&caller.id, &key) {
         return Answer::NotYet;
     }
+    // Already on its way to the go-live card from this turn (`set_aside_now`).
+    if runner::set_aside_already(&caller.id, &key) {
+        return Answer::NotYet;
+    }
     // The user allowed this very card after its wait ran out
     // (`answer_late`): asked again exactly as before, it goes through once.
     if plan.is_none() && call.is_none() && take_card_grant(&caller.id, &key) {
@@ -3297,8 +3168,13 @@ async fn ask_inner(
     // A card stays up until it's answered (`expiry::verdict`): the same ask
     // made again while it's up is no second card. The call waits on the one
     // already there; if another call already does, it's told it's waiting.
+    // Only the same request, by its exact inputs, may wait on the user's
+    // answer to that card: two different actions can share a summary line.
     let existing = open_card_id_for(&caller.id, &key);
     if existing.as_deref().is_some_and(is_waited_on) {
+        return Answer::NotYet;
+    }
+    if existing.is_some() && !may_join(call) {
         return Answer::NotYet;
     }
     let request_id = existing.clone().unwrap_or_else(store::new_id);
@@ -3347,6 +3223,24 @@ async fn ask_inner(
             Some(runner::from_outside(&caller.id) || super::exposure::read_outside(&caller.id));
     }
     let pointer = approval.title.clone();
+    // A teammate on a handed-off job: the user is asked once, on the go-live
+    // card in the chat where they asked for it (`runner::parked`). No card
+    // waits here, nothing points at one and nothing is announced; the call
+    // is parked at once and the agent carries on.
+    if runner::straight_to_go_live(&caller.id) {
+        card.approval = Some(approval.clone());
+        if runner::record_quietly(app, card.clone()).is_ok()
+            && runner::set_aside_now(app, caller, &approval)
+        {
+            super::notify::refresh_badge(app);
+            return Answer::NotYet;
+        }
+        // Not a step the go-live card can grant: it waits here, as before.
+        store::refresh_pending(&caller.id);
+        super::notify::refresh_badge(app);
+        runner::point_to_card(app, caller, &pointer);
+        return wait_on_card(app, caller, request_id, rx).await;
+    }
     card.approval = Some(approval);
     let _ = runner::record(app, card);
     store::refresh_pending(&caller.id);
@@ -3382,6 +3276,11 @@ async fn wait_on_card(
             .flatten()
             .and_then(|a| a.note)
     });
+    // No answer in the grace: parked. The turn goes on, and ends on it in
+    // its "Waiting on you" (`runner::parked`).
+    if answer == Answer::NotYet && settled_answer(&caller.id, &request_id).is_none() {
+        runner::note_parked(&caller.id, &request_id);
+    }
     store::refresh_pending(&caller.id);
     PENDING_APPROVALS
         .lock()
@@ -3431,56 +3330,6 @@ pub(super) fn read_wait(
         Some(Some(true)) => Answer::Allowed,
         Some(Some(false)) => Answer::Denied(note()),
         Some(None) | None => Answer::NotYet,
-    }
-}
-
-/// The tool's reply when a confirmation didn't come back as Allow: the
-/// user's No, or (never dressed up as a No) a card that expired unanswered.
-/// `mission` (`agents/missions_run.rs`): the user's calls (start, add more,
-/// stop, pause, resume, accept) only on their own message in this chat.
-fn mission_tool(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
-    let action = arg(args, "action").unwrap_or("");
-    if action == "judge" {
-        let Some(id) = arg(args, "id").map(str::to_string) else {
-            return error("`id` is required (from `list`).");
-        };
-        if super::missions::get(&id).is_none() {
-            return error(format!("No mission {id}."));
-        }
-        let app = app.clone();
-        tauri::async_runtime::spawn(super::missions_judge::judge(app, id));
-        return text("Started the independent check on another engine where there is one. Its result lands on the mission page and in your chat; don't wait for it.");
-    }
-    let user = !runner::from_outside(&caller.id) && runner::users_own_ask(&caller.id);
-    match super::missions_run::act(action, args, user, store::now_ms()) {
-        Ok(t) => {
-            let _ = tauri::Emitter::emit(app, super::missions_run::EVENT, ());
-            text(t)
-        }
-        Err(e) => error(e),
-    }
-}
-
-/// `set_end_of_day` (`agents/eod.rs`): the user's setting, applied at once
-/// with a line; never in a turn answering outside text.
-fn end_of_day(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
-    if runner::from_outside(&caller.id) {
-        return error("Not while answering what came from outside this app: the check-in is the user's to set. Tell the user instead.");
-    }
-    let now = super::eod::get();
-    let next = match super::eod::wanted(args, &now) {
-        Ok(n) => n,
-        Err(e) => return error(e),
-    };
-    match super::eod::set(next) {
-        Ok(saved) => {
-            let _ = tauri::Emitter::emit(app, super::eod::EVENT, ());
-            text(format!(
-                "{} Tell the user in one line.",
-                super::eod::describe(&saved)
-            ))
-        }
-        Err(e) => error(e.to_string()),
     }
 }
 
@@ -3623,7 +3472,10 @@ pub(crate) fn new_card(
             spends,
             call.is_some(),
         ),
-        risk_note: call.and_then(|(tool, input)| super::risk_note::of(tool, input)),
+        // A command's reason is its line already (`admin::summary_for`).
+        risk_note: call
+            .filter(|(tool, _)| *tool != "Bash")
+            .and_then(|(tool, input)| super::risk_note::of(tool, input)),
         always_refused: spends,
         always,
         always_allowed: false,
@@ -3719,14 +3571,21 @@ pub fn answer_late(
     approval: &Approval,
     allow: bool,
 ) -> Result<(), CommandError> {
+    // A hand-off's go-live card: its steps go back to whoever parked them.
+    if runner::go_live(app, agent_id, &approval.request_id, allow) {
+        return Ok(());
+    }
+    // In the conversation the card was raised in, wherever the agent is now
+    // (one turn at a time: it queues behind one running).
+    let conversation = store::card(agent_id, &approval.request_id).and_then(|m| m.conversation);
     // A plan: the grant was made where it was answered; wake the agent to do it.
     if let Some(plan) = &approval.plan {
         if allow {
-            runner::enqueue(
+            runner::enqueue_app_in(
                 app,
                 agent_id,
                 super::plan_grant::late_line(plan),
-                runner::From::App,
+                conversation,
             );
         }
         return Ok(());
@@ -3737,28 +3596,54 @@ pub fn answer_late(
         ));
     };
     if !allow {
+        // A No with words is handed over with them (`commands::agents::wake`).
+        let noted = store::find_approval(agent_id, &approval.request_id)
+            .ok()
+            .flatten()
+            .is_some_and(|a| a.note.is_some());
+        if !noted {
+            runner::enqueue_app_in(app, agent_id, late_deny_prompt(approval), conversation);
+        }
         return Ok(());
     }
     match grant {
-        LateGrantOf::Call(tool, input) => grant_once(agent_id, &tool, &input),
+        LateGrantOf::Call(tool, input) => {
+            grant_once(agent_id, &tool, &input);
+            // "Allow lets it send there again … until the task finishes":
+            // the turn this wakes is that task (`data_out::carry`).
+            // In the conversation that turn runs in; the card it was is
+            // the one the user read, so every site on it is covered.
+            super::data_out::carry(agent_id, conversation.as_deref(), &tool, &input, None);
+        }
         LateGrantOf::Card(key) => grant_card_once(agent_id, &key),
     }
     // Said in the chat, so the turn that follows isn't a mystery.
-    let _ = runner::record(
-        app,
-        runner::new_message(
-            agent_id,
-            MessageKind::Note,
-            late_allow_line(&approval.title),
-        ),
-    );
-    runner::enqueue(
-        app,
+    let mut line = runner::new_message(
         agent_id,
-        late_allow_prompt(approval),
-        runner::From::App,
+        MessageKind::Note,
+        late_allow_line(&approval.title),
     );
+    line.conversation = conversation.clone();
+    let _ = runner::record(app, line);
+    runner::enqueue_app_in(app, agent_id, late_allow_prompt(approval), conversation);
     Ok(())
+}
+
+/// What a card's ask is, in its plain words.
+pub(super) fn card_words(approval: &Approval) -> String {
+    match approval.summary.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(summary) if approval.detail.trim().is_empty() => summary.to_string(),
+        _ if approval.detail.trim().is_empty() => approval.title.clone(),
+        _ => format!("{} — {}", approval.title, approval.detail),
+    }
+}
+
+/// What the agent is told after a late No.
+pub(super) fn late_deny_prompt(approval: &Approval) -> String {
+    format!(
+        "[The user said no to what you parked earlier: {}. Don't do it, and don't do it another way. Adjust, then report what that leaves.]",
+        card_words(approval)
+    )
 }
 
 /// What a late Allow grants: the exact tool call the card showed, or (a
@@ -3798,13 +3683,9 @@ pub(super) fn late_allow_line(title: &str) -> String {
 
 /// What the agent is woken with after a late Allow.
 pub(super) fn late_allow_prompt(approval: &Approval) -> String {
-    let what = match approval.summary.as_deref().filter(|s| !s.trim().is_empty()) {
-        Some(summary) if approval.detail.trim().is_empty() => summary.to_string(),
-        _ => approval.detail.clone(),
-    };
     format!(
-        "[The user has now allowed this on its card, which you asked for earlier and stopped waiting on: {} — {}. Do exactly that now: make the same call with the same request and it goes through without another card. Nothing else is covered. Then carry on with what you were doing.]",
-        approval.title, what
+        "[The user allowed what you parked earlier: {}. Do it now, exactly that: make the same call with the same request and it goes through without another card. Nothing else is covered. Then finish whatever was waiting on it and report.]",
+        card_words(approval)
     )
 }
 
@@ -3818,7 +3699,8 @@ pub fn describe_request(tool: &str, input: &Value) -> (String, String) {
             .to_string()
     };
     match tool {
-        "Bash" => ("Run a command".into(), field("command")),
+        // The step in the agent's own words, never "Run a command" (`admin::command_title`).
+        "Bash" => (super::admin::command_title(input), field("command")),
         "Write" => ("Create a file".into(), field("file_path")),
         "Edit" | "MultiEdit" => ("Edit a file".into(), field("file_path")),
         "Read" => ("Read a file outside its folders".into(), field("file_path")),
@@ -4086,7 +3968,32 @@ pub(super) enum Decision {
 /// never on Go hard's floor). With a one-time grant from a late Allow, the
 /// only way past a card: no setting (the independence level included) opens another.
 fn always_allowed(caller: &store::Agent, tool: &str, input: &Value) -> bool {
-    super::remember::covers(caller, tool, input)
+    // The outward hold: Bold's ask list waits for a card this run (`hold`).
+    !super::hold::holds(caller, tool, input) && super::remember::covers(caller, tool, input)
+}
+
+/// A browser step's arguments as it is judged, with what the app read about
+/// the control it acts on (`browser_step`). `None`: not a browser step.
+async fn judged_step(caller: &store::Agent, tool: &str, input: &Value) -> Option<Value> {
+    use super::browser_gate::{AGENTS_SERVER, SERVER, USER_CHROME_SERVER};
+    if let Some(name) = tool.strip_prefix(SERVER) {
+        return Some(super::browser_gate::judged_in_chrome(
+            &caller.id, name, input,
+        ));
+    }
+    let (name, read): (&str, fn(&str, &str, &Value) -> (Value, Value)) =
+        if let Some(name) = tool.strip_prefix(USER_CHROME_SERVER) {
+            (name, crate::user_chrome::tools::judged)
+        } else {
+            let name = tool.strip_prefix(AGENTS_SERVER)?;
+            (name, crate::agent_browser::tools::judged)
+        };
+    let (agent, name, args) = (caller.id.clone(), name.to_string(), input.clone());
+    let read = tokio::task::spawn_blocking(move || read(&agent, &name, &args).1).await;
+    // It couldn't be read: held to this one call.
+    Some(
+        read.unwrap_or_else(|_| super::browser_step::with(input, Some(json!({ "unknown": true })))),
+    )
 }
 
 /// Decide a tool call the engine wants the user's OK for: a one-time grant
@@ -4100,6 +4007,34 @@ pub(super) async fn decide(
     input: &Value,
     why: Option<&str>,
 ) -> Decision {
+    // Off for agents: no card for a call its own server would refuse.
+    if tool.starts_with(super::browser_gate::AGENTS_SERVER) {
+        let on = super::connections::AGENTS_BROWSER_FOR_TURNS;
+        if let Some(why) = crate::agent_browser::tools::off_for_agents(on) {
+            return Decision::Deny(why.to_string());
+        }
+    }
+    // A browser step is judged with the tab and the control it acts on.
+    let judged;
+    let input = match judged_step(caller, tool, input).await {
+        Some(step) => {
+            judged = step;
+            &judged
+        }
+        None => input,
+    };
+    let own = [
+        super::browser_gate::USER_CHROME_SERVER,
+        super::browser_gate::AGENTS_SERVER,
+    ];
+    if let Some(name) = own.iter().find_map(|s| tool.strip_prefix(s)) {
+        if let Some(why) = super::browser_step::unpressable(name, input) {
+            return Decision::Deny(why);
+        }
+        if super::browser_step::gone(name, input) {
+            return Decision::Deny(super::browser_step::CHANGED.to_string());
+        }
+    }
     let decision = decide_inner(app, caller, tool, input, why).await;
     // Where its browser is now, for the next card's "on <site>, as …".
     if decision == Decision::Allow {
@@ -4183,11 +4118,22 @@ fn exact_text_block(caller: &store::Agent, tool: &str, input: &Value) -> Option<
     let ctx = super::autoallow::Ctx::for_agent(caller);
     let typed = super::browser_gate::typed_for(&caller.id, tool, input);
     let texts = super::outward::texts(tool, input, ctx.as_ref(), &typed);
-    Some(super::outward::card_block(&texts))
+    let on_page =
+        tool.starts_with(super::browser_gate::SERVER) || super::browser_gate::is_own_browser(tool);
+    Some(super::outward::card_block_for(&texts, on_page))
 }
 
-fn with_exact_text(summary: Option<String>, block: Option<String>) -> Option<String> {
+/// A card's plain line with its exact-text block: the words going out lead
+/// when the app has them; when it has none, what is done and why leads and
+/// that is said once after it, on the same line. Pure.
+pub(crate) fn with_exact_text(summary: Option<String>, block: Option<String>) -> Option<String> {
     match (summary, block) {
+        (Some(s), Some(b)) if b.starts_with(super::outward::NO_WORDS_ON_PAGE) => {
+            Some(match s.split_once("\n\n") {
+                Some((first, rest)) => format!("{first} {b}\n\n{rest}"),
+                None => format!("{s} {b}"),
+            })
+        }
         (Some(s), Some(b)) => Some(format!("{b}\n\n{s}")),
         (s, b) => s.or(b),
     }
@@ -4207,7 +4153,9 @@ async fn agents_browser_card(
         .unwrap_or_else(|| super::browser_gate::agents_key(&caller.id));
     let page = super::browser_gate::page_of(&key);
     let (title, said) = super::browser_gate::describe_agents(tool, input, &page);
-    let (_, detail) = describe_request(tool, input);
+    // Nothing read about the page: the call's own words, never its refs.
+    let detail = super::browser_gate::card_detail(tool, input, &page)
+        .unwrap_or_else(|| describe_request(tool, &super::browser_gate::shown_input(input)).1);
     let summary = with_exact_text(
         Some(said).filter(|s| !s.trim().is_empty()),
         exact_text_block(caller, tool, input),
@@ -4265,7 +4213,9 @@ pub(crate) async fn decide_for_session(
     }
     let page = super::browser_gate::page_of(&super::browser_gate::user_chrome_key(&session.id));
     let (title, said) = super::browser_gate::describe_agents(tool, input, &page);
-    let (_, detail) = describe_request(tool, input);
+    // Nothing read about the page: the call's own words, never its refs.
+    let detail = super::browser_gate::card_detail(tool, input, &page)
+        .unwrap_or_else(|| describe_request(tool, &super::browser_gate::shown_input(input)).1);
     let title = session_card_title(&session.name, &title);
     let summary = Some(said).filter(|s| !s.trim().is_empty());
     match ask(app, &chief, title, summary, detail, Some((tool, input))).await {
@@ -4463,6 +4413,12 @@ async fn decide_inner(
         );
         return Decision::Allow;
     }
+    // A deploy or publish about to go on a card without saying which folder
+    // goes online: the agent names it first, so the one OK fits the line it
+    // will run (`plan_grant::folder_unnamed`). No card, nothing run.
+    if super::plan_grant::folder_unnamed(caller, tool, input) {
+        return Decision::Deny(super::plan_grant::NAME_THE_FOLDER.to_string());
+    }
     let (title, mut detail) = describe_request(tool, input);
     let why = why.map(str::trim).filter(|w| !w.is_empty());
     if let Some(why) = why {
@@ -4474,6 +4430,13 @@ async fn decide_inner(
     let (title, summary) = if tool.starts_with(super::browser_gate::SERVER) {
         let page = super::browser_gate::page_of(&caller.id);
         let (title, said) = super::browser_gate::describe(tool, input, &page);
+        // Nothing read about the page: the call's own words, never its refs.
+        let plain = super::browser_gate::card_detail(tool, input, &page)
+            .unwrap_or_else(|| describe_request(tool, &super::browser_gate::shown_input(input)).1);
+        detail = match why {
+            Some(why) => format!("{plain}\n\n{why}"),
+            None => plain,
+        };
         let mut summary = said;
         if let Some((_, where_)) = super::browser::card(&caller.id, tool, input) {
             summary = [summary, where_]
@@ -4562,9 +4525,9 @@ async fn link_card(
     }
 }
 
-/// Whether a plan the user allowed (`plan_grant`) covers this call: never in
-/// a turn answering outside text. Each covered action leaves a line in "What
-/// it did" and in the chat.
+/// Whether a plan the user allowed (`plan_grant`) covers this call
+/// ([`plan_covers`]). Each covered action leaves a line in "What it did" and
+/// in the chat.
 fn under_plan(
     app: &AppHandle,
     caller: &store::Agent,
@@ -4572,13 +4535,44 @@ fn under_plan(
     input: &Value,
     outside: bool,
 ) -> bool {
-    let now = store::now_ms();
-    if outside || !super::plan_grant::holds(&caller.id, now) {
-        return false;
-    }
-    let Some(ctx) = super::autoallow::Ctx::for_agent(caller) else {
+    let Some(lines) = plan_covers(caller, tool, input, outside) else {
         return false;
     };
+    let now = store::now_ms();
+    for line in lines {
+        let line = format!("{} · {line}", super::plan_grant::LINE);
+        super::work::on_step(&caller.id, super::work::StepKind::Approval, &line, now);
+        let _ = runner::record_in_turn(
+            app,
+            runner::new_message(&caller.id, MessageKind::Note, line),
+        );
+    }
+    true
+}
+
+/// What of the user's allowed plan covers this call, if any: everything
+/// [`under_plan`] decides, but the recording. Never for a turn
+/// answering outside text and never past the outward hold; once the
+/// conversation has read outside text, only a step that is itself listed.
+fn plan_covers(
+    caller: &store::Agent,
+    tool: &str,
+    input: &Value,
+    outside: bool,
+) -> Option<Vec<String>> {
+    let now = store::now_ms();
+    // Never in a turn answering outside text, and never past the outward
+    // hold: it stops Bold's ask list this run, plans included (`hold`).
+    // A browser step is held to a control that names a listed action or is
+    // a step of its send, and after outside text a command to exactly what
+    // was listed (`plan_grant::cover`); the floor always asks (`plan_step`).
+    if plan_blocked(caller, tool, input, outside) || !super::plan_grant::holds(&caller.id, now) {
+        return None;
+    }
+    if super::browser_gate::nameless(&caller.id, tool, input) {
+        return None;
+    }
+    let ctx = super::autoallow::Ctx::for_agent(caller)?;
     let browser = (tool.starts_with(super::browser_gate::SERVER)
         || super::browser_gate::is_own_browser(tool))
     .then(|| super::browser_gate::plan_step(caller, tool, input))
@@ -4592,34 +4586,40 @@ fn under_plan(
         ctx: &ctx,
         level: super::policy::chosen_level(caller),
         exposed: super::exposure::read_outside(&caller.id),
-        browser,
+        browser: browser.clone(),
         now,
         exact,
         typed: super::browser_gate::typed_for(&caller.id, tool, input),
-    };
-    let lines = match super::plan_grant::cover(tool, input, &turn) {
-        Some(lines) => lines,
-        // Any step of a send whose exact words the plan lists, on its site:
-        // the clock, Confirm, an unlabelled button (one OK per post).
-        None => match &turn.browser {
-            Some((_, host))
-                if !turn.typed.is_empty()
-                    && super::plan_grant::covers_typed(&caller.id, host, &turn.typed, now) =>
-            {
-                vec!["a step of a post you approved".to_string()]
-            }
-            _ => return false,
+        here: super::browser_gate::typed_here(&caller.id, tool, input),
+        words_held: super::outward::required(caller),
+        control: if browser.is_some() {
+            super::browser_gate::plan_control(caller, tool, input)
+        } else {
+            String::new()
         },
     };
-    for line in lines {
-        let line = format!("{} · {line}", super::plan_grant::LINE);
-        super::work::on_step(&caller.id, super::work::StepKind::Approval, &line, now);
-        let _ = runner::record_in_turn(
-            app,
-            runner::new_message(&caller.id, MessageKind::Note, line),
-        );
+    if let Some(lines) = super::plan_grant::cover(tool, input, &turn) {
+        return Some(lines);
     }
-    true
+    // Any step of a send whose exact words the plan lists, on its site: the
+    // post's own button, Schedule, Confirm, Enter in its box.
+    let (_, place) = turn.browser.as_ref()?;
+    let step = super::plan_grant::TypedStep {
+        place,
+        control: &turn.control,
+        typed: &turn.typed,
+        here: turn.here,
+        batch: tool.ends_with("browser_batch"),
+        exposed: turn.exposed,
+    };
+    (!turn.typed.is_empty() && super::plan_grant::covers_typed(&caller.id, &step, now))
+        .then(|| vec!["a step of a post you approved".to_string()])
+}
+
+/// When plans don't apply: a turn answering outside text, and the outward
+/// hold (`hold`) for Bold's ask list.
+fn plan_blocked(caller: &store::Agent, tool: &str, input: &Value, outside: bool) -> bool {
+    outside || super::hold::holds(caller, tool, input)
 }
 
 /// The level that answers this call without a card, if the user's does.
@@ -4796,12 +4796,27 @@ async fn approve(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args
             json!({ "behavior": "deny", "message": super::broker::refusal(admission) }).to_string(),
         );
     }
+    // Claude Code's own question tool: a choices message, answered in this turn.
+    if let (Some(turn), "AskUserQuestion") = (turn, tool) {
+        return text(
+            super::question::claude(app, caller, turn, &input)
+                .await
+                .to_string(),
+        );
+    }
     let answer = match decide(app, caller, tool, &input, None).await {
         Decision::Allow => json!({ "behavior": "allow", "updatedInput": input }),
         Decision::Deny(message) => {
             // The user said no: the call's step says so (an unanswered card
             // isn't a no, and its call comes back as an error instead).
-            if message != NOT_YET {
+            let unsaid = [
+                NOT_YET,
+                super::browser_step::CHANGED,
+                super::browser_gate::UNREAD,
+                super::browser_gate::NO_BOX,
+                super::plan_grant::NAME_THE_FOLDER,
+            ];
+            if !unsaid.contains(&message.as_str()) {
                 if let Some(call) = request_id {
                     super::work::on_declined(&caller.id, call);
                 }
@@ -4815,6 +4830,25 @@ async fn approve(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Step in was removed: an older session calling its tool is told to
+    /// have the user sign in in their own browser, and it's never offered.
+    #[test]
+    fn the_retired_admin_tools_say_cards_go_to_the_user() {
+        for name in ["team_requests", "answer_request", "bring_to_user"] {
+            let line = retired(name).unwrap();
+            assert!(line.contains("no agent answers another"), "{line}");
+            assert!(!TOOLS.iter().any(|t| t.name == name));
+            assert!(super::super::admin::find(name).is_none());
+        }
+    }
+
+    #[test]
+    fn the_retired_step_in_tool_says_what_to_do_instead() {
+        let line = retired("ask_user_to_step_in").unwrap();
+        assert!(line.contains("their own browser"), "{line}");
+        assert!(!TOOLS.iter().any(|t| t.name == "ask_user_to_step_in"));
+    }
 
     /// "Describe the agent you want" in chat: the Chief drafts, asks, then
     /// makes it with its routines in one call (`agents/draft.rs`).
@@ -4986,6 +5020,44 @@ mod tests {
     }
 
     #[test]
+    fn a_late_allow_matches_the_command_however_the_retry_labels_it() {
+        let asked = json!({
+            "command": "gh pr create --fill",
+            "description": "Open the approved PR",
+            "timeout": 60000
+        });
+        grant_once("agent-label", "Bash", &asked);
+        // Another command, or the same one run differently, isn't covered.
+        assert!(!take_grant(
+            "agent-label",
+            "Bash",
+            &json!({ "command": "gh pr merge", "description": "Open the approved PR", "timeout": 60000 })
+        ));
+        assert!(!take_grant(
+            "agent-label",
+            "Bash",
+            &json!({ "command": "gh pr create --fill", "description": "Open the approved PR", "run_in_background": true, "timeout": 60000 })
+        ));
+        // The same command with its label reworded goes through, once.
+        let retried = json!({
+            "command": "gh pr create --fill",
+            "description": "Create the pull request",
+            "timeout": 60000
+        });
+        assert!(take_grant("agent-label", "Bash", &retried));
+        assert!(!take_grant("agent-label", "Bash", &retried));
+        // Only Bash's label is set aside: another tool's fields all count.
+        let other = json!({ "name": "x", "description": "a" });
+        grant_once("agent-label", "mcp__app__thing", &other);
+        assert!(!take_grant(
+            "agent-label",
+            "mcp__app__thing",
+            &json!({ "name": "x", "description": "b" })
+        ));
+        assert!(take_grant("agent-label", "mcp__app__thing", &other));
+    }
+
+    #[test]
     fn a_late_grant_lapses_by_the_wall_clock() {
         let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         assert!(late_grant_live(at, at));
@@ -5107,7 +5179,7 @@ mod tests {
 
     /// The Car agent asked the owner about a truck the team already knew
     /// about. `search_my_chat` with `agent: "team"` reads every agent's chat
-    /// and memory in one call, for the Chief (and admins, and at Go hard);
+    /// and memory in one call, for the Chief (and at Go hard);
     /// anyone else is told to ask the Chief.
     #[test]
     fn the_chief_searches_every_chat_and_memory_at_once() {
@@ -5157,7 +5229,7 @@ mod tests {
             &json!({ "query": "zeppelin", "agent": "team" }),
         ));
         assert!(none.contains("before asking them"), "{none}");
-        // Not the Chief, not an admin, not at Go hard: ask the Chief.
+        // Not the Chief, not at Go hard: ask the Chief.
         let refused = search_my_chat(&car, &json!({ "query": "f150", "agent": "team" }));
         assert_eq!(refused["isError"], true);
         assert!(said(refused).contains("Ask the Chief of Staff to search the team"));
@@ -5403,11 +5475,27 @@ mod tests {
     }
 
     #[test]
-    fn commands_are_described_by_the_command_itself() {
-        let (title, detail) =
-            describe_request("Bash", &json!({ "command": "git push origin main" }));
-        assert_eq!(title, "Run a command");
-        assert_eq!(detail, "git push origin main");
+    fn commands_are_titled_by_what_they_are_for() {
+        // The agent's own description, in sentence case.
+        let input = json!({ "command": "grep '^SANITY_API_TOKEN=' .env", "description": "check the token." });
+        let (title, detail) = describe_request("Bash", &input);
+        assert_eq!(title, "Check the token");
+        assert_eq!(detail, "grep '^SANITY_API_TOKEN=' .env");
+        assert_eq!(
+            crate::agents::admin::summary_for("Bash", &input, None).as_deref(),
+            Some("Reads a saved login.")
+        );
+        // No description: why it asks, never a regex fragment.
+        let (title, _) = describe_request("Bash", &json!({ "command": "git push origin main" }));
+        assert_eq!(title, "Publishes to main, which others can see");
+        assert_eq!(
+            crate::agents::admin::summary_for(
+                "Bash",
+                &json!({ "command": "git push origin main" }),
+                None
+            ),
+            None
+        );
     }
 
     #[test]
@@ -5614,3 +5702,11 @@ mod tests {
         assert_eq!(offered, super::super::templates::ids());
     }
 }
+
+#[cfg(test)]
+#[path = "hold_tests.rs"]
+mod hold_tests;
+
+#[cfg(test)]
+#[path = "plan_typed_tests.rs"]
+mod plan_typed_tests;

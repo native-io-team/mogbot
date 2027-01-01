@@ -8,6 +8,7 @@ import {
   offersStopStep,
   outputNote,
   quietLine,
+  ranOnLine,
   slowHint,
   stepLine,
   workingRowLine,
@@ -145,4 +146,17 @@ describe('a Claude in Chrome step that sits', () => {
     expect(workingRowLine('x', w, 0, 5_000).text).toBe('Opening x.com in your Chrome');
     expect(workingRowLine('x', w, 0, 30_000).text).toBe('Allow in Chrome?');
   });
+});
+
+it('says what a turn ran on from only what was recorded for that turn', () => {
+  expect(ranOnLine({ engine: 'Codex', model: 'custom-v2' })).toBe('Codex · custom-v2');
+  expect(
+    ranOnLine({ engine: 'Claude Code', account: 'work@acme.com', model: 'claude-opus-5-5' })
+  ).toBe('Claude Code · work@acme.com · Opus');
+  expect(ranOnLine({ engine: 'Claude Code', model: 'claude-opus-5-5' }, true)).toBe(
+    'Claude Code · claude-opus-5-5'
+  );
+  expect(ranOnLine({ model: ' local ' })).toBe('local');
+  expect(ranOnLine({})).toBeNull();
+  expect(ranOnLine(undefined)).toBeNull();
 });

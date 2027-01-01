@@ -42,17 +42,19 @@ fn agent(id: &str, is_main: bool) -> store::Agent {
 /* ---------------------------------------------------------------- who */
 
 #[test]
-fn the_chief_is_admin_by_default_and_nobody_else_is() {
-    let chief = agent("chief", true);
-    let other = agent("ledger", false);
-    assert!(is_admin(&chief));
+fn only_the_chief_manages_and_the_old_switch_is_not_read() {
+    let mut other = agent("a", false);
     assert!(!is_admin(&other));
-    let mut off = chief.clone();
-    off.extra.insert(ADMIN_KEY.into(), Value::Bool(false));
-    assert!(!is_admin(&off), "the user's off wins over the default");
-    let mut on = other.clone();
-    on.extra.insert(ADMIN_KEY.into(), Value::Bool(true));
-    assert!(is_admin(&on));
+    other.extra.insert(ADMIN_KEY.into(), Value::Bool(true));
+    assert!(!is_admin(&other), "the old switch is no longer read");
+    let mut chief = agent("c", true);
+    assert!(is_admin(&chief));
+    chief.extra.insert(ADMIN_KEY.into(), Value::Bool(false));
+    assert!(is_admin(&chief));
+    // No agent may answer another's cards: those tools are gone.
+    assert!(find("answer_request").is_none());
+    assert!(find("team_requests").is_none());
+    assert!(find("bring_to_user").is_none());
 }
 
 #[test]
@@ -76,53 +78,6 @@ fn no_agent_tool_can_grant_admin() {
         &json!({ "agent": "Ledger", "role": "Books" })
     ));
 }
-
-#[test]
-fn only_the_user_switch_sets_admin_and_a_revoke_holds_at_once() {
-    let _serial = store::tests_lock();
-    let root = tempfile::tempdir().unwrap();
-    store::set_root_for_tests(Some(root.path().to_path_buf()));
-    let made = store::create(store::NewAgent {
-        name: "Ledger".into(),
-        role: "Books".into(),
-        instructions: "Keep the books.".into(),
-        shape: None,
-        color: None,
-        is_main: false,
-    })
-    .unwrap();
-    assert!(!is_admin(&store::get(&made.id).unwrap()));
-    set_admin(&made.id, true).unwrap();
-    let admin = store::get(&made.id).unwrap();
-    assert!(is_admin(&admin));
-    let local = bash("ls ~/Kite");
-    assert!(judge(
-        &admin.id,
-        is_admin(&admin),
-        false,
-        "other",
-        &local,
-        false,
-        Answer::Allow
-    )
-    .is_ok());
-    // Revoked: the very next call is refused.
-    set_admin(&made.id, false).unwrap();
-    let revoked = store::get(&made.id).unwrap();
-    let refused = judge(
-        &revoked.id,
-        is_admin(&revoked),
-        false,
-        "other",
-        &local,
-        false,
-        Answer::Allow,
-    );
-    assert!(refused.unwrap_err().contains("Only an admin"));
-    store::set_root_for_tests(None);
-}
-
-/* ------------------------------------------------------- what's local */
 
 #[test]
 fn reading_and_making_new_things_on_this_mac_is_local() {
@@ -258,104 +213,34 @@ fn with_its_context_local_work_is_exactly_what_go_hard_answers() {
     let mut tainted = bash("ls ~/Kite");
     tainted.from_outside = Some(true);
     assert_eq!(local(&tainted), Kind::Yours);
-    assert!(judge_in(
-        "chief",
-        true,
-        false,
-        "ledger",
-        &tainted,
-        false,
-        Some(&ctx),
-        Answer::Allow
-    )
-    .is_err());
 }
-
-/* -------------------------------------------------------------- judge */
-
-#[test]
-fn an_admin_answers_local_work_and_puts_logins_away() {
-    let j = |c: &Approval, a| judge("chief", true, false, "ledger", c, false, a);
-    assert_eq!(j(&bash("ls ~/Kite"), Answer::Allow), Ok(Kind::Local));
-    assert_eq!(j(&bash("ls ~/Kite"), Answer::Deny), Ok(Kind::Local));
-    assert_eq!(j(&key_card(), Answer::NotNeeded), Ok(Kind::Login));
-    assert_eq!(j(&key_card(), Answer::MaybeLater), Ok(Kind::Login));
-    assert!(j(&key_card(), Answer::Allow).unwrap_err().contains("login"));
-    assert!(j(&bash("ls"), Answer::NotNeeded)
-        .unwrap_err()
-        .contains("for logins"));
-}
-
-#[test]
-fn an_admin_can_never_approve_sending_spending_pushing_or_sharing() {
-    for c in [
-        bash("git push"),
-        card("mcp__gmail__send_email", json!({})),
-        card("mcp__stripe__create_charge", json!({})),
-        card("mcp__drive__share_file", json!({})),
-    ] {
-        for a in [
-            Answer::Allow,
-            Answer::Deny,
-            Answer::NotNeeded,
-            Answer::MaybeLater,
-        ] {
-            let refused = judge("chief", true, false, "ledger", &c, false, a).unwrap_err();
-            assert!(
-                refused.contains("Only the user can decide") || refused.contains("bring_to_user"),
-                "{refused}"
-            );
-        }
-    }
-}
-
-#[test]
-fn an_admin_cant_answer_its_own_requests() {
-    let refused = judge(
-        "chief",
-        true,
-        false,
-        "chief",
-        &bash("ls"),
-        false,
-        Answer::Allow,
-    )
-    .unwrap_err();
-    assert!(refused.contains("your own request"));
-}
-
-#[test]
-fn not_admin_or_outside_text_answers_nothing() {
-    let c = bash("ls");
-    assert!(
-        judge("ledger", false, false, "kite", &c, false, Answer::Allow)
-            .unwrap_err()
-            .contains("Only an admin")
-    );
-    assert!(judge("chief", true, true, "kite", &c, false, Answer::Allow)
-        .unwrap_err()
-        .contains("outside"));
-}
-
-#[test]
-fn an_answered_card_isnt_answered_again() {
-    let mut c = bash("ls");
-    c.status = ApprovalStatus::Allowed;
-    assert!(
-        judge("chief", true, false, "ledger", &c, false, Answer::Allow)
-            .unwrap_err()
-            .contains("already")
-    );
-}
-
-/* -------------------------------------------------------- plain words */
 
 #[test]
 fn a_command_reads_as_what_it_does_and_why() {
-    let input = json!({ "command": "ls -la ~/Downloads/KiteExport", "description": "To see if the download finished." });
+    // The card: the agent's own words as the title, why it asks under it.
+    let input = json!({ "command": "ls -la ~/Downloads/KiteExport", "description": "to see if the download finished." });
+    assert_eq!(command_title(&input), "To see if the download finished");
     assert_eq!(
         summary_for("Bash", &input, None).unwrap(),
-        "Look inside your KiteExport folder — to see if the download finished"
+        "Runs on this Mac."
+    );
+    let input = json!({ "command": "rm -rf build", "description": "Clear the build" });
+    assert_eq!(
+        summary_for("Bash", &input, None).unwrap(),
+        "Deletes build for good."
+    );
+    // No words from the agent: the reason is the title, and isn't said twice.
+    let input = json!({ "command": "rm -rf build" });
+    assert_eq!(command_title(&input), "Deletes build for good");
+    assert_eq!(summary_for("Bash", &input, None), None);
+    // Neither: what it does, never a pattern or a flag taken for a program.
+    assert_eq!(
+        command_title(&json!({ "command": "echo hi; ls ~/Kite" })),
+        "Look inside your Kite folder"
+    );
+    assert_eq!(
+        command_summary("echo start; grep '^SANITY_API_TOKEN=' .env; ls docs"),
+        "Search its files, then 1 more step"
     );
     assert_eq!(
         command_summary("cd ~/Kite && ls"),
@@ -418,7 +303,8 @@ fn old_cards_get_their_line_when_read_and_login_cards_dont() {
     let mut old = bash("ls ~/Kite");
     assert!(old.summary.is_none());
     fill_summary(&mut old);
-    assert_eq!(old.summary.as_deref(), Some("Look inside your Kite folder"));
+    assert_eq!(old.title, "Look inside your Kite folder");
+    assert_eq!(old.summary.as_deref(), Some("Runs on this Mac."));
     // A line already there is kept.
     let mut push = bash("git push");
     push.summary = Some("Push main to GitHub".into());
@@ -430,99 +316,6 @@ fn old_cards_get_their_line_when_read_and_login_cards_dont() {
 }
 
 /* --------------------------------------------------------------- audit */
-
-#[test]
-fn every_answer_leaves_a_line_in_both_chats() {
-    let (theirs, mine) = answer_lines(
-        "Chief of Staff",
-        "Ledger",
-        &bash("ls ~/Kite"),
-        Answer::Allow,
-        None,
-    );
-    assert_eq!(
-        theirs,
-        "Chief of Staff allowed: look inside your Kite folder"
-    );
-    assert_eq!(mine, "Allowed for Ledger: look inside your Kite folder");
-    let (theirs, _) = answer_lines(
-        "Chief of Staff",
-        "Ledger",
-        &bash("ls"),
-        Answer::Deny,
-        Some("Use the shared folder"),
-    );
-    assert!(theirs.ends_with("· “Use the shared folder”"));
-    let (theirs, mine) = answer_lines(
-        "Chief of Staff",
-        "Ledger",
-        &key_card(),
-        Answer::NotNeeded,
-        None,
-    );
-    assert_eq!(theirs, "Chief of Staff marked not needed: kite_key");
-    assert_eq!(mine, "Marked not needed for Ledger: kite_key");
-}
-
-#[test]
-fn admin_activity_is_kept_newest_first() {
-    let _serial = store::tests_lock();
-    let root = tempfile::tempdir().unwrap();
-    store::set_root_for_tests(Some(root.path().to_path_buf()));
-    let who = AgentRef {
-        id: "chief".into(),
-        name: "Chief of Staff".into(),
-    };
-    for i in 0..3 {
-        log_activity(&Activity {
-            ts: i,
-            admin: who.clone(),
-            target: None,
-            action: format!("did {i}"),
-        });
-    }
-    let read = activity(2);
-    assert_eq!(
-        read.iter().map(|a| a.action.as_str()).collect::<Vec<_>>(),
-        vec!["did 2", "did 1"]
-    );
-    store::set_root_for_tests(None);
-}
-
-/* ------------------------------------------------------------- batches */
-
-#[test]
-fn only_other_agents_waiting_cards_go_to_the_user_once_each() {
-    let ledger = agent("ledger", false);
-    let chief = agent("chief", true);
-    let mut answered = bash("git push");
-    answered.request_id = "done".into();
-    answered.status = ApprovalStatus::Denied;
-    let mut send = card("mcp__gmail__send_email", json!({}));
-    send.request_id = "send".into();
-    let items = pick(
-        "chief",
-        vec![
-            (ledger.clone(), send.clone()),
-            (ledger.clone(), send.clone()),
-            (ledger.clone(), answered),
-            (chief.clone(), bash("git push")),
-        ],
-    );
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0].agent_id, "ledger");
-    assert_eq!(
-        items[0].approval.summary.as_deref(),
-        Some("Send an email · Gmail")
-    );
-    assert_eq!(decide_text(3, None), "3 things only you can decide:");
-    assert_eq!(
-        decide_text(1, Some("Handled the rest.")),
-        "Handled the rest.\n\n1 thing only you can decide:"
-    );
-}
-
-/* --------------------------------------------------------- soft delete */
 
 #[test]
 fn a_deleted_agent_waits_thirty_days_and_comes_back_whole() {
@@ -585,41 +378,6 @@ fn the_chief_cant_be_soft_deleted() {
     })
     .unwrap();
     assert!(store::soft_delete(&chief.id, None).is_err());
-    store::set_root_for_tests(None);
-}
-
-#[test]
-fn an_existing_chief_is_told_once_and_a_new_one_never() {
-    let _serial = store::tests_lock();
-    let root = tempfile::tempdir().unwrap();
-    store::set_root_for_tests(Some(root.path().to_path_buf()));
-    let chief = store::create(store::NewAgent {
-        name: "Chief of Staff".into(),
-        role: "Runs the team".into(),
-        instructions: "Run it.".into(),
-        shape: None,
-        color: None,
-        is_main: true,
-    })
-    .unwrap();
-    assert!(note_upgrade(&chief));
-    assert!(!note_upgrade(&store::get(&chief.id).unwrap()), "once");
-    let said = store::messages(&chief.id, 10).unwrap();
-    assert_eq!(said.iter().filter(|m| m.text == UPGRADE_LINE).count(), 1);
-    // A fresh install: the Chief made by this build is marked at once.
-    let other = tempfile::tempdir().unwrap();
-    store::set_root_for_tests(Some(other.path().to_path_buf()));
-    let fresh = store::create(store::NewAgent {
-        name: "Chief Two".into(),
-        role: "x".into(),
-        instructions: "x".into(),
-        shape: None,
-        color: None,
-        is_main: true,
-    })
-    .unwrap();
-    mark_noted(&fresh.id);
-    assert!(!note_upgrade(&store::get(&fresh.id).unwrap()));
     store::set_root_for_tests(None);
 }
 

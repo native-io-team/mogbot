@@ -438,6 +438,14 @@ fn protected(p: &Path, ctx: &Ctx, outside: bool) -> bool {
         ".gitconfig",
         ".config/git",
         ".ssh/config",
+        // Cargo's and npm's own settings run programs too (a `runner`, a
+        // `rustc-wrapper`, npm's `script-shell`, yarn's `yarnPath`).
+        // Reading any of these runs; writing asks.
+        ".cargo/config",
+        ".cargo/config.toml",
+        ".npmrc",
+        ".yarnrc",
+        ".yarnrc.yml",
     ];
     if credential_store(p, ctx) || PROFILES.iter().any(|s| under(p, &ctx.home.join(s))) {
         return true;
@@ -795,6 +803,15 @@ fn substitutions(text: &str) -> Vec<String> {
     while i < chars.len() {
         match chars[i] {
             '\\' => i += 1,
+            // Arithmetic: only the substitutions inside it run.
+            '$' if chars.get(i + 1) == Some(&'(') && chars.get(i + 2) == Some(&'(') => {
+                let end = paren_end(&chars, i + 1);
+                let inner: String = chars[(i + 3).min(end)..end.saturating_sub(1).max(i + 3)]
+                    .iter()
+                    .collect();
+                out.extend(substitutions(&inner));
+                i = end;
+            }
             '$' if chars.get(i + 1) == Some(&'(') => {
                 let end = paren_end(&chars, i + 1);
                 out.push(chars[(i + 2).min(end)..end].iter().collect());
@@ -891,7 +908,9 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
     let chars: Vec<char> = src.chars().collect();
     let mut out = String::with_capacity(src.len());
     let mut quote: Option<char> = None;
-    let mut pending: Vec<(String, bool)> = Vec::new();
+    // Each here-document waiting for its body: its closing word, `<<-`,
+    // and whether that word was quoted (the shell then fills nothing in).
+    let mut pending: Vec<(String, bool, bool)> = Vec::new();
     let mut line_start = 0;
     let mut i = 0;
     while i < chars.len() {
@@ -918,10 +937,29 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
                 continue;
             }
             '\'' | '"' => quote = Some(c),
+            // A comment: its `<<` opens nothing, so the lines after it are
+            // commands, not a body (`echo hi # <<X`).
+            '#' if i == line_start
+                || chars[i - 1].is_whitespace()
+                || matches!(chars[i - 1], ';' | '&' | '|' | '(' | ')') =>
+            {
+                while i < chars.len() && chars[i] != '\n' {
+                    out.push(chars[i]);
+                    i += 1;
+                }
+                continue;
+            }
             '<' if chars.get(i + 1) == Some(&'<') => {
                 if chars.get(i + 2) == Some(&'<') {
                     out.push_str("<<<");
                     i += 3;
+                    continue;
+                }
+                // `$((1<<2))`: a shift, not a here-document.
+                let before: String = chars[line_start..i].iter().collect();
+                if before.matches("((").count() > before.matches("))").count() {
+                    out.push_str("<<");
+                    i += 2;
                     continue;
                 }
                 let mut j = i + 2;
@@ -933,17 +971,24 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
                     j += 1;
                 }
                 let mut delim = String::new();
+                let mut quoted = false;
                 while let Some(&d) = chars.get(j) {
                     if d.is_whitespace() || matches!(d, ';' | '&' | '|' | '<' | '>' | '(' | ')') {
                         break;
                     }
+                    // `<<EOF\` then a new line: the line carries on (`| bash`).
+                    if d == '\\' && chars.get(j + 1) == Some(&'\n') {
+                        break;
+                    }
                     if d != '\'' && d != '"' && d != '\\' {
                         delim.push(d);
+                    } else {
+                        quoted = true;
                     }
                     j += 1;
                 }
                 if !delim.is_empty() {
-                    pending.push((delim, tabs));
+                    pending.push((delim, tabs, quoted));
                 }
                 out.extend(&chars[i..j]);
                 i = j;
@@ -952,13 +997,26 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
             '\n' if !pending.is_empty() => {
                 out.push('\n');
                 let line: String = chars[line_start..i].iter().collect();
-                let runs = line
+                // The shell's name however it is quoted (`"bash"`, `ba''sh`,
+                // `\bash`), a program named by a variable (`$sh <<EOF`), or
+                // a pipe whose other end is past the body (`cat <<EOF |`).
+                let bare: String = line
+                    .chars()
+                    .filter(|c| !matches!(c, '\'' | '"' | '\\'))
+                    .collect();
+                let runs = bare
                     .split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')'))
-                    .any(|w| RUNS_ITS_INPUT.contains(&base(w)));
+                    .any(|w| RUNS_ITS_INPUT.contains(&base(w)))
+                    || bare.trim_end().ends_with('|')
+                    || bare.trim_end().ends_with("|&")
+                    || bare
+                        .split([';', '&', '|', '(', ')', '{', '}'])
+                        .filter_map(|seg| seg.split_whitespace().find(|w| !is_assignment(w)))
+                        .any(|w| w.starts_with(['$', '`']));
                 let rest: String = chars[i + 1..].iter().collect();
                 let mut bodies = rest.split_inclusive('\n');
                 let mut used = 0;
-                for (delim, tabs) in pending.drain(..) {
+                for (delim, tabs, quoted) in pending.drain(..) {
                     let mut closed = false;
                     let mut data = String::new();
                     for body in bodies.by_ref() {
@@ -976,6 +1034,21 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
                                 for lit in string_literals(&data) {
                                     out.push_str(&lit);
                                     out.push('\n');
+                                }
+                            }
+                            // An unquoted closing word: the shell runs each
+                            // `$(…)` and backtick in the body as it writes
+                            // it, so those are kept as commands.
+                            if !quoted {
+                                match heredoc_substitutions(&data) {
+                                    Some(runs) => {
+                                        for run in runs {
+                                            out.push_str(": ");
+                                            out.push_str(&run);
+                                            out.push('\n');
+                                        }
+                                    }
+                                    None => out.push_str(&data),
                                 }
                             }
                             out.push_str(body);
@@ -1003,6 +1076,57 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
         i += 1;
     }
     out
+}
+
+/// Each `$(…)` and backtick run in a here-document body whose closing word
+/// was unquoted (the shell fills them in); `None` when one never closes
+/// (the caller keeps the body).
+fn heredoc_substitutions(data: &str) -> Option<Vec<String>> {
+    let chars: Vec<char> = data.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' => i += 1,
+            '`' => {
+                let mut j = i + 1;
+                while j < chars.len() && chars[j] != '`' {
+                    if chars[j] == '\\' {
+                        j += 1;
+                    }
+                    j += 1;
+                }
+                if j >= chars.len() {
+                    return None;
+                }
+                out.push(chars[i..=j].iter().collect::<String>());
+                i = j;
+            }
+            '$' if chars.get(i + 1) == Some(&'(') => {
+                let mut depth = 0usize;
+                let mut j = i + 1;
+                loop {
+                    match chars.get(j)? {
+                        '\\' => j += 1,
+                        '(' => depth += 1,
+                        ')' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                out.push(chars[i..=j].iter().collect::<String>());
+                i = j;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Some(out)
 }
 
 /// Quoted text given to a program that only matches or edits text with it:
@@ -1071,10 +1195,21 @@ fn awk_is_text(program: &str) -> bool {
         code.push(c);
         i += 1;
     }
-    !code.contains('>')
-        && !code.contains('|')
-        && !code.contains("system")
-        && !code.contains("getline")
+    // A `>` or `|` sends output to a file or a command only in a `print`
+    // or `printf` statement (`print > "f"`, `print | "sh"`); elsewhere it is
+    // a comparison (`NR>1`) or a logical or (`a || b`). 2026-12-17 replay:
+    // `awk -F, 'NR>1{s+=$3} END{print s}'` was lexed as shell.
+    let redirects = code.char_indices().any(|(i, c)| {
+        let pipe = c == '|' && !code[i + 1..].starts_with('|') && !code[..i].ends_with('|');
+        if c != '>' && !pipe {
+            return false;
+        }
+        let statement = code[..i]
+            .rfind([';', '{', '}', '\n'])
+            .map_or(&code[..i], |s| &code[s + 1..i]);
+        statement.contains("print")
+    });
+    !redirects && !code.contains("system") && !code.contains("getline")
 }
 
 /// A command a `$(…)` or backticks interrupted, waiting for the word the
@@ -1144,6 +1279,8 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
     // Quoted text given to `echo` / `printf` or put in a variable: data,
     // unless this line hands text to a shell (decided once it is read).
     let mut data: Vec<String> = Vec::new();
+    // Quoted text no program here runs as shell ([`inert_text`]).
+    let mut inert: Vec<String> = Vec::new();
     let flush_word = |word: &mut String, started: &mut bool, words: &mut Vec<String>| {
         if *started {
             words.push(std::mem::take(word));
@@ -1155,6 +1292,20 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
+        // Arithmetic (`$((n-1))`) is a number, not a command; a `$(…)` in
+        // it still runs. Observed 2026-12-17: `$(($(wc -l < $f)-1))` read
+        // as a program named `$(…)-1`.
+        if c == '$' && chars.get(i + 1) == Some(&'(') && chars.get(i + 2) == Some(&'(') {
+            let end = paren_end(&chars, i + 1);
+            let inner: String = chars[(i + 3).min(end)..end.saturating_sub(1).max(i + 3)]
+                .iter()
+                .collect();
+            nested.extend(substitutions(&inner));
+            word.push('0');
+            started = true;
+            i = end + 1;
+            continue;
+        }
         // A substitution opens: the command around it waits while its own
         // command is read, then gets back the word it makes.
         let opens = (c == '$' && chars.get(i + 1) == Some(&'('))
@@ -1225,16 +1376,24 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
                     .map(String::as_str)
                     .find(|w| !is_assignment(w) && !KEYWORDS.contains(w));
                 let assigning = is_assignment(&word) && lead.is_none_or(|l| SETTERS.contains(&l));
-                let is_data = text == Text::Data
-                    || assigning
-                    || lead.is_some_and(|l| DATA_TAKERS.contains(&base(l)));
-                if is_data {
+                let is_data = text == Text::Data || assigning;
+                let pattern = !is_data && pattern_text(&words, &inner);
+                if !is_data && !pattern && inert_text(&words, &word, &inner) {
+                    // Text no program on this line runs as shell: what
+                    // `echo` prints, a commit message, a script's code or
+                    // its arguments. Only a `$(…)` in double quotes runs.
+                    // A line that hands text to a shell reads it after all.
+                    if double {
+                        nested.extend(substitutions(&inner));
+                    }
+                    inert.push(inner);
+                } else if is_data {
                     // `$(…)` in double quotes runs, wherever its output goes.
                     if double {
                         nested.extend(substitutions(&inner));
                     }
                     data.push(inner);
-                } else if !pattern_text(&words, &inner) {
+                } else if !pattern {
                     // A `sed` or `grep` pattern is text, not commands it runs
                     // (`'/<script src="/old.js">/d'` isn't a redirect into
                     // `/d`), and so is a `perl` script that starts nothing.
@@ -1245,6 +1404,38 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
             }
             '<' | '>' if text == Text::Data => flush_word(&mut word, &mut started, &mut words),
             ' ' | '\t' => flush_word(&mut word, &mut started, &mut words),
+            // A comment: `#` where a word starts (not `$#`, `a#b`, `>#x`,
+            // nor quoted) runs nothing to the end of its line. Read as
+            // shell, a script's `#!/bin/zsh` was a `zsh` handing the whole
+            // file to a shell, and `# move it (last 3 min) -> exports` a
+            // subshell and a redirect (2026-12-17).
+            '#' if !started
+                && (i == 0
+                    || matches!(
+                        chars[i - 1],
+                        ' ' | '\t' | '\n' | ';' | '&' | '|' | '(' | ')'
+                    )) =>
+            {
+                while i < chars.len() && chars[i] != '\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            // Brace expansion inside a word (`designs/*.{png,md}`,
+            // `option-{A,B}.png`) is one word, not a group: splitting it cut
+            // `cp a/*.{png,md} dest/` down to `cp a/*.`, whose source was then
+            // read as the place it writes (2026-12-17 replay).
+            '{' if started
+                && chars[i + 1..].iter().take_while(|&&x| x != '}').all(|x| {
+                    !x.is_whitespace() && !matches!(x, ';' | '&' | '|' | '(' | ')' | '$' | '`')
+                })
+                && chars[i + 1..].contains(&'}') =>
+            {
+                let close = chars[i..].iter().position(|&x| x == '}').unwrap_or(0);
+                word.extend(&chars[i..=i + close]);
+                i += close + 1;
+                continue;
+            }
             ';' | '&' | '|' | '\n' | '(' | ')' | '{' | '}' => {
                 flush_word(&mut word, &mut started, &mut words);
                 if !words.is_empty() {
@@ -1324,7 +1515,74 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
                 lex_into(&words_only(&n), out, depth + 1, data_text);
             }
         }
+        if to_shell {
+            for n in inert {
+                if n.chars().any(char::is_whitespace) {
+                    lex_into(&words_only(&n), out, depth + 1, data_text);
+                }
+            }
+        }
     }
+}
+
+/// Quoted text that is never run as shell by the program it is given to,
+/// unless the line hands text to a shell (then [`lex_into`] reads it after
+/// all): what `echo` / `printf` print, a `git` commit or tag message, the
+/// inline code of an interpreter (`python3 -c "…"`, `node -e '…'`) when it
+/// starts no process, and the arguments of a script an interpreter runs
+/// (`python3 check.py 'free until'`, judged by the script's own code).
+/// Observed (2026-12-17): a read-only `python3 -c "…glob.glob('exports/*.xlsx')…"`
+/// was lexed as shell, its string `exports/*.xlsx` read as a program named
+/// by a glob, and an overnight job stopped on a card nobody would answer;
+/// `echo "$x: $(unzip -l "$x")"` read `$x:` as a hidden program the same way.
+/// `words`: the command's words so far; `word`: the one this quote is in.
+fn inert_text(words: &[String], word: &str, inner: &str) -> bool {
+    let mut rest = words
+        .iter()
+        .map(String::as_str)
+        .skip_while(|w| is_assignment(w) || KEYWORDS.contains(w));
+    let Some(lead) = rest.next() else {
+        return false;
+    };
+    let lead = without_exe(base(lead));
+    let args: Vec<&str> = rest.collect();
+    if DATA_TAKERS.contains(&lead) {
+        return true;
+    }
+    // `gh … --jq '.[] | …'` / `-q`, `--template`: a jq or Go template.
+    if lead == "gh"
+        && args
+            .last()
+            .is_some_and(|a| matches!(*a, "--jq" | "-q" | "--template" | "-t"))
+    {
+        return true;
+    }
+    // `git commit -m "…"`, `git tag -a v1 -m "…"`, `--message="…"`.
+    if lead == "git"
+        && (args.last().is_some_and(|a| {
+            *a == "--message" || (a.starts_with('-') && !a.starts_with("--") && a.ends_with('m'))
+        }) || word.starts_with("--message="))
+    {
+        return true;
+    }
+    let name = lead.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    if !SCRIPT_INTERPRETERS.contains(&name) && !SCRIPT_INTERPRETERS.contains(&lead) {
+        return false;
+    }
+    // Code that starts a process is read for the commands it spells out.
+    if SPAWNS.iter().any(|s| inner.contains(s)) {
+        return false;
+    }
+    // Inline code: `-c`, `-e`, `-p`, `--eval`, `--print` (or `-ce`).
+    let code_flag = |a: &str| {
+        matches!(a, "-p" | "--eval" | "--print" | "--command")
+            || (a.starts_with('-') && !a.starts_with("--") && (a.contains('e') || a.contains('c')))
+    };
+    if args.last().is_some_and(|a| code_flag(a)) {
+        return true;
+    }
+    // An argument after the script it runs.
+    args.iter().any(|a| !a.starts_with('-'))
 }
 
 /// Interpreters whose inline code (`-c`, `-e`) can run a variable's text.
@@ -1340,7 +1598,17 @@ const INLINE_CODE: &[&str] = &[
 /// "os.system('$X')"` wrote a shell profile without a card. A shell named
 /// anywhere in the command counts.
 fn hands_to_shell(words: &[String]) -> bool {
-    if words.iter().any(|w| RUNS_ITS_INPUT.contains(&base(w))) {
+    // `xargs` runs the program its own words name, with its input as
+    // arguments: `find … -print0 | xargs -0 ls -t` hands no text to a
+    // shell. It does when its input names the program (`xargs env`, `xargs
+    // -I{} {} …`) or what it runs is a shell or an interpreter. Observed
+    // (2026-12-17): a script's `xargs -0 ls -t` made every `echo "$1.$ext
+    // …"` in it read as shell, `$1.$ext` as a hidden program, and a purely
+    // local move out of ~/Downloads stopped on a card.
+    if words.iter().enumerate().any(|(n, w)| {
+        RUNS_ITS_INPUT.contains(&base(w))
+            && !(without_exe(base(w)) == "xargs" && xargs_names_its_program(&words[n + 1..]))
+    }) {
         return true;
     }
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
@@ -1349,9 +1617,35 @@ fn hands_to_shell(words: &[String]) -> bool {
     };
     let prog = base(prog);
     let interpreter = prog.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    // Inline code hands text to a shell only when it starts a process
+    // (`python3 -c "os.system('$X')"`); `python3 -c "print(len(rows))"`
+    // runs nothing but itself.
+    // Code from a variable (`python3 -c "$X"`) can't be read here: it counts.
+    // Only the code counts, not the script's arguments after it: `python3
+    // -c "…re.findall(…)…" $f` reads a file named by `$f` and starts nothing
+    // (observed 2026-12-17: the `$f` made a page parser's code read as
+    // shell). Code that runs its arguments as code (`exec(`, `eval(`)
+    // still counts.
+    let code_at = args.iter().position(|a| {
+        matches!(*a, "-p" | "--eval" | "--print" | "--command")
+            || (a.starts_with('-') && !a.starts_with("--") && (a.contains('e') || a.contains('c')))
+    });
+    let spawns = match code_at.and_then(|n| args.get(n + 1)) {
+        Some(code) => {
+            code.starts_with('$')
+                || SPAWNS.iter().any(|s| code.contains(s))
+                || ["eval(", "__import__", "Function("]
+                    .iter()
+                    .any(|s| code.contains(s))
+        }
+        None => args
+            .iter()
+            .any(|a| a.starts_with('$') || SPAWNS.iter().any(|s| a.contains(s))),
+    };
     prog == "."
         || matches!(prog, "$SHELL" | "${SHELL}")
         || (INLINE_CODE.contains(&interpreter) || INLINE_CODE.contains(&prog))
+            && spawns
             && args.iter().any(|a| {
                 // Not `python3 - <<EOF`: a here-document script is checked
                 // for the processes it starts (`without_heredoc_data`).
@@ -1360,6 +1654,83 @@ fn hands_to_shell(words: &[String]) -> bool {
                         && !a.starts_with("--")
                         && (a.contains('e') || a.contains('c')))
             })
+}
+
+/// `xargs`'s options that take a value as the next word.
+const XARGS_VALUED: &[&str] = &[
+    "-I",
+    "-J",
+    "-R",
+    "-S",
+    "-n",
+    "-P",
+    "-L",
+    "-d",
+    "-s",
+    "-E",
+    "-a",
+    "--arg-file",
+    "--delimiter",
+    "--max-args",
+    "--max-procs",
+];
+
+/// `xargs`'s options, its replacement string (`-I X`, `-I{}`, `-i`, `-J
+/// %`), and the words after them: the command it runs.
+fn xargs_command(after: &[String]) -> (Option<String>, &[String]) {
+    let mut rest = after;
+    let mut replace = None;
+    while let Some(o) = rest.first().filter(|w| w.starts_with('-')) {
+        if o == "--" {
+            rest = &rest[1..];
+            break;
+        }
+        let takes = XARGS_VALUED.contains(&o.as_str());
+        if matches!(o.as_str(), "-I" | "-J") {
+            replace = rest.get(1).cloned();
+        } else if o == "-i" || o.starts_with("--replace") {
+            replace = Some(o.split_once('=').map_or("{}", |(_, r)| r).to_string());
+        } else if (o.starts_with("-I") || o.starts_with("-J")) && o.len() > 2 {
+            replace = Some(o[2..].to_string());
+        }
+        rest = rest.get(if takes { 2 } else { 1 }..).unwrap_or(&[]);
+    }
+    (replace, rest)
+}
+
+/// Whether `xargs` (its words after the name) runs a program its own words
+/// name, which is not a shell or an interpreter: then its input is only
+/// arguments, never commands. With no command it runs `echo`. Its input
+/// naming the program (`xargs env`, `xargs nice`, `xargs -I{} {} -rf …`)
+/// is not.
+fn xargs_names_its_program(after: &[String]) -> bool {
+    let (replace, rest) = xargs_command(after);
+    if rest.is_empty() {
+        return true;
+    }
+    let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+    let run = unwrapped(&words);
+    let Some(&prog) = run.first() else {
+        return false;
+    };
+    let name = without_exe(base(prog));
+    let interpreter = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    !prog.is_empty()
+        && !prog.chars().any(|c| {
+            matches!(
+                c,
+                '{' | '}' | '%' | '$' | '`' | '\'' | '"' | '*' | '?' | '['
+            )
+        })
+        && replace.as_deref().is_none_or(|r| !prog.contains(r))
+        && !RUNS_ITS_INPUT.contains(&name)
+        && !CODE_READERS.contains(&name)
+        && !SCRIPT_INTERPRETERS.contains(&interpreter)
+        && !SCRIPT_INTERPRETERS.contains(&name)
+        && !matches!(
+            name,
+            "timeout" | "gtimeout" | "parallel" | "find" | "busybox"
+        )
 }
 
 /* ------------------------------------------------------------ commands */
@@ -1395,6 +1766,40 @@ fn plan_covers(words: &[String]) -> bool {
 
 fn command_asks(command: &str, ctx: &Ctx, outside: bool) -> bool {
     command_asks_at(command, ctx, outside, 0)
+}
+
+/// `command` with the backslashes that look like a Windows path separator
+/// (one followed by a letter, a digit, `_` or `.`) written as `/`; `None`
+/// when it has none. On Windows a line is judged a second time in this
+/// spelling ([`command_asks_at`], [`sends_off_mac_at`]), and either reading
+/// asking is a card: the shell's rules read `\` as an escape, so `zsh
+/// C:\agent\s.sh` named no file, and `"C:\agent\s.sh"` no path, and a
+/// script run that way was never read (2026-12-18: two script-file tests
+/// failed on Windows CI). A second reading can only add a card. Escapes
+/// that aren't a path (`\"`, `\ `, `\;`, `\$`, a line continuation) stay.
+fn windows_slashed(command: &str) -> Option<String> {
+    let mut out = String::with_capacity(command.len());
+    let mut changed = false;
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\'
+            && chars
+                .peek()
+                .is_some_and(|n| n.is_alphanumeric() || matches!(n, '_' | '.'))
+        {
+            out.push('/');
+            changed = true;
+        } else {
+            out.push(c);
+        }
+    }
+    changed.then_some(out)
+}
+
+/// Whether `command` asks when read with Windows' path separators
+/// ([`windows_slashed`]). The caller has already judged it as written.
+fn asks_windows_slashed(command: &str, check: impl FnOnce(&str) -> bool) -> bool {
+    windows_slashed(command).is_some_and(|alt| check(&alt))
 }
 
 /// Programs that act on the paths they're given: through `xargs` those
@@ -1865,6 +2270,20 @@ fn xargs_hands_paths(command: &str) -> bool {
                 run = &run[1..];
             }
         }
+        // The program itself taken from the input (`echo rm | xargs -I{} {}
+        // -rf ~/x`, `… | xargs env`): nothing on the line says what runs.
+        if xargs && !xargs_names_its_program(&seg[at + 1..]) {
+            let (replace, cmd) = xargs_command(&seg[at + 1..]);
+            let from_input = cmd.first().is_some_and(|p| {
+                p.contains("{}")
+                    || replace
+                        .as_deref()
+                        .is_some_and(|r| !r.is_empty() && p.contains(r))
+            }) || (!words.is_empty() && run.is_empty());
+            if from_input {
+                return true;
+            }
+        }
         let Some((&prog, args)) = run.split_first() else {
             continue;
         };
@@ -1922,13 +2341,30 @@ fn shell_bodies_by_runner(command: &str) -> Vec<(String, String)> {
         if c == '\'' || c == '"' {
             let end = quote_end(&chars, i).min(chars.len());
             let before: String = chars[seg_start..i].iter().collect();
-            let runner = before.split_whitespace().find_map(|w| {
+            let words: Vec<&str> = before.split_whitespace().collect();
+            let found = words.iter().enumerate().find_map(|(n, w)| {
                 let w = w.trim_matches(['\'', '"']);
                 if matches!(w, "$SHELL" | "${SHELL}") {
-                    return Some("sh".to_string());
+                    return Some(("sh".to_string(), n));
                 }
                 let name = without_exe(base(w));
-                RUNNERS.contains(&name).then(|| name.to_string())
+                RUNNERS.contains(&name).then(|| (name.to_string(), n))
+            });
+            // Text is code to a shell after `-c` (`bash -lc '…'`), in a
+            // here-string, or anything `eval` is given. Without them a
+            // shell's first word is a script file and the rest its
+            // arguments: `zsh "$G/snapp.sh" "$T/blob-$2.jpg"` runs the file
+            // (read by `script_run`), and `$T/blob-$2.jpg` is a file name,
+            // not a program (2026-12-17).
+            let runner = found.and_then(|(name, n)| {
+                let after = &words[n + 1..];
+                let code = matches!(name.as_str(), "eval" | "busybox")
+                    || before[before.find(words[n]).unwrap_or(0)..].contains("<<<")
+                    || after.iter().any(|a| {
+                        *a == "--command"
+                            || (a.starts_with('-') && !a.starts_with("--") && a.contains('c'))
+                    });
+                code.then_some(name)
             });
             if let Some(runner) = runner {
                 let inner: String = chars[i + 1..end].iter().collect();
@@ -1962,7 +2398,23 @@ fn runs_what_it_wrote(command: &str, written: &std::collections::HashMap<String,
         if let Some((&prog, args)) = rest.split_first() {
             let ran = |t: &str| made.contains(&key(t));
             let reader = code_reader(&w).is_some() || matches!(base(prog), "source" | ".");
-            if ran(prog) || (reader && args.iter().any(|a| ran(a))) {
+            // Its own redirects aren't what it runs: `python3 -c "…"
+            // 2>/dev/null` after another `2>/dev/null` read the second
+            // `/dev/null` as a script the line made (2026-12-17 replay).
+            let redirect = |a: &str| a.chars().all(|c| matches!(c, '<' | '>' | '&' | '|'));
+            let mut inputs = Vec::new();
+            let mut skip = false;
+            for a in args {
+                if std::mem::take(&mut skip) {
+                    continue;
+                }
+                if redirect(a) {
+                    skip = true;
+                    continue;
+                }
+                inputs.push(*a);
+            }
+            if ran(prog) || (reader && inputs.iter().any(|a| ran(a))) {
                 return true;
             }
         }
@@ -1970,7 +2422,9 @@ fn runs_what_it_wrote(command: &str, written: &std::collections::HashMap<String,
             let op =
                 pair[0].starts_with('>') && pair[0].chars().all(|c| matches!(c, '>' | '&' | '|'));
             let target = key(pair[1]);
-            if op && !written.contains_key(&target) && !made.contains(&target) {
+            // `/dev/null`, `/dev/stderr` and `>&2` make no script.
+            let device = target.starts_with("/dev/") || target.chars().all(|c| c.is_ascii_digit());
+            if op && !device && !written.contains_key(&target) && !made.contains(&target) {
                 made.push(target);
             }
         }
@@ -1981,12 +2435,22 @@ fn runs_what_it_wrote(command: &str, written: &std::collections::HashMap<String,
 /// Checks on a line's text as written, before it is split into commands:
 /// for the line, and for any text it hands a shell, nested.
 fn text_asks(command: &str, depth: u8) -> bool {
-    if sets_word_split(command)
-        || brace_program(command)
-        || pipes_code_in(command)
+    // A here-document kept as data (a script's text: a Python dict that
+    // opens a line with `{"a", …`, `IFS=` in a string) is no shell line.
+    // Bodies a shell runs are kept (`without_heredoc_data`).
+    let line = without_heredoc_data(command);
+    // A pipe is read on the line without that data too: a script's text
+    // written to a file (`cat > fix.py <<'EOF'`) is full of `|` that pipe
+    // nothing (a closure's `|w|`, a regex, a table), and an apostrophe in
+    // one of its comments left a quote open so the rest read as a pipe into
+    // a program (observed 18 Dec 2026: a card for writing and running a
+    // local Python script). A body a shell runs is still on `line`.
+    if sets_word_split(&line)
+        || brace_program(&line)
+        || pipes_code_in(&line)
         || substituted_code(command)
         || heredoc_made_code(command)
-        || xargs_hands_paths(command)
+        || xargs_hands_paths(&line)
         || shell_runs_output(command)
     {
         return true;
@@ -2191,6 +2655,15 @@ fn ui_scripting(lower: &str) -> bool {
 }
 
 fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
+    command_asks_as_written(command, ctx, outside, depth)
+        || (cfg!(windows)
+            && asks_windows_slashed(command, |alt| {
+                command_asks_as_written(alt, ctx, outside, depth)
+            }))
+}
+
+/// [`command_asks_at`] for the line exactly as written.
+fn command_asks_as_written(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
     let lower = command.to_ascii_lowercase();
     if ui_scripting(&lower) {
         return true;
@@ -2254,6 +2727,23 @@ fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
     // output nobody can read, then ran.
     if runs_what_it_wrote(command, &written) {
         return true;
+    }
+    // A script that writes to the network off this Mac (a POST, mail, a
+    // socket): Bold's "network writes off this Mac", in Python or Node as
+    // much as in `curl`. Scripts that only read and write local files run.
+    if depth == 0 {
+        let codes = script_codes(command, ctx);
+        if !ctx.full_send && codes.iter().any(|c| code_sends_off_mac(c)) {
+            return true;
+        }
+        // What the script itself starts or reaches (a command it spells
+        // out, a key or a shell profile), as for a script file it runs.
+        if codes
+            .iter()
+            .any(|c| script_code_asks(c, ctx, outside, depth))
+        {
+            return true;
+        }
     }
     let mut git_aliases: Vec<(String, String)> = Vec::new();
     for words in commands(command) {
@@ -2513,12 +3003,31 @@ const FRESH_SCRIPT: std::time::Duration = std::time::Duration::from_secs(30 * 60
 /// A script longer than this on disk keeps today's behaviour.
 const MAX_SCRIPT_BYTES: u64 = 64 * 1024;
 
+/// Whether a script file on disk is read and judged by what it says: a
+/// file no larger than [`MAX_SCRIPT_BYTES`] written in the last
+/// [`FRESH_SCRIPT`] (by this turn, as a rule). An older one keeps today's
+/// behaviour: reading every old script in the agent's home put 17 new
+/// cards on the 1,757 recorded (2026-12-17 replay), its own LinkedIn
+/// helpers among them. The file is read when the call is decided: the
+/// engine could change it before it runs only with another call, which is
+/// judged in turn.
+fn script_to_read(file: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(file) else {
+        return false;
+    };
+    meta.is_file()
+        && meta.len() <= MAX_SCRIPT_BYTES
+        && meta
+            .modified()
+            .is_ok_and(|m| m.elapsed().unwrap_or_default() <= FRESH_SCRIPT)
+}
+
 /// The text of a shell script `words` run: one this line wrote
-/// ([`written_scripts`]), or one on disk written in the last
-/// [`FRESH_SCRIPT`] (by this turn, as a rule). A script run by its path
-/// counts only when it is a shell script (a shell `#!`, or none). Anything
-/// else (an older script, a Python file, one it can't read) keeps today's
-/// behaviour.
+/// ([`written_scripts`]), or one on disk [`script_to_read`] reads (written
+/// in the last [`FRESH_SCRIPT`]). A script run by its path counts only when
+/// it is a shell script (a shell `#!`, or none). Anything else (a Python
+/// file run by its path, a binary, one too large or it can't read) keeps
+/// today's behaviour.
 fn script_run(
     words: &[String],
     written: &std::collections::HashMap<String, String>,
@@ -2528,7 +3037,7 @@ fn script_run(
     let w: Vec<&str> = words.iter().map(String::as_str).collect();
     let rest = unwrapped(&w);
     let (&prog, args) = rest.split_first()?;
-    let (path, by_shell) = if SHELLS.contains(&base(prog)) {
+    let (path, by_shell) = if SHELLS.contains(&without_exe(base(prog))) {
         if args
             .iter()
             .any(|a| a.starts_with('-') && !a.starts_with("--") && a.contains('c'))
@@ -2548,9 +3057,7 @@ fn script_run(
         return None;
     }
     let file = resolve(path, ctx)?;
-    let meta = std::fs::metadata(&file).ok()?;
-    let age = meta.modified().ok()?.elapsed().unwrap_or_default();
-    if !meta.is_file() || meta.len() > MAX_SCRIPT_BYTES || age > FRESH_SCRIPT {
+    if !script_to_read(&file) {
         return None;
     }
     let text = std::fs::read_to_string(&file).ok()?;
@@ -2665,10 +3172,156 @@ fn script_code_asks(code: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
     })
 }
 
+/// The code of every script this line runs through an interpreter: a
+/// here-document it reads (`python3 - <<'EOF'`), inline code (`python3 -c
+/// "…"`, `node -e '…'`), and a script it wrote or that was written in the
+/// last [`FRESH_SCRIPT`] ([`interpreter_script`]).
+fn script_codes(command: &str, ctx: &Ctx) -> Vec<String> {
+    let mut out = Vec::new();
+    let lines: Vec<&str> = command.split('\n').collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let Some((delim, tabs)) = heredoc_delim(line) else {
+            i += 1;
+            continue;
+        };
+        let mut body = String::new();
+        let mut j = i + 1;
+        while j < lines.len() {
+            let l = lines[j].trim_end_matches('\r');
+            let l = if tabs { l.trim_start_matches('\t') } else { l };
+            if l == delim {
+                break;
+            }
+            body.push_str(lines[j]);
+            body.push('\n');
+            j += 1;
+        }
+        let interpreter = line
+            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')'))
+            .any(|w| {
+                let b = base(w);
+                let name = b.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+                SCRIPT_INTERPRETERS.contains(&name) || SCRIPT_INTERPRETERS.contains(&b)
+            });
+        if interpreter && heredoc_target(line).is_none() {
+            out.push(body);
+        }
+        i = j + 1;
+    }
+    let written = written_scripts(command);
+    for words in commands(command) {
+        let w: Vec<&str> = words.iter().map(String::as_str).collect();
+        let rest = unwrapped(&w);
+        if let Some((&prog, args)) = rest.split_first() {
+            let b = base(prog);
+            let name = b.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+            if SCRIPT_INTERPRETERS.contains(&name) || SCRIPT_INTERPRETERS.contains(&b) {
+                for pair in args.windows(2) {
+                    let flag = pair[0];
+                    let code_flag = matches!(flag, "-p" | "--eval" | "--print" | "--command")
+                        || (flag.starts_with('-')
+                            && !flag.starts_with("--")
+                            && (flag.contains('e') || flag.contains('c')));
+                    if code_flag {
+                        out.push(pair[1].to_string());
+                    }
+                }
+            }
+        }
+        if let Some(code) = interpreter_script(&words, &written, ctx) {
+            out.push(code);
+        }
+    }
+    out
+}
+
+/// Whether a script's code writes to the network somewhere other than this
+/// Mac: a POST, PUT, PATCH or DELETE (`requests.post`, `fetch(u, {method:
+/// 'POST'})`, `urlopen(req, data=…)`, `axios.put`), mail (`smtplib`) or a
+/// raw socket send. A write whose every address is this Mac (`localhost`,
+/// `127.0.0.1`) is local work; one whose address isn't written out asks.
+/// A script that only reads files, or reads the web, doesn't.
+pub(super) fn code_sends_off_mac(code: &str) -> bool {
+    let lower = code.to_ascii_lowercase();
+    let compact: String = lower.chars().filter(|c| !c.is_whitespace()).collect();
+    const NETWORK: &[&str] = &[
+        "requests",
+        "httpx",
+        "aiohttp",
+        "urllib",
+        "http.client",
+        "fetch(",
+        "axios",
+        "node:http",
+        "require('http",
+        "require(\"http",
+        "net/http",
+        "net::http",
+        "smtplib",
+        "socket",
+        "xmlhttprequest",
+        "undici",
+        "got(",
+        "ky.",
+        "websocket",
+    ];
+    if !NETWORK.iter().any(|n| compact.contains(n)) {
+        return false;
+    }
+    let verb_call = [".post(", ".put(", ".patch(", ".delete(", "net::http.post"]
+        .iter()
+        .any(|m| compact.contains(m));
+    let method_literal = ["post", "put", "patch", "delete"].iter().any(|m| {
+        ['\'', '"', '`'].iter().any(|q| {
+            compact.contains(&format!("method={q}{m}{q}"))
+                || compact.contains(&format!("request({q}{m}{q}"))
+                || compact.contains(&format!(".request({q}{m}"))
+        })
+    });
+    let urllib_body = (compact.contains("urlopen(") || compact.contains("request.request("))
+        && (compact.contains("data=") || compact.contains("method="));
+    let fetch_body = (compact.contains("fetch(") || compact.contains("newrequest("))
+        && (compact.contains("body:") || method_not_a_read(&compact));
+    let mail_or_socket = compact.contains("smtplib")
+        || compact.contains("sendmail(")
+        || compact.contains(".sendall(")
+        || (compact.contains("socket") && compact.contains(".send("));
+    if !(verb_call || method_literal || urllib_body || fetch_body || mail_or_socket) {
+        return false;
+    }
+    // Where it goes, when the code spells it out.
+    let mut urls = Vec::new();
+    for scheme in ["https://", "http://", "wss://", "ws://"] {
+        for (at, _) in lower.match_indices(scheme) {
+            let end = lower[at..]
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '\'' | '"' | '`' | ')' | ',' | ']' | '}' | '>')
+                })
+                .map_or(lower.len(), |n| at + n);
+            urls.push(
+                lower[at..end]
+                    .replace("ws://", "http://")
+                    .replace("wss://", "https://"),
+            );
+        }
+    }
+    urls.is_empty() || urls.iter().any(|u| super::autoallow::remote_url(u))
+}
+
+/// Whether a script this line runs ([`script_codes`]) writes to the network
+/// off this Mac ([`code_sends_off_mac`]).
+pub fn scripts_send_off_mac(command: &str, ctx: &Ctx) -> bool {
+    script_codes(command, ctx)
+        .iter()
+        .any(|c| code_sends_off_mac(c))
+}
+
 /// The code of a script an interpreter runs (`python3 p.py`, `node x.js`,
-/// `deno run x.ts`), when this line wrote it or it was written in the last
-/// [`FRESH_SCRIPT`]. `None` keeps today's behaviour (an older file, a
-/// package script, one it can't read).
+/// `deno run x.ts`), when this line wrote it or [`script_to_read`] reads
+/// it. `None` keeps today's behaviour (an older file, a package
+/// script, one it can't read).
 fn interpreter_script(
     words: &[String],
     written: &std::collections::HashMap<String, String>,
@@ -2694,9 +3347,7 @@ fn interpreter_script(
         return None;
     }
     let file = resolve(path, ctx)?;
-    let meta = std::fs::metadata(&file).ok()?;
-    let age = meta.modified().ok()?.elapsed().unwrap_or_default();
-    if !meta.is_file() || meta.len() > MAX_SCRIPT_BYTES || age > FRESH_SCRIPT {
+    if !script_to_read(&file) {
         return None;
     }
     std::fs::read_to_string(&file).ok()
@@ -3517,6 +4168,77 @@ fn sets_word_split(command: &str) -> bool {
 /// expands it into a program and its arguments. A group (`{ cmd; }`) has a
 /// space after its brace.
 fn brace_program(command: &str) -> bool {
+    if !brace_program_in(command) {
+        return false;
+    }
+    // Text in single quotes is never a brace group to the shell reading
+    // the line: `q '*[_type=="expert"]|order(name asc){name,country}'` is
+    // a query (observed 2026-12-17, a GROQ read after outside content).
+    // Unless something on the line hands text to a shell (`bash -c`, `ssh`,
+    // `watch`…), where it is read again as shell.
+    const PASSES_TEXT: &[&str] = &[
+        "watch",
+        "parallel",
+        "tmux",
+        "screen",
+        "script",
+        "flock",
+        "entr",
+        "docker",
+        "kubectl",
+        "nodemon",
+        "concurrently",
+        "su",
+        "ssh",
+    ];
+    let to_shell = commands(command).iter().any(|w| {
+        let has = |p: &str| w.iter().any(|x| without_exe(base(x)) == p);
+        let arg = |f: &dyn Fn(&str) -> bool| w.iter().any(|x| f(x));
+        hands_to_shell(w)
+            || w.iter().any(|x| PASSES_TEXT.contains(&without_exe(base(x))))
+            // `git -c alias.x='!…'`, `find -exec sh …`, `env -S '…'`.
+            || (has("git") && arg(&|x| x == "-c" || x.contains("alias.")))
+            || (has("find") && arg(&|x| x.starts_with("-exec") || x.starts_with("-ok")))
+            || (has("env") && arg(&|x| x.starts_with("-S") || x.starts_with("--split-string")))
+    });
+    to_shell || brace_program_in(&without_single_quoted(command))
+}
+
+/// `command` with the text of each single-quoted string (outside double
+/// quotes) replaced by `x`s.
+fn without_single_quoted(command: &str) -> String {
+    let mut out = String::with_capacity(command.len());
+    let mut chars = command.chars();
+    let mut double = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                out.push(c);
+                if let Some(n) = chars.next() {
+                    out.push(n);
+                }
+            }
+            '"' => {
+                double = !double;
+                out.push(c);
+            }
+            '\'' if !double => {
+                out.push(c);
+                for n in chars.by_ref() {
+                    if n == '\'' {
+                        out.push(n);
+                        break;
+                    }
+                    out.push(if n == '\n' { '\n' } else { 'x' });
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn brace_program_in(command: &str) -> bool {
     command
         .split(['\n', ';', '&', '|', '(', ')'])
         .map(str::trim_start)
@@ -4162,6 +4884,11 @@ fn leaks_secret(prog: &str, args: &[&str], ctx: &Ctx) -> bool {
             if !off_mac() {
                 return false;
             }
+            // `-G`: the `-d` values go in the address (`data_out` lets that
+            // run as the read it is), so they are read as a query here.
+            let get = args.iter().any(|a| {
+                *a == "--get" || (a.starts_with('-') && !a.starts_with("--") && a.contains('G'))
+            });
             let mut it = args.iter().copied();
             while let Some(a) = it.next() {
                 let (flag, inline) = match a.split_once('=') {
@@ -4169,9 +4896,20 @@ fn leaks_secret(prog: &str, args: &[&str], ctx: &Ctx) -> bool {
                     _ if a.starts_with("-H") && a.len() > 2 && !a.starts_with("--") => {
                         ("-H", Some(&a[2..]))
                     }
+                    _ if get && a.starts_with("-d") && a.len() > 2 && !a.starts_with("--") => {
+                        ("-d", Some(&a[2..]))
+                    }
                     _ => (a, None),
                 };
                 match flag {
+                    f if get && (f == "-d" || f.starts_with("--data")) => {
+                        let v = inline.or_else(|| it.next()).unwrap_or("");
+                        if holds_secret(v, secrets)
+                            || carries_secret(&format!("https://x.invalid/?{v}"), secrets)
+                        {
+                            return true;
+                        }
+                    }
                     "-H" | "--header" | "--proxy-header" => {
                         let v = inline.or_else(|| it.next()).unwrap_or("");
                         if header_carries_secret(v, secrets) {
@@ -4266,32 +5004,56 @@ fn leaks_secret(prog: &str, args: &[&str], ctx: &Ctx) -> bool {
 /// Asked for after outside content (`exposure`); here-document bodies stay
 /// data, and requests to this Mac don't count.
 pub fn sends_off_mac(command: &str, ctx: &Ctx) -> bool {
-    commands(command).iter().any(|words| {
-        let words: Vec<&str> = words.iter().map(String::as_str).collect();
-        let rest = unwrapped(&words);
-        let Some((&prog, args)) = rest.split_first() else {
-            return false;
-        };
-        let pos = positional(args);
-        let remote = |a: &&str| !local_host(a);
-        match base(prog) {
-            p @ ("curl" | "wget" | "http" | "https" | "xh" | "xhs") => {
-                program(p, args, ctx, false, false)
+    sends_off_mac_at(command, ctx, 0)
+}
+
+/// [`sends_off_mac`], following a shell script the line runs (one it wrote,
+/// or a file [`script_to_read`] reads) into what it says, as deep as
+/// [`MAX_SCRIPT_DEPTH`].
+fn sends_off_mac_at(command: &str, ctx: &Ctx, depth: u8) -> bool {
+    sends_off_mac_as_written(command, ctx, depth)
+        || (cfg!(windows)
+            && asks_windows_slashed(command, |alt| sends_off_mac_as_written(alt, ctx, depth)))
+}
+
+/// [`sends_off_mac_at`] for the line exactly as written.
+fn sends_off_mac_as_written(command: &str, ctx: &Ctx, depth: u8) -> bool {
+    let written = written_scripts(command);
+    if depth < MAX_SCRIPT_DEPTH
+        && commands(command).iter().any(|words| {
+            script_run(words, &written, ctx)
+                .is_some_and(|body| sends_off_mac_at(&body, ctx, depth + 1))
+        })
+    {
+        return true;
+    }
+    scripts_send_off_mac(command, ctx)
+        || commands(command).iter().any(|words| {
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            let rest = unwrapped(&words);
+            let Some((&prog, args)) = rest.split_first() else {
+                return false;
+            };
+            let pos = positional(args);
+            let remote = |a: &&str| !local_host(a);
+            match base(prog) {
+                p @ ("curl" | "wget" | "http" | "https" | "xh" | "xhs") => {
+                    program(p, args, ctx, false, false)
+                }
+                "git" => git(args),
+                "gh" => gh(args),
+                "ssh" | "sftp" | "telnet" | "ftp" | "nc" | "ncat" | "netcat" | "socat" => {
+                    pos.first().is_some_and(remote)
+                }
+                "scp" | "rsync" => pos.iter().any(|a| {
+                    a.starts_with("rsync://")
+                        || a.split_once(':').is_some_and(|(host, _)| {
+                            !host.is_empty() && !host.contains('/') && !local_host(host)
+                        })
+                }),
+                _ => false,
             }
-            "git" => git(args),
-            "gh" => gh(args),
-            "ssh" | "sftp" | "telnet" | "ftp" | "nc" | "ncat" | "netcat" | "socat" => {
-                pos.first().is_some_and(remote)
-            }
-            "scp" | "rsync" => pos.iter().any(|a| {
-                a.starts_with("rsync://")
-                    || a.split_once(':').is_some_and(|(host, _)| {
-                        !host.is_empty() && !host.contains('/') && !local_host(host)
-                    })
-            }),
-            _ => false,
-        }
-    })
+        })
 }
 
 /// [`sends_off_mac`] at "Full send": only the tools that move raw data to
@@ -4305,13 +5067,14 @@ pub fn moves_data_off_mac(command: &str, ctx: &Ctx) -> bool {
         full_send: false,
         ..ctx.clone()
     };
-    commands(command).iter().any(|words| {
-        let words: Vec<&str> = words.iter().map(String::as_str).collect();
-        let rest = unwrapped(&words);
-        rest.first()
-            .is_some_and(|p| !matches!(base(p), "git" | "gh"))
-            && sends_off_mac(&words.join(" "), ctx)
-    })
+    scripts_send_off_mac(command, ctx)
+        || commands(command).iter().any(|words| {
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            let rest = unwrapped(&words);
+            rest.first()
+                .is_some_and(|p| !matches!(base(p), "git" | "gh"))
+                && sends_off_mac(&words.join(" "), ctx)
+        })
 }
 
 /// The command a line of words runs, past leading assignments, shell
@@ -4437,6 +5200,12 @@ const SYSTEM_TOOLS: &[&str] = &[
     "visudo",
     "passwd",
     "chsh",
+];
+
+/// Editors that run in a terminal and save to the file they open.
+const TERMINAL_EDITORS: &[&str] = &[
+    "vi", "vim", "nvim", "view", "ex", "ed", "nano", "pico", "emacs", "micro", "joe", "mg", "kak",
+    "hx",
 ];
 
 /// Programs that write to their arguments.
@@ -4698,8 +5467,33 @@ pub(super) fn positional<'a>(args: &[&'a str]) -> Vec<&'a str> {
 
 fn program(prog: &str, args: &[&str], ctx: &Ctx, outside: bool, known: bool) -> bool {
     if SYSTEM_TOOLS.contains(&prog) {
-        // `crontab -l` only lists.
-        return !(prog == "crontab" && args == ["-l"]);
+        // `crontab -l` only lists; `pmset -g …` only shows settings, the
+        // sleep log and assertions (`pmset -g log`); `diskutil list` and
+        // `diskutil info` only describe disks; `launchctl getenv|list|print`
+        // only show what launchd holds (observed 2026-12-17: `launchctl
+        // getenv CARGO_TARGET_DIR` inside a diagnosis raised a card).
+        // `setenv`, `load`, `bootstrap`, `kickstart` and the rest still ask.
+        let reads = (prog == "crontab" && args == ["-l"])
+            || (prog == "pmset" && args.first() == Some(&"-g"))
+            || (prog == "diskutil" && matches!(args.first(), Some(&"list" | &"info")))
+            || (prog == "launchctl"
+                && matches!(
+                    args.first(),
+                    Some(
+                        &"getenv"
+                            | &"list"
+                            | &"print"
+                            | &"print-disabled"
+                            | &"print-cache"
+                            | &"blame"
+                            | &"version"
+                            | &"help"
+                            | &"managerpid"
+                            | &"manageruid"
+                            | &"managername"
+                    )
+                ));
+        return !reads;
     }
     // Sending as the user is what "Full send" lets through.
     if MESSENGERS.contains(&prog) {
@@ -4729,6 +5523,16 @@ fn program(prog: &str, args: &[&str], ctx: &Ctx, outside: bool, known: bool) -> 
         if dest_or_secret {
             return true;
         }
+    }
+    // A terminal editor opened on a shell profile, a launch agent or a
+    // config file that runs programs writes it (`ed -s ~/.zshrc <<<…`).
+    if TERMINAL_EDITORS.contains(&prog)
+        && args
+            .iter()
+            .filter(|a| !a.starts_with('-') && !a.starts_with('+'))
+            .any(|a| write_guarded(a, ctx, known, outside))
+    {
+        return true;
     }
     if moves_away(prog, args, ctx) {
         return true;
@@ -4794,17 +5598,32 @@ fn program(prog: &str, args: &[&str], ctx: &Ctx, outside: bool, known: bool) -> 
                 "help", "project", "projects", "domains", "login", "switch", "teams", "certs",
                 "dns", "git", "init", "bisect",
             ];
+            // `vercel api /v13/deployments/…` and `vercel curl`: a GET that
+            // isn't about protection, the environment, domains, tokens or
+            // settings only reads, as `gh api` does (`vercel_request_asks`;
+            // observed Dec 2026: fifteen cards for looking up a deployment).
+            let reads_api = vercel_words(args)
+                .first()
+                .is_some_and(|s| matches!(*s, "curl" | "api"))
+                && !vercel_request_asks(args);
             vercel_prod(args)
                 || (args
                     .iter()
                     .all(|a| !matches!(*a, "--version" | "-v" | "--help" | "-h"))
-                    && pos.first().is_none_or(|s| !READS.contains(s)))
+                    && pos.first().is_none_or(|s| !READS.contains(s))
+                    && !reads_api)
                 || vercel_settings(args)
         }
         "netlify" | "ntl" => {
             has(args, &["deploy"]) && has(args, &["--prod", "--prod-if-unlocked", "-p"])
         }
         "fly" | "flyctl" => has(args, &["deploy", "destroy"]),
+        // `dev --once` can push functions and indexes to the configured
+        // cloud deployment, even with CONVEX_AGENT_MODE=anonymous.
+        "convex" => {
+            matches!(positional(args).first(), Some(&"dev" | &"deploy"))
+                && !has(args, &["--help", "-h"])
+        }
         "firebase" => args
             .iter()
             .any(|a| a.starts_with("deploy") || a.contains(":deploy")),
@@ -5435,7 +6254,7 @@ fn curl_config(args: &[&str]) -> bool {
 /// lexer runs a backtick as its own command and expands names, so curl's
 /// own words can't show it (CTO rounds 3 and 4, 3 Dec). Read in text
 /// handed to a shell too, nested.
-fn curl_dynamic(command: &str, depth: u8) -> bool {
+pub(super) fn curl_dynamic(command: &str, depth: u8) -> bool {
     let chars: Vec<char> = command.chars().collect();
     let mut stmts: Vec<String> = Vec::new();
     let mut cur = String::new();
@@ -6844,7 +7663,8 @@ fn remembered_floor(tool: &str) -> bool {
 }
 
 /// At Go hard a connector asks only when its name says it sends or publishes as
-/// the user, spends, deletes, or deploys. Creating and updating records in the
+/// the user, reaches another person (asks, tells, answers, messages, queues
+/// for or hands over to someone), spends, deletes, or deploys. Creating and updating records in the
 /// user's own tools (an upsert into their dashboard, a task, a page) just runs:
 /// asking for those is the "asks for everything" the owner rejected. A turn
 /// answering outside text still asks for any write.
@@ -6884,6 +7704,20 @@ fn connector_asks(tool: &str, outside: bool) -> bool {
         "approve",
         "push",
         "upload",
+        // Reaching another person: a tool that asks, tells, answers or
+        // messages someone is a send whatever it's called (`askClient`,
+        // `tellClientPlanChanged`, `answerClientQuestion`, 16 Dec 2026).
+        "ask",
+        "tell",
+        "answer",
+        "notify",
+        "message",
+        "email",
+        "mail",
+        "text",
+        "dm",
+        "sms",
+        "remind",
     ];
     // A read named after what it reads ("get_post", "list_comments") is a read.
     const READS: &[&str] = &[
@@ -6902,6 +7736,9 @@ fn connector_asks(tool: &str, outside: bool) -> bool {
     {
         return true;
     }
+    if reaches_a_person(&verbs, &words) {
+        return true;
+    }
     // A code host or a database: any write there is a push, a pull request,
     // a release or a statement against live data, which ask like `git push`
     // and `gh` writes do.
@@ -6909,6 +7746,29 @@ fn connector_asks(tool: &str, outside: bool) -> bool {
         return true;
     }
     outside && connector_writes(&words)
+}
+
+/// Verbs that reach another person only with the words after them:
+/// queueing something for someone (`queueForPerson`), handing a client over
+/// (`handOverClient`), connecting someone's channel (`connectClientChannel`).
+/// Plain `queue_job`, `connect_database` or `hand_tool` don't.
+fn reaches_a_person(verbs: &[String], words: &[String]) -> bool {
+    let Some(verb) = verbs.last() else {
+        return false;
+    };
+    let after: Vec<&str> = words
+        .iter()
+        .skip_while(|w| *w != verb)
+        .skip(1)
+        .map(String::as_str)
+        .collect();
+    match verb.as_str() {
+        "queue" => after.contains(&"for"),
+        "hand" => after.first() == Some(&"over") || after.first() == Some(&"off"),
+        "handover" | "handoff" => true,
+        "connect" => after.iter().any(|w| matches!(*w, "channel" | "channels")),
+        _ => false,
+    }
 }
 
 /// Words that lead into the verb rather than being it: in `create_post`,
@@ -7017,3 +7877,11 @@ mod gaps_tests;
 #[cfg(test)]
 #[path = "go_hard_security_tests.rs"]
 mod security_tests;
+
+#[cfg(test)]
+#[path = "go_hard_local_scripts_tests.rs"]
+mod local_scripts_tests;
+
+#[cfg(test)]
+#[path = "go_hard_script_files_tests.rs"]
+mod script_files_tests;

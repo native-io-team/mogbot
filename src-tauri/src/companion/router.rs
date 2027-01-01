@@ -67,6 +67,8 @@ pub const METHODS: &[&str] = &[
     "agents.signinDone",
     "agents.signinStop",
     "agents.signinFallback",
+    // Step in was removed; an older phone still asks, and is refused in one line.
+    "agents.stepInBegin",
     "agents.focus",
     "agents.markUnread",
     "agents.startFresh",
@@ -87,6 +89,7 @@ pub const METHODS: &[&str] = &[
     "agents.setDefaults",
     "agents.setIndependence",
     "agents.setImportChoice",
+    // Admins were removed; an older phone still asks, and is refused in one line.
     "agents.setAdmin",
     "agents.setAgentIndependence",
     "agents.revokePermission",
@@ -109,9 +112,6 @@ pub const METHODS: &[&str] = &[
     "agents.setMorningBrief",
     "agents.tasks",
     "agents.pause",
-    "agents.taskAdd",
-    "agents.taskMove",
-    "agents.taskDrop",
     "agents.endOfDay",
     "agents.setEndOfDay",
     "agents.missions",
@@ -784,9 +784,6 @@ pub trait Backend: Send + Sync + 'static {
         &self,
         choice: crate::agents::import_choice::Choice,
     ) -> Result<Value, CommandError>;
-    /// `agents_set_admin`: the user's own switch, "Admin — can manage and
-    /// approve for other agents". Answers `{ agentId, admin }`.
-    async fn set_admin(&self, agent_id: &str, admin: bool) -> Result<Value, CommandError>;
     /// `agents_policy_set` for one agent's level: its own, or `None` for
     /// the team's. The user choosing it, so it applies at once (a raise from
     /// chat needs a card; this isn't chat). Answers `{ agentId, level }`.
@@ -808,14 +805,6 @@ pub trait Backend: Send + Sync + 'static {
     async fn account_reorder(&self, engine: &str, ids: Vec<String>) -> Result<Value, CommandError>;
     /// `agents_usage_overview`: the capacity inventory, read-only.
     async fn usage_plan(&self) -> Result<Value, CommandError>;
-    /// `agents_set_usage_mode`: the user chose a usage mode (no card: their
-    /// own choice, as in Settings). Answers the inventory.
-    async fn usage_set_mode(&self, mode: &str) -> Result<Value, CommandError>;
-    /// `agents_spare_add`: something for the list of ideas for leftover usage, by "you".
-    /// Answers the inventory.
-    async fn spare_add(&self, text: &str, agent_id: Option<&str>) -> Result<Value, CommandError>;
-    /// `agents_spare_spend_now`: "Give agents something to do". Answers `{ line }`.
-    async fn spare_spend_now(&self) -> Result<Value, CommandError>;
     /// `agents_quiet_hours`: the team's quiet hours, `{ window }` (null when off).
     async fn quiet_hours(&self) -> Result<Value, CommandError>;
     /// `agents_set_quiet_hours`: set them, or `None` for off. They only
@@ -837,7 +826,7 @@ pub trait Backend: Send + Sync + 'static {
         at: u32,
         always: bool,
     ) -> Result<Value, CommandError>;
-    /// One agent's own task list (`agents::tasks::load_of`): its open asks
+    /// One agent's own task list (`agents::runner::handoffs::load_of`, from teammates' hand-offs): its open asks
     /// (Doing, Next, Waiting, Stuck), the last few closed, what it is doing
     /// now and whether it is overloaded. Read-only.
     async fn tasks(&self, agent_id: &str) -> Result<Value, CommandError>;
@@ -861,25 +850,6 @@ pub trait Backend: Send + Sync + 'static {
         task_id: &str,
         reason: Option<&str>,
     ) -> Result<Value, CommandError>;
-    /// `agents_end_of_day`: the end-of-day check-in, on or off and its time
-    /// (minutes after midnight).
-    async fn end_of_day(&self) -> Result<Value, CommandError>;
-    /// `agents_set_end_of_day`: on or off and its time. Answers as `end_of_day`.
-    async fn set_end_of_day(&self, on: bool, at: u32) -> Result<Value, CommandError>;
-    /// `agents_missions`: every mission's record (`agents::missions`).
-    async fn missions(&self) -> Result<Value, CommandError>;
-    /// `agents_mission_act`: the user's own call on a mission from the phone
-    /// (pause, resume, stop, add more, accept). Answers `{ said }`.
-    async fn mission_act(
-        &self,
-        id: &str,
-        action: &str,
-        engine: Option<&str>,
-        points: Option<f64>,
-    ) -> Result<Value, CommandError>;
-    /// `agents_mission_setup`: the set-up screen's own calls (save a draft,
-    /// start it, discard it). Answers `{ said }`.
-    async fn mission_setup(&self, action: &str, draft: Value) -> Result<Value, CommandError>;
     /// An import from another assistant, as the phone follows it: whether
     /// this Mac's Remote access is on and has been reached, whether an import
     /// may begin, the one going on, and the message to send. Never the link:
@@ -1315,6 +1285,9 @@ fn report_phone_crashes(p: ReportCrashesParams) -> usize {
 #[serde(rename_all = "camelCase")]
 struct SetPushParams {
     token: Option<String>,
+    /// Switched off in the phone's settings: the token it gave is kept.
+    #[serde(default)]
+    off: bool,
     #[serde(default)]
     environment: Option<super::push::PushEnvironment>,
 }
@@ -2210,15 +2183,7 @@ pub fn audit_detail(method: &str, params: &Value) -> String {
             ),
             _ => "morning brief: off".to_string(),
         },
-        "agents.setEndOfDay" => match params.get("on").and_then(Value::as_bool) {
-            Some(true) => format!(
-                "end-of-day check-in: {}",
-                crate::agents::eod::clock_label(
-                    params.get("at").and_then(Value::as_u64).unwrap_or(0) as u32
-                )
-            ),
-            _ => "end-of-day check-in: off".to_string(),
-        },
+        "agents.setEndOfDay" => "end-of-day check-in: no longer available".to_string(),
         "agents.pause" => format!(
             "{}: {}",
             field("agentId"),
@@ -2244,12 +2209,6 @@ pub fn audit_detail(method: &str, params: &Value) -> String {
             field("agentId"),
             preview(field("taskId"))
         ),
-        "agents.missions.setup" => format!("mission set-up: {}", preview(field("action"))),
-        "agents.missions.act" => format!(
-            "mission {}: {}",
-            preview(field("id")),
-            preview(field("action"))
-        ),
         "agents.setImportChoice" => format!("import: {}", preview(field("choice"))),
         "agents.setAgentIndependence" => format!(
             "{} independence: {}",
@@ -2261,9 +2220,9 @@ pub fn audit_detail(method: &str, params: &Value) -> String {
             preview(field("engine")),
             preview(field("id"))
         ),
-        "agents.usage.setMode" => format!("usage mode: {}", preview(field("mode"))),
-        "agents.spare.add" => format!("ideas for leftover usage: add {}", preview(field("text"))),
-        "agents.spare.spendNow" => "ideas for leftover usage: start now".to_string(),
+        "agents.usage.setMode" | "agents.spare.add" | "agents.spare.spendNow" => {
+            "usage modes: no longer available".to_string()
+        }
         "agents.accounts.reorder" => format!(
             "{} accounts in order: {}",
             preview(field("engine")),
@@ -2410,6 +2369,10 @@ async fn run(
         }
         "devices.setPush" => {
             let p: SetPushParams = parse(params)?;
+            if p.off {
+                let status = super::push::set_off(c, &caller.device_id)?;
+                return Ok(json!({ "status": status }));
+            }
             let status = super::push::set_push(
                 c,
                 &caller.device_id,
@@ -2815,16 +2778,12 @@ async fn run(
                 })?;
             Ok(b.set_import_choice(choice).await?)
         }
-        "agents.setAdmin" => {
-            let agent_id = params.get("agentId").and_then(Value::as_str).unwrap_or("");
-            let admin = params.get("admin").and_then(Value::as_bool);
-            let Some(admin) = admin.filter(|_| !agent_id.is_empty()) else {
-                return Err(bad_params(
-                    "Admin takes an agentId and admin: true or false.",
-                ));
-            };
-            Ok(b.set_admin(agent_id, admin).await?)
-        }
+        // Admin agents were removed (17 Dec 2026). An older phone's switch
+        // says why in one line.
+        "agents.setAdmin" => Err(WireError::protocol(
+            ProtocolCode::Refused,
+            "Admin agents are no longer available: each agent's requests come to you.",
+        )),
         "agents.setAgentIndependence" => {
             let agent_id = params.get("agentId").and_then(Value::as_str).unwrap_or("");
             let level = match params.get("level").and_then(Value::as_str) {
@@ -2869,34 +2828,14 @@ async fn run(
             Ok(b.account_reorder(engine, ids).await?)
         }
         "agents.usagePlan" => Ok(b.usage_plan().await?),
-        "agents.usage.setMode" => {
-            let mode = params.get("mode").and_then(Value::as_str).unwrap_or("");
-            if !matches!(mode, "normal" | "save" | "use_it_all") {
-                return Err(bad_params(
-                    "The usage mode is normal, save (Save my limits) or use_it_all (Use it all before the refill).",
-                ));
-            }
-            Ok(b.usage_set_mode(mode).await?)
+        // Usage modes and the list of ideas for leftover usage were removed
+        // (17 Dec 2026). Older phones still ask: each says why in one line.
+        "agents.usage.setMode" | "agents.spare.add" | "agents.spare.spendNow" => {
+            Err(WireError::protocol(
+                ProtocolCode::Refused,
+                "Usage modes and the list of ideas for leftover usage are no longer available.",
+            ))
         }
-        "agents.spare.add" => {
-            let text = params
-                .get("text")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-            let agent = params
-                .get("agentId")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty());
-            if text.is_empty() || text.chars().count() > 600 || agent.is_some_and(|a| a.len() > 64)
-            {
-                return Err(bad_params(
-                    "Adding to the list of ideas for leftover usage takes the text (at most 600 characters) and optionally an agentId.",
-                ));
-            }
-            Ok(b.spare_add(text, agent).await?)
-        }
-        "agents.spare.spendNow" => Ok(b.spare_spend_now().await?),
         "agents.quietHours" => Ok(b.quiet_hours().await?),
         "agents.setQuietHours" => {
             let window = match params.get("window") {
@@ -2984,48 +2923,26 @@ async fn run(
             }
             Ok(b.task_drop(agent_id, task_id, word("reason", 200)).await?)
         }
-        "agents.endOfDay" => Ok(b.end_of_day().await?),
-        "agents.setEndOfDay" => {
-            let on = params.get("on").and_then(Value::as_bool);
-            let at = params
-                .get("at")
-                .and_then(Value::as_u64)
-                .filter(|m| *m < 24 * 60);
-            let (Some(on), Some(at)) = (on, at) else {
-                return Err(bad_params(
-                    "The end-of-day check-in takes `on` (true or false) and `at`, minutes after midnight (0 to 1439).",
-                ));
-            };
-            Ok(b.set_end_of_day(on, at as u32).await?)
-        }
-        "agents.missions" => Ok(b.missions().await?),
-        "agents.missions.act" => {
-            let (Some(id), Some(action)) = (
-                params.get("id").and_then(Value::as_str),
-                params.get("action").and_then(Value::as_str),
-            ) else {
-                return Err(bad_params("A mission call takes `id` and `action`."));
-            };
-            // Starting one is the Chief's, after a talk; the phone never starts.
-            if !["pause", "resume", "stop", "add_more", "accept"].contains(&action) {
-                return Err(bad_params(
-                    "`action` is pause, resume, stop, add_more or accept.",
-                ));
-            }
-            let engine = params.get("engine").and_then(Value::as_str);
-            let points = params.get("points").and_then(Value::as_f64);
-            Ok(b.mission_act(id, action, engine, points).await?)
-        }
-        "agents.missions.setup" => {
-            let Some(action) = params.get("action").and_then(Value::as_str) else {
-                return Err(bad_params("A mission set-up call takes an `action`."));
-            };
-            if !["save", "start", "discard"].contains(&action) {
-                return Err(bad_params("`action` is save, start or discard."));
-            }
-            let draft = params.get("draft").cloned().unwrap_or(Value::Null);
-            Ok(b.mission_setup(action, draft).await?)
-        }
+        // The end-of-day check-in was removed (17 Dec 2026). Older phones
+        // still ask: it reads as off, and setting it says why in one line.
+        "agents.endOfDay" => Ok(json!({ "on": false, "at": 18 * 60 })),
+        "agents.setEndOfDay" => Err(WireError::protocol(
+            ProtocolCode::Refused,
+            "The end-of-day check-in is no longer available.",
+        )),
+        // Step in was removed. An older phone's "Step in" button says why
+        // in one line.
+        "agents.stepInBegin" => Err(WireError::protocol(
+            ProtocolCode::Refused,
+            "Step in is no longer available: sign in in your own browser, then ask the agent again.",
+        )),
+        // Missions were removed (17 Dec 2026). Older phones still ask: the
+        // list is empty, and a call on one says why in one line.
+        "agents.missions" => Ok(json!([])),
+        "agents.missions.act" | "agents.missions.setup" => Err(WireError::protocol(
+            ProtocolCode::Refused,
+            "Missions are no longer available.",
+        )),
         "agents.import.status" => Ok(b.import_status().await?),
         "agents.import.start" => Ok(b.import_start().await?),
         "agents.import.stop" => Ok(b.import_stop().await?),
@@ -3151,6 +3068,12 @@ async fn run(
         }
         m if SELF_AUDITED_METHODS.contains(&m) => {
             let op = signin_op(m, params)?;
+            // Refused here, before anything on this computer is asked.
+            if matches!(op, crate::agents::phone_signin::Op::Begin { .. }) {
+                crate::agents::phone_signin::may_begin(
+                    crate::agents::connections::AGENTS_BROWSER_FOR_TURNS,
+                )?;
+            }
             Ok(b.phone_signin(&caller.device_id, &caller.device_name, op)
                 .await?)
         }

@@ -7,7 +7,12 @@
  * together (`grouped`). Pure, so it's tested.
  */
 
-import { needsOkLine, type Agent, type AgentMessage } from '@shipstudio/companion-protocol';
+import {
+  foldExpiredNotes,
+  needsOkLine,
+  type Agent,
+  type AgentMessage,
+} from '@shipstudio/companion-protocol';
 import { formatClock, formatDate, workingLine } from './agents';
 import { isImportInterview } from './bars';
 import { foldRoomLines, type RoomFold } from './rooms';
@@ -152,7 +157,9 @@ export function chatItems(
       });
     }
   }
-  const rows = messages.some((m) => m.room) ? foldRoomLines(messages, agent.copy?.id) : messages;
+  // A run of "Expired unanswered" lines reads as one fold (`expiredNotes`).
+  const shown = foldExpiredNotes(messages);
+  const rows = shown.some((m) => m.room) ? foldRoomLines(shown, agent.copy?.id) : shown;
   const last = rows[rows.length - 1];
   out.push(
     ...pendingItems(

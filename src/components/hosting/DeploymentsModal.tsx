@@ -20,7 +20,7 @@ import { ModalFrame } from '../primitives/ModalFrame';
 import { Button } from '../primitives/Button';
 import { Spinner } from '../primitives/Spinner';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, errorText } from '../../lib/errors';
 import { formatRelativeTime } from '../../lib/branches';
 import { logger } from '../../lib/logger';
 import { useModal } from '../../contexts/ModalContext';
@@ -264,7 +264,7 @@ export function DeploymentsModal({ projectPath }: Props) {
     (url?: string | null) => {
       if (!url) return;
       void openUrl(url).catch((err) => {
-        logger.warn('deployments: failed to open url', { error: String(err) });
+        logger.warn('deployments: failed to open url', { error: errorText(err) });
         showToast("Couldn't open that link", 'error');
       });
     },

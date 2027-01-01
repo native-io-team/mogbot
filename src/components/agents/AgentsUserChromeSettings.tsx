@@ -40,6 +40,7 @@ import {
   type SetupStepId,
   type UserChromeStatus,
 } from '../../lib/userChrome';
+import { errorText } from '../../lib/errors';
 
 type Act = { kind: 'read' } | { kind: 'switch'; on: boolean };
 
@@ -75,9 +76,7 @@ export function AgentsUserChromeSettings() {
   const run = useCallback((a: Act) => void execute(a).catch(() => {}), [execute]);
   const tryIt = useCallback(
     (f: () => Promise<void>) => () =>
-      void f().catch((e: unknown) =>
-        showToast(e instanceof Error ? e.message : String(e), 'error')
-      ),
+      void f().catch((e: unknown) => showToast(errorText(e), 'error')),
     [showToast]
   );
 
@@ -134,9 +133,7 @@ export function AgentsUserChromeSettings() {
   const advice = status ? managedAdvice(status, reported) : null;
   const openProfile = useCallback(
     (dir?: string) => () =>
-      void openChromeProfile(dir).catch((e: unknown) =>
-        showToast(e instanceof Error ? e.message : String(e), 'error')
-      ),
+      void openChromeProfile(dir).catch((e: unknown) => showToast(errorText(e), 'error')),
     [showToast]
   );
 

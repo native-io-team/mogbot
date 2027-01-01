@@ -4,6 +4,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { ComposerRevising, ResultCardView, ResultChatProvider, RevisesBar } from './AgentResult';
 import { AgentProjectsProvider, ChangeCard } from './AgentProject';
+import { AgentPreviewProvider, useAgentPreviewRequest } from './AgentPreviewContext';
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../../contexts/ToastContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../contexts/ToastContext')>()),
@@ -90,6 +91,40 @@ describe('the result card', () => {
       <ResultCardView message={message(V1)} card={V1} agent={agent} newest onPreview={onPreview} />
     );
     expect(screen.queryByRole('button', { name: 'Open preview' })).toBeNull();
+  });
+
+  it('beside the preview pane it offers the browser too; without the pane it doesn’t', () => {
+    const site: ResultCard = { ...V1, title: 'Bakery site', project: '/p/bakery-site' };
+    function Asked() {
+      const request = useAgentPreviewRequest();
+      return <output data-testid="asked">{request ? JSON.stringify(request) : ''}</output>;
+    }
+    const { unmount } = render(
+      <AgentPreviewProvider>
+        <ResultCardView message={message(site)} card={site} agent={agent} newest />
+        <Asked />
+      </AgentPreviewProvider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
+    // The pane opens on this card and is told to open its real address: no
+    // address is made up here, and nothing is opened from the card itself.
+    expect(JSON.parse(screen.getByTestId('asked').textContent!)).toMatchObject({
+      messageId: message(site).id,
+      inBrowser: true,
+    });
+    expect(openUrl).not.toHaveBeenCalled();
+    unmount();
+    render(
+      <ResultCardView
+        message={message(site)}
+        card={site}
+        agent={agent}
+        newest
+        onPreview={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Open preview' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull();
   });
 
   it('shows the work first, then what it checked and what it didn’t, together', () => {

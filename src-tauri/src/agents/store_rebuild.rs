@@ -8,11 +8,10 @@
 //!
 //! Except where the default is the wider side. A folder is anyone's to write
 //! (any agent with a card for it, a hand copy), so it never decides how much
-//! room an agent has: every rebuilt agent starts with its browser off and as
-//! no admin, the Chief included (its default is on), until the user turns
-//! them back on. Otherwise a browser the user took away, or the Chief's admin
-//! switched off, would come back on their own, and a folder dressed as the
-//! Chief would be one with admin powers. Nothing in a folder is changed,
+//! room an agent has: every rebuilt agent starts with its browser off until
+//! the user turns it back on. Otherwise a browser the user took away would
+//! come back on its own. (The old admin switch is still written off, unread:
+//! admins were removed 17 Dec 2026.) Nothing in a folder is changed,
 //! and the damaged registry is copied aside before the rebuilt one is written.
 //!
 //! What the user narrowed (apps kept from it, muted, Runs only on one
@@ -178,6 +177,6 @@ pub(super) fn line(count: usize, kept: &str) -> String {
         format!("{count} agents")
     };
     format!(
-        "Your agents list was damaged and had no backup, so it was rebuilt from the agents' folders: {agents} back, with their instructions, memory and chats. Their engine, routines, project and logins start at the defaults, so set those again; apps you kept from them and mutes are as you left them. Their browser and the Chief's admin are off until you turn them back on in Settings → Agents. The damaged list is kept as {kept}."
+        "Your agents list was damaged and had no backup, so it was rebuilt from the agents' folders: {agents} back, with their instructions, memory and chats. Their engine, routines, project and logins start at the defaults, so set those again; apps you kept from them and mutes are as you left them. Their browser is off until you turn it back on in Settings → Agents. The damaged list is kept as {kept}."
     )
 }

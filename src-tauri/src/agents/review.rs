@@ -31,6 +31,7 @@
 //! The phone imports only as new agents (`companion` `agents.import.review`:
 //! no Replace, no Chief's notes); a plain Allow from anywhere is refused.
 
+use crate::agents::store::OrLog;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
@@ -136,18 +137,18 @@ pub struct Proposal {
     /// The other assistant's tools its text names, and what is nearest here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub foreign_tools: Vec<super::arrival::ToolNote>,
-    /// A recipe's look and suggested independence, each checked against
-    /// what this build has (`recipe::apply_look` applies it).
+    /// The look and suggested independence it came with, each checked against
+    /// what this build has (`apply_look` applies it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<ProposedLook>,
-    /// Skills it comes with (a recipe's), each cleaned like a saved one
+    /// Skills it comes with, each cleaned like a saved one
     /// (`skills_learn::draft`) and shown on the card before anything is
     /// written; Import saves them into its home.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<super::skills_learn::Skill>,
 }
 
-/// A key look and an independence a recipe suggests: only ids this build
+/// A key look and an independence an import suggests: only ids this build
 /// draws and levels it knows; anything else is dropped, never guessed.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -923,10 +924,10 @@ fn apply_one(
         source,
     )?;
     import::add_routines(&agent, &routines, true, &mut summary);
-    // A recipe's look and independence, on a new agent only: Replace keeps
+    // The look and independence it came with, on a new agent only: Replace keeps
     // the one here as the user set it up.
     let mut look_lines = match (&p.look, replaced) {
-        (Some(look), false) => super::recipe::apply_look(&agent.id, look),
+        (Some(look), false) => apply_look(&agent.id, look),
         _ => Vec::new(),
     };
     // The skills the card showed, into its home (`skills_learn`).
@@ -1046,6 +1047,76 @@ pub fn apply_card(
     };
     let answered = store::answer_prompt(chief_id, request_id, ApprovalStatus::Allowed, &summary)?;
     Ok((card, applied, answered))
+}
+
+/// An import may suggest how much an agent does on its own: applied only
+/// when it's stricter than the team's, so an import can never give an
+/// agent more room than the user already gives every agent.
+pub fn level_to_apply(
+    suggested: super::independence::Level,
+    team: super::independence::Level,
+) -> Option<super::independence::Level> {
+    (suggested.rank() < team.rank()).then_some(suggested)
+}
+
+/// A new imported agent takes the look it came with (a free key when its own
+/// is taken) and, when stricter, its independence. Returns what to say.
+pub fn apply_look(agent_id: &str, look: &ProposedLook) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Ok(agent) = super::store::get(agent_id) {
+        let team = super::store::list().unwrap_or_default();
+        let colorway = look.colorway.as_deref();
+        let icon = look.icon.as_deref();
+        let change = match super::keys::KeyChange::checked(
+            Some(&agent),
+            &team,
+            colorway,
+            icon,
+            look.key.as_deref(),
+        ) {
+            Ok(c) => Some(c),
+            Err(_) => {
+                if let Some(k) = &look.key {
+                    lines.push(format!(
+                        "Its key {k} is taken here, so it's on {}.",
+                        agent.bound_key.as_deref().unwrap_or("another key")
+                    ));
+                }
+                super::keys::KeyChange::checked(Some(&agent), &team, colorway, icon, None).ok()
+            }
+        };
+        if let Some(change) = change.filter(|c| !c.is_empty()) {
+            super::store::update(agent_id, |a| change.apply(a))
+                .or_log("an import's change to an agent");
+        }
+    }
+    if let Some(suggested) = look.independence {
+        let team = super::independence::level();
+        match level_to_apply(suggested, team) {
+            Some(level) => {
+                let set = super::policy::modify(|s| {
+                    s.agents
+                        .entry(agent_id.to_string())
+                        .or_default()
+                        .independence = Some(level);
+                    Ok(())
+                });
+                if set.is_ok() {
+                    lines.push(format!(
+                        "It's set to {}, as the import suggests.",
+                        level.label()
+                    ));
+                }
+            }
+            None if suggested.rank() > team.rank() => lines.push(format!(
+                "The import suggests {}; it stays at your team's {} until you change it.",
+                suggested.label(),
+                team.label()
+            )),
+            None => {}
+        }
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -1332,7 +1403,6 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        super::super::admin::set_admin(&mine.id, true).unwrap();
         plan_grant::grant(
             &mine.id,
             &Plan {
@@ -1369,7 +1439,6 @@ mod tests {
         };
         apply(None, &chief, &card(vec![p]), &picks).unwrap();
         let now = store::get(&mine.id).unwrap();
-        assert!(!super::super::admin::is_admin(&now), "no longer an admin");
         let saved = policy::load();
         let own = saved.agents.get(&mine.id).cloned().unwrap_or_default();
         assert_eq!(own.independence, None, "back to the team's level");

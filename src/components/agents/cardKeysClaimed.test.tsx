@@ -1,11 +1,10 @@
-// A key an approval card owns (A, D, and Catch up's O and L) is the card's,
+// A key an approval card owns (A and D) is the card's,
 // even before Allow arms: left unhandled, the same letter also opened the agent
 // whose key it is (useAgentKeyShortcuts skips only a handled press).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
 import { ApprovalCard } from './AgentChatItems';
-import { Decision } from './AgentsCatchUp';
-import type { Agent, AgentMessage } from '../../lib/agents';
+import type { AgentMessage } from '../../lib/agents';
 
 vi.mock('../../lib/agents', async (orig) => ({
   ...(await orig<typeof import('../../lib/agents')>()),
@@ -40,32 +39,5 @@ describe('a card key never also reaches the agent keys', () => {
     // fireEvent returns false when the press was claimed (preventDefault).
     expect(fireEvent.keyDown(row, { key: 'a' })).toBe(false);
     expect(onAnswer).not.toHaveBeenCalled();
-  });
-
-  it('Catch up card: A before it arms, O and L are all claimed', () => {
-    const onOpenChat = vi.fn();
-    const onLater = vi.fn();
-    const item = {
-      key: 'm1',
-      agent: {
-        id: 'acme',
-        name: 'Acme',
-        status: { state: 'waiting' },
-        pendingApprovals: 1,
-      } as unknown as Agent,
-      message: card(),
-      ts: 1,
-    };
-    const { container } = render(
-      <Decision item={item} onOpenChat={onOpenChat} onLater={onLater} />
-    );
-    const article = container.querySelector<HTMLElement>('article')!;
-    expect(fireEvent.keyDown(article, { key: 'a' })).toBe(false);
-    expect(fireEvent.keyDown(article, { key: 'o' })).toBe(false);
-    expect(onOpenChat).toHaveBeenCalledTimes(1);
-    expect(fireEvent.keyDown(article, { key: 'l' })).toBe(false);
-    expect(onLater).toHaveBeenCalledTimes(1);
-    // A letter the card doesn't use still goes on to the agent keys.
-    expect(fireEvent.keyDown(article, { key: 'x' })).toBe(true);
   });
 });

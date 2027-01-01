@@ -26,7 +26,7 @@ import {
   STARTUP_TIMEOUT_MS,
 } from '../terminal/startupWatchdog';
 import { logger } from '../../lib/logger';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, errorText } from '../../lib/errors';
 import { createTerminalOptions, followAppTheme } from '../terminal/terminalTheme';
 import { stripTerminalControls } from '../../lib/terminalPrompt';
 import '@xterm/xterm/css/xterm.css';
@@ -202,7 +202,7 @@ export function OnboardingTerminal({
         // could say "installed ✓" for a binary this PTY then can't see.
         const backendPath = await getShellPath().catch((err: unknown) => {
           logger.warn('[OnboardingTerminal] getShellPath failed — using fallback PATH', {
-            error: String(err),
+            error: errorText(err),
           });
           return '';
         });
@@ -321,7 +321,7 @@ export function OnboardingTerminal({
           } catch (err) {
             logger.warn('[OnboardingTerminal] resolveCliPath failed — spawning anyway', {
               command,
-              error: String(err),
+              error: errorText(err),
             });
             resolved = undefined;
           }
@@ -431,7 +431,7 @@ export function OnboardingTerminal({
           } catch (err) {
             // Never let rendering/diagnostics break the read loop.
             logger.warn('[OnboardingTerminal] Failed to process PTY chunk', {
-              error: String(err),
+              error: errorText(err),
             });
           }
         });
@@ -543,7 +543,7 @@ export function OnboardingTerminal({
         if (selection) {
           navigator.clipboard.writeText(selection).catch((err: unknown) => {
             logger.warn('[OnboardingTerminal] Failed to copy selection to clipboard', {
-              error: String(err),
+              error: errorText(err),
             });
           });
           term.clearSelection();
@@ -566,7 +566,7 @@ export function OnboardingTerminal({
             }
           } catch (err) {
             logger.warn('[OnboardingTerminal] Native clipboard paste failed', {
-              error: String(err),
+              error: errorText(err),
             });
             // Best-effort fallback to the browser clipboard.
             try {

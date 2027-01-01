@@ -62,7 +62,8 @@ function OutputLines({ lines, note, id }: { lines: string[]; note?: string | nul
     );
   }
   return (
-    <pre id={id} className="agent-live__output">
+    // It scrolls: reachable by keyboard, and named.
+    <pre id={id} className="agent-live__output" tabIndex={0} role="region" aria-label="Output">
       {lines.join('\n')}
     </pre>
   );

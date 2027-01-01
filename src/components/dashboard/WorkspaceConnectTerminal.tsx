@@ -18,7 +18,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { createWebLinksAddon } from '../../lib/terminalLinks';
 import { loadNerdFonts } from '../../lib/fonts';
 import { logger } from '../../lib/logger';
-import { asCommandError, formatCommandError } from '../../lib/errors';
+import { asCommandError, formatCommandError, errorText } from '../../lib/errors';
 import { createTerminalOptions, followAppTheme } from '../terminal/terminalTheme';
 import {
   workspaceConnectStart,
@@ -114,7 +114,9 @@ export function WorkspaceConnectTerminal({
           rows: term.rows,
         });
       } catch (err) {
-        logger.warn('[WorkspaceConnectTerminal] failed to start connect', { error: String(err) });
+        logger.warn('[WorkspaceConnectTerminal] failed to start connect', {
+          error: errorText(err),
+        });
         term.write(
           `\r\n\x1b[31mCouldn't start login: ${formatCommandError(asCommandError(err))}\x1b[0m\r\n`
         );

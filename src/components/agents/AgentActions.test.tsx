@@ -25,7 +25,6 @@ const actions: AgentActions = {
   onEdit: vi.fn(),
   onDelete: vi.fn(),
   onStartFresh: vi.fn(),
-  onTakeOver: vi.fn(),
   onOnItsOwn: vi.fn(),
 };
 

@@ -222,7 +222,7 @@ describe('ImportReviewCard', () => {
     expect(screen.queryByText(/ticked$/)).toBeNull();
   });
 
-  it('a recipe’s agent wears the key it will arrive with', () => {
+  it('an imported agent wears the key it will arrive with', () => {
     const card: ConnectorCard = {
       ...CARD,
       review: {

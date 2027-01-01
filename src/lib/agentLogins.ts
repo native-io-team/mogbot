@@ -99,9 +99,21 @@ export interface LoginRequest {
   quiet?: boolean;
   replaces?: string;
   flow?: LoginFlow;
+  /** The website it signs in to ("memberstack.com"), when it has one. */
+  site?: string;
+  /**
+   * All it needs is the user signed in, in their own Chrome where the agent
+   * works: "Sign in to … in your Chrome", Open it, then I'm signed in.
+   */
+  chromeSignIn?: boolean;
+  /** Raised in the Chief's chat for a teammate, who waits on it. */
+  onBehalf?: boolean;
   /** Other agents that asked for the same and joined this card: answering it answers them. */
   alsoFor?: string[];
 }
+
+/** What a sign-in card's "I'm signed in" sends as its option (`chrome_signin::SIGNED_IN`). */
+export const SIGNED_IN_OPTION = 'signed_in';
 
 export type TeamCardState = 'waiting' | 'connected' | 'skipped' | 'covered';
 
@@ -262,6 +274,8 @@ export const deleteConnection = (connectionId: string) =>
 
 export type LoginPhase =
   | 'choose'
+  /** A sign-in card's tab is in front in the user's Chrome: "I'm signed in". */
+  | 'opened'
   | 'signing-in'
   | 'failed'
   | 'cancelled'
@@ -320,6 +334,9 @@ export function loginCardView(approval: ApprovalLike, agentName: string): LoginC
     return { ...base, phase: 'covered', outcome: approval.note ?? 'No longer needed' };
   }
   const flow = login?.flow;
+  if (login?.chromeSignIn && (flow?.state === 'starting' || flow?.state === 'waiting')) {
+    return { ...base, phase: 'opened', flowLine: flow.message };
+  }
   if (flow?.state === 'starting' || flow?.state === 'waiting') {
     return { ...base, phase: 'signing-in', flowLine: flowLine(flow, login?.title ?? 'it') };
   }
@@ -393,7 +410,7 @@ export function wayLine(option: LoginOption, title: string): string {
     case 'browser':
       return `Uses your Chrome on ${THIS_COMPUTER}. It asks before anything it sends.`;
     case 'agent_browser':
-      return `You sign in to ${title} in the agents’ own Chrome here. It never sees your password.`;
+      return `You sign in to ${title} in a Chrome all your agents share here, so every one of them is signed in. None sees your password.`;
     case 'oauth':
       return `Opens ${title}’s sign-in in your browser. The token stays on ${THIS_COMPUTER}.`;
     case 'claude_ai':

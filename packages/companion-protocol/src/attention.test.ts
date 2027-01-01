@@ -3,6 +3,7 @@ import {
   agentNeedsYou,
   agentsNeedingYou,
   needsYouCount,
+  needsYouRequests,
   setupHold,
   teamLine,
   workingCount,
@@ -86,5 +87,19 @@ describe('the team line', () => {
   it('says how many are working, or that it is quiet', () => {
     expect(teamLine(3)).toBe('3 working');
     expect(teamLine(0)).toBe('All quiet');
+  });
+});
+
+describe('the requests number', () => {
+  const a = (id: string, pendingApprovals: number, hidden = false): AttentionAgent => ({
+    id,
+    hidden,
+    pendingApprovals,
+    status: { state: 'idle' },
+  });
+  it('adds every waiting agent’s open cards, the Chief’s included, never a hidden one’s', () => {
+    const agents = [a('chief', 5), a('fisher', 1), a('janitor', 2), a('gone', 9, true)];
+    expect(needsYouCount(agents)).toBe(3);
+    expect(needsYouRequests(agents)).toBe(8);
   });
 });

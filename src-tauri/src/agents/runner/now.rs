@@ -1,9 +1,9 @@
-//! Asking about an agent's turn now: whom it answers and where (user, routine, room, outside text, another agent), its hop and status, whether it is busy or queued, and the pointer to a card waiting on the user.
+//! Asking about an agent's turn now: whom it answers and where (user, routine, outside text, another agent), its hop and status, whether it is busy or queued, and the pointer to a card waiting on the user.
 
 use super::*;
 
 /// The turn in progress answers only scheduled runs (check-ins, routines,
-/// "When…" firings): no user words, no agent's request, no room.
+/// "When…" firings): no user words, no agent's request.
 pub(super) fn quiet_check_in(agent_id: &str) -> bool {
     RUNTIMES
         .lock()
@@ -16,36 +16,8 @@ pub(super) fn quiet_check_in(agent_id: &str) -> bool {
                 && !r.noted
                 && r.origin.is_none()
                 && r.owed.is_empty()
-                && r.room.is_none()
         })
 }
-
-/// The turn in progress answers nothing but other agents' answers to this
-/// agent's own messages, and owes nobody an outcome: an answer that only
-/// acknowledges, or repeats what the user was already told, may end with
-/// [`super::schedule::NOTHING_NEW`] and post nothing. Observed: a weekly
-/// report sent to the Chief came back as two acknowledgements, and each
-/// became a post in the reporter's chat retelling the Chief's news about a
-/// third agent, which the user had already read in two other chats.
-pub(super) fn quiet_answer(agent_id: &str) -> bool {
-    RUNTIMES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(agent_id)
-        .is_some_and(|r| {
-            r.running
-                && r.answers_only
-                && r.tickets.is_empty()
-                && !r.user_asked
-                && !r.noted
-                && !r.outside
-                && r.owed.is_empty()
-                && r.room.is_none()
-        })
-}
-
-/// The quiet line an answer with nothing new for the user leaves.
-pub const ANSWER_READ_LINE: &str = "Read the answer · nothing new for you";
 
 /// A check-in answered [`super::schedule::NOTHING_NEW`]: no reply, no
 /// notification, and the unread its firing line added taken back. One quiet
@@ -102,12 +74,12 @@ pub fn users_message_alone(agent_id: &str) -> bool {
         .is_some_and(|r| r.running && r.user_asked && !r.outside && !r.noted && !r.agent_in)
 }
 
-/// The Chief (or an admin) passing on the user's own request, "try again":
+/// The Chief passing on the user's own request, "try again":
 /// as good as the user writing to `target` themselves, so a card that
 /// expired there may be raised again (`expiry::new_task`). Returns whether
 /// it was lifted.
 pub fn relay_lifts_expired(caller: &store::Agent, target_id: &str) -> bool {
-    let relays = (caller.is_main || super::admin::is_admin(caller)) && answering_user(&caller.id);
+    let relays = caller.is_main && answering_user(&caller.id);
     if relays {
         super::expiry::new_task(target_id);
         // What the user said goes with it: "post it to Slack" said to the
@@ -123,7 +95,7 @@ pub fn relay_lifts_expired(caller: &store::Agent, target_id: &str) -> bool {
     relays
 }
 
-/// The user's words the Chief (or an admin) passed on to an agent with its
+/// The user's words the Chief passed on to an agent with its
 /// request, taken by that agent's next turn that answers an agent.
 pub(super) static RELAYED: LazyLock<Mutex<HashMap<String, String>>> =
     LazyLock::new(Default::default);
@@ -200,7 +172,7 @@ pub fn point_to_card(app: &AppHandle, agent: &store::Agent, title: &str) {
 
 /// The turn in progress was started by another agent's message, with none
 /// of the user's own in it.
-pub(super) fn delegated(agent_id: &str) -> bool {
+pub(crate) fn delegated(agent_id: &str) -> bool {
     RUNTIMES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -233,6 +205,27 @@ pub fn note_onward(asker: &str, helper: &str) {
     } else {
         onward.insert(key, owed);
     }
+}
+
+/// Whether the user is waiting on what the turn in progress says, so its
+/// end may notify (desk and phone): they asked (their own message, a
+/// routine, an outside wake, a note the app queued for them), or it reads an
+/// answer a teammate sent after it stopped waiting (`switchboard`). A turn that answers
+/// only other agents is the team talking among itself: its lines stay in
+/// its chat, unread, but nothing is posted or pushed for it. Observed: on a
+/// busy day about 7 in 10 "Finished" pushes were turns like that, and they
+/// used up the phone's pushes before the ones the user was waiting on.
+pub(super) fn user_waits_on(agent_id: &str) -> bool {
+    RUNTIMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .is_none_or(|r| waited_on(r.origin.is_some(), r.user_asked, r.for_user))
+}
+
+/// [`user_waits_on`]'s rule: anything but another agent's word alone.
+pub(super) fn waited_on(from_agent: bool, user_asked: bool, for_user: bool) -> bool {
+    !from_agent || user_asked || for_user
 }
 
 /// Who `asker` asked `helper` on behalf of (see [`ONWARD`]).
@@ -299,17 +292,20 @@ pub(super) fn with_work(agent_id: &str, status: &mut Status) {
     }
     status.room = match status.state {
         "idle" => None,
-        _ => turn_room(agent_id).map(|r| r.room_id),
+        _ => conversation_now(agent_id)
+            .as_deref()
+            .and_then(rooms::of_conversation)
+            .map(str::to_string),
     };
 }
 
-/// The room the turn in progress (or about to start) answers in.
-pub fn turn_room(agent_id: &str) -> Option<super::rooms::RoomRef> {
+/// The conversation the turn in progress (or the last one) answers in.
+pub(super) fn conversation_now(agent_id: &str) -> Option<String> {
     RUNTIMES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(agent_id)
-        .and_then(|r| r.room.clone())
+        .and_then(|r| r.conversation.clone())
 }
 
 /// Who handed this agent the turn it is running: another agent's id, or
@@ -333,7 +329,7 @@ pub fn current_hop(agent_id: &str) -> u8 {
 
 /// The hop a request sent from the agent's turn in progress travels at
 /// (`message_agent`, `create_agent`'s first task): one past that turn's, or
-/// `None` past [`MAX_HOPS`]. A room turn's starts at its room hop.
+/// `None` past [`MAX_HOPS`].
 pub fn next_hop(agent_id: &str) -> Option<u8> {
     reply_hop(current_hop(agent_id))
 }
@@ -343,6 +339,16 @@ pub fn next_hop(agent_id: &str) -> Option<u8> {
 pub(super) fn reply_hop(hop: u8) -> Option<u8> {
     let next = hop.saturating_add(1);
     (next <= MAX_HOPS).then_some(next)
+}
+
+/// The level the turn in progress may run at no higher than: the lowest
+/// of the agents whose `message_agent` requests it answers (`switchboard`).
+pub fn level_cap(agent_id: &str) -> Option<super::independence::Level> {
+    RUNTIMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .and_then(|r| r.level_cap)
 }
 
 /// Whether a worker is draining this agent's inbox (a turn is running or about to).

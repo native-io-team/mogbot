@@ -149,7 +149,7 @@ export const agentsShowWorkScenarios: Scenario[] = [
     id: 'agents-visual-checkpoint',
     title: 'Agents — a checkpoint card partway through visual work',
     looksRightWhen:
-      'Acme Site’s chat ends on one result card titled “Redesign: pricing first” with a “Partway through” status pill (a running dot, not the accent) in its header. Under the summary, a recessed before-and-after stage: “Before and after” on the left of its toolbar and “Side by side · Slider” on the right (no page switcher: one page), then two screenshots side by side with “Before” and “After” tags on the pictures. A “Live preview” row (acme-marketing · runs on this Mac) with Test it and Open preview, then Ask for changes — neutral, not accent.',
+      'Acme Site’s chat ends on one result card titled “Redesign: pricing first” with a “Partway through” status pill (a running dot, not the accent) in its header. Under the summary, a recessed before-and-after stage: “Before and after” on the left of its toolbar and “Side by side · Slider” on the right (no page switcher: one page), then two screenshots side by side with “Before” and “After” tags on the pictures. A “Live preview” row (acme-marketing · runs on this Mac) with Test it, “Open in browser” and Open preview, then Ask for changes — neutral, not accent.',
     requires: '.agent-result[data-status="partway"]',
     openSelector: AGENTS_TAB,
     steps: [open],

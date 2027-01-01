@@ -14,6 +14,27 @@ export interface PreviewLocation {
   suffix: string;
 }
 
+/**
+ * The address a browser outside the app can open for the page a preview is
+ * on: the dev server's own origin (`externalUrl`, never the preview proxy's)
+ * and the page shown. Null when there is no such address to give: nothing is
+ * ever assembled from a project's name or a guessed port.
+ */
+export function previewBrowserUrl(
+  externalUrl: string | null | undefined,
+  location: string
+): string | null {
+  if (!externalUrl) return null;
+  try {
+    const { protocol, origin } = new URL(externalUrl);
+    if (protocol !== 'http:' && protocol !== 'https:') return null;
+    const path = location.startsWith('/') && !location.startsWith('//') ? location : '/';
+    return `${origin}${path === '/' ? '' : path}`;
+  } catch {
+    return null;
+  }
+}
+
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** Split `/path?q#h` into its pathname and everything after it. */

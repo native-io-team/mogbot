@@ -89,7 +89,12 @@ import { getWindowLabel } from '../lib/window';
 import type { HealthTabPanelRef } from '../components/code/HealthTabPanel';
 import { stripAnsi } from '../lib/ansi';
 import { extractAnnouncedPort } from '../lib/ports';
-import { asCommandError, formatCommandError, isProjectFolderGoneError } from '../lib/errors';
+import {
+  asCommandError,
+  formatCommandError,
+  isProjectFolderGoneError,
+  errorText,
+} from '../lib/errors';
 import { useOptionalToast } from '../contexts/ToastContext';
 import { reportDevServerExit } from '../lib/devServerExits';
 import {
@@ -585,7 +590,7 @@ export function useDevServer(currentProjectPath: string | null) {
           bumpServerLifecycle();
         });
       } catch (e) {
-        logger.warn('[useDevServer] failed to attach exit watcher', { error: String(e) });
+        logger.warn('[useDevServer] failed to attach exit watcher', { error: errorText(e) });
       }
     },
     [bump, bumpServerLifecycle]
@@ -1139,7 +1144,10 @@ export function useDevServer(currentProjectPath: string | null) {
           try {
             await handleToStop.stop();
           } catch (e) {
-            logger.warn('[stopServer] handle.stop threw', { error: String(e), path: targetPath });
+            logger.warn('[stopServer] handle.stop threw', {
+              error: errorText(e),
+              path: targetPath,
+            });
           }
         }
 

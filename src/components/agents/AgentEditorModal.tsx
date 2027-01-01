@@ -62,6 +62,7 @@ import {
   folderName,
   keepCopy,
   newAgentEngine,
+  newAgentChoices,
   newAgentModel,
   getAgentInstructions,
   getAgentUsage,
@@ -80,8 +81,6 @@ import { asCommandError, formatCommandError } from '../../lib/errors';
 import { getAgentsSnapshot, useAgentsSelector } from '../../lib/agentsStore';
 import { useAsyncState } from '../../hooks/useAsyncState';
 import { AccentScope } from '../../contexts/AccentScopeContext';
-import { AdminRow } from './AgentAdmin';
-import { ADMIN_DETAIL } from '../../lib/agentAdmin';
 import { AgentSkills } from './AgentSkills';
 import {
   findTemplate,
@@ -275,7 +274,11 @@ export function AgentEditorModal({
   const [picked, setEngine] = useState<AgentEngine | null>(agent?.engine ?? null);
   const engine = picked ?? newAgentEngine(defaults, engines);
   const [pickedModel, setModel] = useState<string | null>(agent ? (agent.model ?? '') : null);
-  const model = pickedModel ?? newAgentModel(defaults, engine, modelChoices(engine, engines));
+  // One that exists has its own model: only a new one starts on the default.
+  const models = agent
+    ? modelChoices(engine, engines)
+    : newAgentChoices(defaults, engine, modelChoices(engine, engines));
+  const model = pickedModel ?? newAgentModel(defaults, engine, models);
   const switching = Boolean(agent && agent.engine !== engine);
   const [project, setProject] = useState(agent?.project ?? '');
   const [workDirectly, setWorkDirectly] = useState(agent?.workDirectly ?? false);
@@ -344,7 +347,10 @@ export function AgentEditorModal({
           role,
           instructions,
           engine,
-          model,
+          // Untouched, a model that's gone is left out: the app says to pick another.
+          ...(pickedModel === null && engine === 'opencode' && defaults?.missingOpencode
+            ? {}
+            : { model }),
           project,
           ...(template ? { template: template.id } : {}),
           ...(draft ? { routines: keptRoutines(draft, kept), ...openingOf(draft) } : {}),
@@ -423,7 +429,6 @@ export function AgentEditorModal({
     }
   );
   const addable = picker ? [] : engines.filter((e) => !e.installed && e.id !== engine);
-  const models = modelChoices(engine, engines);
   const pickEngine = (next: AgentEngine) => {
     setEngine(next);
     // Models don't cross engines: an agent being made takes the new
@@ -660,7 +665,7 @@ export function AgentEditorModal({
       )}
 
       {live && (
-        <Group id="agent-own" title="On its own" footnote={ADMIN_DETAIL}>
+        <Group id="agent-own" title="On its own">
           <NavRow label="Independence" value={levelValue} onOpen={() => setPage('independence')} />
           <NavRow
             label="Beyond its level"
@@ -669,7 +674,6 @@ export function AgentEditorModal({
             }
             onOpen={() => setPage('beyond')}
           />
-          <AdminRow agent={live} />
         </Group>
       )}
 
@@ -677,7 +681,7 @@ export function AgentEditorModal({
         <Group
           id="agent-use"
           title="What it can use"
-          footnote="Independence, admin, apps and skills change at once. Everything else saves on Done."
+          footnote="Independence, apps and skills change at once. Everything else saves on Done."
         >
           <NavRow
             label="Apps and access"

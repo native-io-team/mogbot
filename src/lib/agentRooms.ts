@@ -36,12 +36,12 @@ export function roomHowItWorks(leadName: string | undefined, count: number) {
         : `@ who should answer, or @everyone to ask all ${count}.`,
     },
     {
-      title: 'They pass work to each other',
-      text: 'When one @mentions another, that one picks it up. No relaying for you.',
+      title: 'They talk to each other',
+      text: 'One can ask another and use the answer, or @mention it to hand over. No relaying for you.',
     },
     {
-      title: 'They bring what they already know',
-      text: 'Each one remembers its own chats with you, and takes what’s said here back with it.',
+      title: 'They bring what they know',
+      text: 'Each one brings its memory, and remembers what was said here the next time.',
     },
   ];
 }

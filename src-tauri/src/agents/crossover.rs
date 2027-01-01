@@ -114,6 +114,7 @@ pub fn session_on(agent: &super::store::Agent, on: Engine) -> Option<String> {
 /// Where a confirmed session is kept: the agent's own, or its away one.
 pub fn save_session(agent: &mut super::store::Agent, on: Engine, session: String) {
     if on == agent.engine {
+        super::conversations::caught_up(agent);
         agent.session_id = Some(session);
         agent.new_engine = false;
     } else if let Some(away) = agent.away.as_mut().filter(|a| a.engine == on) {

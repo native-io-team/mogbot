@@ -50,7 +50,8 @@ export type ModalId =
   | 'projectTools'
   | 'chiefIdeas'
   | 'teamLogins'
-  | 'agentBrowser';
+  | 'agentBrowser'
+  | 'needsYou';
 
 interface ModalContextValue {
   isOpen: (id: ModalId) => boolean;

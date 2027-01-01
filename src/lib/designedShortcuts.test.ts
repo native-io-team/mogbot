@@ -3,7 +3,7 @@ import {
   agentHoldsC,
   answerFrontCard,
   cardAnswerForKey,
-  isCatchUpKey,
+  isNeedsYouKey,
   projectIndexForKey,
   type KeyLike,
 } from './designedShortcuts';
@@ -40,21 +40,21 @@ describe('a project by its number', () => {
   });
 });
 
-describe('Catch up', () => {
+describe('Needs you', () => {
   const c = (over: Partial<KeyLike> = {}) =>
     press({ ctrlKey: true, altKey: true, code: 'KeyC', key: 'ç', ...over });
   it('is ⌃⌥C while no agent holds C', () => {
-    expect(isCatchUpKey(c(), false)).toBe(true);
-    expect(isCatchUpKey(c({ shiftKey: true }), false)).toBe(false);
+    expect(isNeedsYouKey(c(), false)).toBe(true);
+    expect(isNeedsYouKey(c({ shiftKey: true }), false)).toBe(false);
   });
   it('is ⌃⌥⇧C once an agent holds C, and then ⌃⌥C is left to that agent', () => {
-    expect(isCatchUpKey(c({ shiftKey: true }), true)).toBe(true);
-    expect(isCatchUpKey(c(), true)).toBe(false);
+    expect(isNeedsYouKey(c({ shiftKey: true }), true)).toBe(true);
+    expect(isNeedsYouKey(c(), true)).toBe(false);
   });
   it('needs both ⌃ and ⌥ and no ⌘', () => {
-    expect(isCatchUpKey(c({ ctrlKey: false }), false)).toBe(false);
-    expect(isCatchUpKey(c({ altKey: false }), false)).toBe(false);
-    expect(isCatchUpKey(c({ metaKey: true }), false)).toBe(false);
+    expect(isNeedsYouKey(c({ ctrlKey: false }), false)).toBe(false);
+    expect(isNeedsYouKey(c({ altKey: false }), false)).toBe(false);
+    expect(isNeedsYouKey(c({ metaKey: true }), false)).toBe(false);
   });
   it('sees which agents hold C', () => {
     const a = (boundKey?: string) =>

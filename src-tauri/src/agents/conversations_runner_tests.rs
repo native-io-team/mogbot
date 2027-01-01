@@ -13,6 +13,8 @@ fn scratch(f: impl FnOnce()) {
 
 fn said(text: &str, conversation: Option<&str>) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: store::new_id(),
         text: text.into(),
         from: From::User,
@@ -101,16 +103,10 @@ fn an_interruption_is_told_only_in_its_own_conversation() {
 }
 
 #[test]
-fn places_are_rooms_then_conversations_with_the_first_as_none() {
-    assert_eq!(place_of(None, None), None);
-    assert_eq!(place_of(None, Some(FIRST)), None);
-    assert_eq!(place_of(None, Some("c1")), Some("conversation:c1".into()));
-    let room = crate::agents::rooms::RoomRef {
-        room_id: "r1".into(),
-        hop: 0,
-        asker: crate::agents::rooms::Asker::User,
-    };
-    assert_eq!(place_of(Some(&room), Some("c1")), Some("r1".into()));
+fn places_are_conversations_with_the_first_as_none() {
+    assert_eq!(place_of(None), None);
+    assert_eq!(place_of(Some(FIRST)), None);
+    assert_eq!(place_of(Some("c1")), Some("conversation:c1".into()));
 }
 
 #[test]

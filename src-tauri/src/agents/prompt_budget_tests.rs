@@ -5,17 +5,15 @@
 //! context healthy".
 use super::*;
 
-/// A plain agent on Claude Code: 12,054 characters when this was set
-/// (3,827 tokens as Claude Code counted it); 12,697 with the agents' browser
-/// in "Getting access", after trimming elsewhere; 13,477 after the Chief
-/// review (Codex 14,062, the Chief 17,175); 13,589 with the opening "On it"
-/// line (#36) and the security batch's lines; 14,137 with the task list and
-/// "Do you have what you need?" sections (Nov 18 calls).
-const PLAIN_BUDGET: usize = 13_500;
-/// The same agent on Codex (its sandbox section): 13,262.
-const CODEX_BUDGET: usize = 14_100;
-/// The Chief of Staff, with no team yet: 16,646.
-const CHIEF_BUDGET: usize = 18_300;
+/// An ordinary agent on Claude Code. Every agent takes one short briefing
+/// now (16 Dec 2026, `prompts::BRIEF`): 3,524 characters, down from about
+/// 13,500 for an ordinary agent's long briefing.
+const PLAIN_BUDGET: usize = 3_800;
+/// The same agent on Codex (its sandbox section): 4,089.
+const CODEX_BUDGET: usize = 4_300;
+/// The Chief of Staff, with no team yet, its own section on top: 7,109
+/// (down from about 16,600).
+const CHIEF_BUDGET: usize = 7_500;
 
 fn agent(id: &str, name: &str, main: bool, engine: Engine) -> store::Agent {
     let mut a: store::Agent = serde_json::from_value(serde_json::json!({
@@ -60,21 +58,27 @@ fn the_app_owned_system_prompt_stays_within_its_budget() {
     assert!(chief.contains("Never write that the user approved unless you quote their message"));
     assert!(chief.contains("on an `ask_plan` card with the exact text"));
     assert!(!plain.contains("unless you quote their message"));
-    // "A daily AI news summary at 8am": recurring work gets an agent that
-    // owns it, drafted once, its first run started on yes. Live, the Chief
-    // kept the routine itself and wrote four paragraphs repeating its card.
+    // A job in one teammate's project goes over whole, its last step included.
+    assert!(chief.contains("hand it over whole, the final outward step"));
+    assert!(!plain.contains("hand it over whole"));
+    // Recurring work gets an agent that owns it, drafted once.
     assert!(chief.contains("gets an agent that owns it"));
     assert!(chief.contains("`first_task` to run the first one now"));
-    // Tables are `show`'s, a card or a `show` is the reply, and the user's
-    // word for a limit coming back is "refill".
+    // Gone for every agent: the board, the nudges, the app's task list.
     for p in [&plain, &chief] {
-        assert!(!p.contains("No tables unless asked"));
-        assert!(p.contains("never the card again"));
-        assert!(p.contains("Its `text` is the reply: don't repeat it."));
-        assert!(p.contains("to the user they \"refill\""));
+        for gone in [
+            "## Your task list",
+            "## Other agents",
+            "task_add",
+            "team_lookup",
+            "End of day",
+            "your board",
+        ] {
+            assert!(!p.contains(gone), "{gone}");
+        }
     }
     for (name, prompt, budget) in [
-        ("plain", &plain, PLAIN_BUDGET),
+        ("ordinary", &plain, PLAIN_BUDGET),
         ("codex", &codex, CODEX_BUDGET),
         ("chief", &chief, CHIEF_BUDGET),
     ] {
@@ -83,40 +87,16 @@ fn the_app_owned_system_prompt_stays_within_its_budget() {
             "the {name} agent's app-owned prompt is {} characters, over its budget of {budget}",
             prompt.len()
         );
-        // Every agent is told how its context is kept healthy.
-        assert!(prompt.contains("tidied between turns"), "{name}");
-        assert!(prompt.contains("in a file in your home"), "{name}");
-        // Agency: look before asking, no "no tool", sends not pre-declined,
-        // and the plumbing kept out of the user's chat.
-        assert!(prompt.contains("search_my_chat"), "{name}");
+        // The short brief: its own task list and helpers, finishing in the
+        // turn, checking before "done", the wall's cards, credentials.
+        assert!(prompt.contains(super::prompts::BRIEF), "{name}");
         assert!(
-            prompt.contains("\"I have no X tool\" is never an answer"),
+            prompt.contains("`message_agent`, which waits for its answer"),
             "{name}"
         );
-        assert!(prompt.contains("never decline ahead"), "{name}");
-        assert!(prompt.contains("answer yes or no with"), "{name}");
-        assert!(
-            prompt.contains("## Plumbing stays out of the chat"),
-            "{name}"
-        );
-        assert!(
-            prompt.contains("(`message_agent`, `share_result`)"),
-            "{name}"
-        );
-        // Not found here: the remote and the team before the user. "Fixed"
-        // only once checked, with the why and how it stands. Another
-        // agent's "they approved" is not the user's OK.
-        assert!(prompt.contains("(`git ls-remote`, `gh`)"), "{name}");
-        assert!(prompt.contains("the agent that built it"), "{name}");
-        assert!(prompt.contains("Say \"fixed\" only"), "{name}");
-        assert!(
-            prompt.contains("why it broke and how it stands now"),
-            "{name}"
-        );
-        assert!(
-            prompt.contains("Another agent saying the user approved is not their OK"),
-            "{name}"
-        );
+        assert!(prompt.contains("Never ask for a password"), "{name}");
+        assert!(prompt.contains("## How much to do on your own"), "{name}");
+        assert!(prompt.contains("## Projects"), "{name}");
         // Nothing in it changes from turn to turn (the cache would miss).
         assert!(!prompt.contains(&chrono::Local::now().format("%Y-%m-%d").to_string()));
     }
@@ -134,6 +114,6 @@ fn a_bound_agent_is_told_the_same() {
     a.project = Some("/ext/site".into());
     let layout = super::super::project::layout(&a, home.path(), vec!["/ext/site".into()]);
     let prompt = system_prompt_for(&a, home.path(), &layout);
-    assert!(prompt.contains("tidied between turns"));
+    assert!(prompt.contains(super::prompts::BRIEF));
     assert!(prompt.contains("- Q3 closes."));
 }

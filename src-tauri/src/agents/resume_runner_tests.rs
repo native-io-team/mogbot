@@ -26,6 +26,8 @@ fn agent(name: &str) -> store::Agent {
 
 fn says(text: &str, from: From) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: store::new_id(),
         text: text.into(),
         from,

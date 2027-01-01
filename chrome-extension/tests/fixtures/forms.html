@@ -1,0 +1,205 @@
+<!doctype html>
+<!--
+  The form controls a CMS (Sanity Studio) puts in front of an agent, for
+  page-functions.test.mjs: a native select, a select controlled the way
+  React controls one, a tag input, file inputs hidden behind drop zones (two
+  image fields, so the file must land in the right one), and a menu that
+  opens in a portal. Each records what the page heard in #log.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Forms</title>
+    <style>
+      body {
+        font: 14px sans-serif;
+        margin: 20px;
+      }
+      .field {
+        margin: 12px 0;
+        padding: 8px;
+        border: 1px solid #ccc;
+      }
+      .drop {
+        padding: 16px;
+        border: 2px dashed #999;
+      }
+      [role='menu'] {
+        position: absolute;
+        background: #fff;
+        border: 1px solid #333;
+      }
+      [role='menuitem'] {
+        display: block;
+        padding: 6px 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <form
+      id="doc"
+      onsubmit="
+        event.preventDefault();
+        log('submitted doc');
+      "
+    >
+      <div class="field">
+        <label for="title">Title</label>
+        <input id="title" type="text" />
+      </div>
+
+      <div class="field">
+        <label for="status">Status</label>
+        <select id="status">
+          <option value="">Choose…</option>
+          <option value="draft">Draft</option>
+          <option value="pub">Published</option>
+          <option value="old" disabled>Archived</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="category">Category</label>
+        <!-- Controlled: the shown value is always the state, re-applied on
+             every render; the state changes only on a bubbling change event,
+             as React's onChange does. A value set without one reverts. -->
+        <select id="category">
+          <option value="news">News</option>
+          <option value="guides">Guides</option>
+          <option value="opinion">Opinion</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="tags">Tags</label>
+        <input id="tags" type="text" />
+        <ul id="tag-list"></ul>
+      </div>
+
+      <div class="field" id="hero">
+        <span>Hero image</span>
+        <div class="drop" role="button" aria-label="Drop hero image here">Drop an image</div>
+        <label>Upload<input type="file" accept="image/*" hidden id="hero-file" /></label>
+      </div>
+
+      <div class="field" id="thumb">
+        <span>Thumbnail</span>
+        <div class="drop" role="button" aria-label="Drop thumbnail here">Drop an image</div>
+        <label>Upload<input type="file" accept="image/*" hidden id="thumb-file" /></label>
+      </div>
+
+      <div class="field" id="attachment">
+        <span>Attachment</span>
+        <div class="drop" role="button" aria-label="Drop a PDF here" id="pdf-drop">Drop a PDF</div>
+      </div>
+
+      <div class="field">
+        <button type="button" id="actions" aria-haspopup="menu">Field actions</button>
+      </div>
+    </form>
+
+    <form
+      id="comment"
+      onsubmit="
+        event.preventDefault();
+        log('submitted comment');
+      "
+    >
+      <input id="comment-box" type="text" aria-label="Add a comment" />
+      <button>Post</button>
+    </form>
+    <textarea id="notes" aria-label="Notes"></textarea>
+
+    <pre id="log"></pre>
+
+    <script>
+      const log = (line) => {
+        document.getElementById('log').textContent += line + '\n';
+      };
+      window.log = log;
+
+      document.getElementById('status').addEventListener('change', (e) => {
+        log('status ' + e.target.value);
+      });
+
+      // React-style controlled select: state, a root listener, re-renders.
+      let category = 'news';
+      const cat = document.getElementById('category');
+      const render = () => {
+        cat.value = category;
+      };
+      document.addEventListener('change', (e) => {
+        if (e.target === cat) {
+          category = cat.value;
+          log('category ' + category);
+        }
+        render();
+      });
+      setInterval(render, 30);
+      render();
+
+      // A tag input: Enter adds the value as a tag, and never submits.
+      const tags = document.getElementById('tags');
+      tags.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const v = tags.value.trim();
+        if (!v) return;
+        const li = document.createElement('li');
+        li.textContent = v;
+        document.getElementById('tag-list').appendChild(li);
+        tags.value = '';
+        log('tag ' + v);
+      });
+
+      for (const id of ['hero-file', 'thumb-file']) {
+        document.getElementById(id).addEventListener('change', (e) => {
+          log(
+            id +
+              ' ' +
+              [...e.target.files].map((f) => f.name + ':' + f.type + ':' + f.size).join(',')
+          );
+        });
+      }
+      // A drop zone with no input: takes what's dropped on it.
+      const pdf = document.getElementById('pdf-drop');
+      pdf.addEventListener('dragover', (e) => e.preventDefault());
+      pdf.addEventListener('drop', (e) => {
+        e.preventDefault();
+        log('dropped ' + [...e.dataTransfer.files].map((f) => f.name + ':' + f.type).join(','));
+      });
+
+      // A menu in a portal: opens on pointerdown with the primary button
+      // held (as many menu buttons do), closes on a press outside it.
+      let menu = null;
+      const close = () => {
+        if (menu) menu.remove();
+        menu = null;
+      };
+      document.getElementById('actions').addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || !(e.buttons & 1)) return;
+        if (menu) return close();
+        const r = e.currentTarget.getBoundingClientRect();
+        menu = document.createElement('div');
+        menu.setAttribute('role', 'menu');
+        menu.style.left = r.left + 'px';
+        menu.style.top = r.bottom + 4 + 'px';
+        for (const label of ['Copy field', 'Paste field', 'Duplicate']) {
+          const item = document.createElement('div');
+          item.setAttribute('role', 'menuitem');
+          item.tabIndex = -1;
+          item.textContent = label;
+          item.addEventListener('click', () => {
+            log('menu ' + label);
+            close();
+          });
+          menu.appendChild(item);
+        }
+        document.body.appendChild(menu);
+      });
+      document.addEventListener('pointerdown', (e) => {
+        if (menu && !menu.contains(e.target) && e.target.id !== 'actions') close();
+      });
+    </script>
+  </body>
+</html>

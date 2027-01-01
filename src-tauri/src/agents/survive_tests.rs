@@ -26,7 +26,12 @@ fn kept(dir: &Path, prefix: &str) -> Vec<PathBuf> {
 }
 
 /// Lines queued for the Chief that mention `needle` (other tests queue too).
+/// Tests run in parallel over one queue: taking it and putting the rest
+/// back is one step, or another test's `said` finds it empty in between.
+static SAID_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn said(needle: &str) -> Vec<String> {
+    let _g = SAID_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let all = take_pending();
     let (mine, others): (Vec<_>, Vec<_>) = all.into_iter().partition(|l| l.contains(needle));
     for l in others {
@@ -77,11 +82,12 @@ async fn a_panicking_async_tick_is_caught_and_the_loop_goes_on() {
 fn a_fault_is_mentioned_once_then_not_again_for_a_while() {
     let now = 1_800_000_000_000;
     let payload: Box<dyn Any + Send> = Box::new("boom");
-    fault("schedule_test_once", payload.as_ref(), now);
-    fault("schedule_test_once", payload.as_ref(), now + 60_000);
-    assert_eq!(said("A background check hit a fault").len(), 1);
-    fault("schedule_test_once", payload.as_ref(), now + SAY_AGAIN_MS);
-    assert_eq!(said("A background check hit a fault").len(), 1);
+    // A loop with its own words: other tests' faults read "A background check".
+    fault("usage_read", payload.as_ref(), now);
+    fault("usage_read", payload.as_ref(), now + 60_000);
+    assert_eq!(said("Reading your plans' usage hit a fault").len(), 1);
+    fault("usage_read", payload.as_ref(), now + SAY_AGAIN_MS);
+    assert_eq!(said("Reading your plans' usage hit a fault").len(), 1);
 }
 
 #[test]
@@ -181,23 +187,18 @@ fn a_damaged_wallet_isnt_overwritten_by_the_next_change() {
 }
 
 #[test]
-fn damaged_slack_quiet_hours_and_quota_files_load_as_empty_and_are_kept() {
+fn damaged_quiet_hours_and_quota_files_load_as_empty_and_are_kept() {
     with_root(|root| {
-        for f in ["slack.json", "quiet-hours.json", "quota.json"] {
+        for f in ["quiet-hours.json", "quota.json"] {
             std::fs::write(root.join(f), b"\x00\x01 not json").unwrap();
         }
-        assert!(!crate::agents::slack::load().enabled);
         assert!(crate::agents::quiet::get().is_none());
         assert!(crate::agents::quota::load().is_empty());
-        for f in ["slack.json", "quiet-hours.json", "quota.json"] {
+        for f in ["quiet-hours.json", "quota.json"] {
             assert_eq!(kept(root, &format!("{f}.corrupt-")).len(), 1, "{f}");
         }
         // Each named once (other tests' lines may be queued beside them).
-        for what in [
-            "Your Slack set-up",
-            "Your quiet hours",
-            "The saved plan-usage readings",
-        ] {
+        for what in ["Your quiet hours", "The saved plan-usage readings"] {
             assert_eq!(said(&format!("{what} couldn't be read")).len(), 1, "{what}");
         }
     });
@@ -245,20 +246,6 @@ fn an_empty_file_counts_as_damaged_too() {
         assert!(crate::agents::connections::list().unwrap().is_empty());
         assert_eq!(kept(root, "connections.json.corrupt-").len(), 1);
         assert_eq!(said("connected apps").len(), 1);
-    });
-}
-
-#[test]
-fn a_panic_while_changing_settings_doesnt_lock_them_for_good() {
-    with_root(|_| {
-        let caught = std::panic::catch_unwind(|| {
-            let _ = crate::agents::slack::change(|_| -> () { panic!("mid-change") });
-        });
-        assert!(caught.is_err());
-        // The lock was poisoned; reading and changing still work.
-        let _ = crate::agents::slack::load();
-        crate::agents::slack::change(|s| s.enabled = true).unwrap();
-        assert!(crate::agents::slack::load().enabled);
     });
 }
 

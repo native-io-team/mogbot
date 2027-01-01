@@ -1,5 +1,6 @@
-//! Forecasts: what a turn, a routine or a fan-out will probably use, from
-//! this user's own past runs. **Estimates, never readings.**
+//! Pace and rates: how fast a plan window is being used, from this Mac's own
+//! readings. **Estimates, never readings.** (Per-turn and per-routine
+//! forecasts were removed on 17 Dec 2026.)
 //!
 //! The project rule for *readings* stands (`usage.rs`, `quota.rs`): a figure
 //! shown as what an engine reported is only ever what it reported. A forecast
@@ -26,14 +27,11 @@
 //!   so until two readings a percentage point apart exist, a forecast gives
 //!   tokens only.
 
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use super::quota::QuotaWindow;
-use super::usage::{DayUsage, UsageTotals};
+use super::usage::UsageTotals;
 
-/// Fewer past runs than this: no forecast.
-pub const MIN_RUNS: u32 = 5;
 /// The window's reported use must have moved at least this many percentage
 /// points across the samples before a rate is learned from them.
 pub const MIN_RATE_DELTA: f64 = 2.0;
@@ -65,78 +63,6 @@ pub struct PerRun {
     /// How many past runs, over how many days, it rests on.
     pub runs: u32,
     pub days: u32,
-}
-
-/// Which runs a day's totals are counted as.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unit {
-    /// Turns: days that also had model checks are left out.
-    Turns,
-    /// Model checks: days that also had turns are left out.
-    Checks,
-}
-
-fn in_week(day: &str, today: NaiveDate) -> bool {
-    NaiveDate::parse_from_str(day, "%Y-%m-%d")
-        .map(|d| d <= today && (today - d).num_days() < 7)
-        .unwrap_or(false)
-}
-
-/// Per run, from per-day totals. `None` with fewer than [`MIN_RUNS`] runs.
-pub fn per_run(days: &[DayUsage], unit: Unit, today: NaiveDate) -> Option<PerRun> {
-    let mut runs = 0u32;
-    let mut total = 0u64;
-    let mut averages: Vec<u64> = Vec::new();
-    for d in days.iter().filter(|d| in_week(&d.day, today)) {
-        let t = &d.totals;
-        let n = match unit {
-            Unit::Turns if t.checks == 0 => t.turns,
-            Unit::Checks if t.turns == 0 => t.checks,
-            _ => continue,
-        };
-        if n == 0 {
-            continue;
-        }
-        let tok = tokens(t);
-        runs += n;
-        total = total.saturating_add(tok);
-        averages.push(tok / u64::from(n));
-    }
-    if runs < MIN_RUNS {
-        return None;
-    }
-    Some(PerRun {
-        estimate: true,
-        tokens: total / u64::from(runs),
-        low: averages.iter().copied().min().unwrap_or(0),
-        high: averages.iter().copied().max().unwrap_or(0),
-        runs,
-        days: averages.len() as u32,
-    })
-}
-
-/// Several histories pooled (every agent on one engine, say): their days
-/// added together, then [`per_run`].
-pub fn pooled(histories: &[&[DayUsage]], unit: Unit, today: NaiveDate) -> Option<PerRun> {
-    let mut by_day: std::collections::BTreeMap<String, UsageTotals> = Default::default();
-    for days in histories {
-        for d in days.iter() {
-            // A mixed day stays out of the pool too, per history.
-            let t = &d.totals;
-            let keep = match unit {
-                Unit::Turns => t.checks == 0,
-                Unit::Checks => t.turns == 0,
-            };
-            if keep {
-                by_day.entry(d.day.clone()).or_default().add(t);
-            }
-        }
-    }
-    let days: Vec<DayUsage> = by_day
-        .into_iter()
-        .map(|(day, totals)| DayUsage { day, totals })
-        .collect();
-    per_run(&days, unit, today)
 }
 
 /* ------------------------------------------------- share of the window */
@@ -196,34 +122,6 @@ pub fn rate(samples: &[Sample], kind: &str) -> Option<f64> {
         }
     }
     (used >= MIN_RATE_DELTA && tok > 0).then(|| used / tok as f64)
-}
-
-/// What a planned piece of work would use of one window, by estimate.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct WindowShare {
-    pub estimate: bool,
-    pub kind: String,
-    /// Percentage points of the window, by estimate (rounded up to 1).
-    pub percent: f64,
-    /// What was left of it at the last reading, as reported.
-    pub left_reported: f64,
-    /// Whether the estimate fits in what was left.
-    pub fits: bool,
-}
-
-/// `tokens` against a window whose last reading said `used` percent.
-pub fn share(tokens: u64, rate: f64, kind: &str, used: f64) -> WindowShare {
-    let percent = (tokens as f64 * rate).max(0.0);
-    let left = (100.0 - used).max(0.0);
-    WindowShare {
-        estimate: true,
-        kind: kind.to_string(),
-        // Up to the next tenth, ignoring float dust (50.0000001 is 50.0).
-        percent: (percent * 10.0 - 1e-6).ceil() / 10.0,
-        left_reported: left,
-        fits: percent <= left,
-    }
 }
 
 /* ------------------------------------------------------------- pace */
@@ -337,75 +235,6 @@ pub fn pace(samples: &[Sample], window: &QuotaWindow, now: i64) -> Option<Pace> 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn day(s: &str) -> NaiveDate {
-        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
-    }
-
-    fn d(day: &str, turns: u32, checks: u32, input: u64) -> DayUsage {
-        DayUsage {
-            day: day.into(),
-            totals: UsageTotals {
-                turns,
-                checks,
-                input_tokens: input,
-                ..Default::default()
-            },
-        }
-    }
-
-    #[test]
-    fn too_little_history_gives_no_forecast() {
-        let today = day("2026-11-05");
-        assert_eq!(per_run(&[], Unit::Turns, today), None);
-        // Four turns: one short of a forecast.
-        assert_eq!(
-            per_run(&[d("2026-11-05", 4, 0, 4000)], Unit::Turns, today),
-            None
-        );
-        // Old days don't count: ten turns, all outside the week.
-        assert_eq!(
-            per_run(&[d("2026-10-20", 10, 0, 10_000)], Unit::Turns, today),
-            None
-        );
-    }
-
-    #[test]
-    fn per_turn_is_the_average_with_the_spread_of_days() {
-        let today = day("2026-11-05");
-        let days = [d("2026-11-03", 2, 0, 20_000), d("2026-11-05", 4, 0, 80_000)];
-        let est = per_run(&days, Unit::Turns, today).unwrap();
-        assert!(est.estimate);
-        assert_eq!(est.runs, 6);
-        assert_eq!(est.days, 2);
-        assert_eq!(est.tokens, 100_000 / 6);
-        assert_eq!((est.low, est.high), (10_000, 20_000));
-    }
-
-    #[test]
-    fn a_day_mixing_turns_and_checks_is_left_out() {
-        let today = day("2026-11-05");
-        let days = [
-            d("2026-11-04", 5, 0, 50_000),
-            // Its tokens mix turns and checks: neither figure uses it.
-            d("2026-11-05", 3, 40, 900_000),
-        ];
-        let turns = per_run(&days, Unit::Turns, today).unwrap();
-        assert_eq!((turns.runs, turns.tokens), (5, 10_000));
-        assert_eq!(per_run(&days, Unit::Checks, today), None);
-        let checks = per_run(&[d("2026-11-05", 0, 6, 6_000)], Unit::Checks, today).unwrap();
-        assert_eq!(checks.tokens, 1_000);
-    }
-
-    #[test]
-    fn pooled_history_adds_agents_together() {
-        let today = day("2026-11-05");
-        let a = [d("2026-11-05", 3, 0, 30_000)];
-        let b = [d("2026-11-05", 3, 0, 90_000)];
-        assert_eq!(per_run(&a, Unit::Turns, today), None);
-        let both = pooled(&[&a, &b], Unit::Turns, today).unwrap();
-        assert_eq!((both.runs, both.tokens), (6, 20_000));
-    }
 
     fn s(kind: &str, reset: i64, used: f64, tokens: u64, at: i64) -> Sample {
         Sample {
@@ -582,16 +411,5 @@ mod tests {
         let mut undated = win(99.0, T0 + 60 * MIN, reset);
         undated.resets_at = None;
         assert_eq!(pace(&samples, &undated, now), None);
-    }
-
-    #[test]
-    fn a_share_says_whether_it_fits_what_was_left() {
-        let fits = share(500_000, 1e-5, "five_hour", 60.0);
-        assert!(fits.estimate && fits.fits);
-        assert_eq!(fits.percent, 5.0);
-        assert_eq!(fits.left_reported, 40.0);
-        let not = share(5_000_000, 1e-5, "five_hour", 60.0);
-        assert!(!not.fits);
-        assert_eq!(not.percent, 50.0);
     }
 }

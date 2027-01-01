@@ -47,8 +47,8 @@ pub(super) struct Inbound {
     /// turn that answers it settles it by this id, however that turn ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) ticket: Option<String>,
-    /// Asked in a room (`agents::rooms`): the turn replies there, is never
-    /// batched with anything said anywhere else, and owes no agent an answer.
+    /// Asked in a room (`agents::rooms`): who asked, at which hop. Its
+    /// conversation is the member's own for that room.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) room: Option<super::rooms::RoomRef>,
     /// It carries text from outside (a "When…" routine's items): the turn
@@ -74,6 +74,16 @@ pub(super) struct Inbound {
     /// ask: the turn runs in whichever is loaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) conversation: Option<String>,
+    /// Another agent's request made with `message_agent`: the call's id
+    /// (`switchboard`). The turn answering it hands its reply to the waiting
+    /// call, else (nobody waits any more) starts the asker's turn and
+    /// settles the hand-off (`handoffs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) call: Option<String>,
+    /// The asker's independence level when it asked: the turn answering
+    /// this runs at the lower of it and its own (`policy::chosen_level`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) cap: Option<super::independence::Level>,
 }
 
 pub(super) fn is_zero(n: &u8) -> bool {
@@ -92,9 +102,8 @@ pub struct Status {
     /// Filled in by [`set_status`] and [`status_of`]; older clients ignore it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work: Option<super::work::TurnWork>,
-    /// The room the turn in progress answers in (`agents::rooms`), so a
-    /// room shows its own members' working lines and drafts and nobody
-    /// else's. Filled in like `work`; absent for a turn in the agent's own chat.
+    /// The room the turn in progress answers in (`agents::rooms`), so a room
+    /// shows its own members' working lines. Filled in like `work`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub room: Option<String>,
 }
@@ -157,9 +166,6 @@ pub(super) struct Runtime {
     /// Approval cards the turn in progress is waiting on right now. The
     /// status stays "waiting" until every one of them is answered.
     pub(super) waits: u32,
-    /// The user is driving the agent's session in a terminal (`takeover`):
-    /// no turn starts, and what arrives waits in the queue until hand-back.
-    pub(super) driven: bool,
     /// The agent is being deleted (`stop_for_delete`): nothing more is
     /// queued for it, so no turn starts on an agent about to go.
     pub(super) deleting: bool,
@@ -171,8 +177,6 @@ pub(super) struct Runtime {
     /// Something other than a routine firing was in the turn in progress
     /// (or in a turn it replaced): its cost is nobody's routine's.
     pub(super) turn_mixed: bool,
-    /// The room the turn in progress answers in, if it was asked in one.
-    pub(super) room: Option<super::rooms::RoomRef>,
     /// The conversation the turn in progress answers in (`conversations`).
     pub(super) conversation: Option<String>,
     /// The turn in progress (or one it replaced) answers text from outside.
@@ -202,22 +206,24 @@ pub(super) struct Runtime {
     /// (or the one it replaced): its words ride in the same prompt as the
     /// user's, so the turn is not the user's alone ([`users_own_ask`]).
     pub(super) agent_in: bool,
-    /// Everything the turn in progress answers (and the one it replaced) is
-    /// other agents' answers to this agent: it may end with no post
-    /// ([`quiet_answer`]).
-    pub(super) answers_only: bool,
+    /// Among what the turn in progress answers (or the one it replaced) is
+    /// an answer to a request this agent made for the user (`switchboard`):
+    /// its outcome is told to the user, never "[nothing new]".
+    pub(super) for_user: bool,
     /// The way into the turn in progress for the user's next messages, while
     /// its engine takes them mid-turn (`steer`).
     pub(super) steer: Option<super::steer::Slot>,
-}
-
-/// Why a take-over can't start now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Claim {
-    /// A turn is running, or waiting for a slot: it is in the session.
-    Busy,
-    /// Someone is already driving it.
-    Driven,
+    /// The `message_agent` calls the turn in progress answers (or the one
+    /// it replaced): (call id, asker id). Taken when it ends (`return_results`).
+    pub(super) calls: Vec<(String, String)>,
+    /// The lowest level of the agents whose requests the turn in progress
+    /// answers (or the one it replaced): it runs at no higher a level.
+    pub(super) level_cap: Option<super::independence::Level>,
+    /// The teammates' asks the turn in progress answers (or the one it
+    /// replaced), as queued: when the user's own message joins that turn it
+    /// becomes the user's, and these are put back to be answered by a turn
+    /// of their own (`drain::take_batch`).
+    pub(super) asks: Vec<Inbound>,
 }
 
 impl Runtime {
@@ -233,57 +239,11 @@ impl Runtime {
             return Ok(false);
         }
         self.queue.push_back(inbound);
-        if self.running || self.driven {
+        if self.running {
             return Ok(false);
         }
         self.running = true;
         Ok(true)
-    }
-
-    /// Hand the session to the user. Only while no turn is in it, so there
-    /// is never a turn and a terminal on one session at once.
-    pub(super) fn claim(&mut self) -> Result<(), Claim> {
-        if self.driven {
-            return Err(Claim::Driven);
-        }
-        if self.running || self.queued {
-            return Err(Claim::Busy);
-        }
-        self.driven = true;
-        Ok(())
-    }
-
-    /// The user handed the session back. `told` opens the next turn's prompt
-    /// (after anything already waiting there). True when what queued up
-    /// meanwhile needs a worker started. `drop_queue` (the agent is being
-    /// deleted) clears what waited instead, in the same step, so no turn can
-    /// start between the release and the delete.
-    pub(super) fn release(&mut self, told: Option<String>, drop_queue: bool) -> bool {
-        if !std::mem::take(&mut self.driven) {
-            return false;
-        }
-        if drop_queue {
-            self.queue.clear();
-            return false;
-        }
-        if let Some(told) = told {
-            // What the user did in the terminal is the agent's own chat's:
-            // a preamble left for a room's turn isn't joined to it.
-            let earlier = self
-                .interrupted
-                .take()
-                .filter(|_| self.interrupted_in.is_none());
-            self.interrupted = Some(match earlier {
-                Some(earlier) => format!("{earlier}{told}"),
-                None => told,
-            });
-            self.interrupted_in = None;
-        }
-        if self.running || self.queue.is_empty() {
-            return false;
-        }
-        self.running = true;
-        true
     }
 }
 

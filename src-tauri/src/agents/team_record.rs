@@ -935,7 +935,7 @@ fn team() -> Vec<store::Agent> {
     store::list()
         .unwrap_or_default()
         .into_iter()
-        .filter(|a| !a.hidden)
+        .filter(|a| !a.off_team())
         .collect()
 }
 

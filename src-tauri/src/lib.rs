@@ -267,6 +267,10 @@ pub fn run() {
             // "pending" from the last run has nobody waiting on it any more;
             // the Dock badge starts from what's left once those expire.
             agents::notify::init(_app.handle());
+            // First launch only: take the snapshot before recovery rewrites
+            // the queue or the first overview upgrades the Chief. Subsequent
+            // launches only check the marker.
+            let _ = agents::agents_update::run_at_launch(_app.handle());
             // What the last run left mid-turn, noted before anything can
             // start a turn: those agents' turns wait for recovery below.
             agents::runner::prepare_recovery();
@@ -318,10 +322,10 @@ pub fn run() {
                 }
                 // Agents' secrets, known to redaction before any turn runs.
                 let _ = tauri::async_runtime::spawn_blocking(agents::secrets::load_known).await;
+                // Started with the outward hold: one line in the Chief's chat (`hold`).
+                agents::hold::announce(&badge_app);
                 // Connections' tokens too (`agents/connections.rs`).
                 let _ = tauri::async_runtime::spawn_blocking(agents::connections::load_known).await;
-                // The Slack token too (`agents/slack.rs`).
-                let _ = tauri::async_runtime::spawn_blocking(agents::slack::load_known).await;
                 // Secret cards an older build raised for an app with a connector
                 // or a site become login cards (`agents/logins.rs`), once.
                 {
@@ -371,8 +375,6 @@ pub fn run() {
             agents::schedule::spawn(_app.handle().clone());
             // "When…" routines: their checks, on their own minute tick.
             agents::watch::spawn(_app.handle().clone());
-            // Slack: the chosen conversations read from this Mac, replies settled.
-            agents::slack::spawn(_app.handle().clone());
             // Every account's limits, read without a turn: on open, then every 10 minutes.
             agents::usage_read::spawn(_app.handle().clone());
             // Terminal tabs on the wallet's accounts: a tab that runs out moves on.
@@ -647,18 +649,16 @@ pub fn run() {
             commands::projects::list_projects,
             // Workflows & Inbox
             commands::agents::agents_overview,
+            commands::agents::agents_old_todos,
+            commands::agents::agents_old_todos_answer,
             commands::agents::agents_task_board,
             commands::agents::agents_agent_pause,
             commands::agents::agents_task_add,
             commands::agents::agents_task_move,
             commands::agents::agents_task_drop,
-            commands::agents::agents_missions,
-            commands::agents::agents_mission_act,
-            commands::agents::agents_mission_setup,
-            commands::agents::agents_end_of_day,
-            commands::agents::agents_set_end_of_day,
             commands::agents::agents_with_projects,
             commands::agents::agents_messages,
+            commands::agents::agents_open_cards,
             commands::agents::agents_turn_work,
             commands::agents::agents_change_diff,
             commands::agents::agents_copy_keep,
@@ -702,13 +702,9 @@ pub fn run() {
             commands::agents_page::agents_page,
             commands::agents_page::agents_page_version,
             commands::agents_page::agents_page_pin,
-            commands::agents_slack::agents_slack_status,
-            commands::agents_slack::agents_slack_connect,
-            commands::agents_slack::agents_slack_conversations,
-            commands::agents_slack::agents_slack_update,
-            commands::agents_slack::agents_slack_check_now,
-            commands::agents_slack::agents_slack_disconnect,
             commands::agents::agents_agent_browser_permission,
+            commands::agents::agents_shared_browser,
+            commands::agents::agents_shared_browser_clear,
             commands::agents::agents_browser_open_install,
             commands::agents::agents_access_check,
             commands::agents::agents_team_setup_later,
@@ -748,8 +744,6 @@ pub fn run() {
             commands::agents::agents_guide_state,
             commands::agents::agents_guide_stop,
             commands::agents::agents_guide_fresh,
-            commands::agents::agents_set_admin,
-            commands::agents::agents_admin_activity,
             commands::agents::agents_recently_deleted,
             commands::agents::agents_restore,
             commands::agents::agents_desktop_settings,
@@ -764,6 +758,7 @@ pub fn run() {
             commands::agents::agents_stop_step,
             commands::agents::agents_check_on,
             commands::agents::agents_revoke_permission,
+            commands::agents::agents_result_reviewed,
             commands::agents::agents_save_secret,
             commands::agents::agents_login_start,
             commands::agents::agents_login_cancel,
@@ -810,8 +805,6 @@ pub fn run() {
             commands::agents::agents_conversation_code_offer,
             commands::agents::agents_conversation_fork,
             commands::agents::agents_conversation_routine,
-            commands::agents::agents_take_over,
-            commands::agents::agents_hand_back,
             commands::agents::agents_import_prompt,
             commands::agents::agents_import_talk,
             commands::agents::agents_import_talk_stop,
@@ -824,8 +817,6 @@ pub fn run() {
             commands::agents::agents_import_text_review,
             commands::agents::agents_import_file_preview,
             commands::agents::agents_import_file_review,
-            commands::agents::agents_recipe_preview,
-            commands::agents::agents_recipe_save,
             commands::agents::agents_other_app_preview,
             commands::agents::agents_other_app_import,
             commands::agents::agents_other_app_exists,
@@ -852,12 +843,8 @@ pub fn run() {
             commands::agents::agents_quota,
             commands::agents::agents_accounts,
             commands::agents_usage::agents_usage_overview,
-            commands::agents_usage::agents_set_usage_mode,
             commands::agents_usage::agents_crossover,
             commands::agents_usage::agents_set_crossover,
-            commands::agents_usage::agents_spare_add,
-            commands::agents_usage::agents_spare_remove,
-            commands::agents_usage::agents_spare_spend_now,
             commands::agents_usage::agents_usage_sign_in_seen,
             commands::agents_usage::agents_usage_check_account,
             commands::agents_folders::agents_folder_create,
@@ -1145,6 +1132,7 @@ pub fn run() {
             commands::companion_install::companion_install_build_log,
             commands::companion::companion_set_enabled,
             commands::companion::companion_set_push,
+            commands::companion::companion_test_push,
             commands::companion::companion_retry_tailscale,
             commands::companion::companion_account_sign_in,
             commands::companion::companion_account_sign_out,

@@ -196,7 +196,7 @@ fn a_window_is_warned_about_once_even_if_its_reset_drifts() {
 }
 
 #[test]
-fn the_warning_says_what_is_left_when_it_resets_and_what_save_does() {
+fn the_warning_says_what_is_left_and_when_it_refills() {
     let near = Warning {
         kind: "five_hour".into(),
         window_minutes: None,
@@ -205,11 +205,7 @@ fn the_warning_says_what_is_left_when_it_resets_and_what_save_does() {
     };
     assert_eq!(
         warn_text(Engine::Claude, "Personal", &near, Mode::Normal, &Utc, now()),
-        "Claude Code “Personal” has 8% of its 5-hour limit left; it refills at 10:00 AM. Switch to Save my limits in Usage to hold routines until then."
-    );
-    assert!(
-        warn_text(Engine::Claude, "Personal", &near, Mode::Save, &Utc, now())
-            .ends_with("Save my limits holds routines until it has room.")
+        "Claude Code “Personal” has 8% of its 5-hour limit left; it refills at 10:00 AM."
     );
     let pace = Warning {
         kind: "seven_day".into(),

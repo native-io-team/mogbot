@@ -9,6 +9,8 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { BRAND } from '../lib/brand';
 import { THIS_COMPUTER } from './computer';
+import { logger } from './logger';
+import { errorText } from './errors';
 
 export const DICTATION_EVENT = 'dictation://event';
 
@@ -178,7 +180,13 @@ export function dictationOffError(message: string): boolean {
 }
 
 export function openPrivacySettings(url: string): Promise<void> {
-  return openUrl(url);
+  // System Settings links need their own opener scope
+  // (capabilities/default.json): `opener:default` takes only web, mail and
+  // phone links, so this rejected and every caller's `void` dropped it, a
+  // Settings button that did nothing (#121). Never an unhandled rejection.
+  return openUrl(url).catch((error: unknown) => {
+    logger.warn('Could not open System Settings', { url, error: errorText(error) });
+  });
 }
 
 /** Put dictated text after what was already typed, with one space between. */

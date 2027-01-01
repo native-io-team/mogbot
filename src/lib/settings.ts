@@ -401,7 +401,6 @@ export type SettingsSectionRequest =
   | 'agent-on-its-own'
   | 'agent-disk'
   | 'agent-user-chrome'
-  | 'agent-slack'
   | 'agent-quiet'
   | 'agent-brief'
   | 'agent-low-power';

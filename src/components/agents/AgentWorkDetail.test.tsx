@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { mockIPC } from '@tauri-apps/api/mocks';
 import { resetTurnStepsForTests } from '../../lib/turnSteps';
 import { AgentBubble } from './AgentChatItems';
 import { AgentBriefingModal } from './AgentWorkDetail';
+import { enterChat, leaveChat, renderInChat } from './activityTestChat';
 import type { Agent, AgentMessage, TurnWork } from '../../lib/agents';
 
 vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
@@ -11,8 +12,11 @@ vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
   convertFileSrc: (p: string) => `asset://${p}`,
 }));
 
+beforeEach(enterChat);
+afterEach(leaveChat);
+
 afterEach(() => {
-  clearMocks();
+  leaveChat();
   resetTurnStepsForTests();
 });
 
@@ -43,19 +47,23 @@ const reply = (w: TurnWork): AgentMessage => ({
 });
 
 describe('which account and model ran the turn', () => {
-  it('sits beside the folded line, only as recorded', () => {
-    render(<AgentBubble message={reply(work)} agent={agent} />);
-    const line = screen.getByText('Claude Code · work@acme.com · Opus');
+  it('the folded line says the model only; the engine and account are on hover', () => {
+    const { container } = renderInChat(<AgentBubble message={reply(work)} agent={agent} />);
+    const line = container.querySelector('.agent-work__ran-on')!;
+    // A receipt under every reply repeated the same address down the chat.
+    expect(line.textContent).toBe('Opus');
     expect(line).toHaveAttribute('title', 'Ran on Claude Code · work@acme.com · claude-opus-4-6');
   });
 
-  it('leaves out what the engine didn’t say', () => {
-    render(<AgentBubble message={reply({ ...work, model: undefined })} agent={agent} />);
-    expect(screen.getByText('Claude Code · work@acme.com')).toBeInTheDocument();
+  it('says nothing beside the line when no model was recorded: never the settings', () => {
+    const { container } = renderInChat(
+      <AgentBubble message={reply({ ...work, model: undefined })} agent={agent} />
+    );
+    expect(container.querySelector('.agent-work__ran-on')).toBeNull();
   });
 
   it('says nothing for a turn from before it was recorded', () => {
-    const { container } = render(
+    const { container } = renderInChat(
       <AgentBubble
         message={reply({ ...work, engine: undefined, account: undefined, model: undefined })}
         agent={agent}
@@ -75,7 +83,7 @@ describe('a step’s exact command', () => {
       }
       return null;
     });
-    render(<AgentBubble message={reply(work)} agent={agent} />);
+    renderInChat(<AgentBubble message={reply(work)} agent={agent} />);
     fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     // The step's own words are the toggle: no separate link per step.
     const shows = screen.getAllByRole('button', { name: /Show exact command$/ });
@@ -92,7 +100,7 @@ describe('a step’s exact command', () => {
   it('says “details” on a step that ran no command', () => {
     mockIPC(() => null);
     const read = { ...work.steps[0], hasExact: true };
-    render(
+    renderInChat(
       <AgentBubble message={reply({ ...work, steps: [read, work.steps[1]] })} agent={agent} />
     );
     fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
@@ -104,7 +112,7 @@ describe('a step’s exact command', () => {
 
   it('says so when it is no longer kept', async () => {
     mockIPC(() => null);
-    render(<AgentBubble message={reply(work)} agent={agent} />);
+    renderInChat(<AgentBubble message={reply(work)} agent={agent} />);
     fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     fireEvent.click(screen.getByRole('button', { name: /Show exact command$/ }));
     expect(await screen.findByText('It isn’t kept for this step any more.')).toBeInTheDocument();
@@ -127,7 +135,7 @@ describe('What it was told', () => {
       }
       return null;
     });
-    render(<AgentBubble message={reply(work)} agent={agent} />);
+    renderInChat(<AgentBubble message={reply(work)} agent={agent} />);
     fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     fireEvent.click(screen.getByRole('button', { name: 'What it was told' }));
     expect(await screen.findByText('How much to do on your own')).toBeInTheDocument();

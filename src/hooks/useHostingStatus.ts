@@ -23,7 +23,7 @@ import { usePolling } from './usePolling';
 import { getHostingStatus, deriveSectionState, isActive, shouldPoll } from '../lib/hosting';
 import type { HostingStatus, SectionState } from '../lib/hosting';
 import { logger } from '../lib/logger';
-import { asCommandError, formatCommandError } from '../lib/errors';
+import { asCommandError, formatCommandError, errorText } from '../lib/errors';
 
 /** While something is moving. */
 const ACTIVE_INTERVAL_MS = 4000;
@@ -152,7 +152,7 @@ export function useHostingStatus({ projectPath, open, pushedAt }: Options): Resu
 
   const refresh = useCallback(() => {
     void fetchOnce().catch((err) => {
-      logger.debug('hosting: manual refresh failed', { error: String(err) });
+      logger.debug('hosting: manual refresh failed', { error: errorText(err) });
     });
   }, [fetchOnce]);
 

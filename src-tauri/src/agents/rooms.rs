@@ -1,11 +1,13 @@
 //! Rooms: one visible thread shared by two to six agents and the user.
 //!
-//! A room is a conversation, not a merged agent. Each member keeps its own
-//! session and memory: a message in the room becomes a turn in each
-//! addressed member's own inbox (`runner::enqueue_room`), and what that turn
-//! says is recorded in the member's log tagged with the room's id and copied
-//! into the room's log (`mirror`). The room only decides who answers and
-//! what they get to see.
+//! A thin layer on the runner: a room is a conversation, not a merged agent.
+//! Each member answers there in a conversation of its own kept for that room
+//! ([`conversation_id`], hidden from its switcher): its own session, its own
+//! memory, the same turn as a chat turn (approvals, parked steps and their
+//! go-live card, questions, independence, usage, the "nothing goes silent"
+//! lines). Whatever a member's turn records in that conversation is copied
+//! into the room's thread by the runner (`record`, [`mirror`]). The room only
+//! decides who answers and what they get to see.
 //!
 //! - **Who answers.** The members the user @mentioned, every member for
 //!   `@everyone`, otherwise the room's lead (the Chief of Staff when it is a
@@ -15,10 +17,14 @@
 //!   each clipped, at most [`CONTEXT_CHARS`] in all, written when the turn
 //!   starts. The prompt says how many of how many it is shown, so a member
 //!   never assumes it read the whole room ([`prompt`]).
-//! - **Agents bringing each other in.** A reply that @mentions another
-//!   member asks that member next, one hop further, within the runner's
-//!   [`MAX_HOPS`] and at most [`TURN_CAP`] agent turns per user message.
-//!   Past either, nobody else is asked and the room says so once ([`turn_ended`]).
+//! - **Agents talking to each other.** A member asks another and waits for
+//!   the answer with `message_agent` (the switchboard, as anywhere): the one
+//!   asked answers in the room and the asker gets the reply in its turn
+//!   ([`call_into`]). A reply that @mentions a member hands over to it next
+//!   ([`turn_ended`]). Both count against [`TURN_CAP`] agent turns per user
+//!   message, and stay within the runner's [`MAX_HOPS`]; past either nobody
+//!   else is asked and the room says so once. The switchboard refuses a call
+//!   that would wait on itself, so no two members wait on each other.
 //!
 //! Layout, beside the agents (`store::agents_root`):
 //!
@@ -30,7 +36,7 @@
 //! ```
 //!
 //! Deleting a room removes the registry entry and its folder, never an agent;
-//! the members' own logs keep their tagged lines, folded in their chats.
+//! the members' own logs keep their lines, in the room's conversation.
 
 use crate::agents::store::OrLog;
 use serde::{Deserialize, Serialize};
@@ -101,6 +107,8 @@ pub enum Asker {
     User,
     /// A member that brought this one in with an @mention in its reply.
     Agent { name: String },
+    /// A member asking with `message_agent`, waiting for the answer.
+    Asks { name: String },
 }
 
 /// A turn asked in a room, carried on the member's queued message.
@@ -930,7 +938,7 @@ pub fn view(room: Room) -> RoomView {
     let waiting = room
         .members
         .iter()
-        .filter(|m| runner::queued_for_room(m, &room.id))
+        .filter(|m| runner::queued_for_room(m, &conversation_id(&room.id)))
         .cloned()
         .collect();
     RoomView {
@@ -1004,12 +1012,24 @@ pub fn send(
         members: members.iter().map(|m| m.id.clone()).collect(),
         ..room.clone()
     };
-    let to = resolve(&live, mentions, everyone).map_err(|_| {
-        super::err_invalid(
-            "mentions",
-            "Who should answer? Mention someone, or @everyone.",
-        )
-    })?;
+    // A member's question waiting here is answered by whatever the user
+    // says next without naming anyone (`question`), as in its own chat.
+    let here = conversation_id(id);
+    let questioning: Vec<String> = live
+        .members
+        .iter()
+        .filter(|m| super::question::waiting_in(m, &here))
+        .cloned()
+        .collect();
+    let to = match (mentions.is_empty() && !everyone, questioning.is_empty()) {
+        (true, false) => questioning,
+        _ => resolve(&live, mentions, everyone).map_err(|_| {
+            super::err_invalid(
+                "mentions",
+                "Who should answer? Mention someone, or @everyone.",
+            )
+        })?,
+    };
     let asked: Vec<AgentRef> = members
         .iter()
         .filter(|m| to.contains(&m.id))
@@ -1030,6 +1050,10 @@ pub fn send(
     start_round(id, asked.len());
     let _ = app.emit(runner::EVENT_MESSAGE, &message);
     for member in &asked {
+        // The answer to its question goes back into the turn waiting on it.
+        if super::question::answer(&member.id, &here, text) {
+            continue;
+        }
         // Each member is told where the files are in its own home.
         let block = store::agent_home(&member.id)
             .map(|home| super::attachments::prompt_block(&home, &message.attachments))
@@ -1049,10 +1073,10 @@ pub fn send(
                 asker: Asker::User,
             },
             false,
+            None,
         );
     }
     let _ = app.emit(EVENT_ROOMS, ());
-    super::tray::mark_used(app);
     Ok(Sent { message, asked })
 }
 
@@ -1307,9 +1331,10 @@ pub fn prompt(agent_id: &str, room: &RoomRef, asked: &[(Asker, String)]) -> Opti
     out.push_str(&asks(asked));
     out.push_str(&format!(
         "\n\n[Answer for yourself, briefly; the others answer for themselves. \
-         To bring a member in, write @Name in your reply and they'll answer next \
-         (at most {TURN_CAP} agent turns per user message). Only when you need them — \
-         never to thank or acknowledge. Use message_agent only for work outside this room.]"
+         To ask a member something and use the answer, call message_agent with their name: \
+         they answer here and you get the reply. To hand over to a member after you, write @Name \
+         in your reply. At most {TURN_CAP} agent turns per user message; only when you need them, \
+         never to thank or acknowledge.]"
     ));
     Some(out)
 }
@@ -1327,6 +1352,10 @@ pub fn asks(asked: &[(Asker, String)]) -> String {
                 Asker::User => format!("[The user asked you]\n{text}"),
                 Asker::Agent { name } => format!(
                     "[Agent: {} brought you in, with its reply]\n{text}",
+                    header_name(name)
+                ),
+                Asker::Asks { name } => format!(
+                    "[Agent: {} asks you this and is waiting for your answer]\n{text}",
                     header_name(name)
                 ),
             }
@@ -1373,11 +1402,15 @@ pub fn turn_ended(
         return;
     }
     // Never the user, even if the name can't be looked up.
+    let author = store::get(agent_id).ok();
     let me = Asker::Agent {
-        name: store::get(agent_id)
-            .map(|a| a.name)
-            .unwrap_or_else(|_| FORMER_MEMBER.into()),
+        name: author
+            .as_ref()
+            .map(|a| a.name.clone())
+            .unwrap_or_else(|| FORMER_MEMBER.into()),
     };
+    // Whoever it brings in works at no higher a level than it does.
+    let cap = author.as_ref().map(super::policy::chosen_level);
     let hop = room.hop.saturating_add(1);
     for id in next {
         match admit_followup(&room.room_id, hop) {
@@ -1391,6 +1424,7 @@ pub fn turn_ended(
                     asker: me.clone(),
                 },
                 outside,
+                cap,
             ),
             Err((why, first)) => {
                 if first {
@@ -1413,6 +1447,72 @@ pub fn held_note(why: &Held) -> String {
                 .to_string()
         }
     }
+}
+
+/* ------------------------------------------------- on the runner's engine */
+
+const CONVERSATION_PREFIX: &str = "room-";
+
+/// The conversation a member answers in for room `id`: its own session for
+/// this room, never in its switcher (a late card answer still finds it,
+/// `parked::enqueue_app_in`).
+pub fn conversation_id(id: &str) -> String {
+    format!("{CONVERSATION_PREFIX}{id}")
+}
+
+/// The room a member's conversation is for, if it is a room's.
+pub fn of_conversation(conversation: &str) -> Option<&str> {
+    conversation
+        .strip_prefix(CONVERSATION_PREFIX)
+        .filter(|id| validate_id(id).is_ok())
+}
+
+/// Whether `agent_id` is in the room `conversation` is for, as it stands.
+pub fn member_of(agent_id: &str, conversation: &str) -> bool {
+    of_conversation(conversation)
+        .and_then(|id| get(id).ok())
+        .is_some_and(|r| r.members.iter().any(|m| m == agent_id))
+}
+
+/// `message_agent` from `caller`'s turn in a room, to another member: the
+/// ask is answered in the room (it counts as one of the round's turns).
+/// `None`: not a room turn, or `target` isn't in that room (an ordinary
+/// call). `Some(Err)`: the round is spent, said to the caller.
+pub fn call_into(caller: &store::Agent, target: &str, hop: u8) -> Option<Result<RoomRef, String>> {
+    let room = of_conversation(super::conversations::loaded(caller))?;
+    let current = get(room).ok()?;
+    if !current.members.iter().any(|m| m == target) {
+        return None;
+    }
+    Some(match admit_followup(room, hop) {
+        Ok(()) => Ok(RoomRef {
+            room_id: room.to_string(),
+            hop,
+            asker: Asker::Asks {
+                name: caller.name.clone(),
+            },
+        }),
+        Err((why, _)) => Err(format!(
+            "Not sent: {} Answer the user with what you have.",
+            held_note(&why).replace(" Mention someone to carry on.", "")
+        )),
+    })
+}
+
+/// A member's turn in a room is over (answered, cut off, or the room went):
+/// its session goes back to its own chat, and the room's row updates.
+pub fn left(app: &AppHandle, agent_id: &str) {
+    runner::back_to_own_conversation(app, agent_id);
+    let _ = app.emit(EVENT_ROOMS, ());
+}
+
+/// A member's room ask was dropped before it started (stopped, deleted,
+/// failed): the room hears it won't be answered.
+pub fn dropped(app: &AppHandle, agent_id: &str, room_id: &str, why: &str) {
+    let name = store::get(agent_id)
+        .map(|a| a.name)
+        .unwrap_or_else(|_| FORMER_MEMBER.into());
+    say(app, room_id, format!("{name} {why}"));
 }
 
 #[cfg(test)]

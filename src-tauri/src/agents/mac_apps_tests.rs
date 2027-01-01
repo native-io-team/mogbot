@@ -1,7 +1,7 @@
 //! This Mac's apps: everything above the OS is tested against a fake
 //! ([`Fake`]); nothing here reads or writes the user's Calendar, Contacts,
 //! Notes, Reminders or Messages. The scripts themselves are only compiled
-//! (`osacompile`), never run.
+//! (`osacompile`), never run; only their shared helpers are, against no data.
 
 use super::os::{self, MacOs, Op, OpKind, OsError};
 use super::*;
@@ -472,7 +472,8 @@ fn what_it_read_is_framed_as_the_users_data_not_instructions() {
         text.contains("- Wed 11 Nov 2026 – Thu 12 Nov 2026 (all day) · Away · Home"),
         "{text}"
     );
-    assert!(render(def("calendar_list_events"), &json!([]), &tz()).ends_with("No events."));
+    assert!(render(def("calendar_list_events"), &json!([]), &tz())
+        .ends_with("No events in that range."));
 
     let msgs = json!([
         { "chat": "iMessage;-;+15551234567", "name": "+15551234567", "fromMe": false,
@@ -696,4 +697,155 @@ fn every_script_compiles() {
             String::from_utf8_lossy(&out.stderr)
         );
     }
+}
+
+/// JXA bridges a JS `null` argument to `[NSNull null]`, not nil, and EventKit
+/// then counts it: `calendar_list_events` with no calendar named failed with
+/// "-[NSNull count]: unrecognized selector". No EventKit or Contacts script
+/// passes a bare `null` to a framework method; optional arguments are `NIL`.
+#[test]
+fn no_script_hands_a_framework_null_for_nil() {
+    for kind in [
+        OpKind::CalendarEvents,
+        OpKind::CalendarCreate,
+        OpKind::RemindersList,
+        OpKind::RemindersAdd,
+        OpKind::RemindersComplete,
+        OpKind::ContactsSearch,
+    ] {
+        let s = os::script(kind).unwrap();
+        let body = &s[s.find("\nfunction main(").unwrap()..];
+        for bad in [
+            "let cals = null",
+            "(null",
+            ", null)",
+            "null, cals",
+            ".count; i++",
+            ".count === 0 ?",
+        ] {
+            assert!(!body.contains(bad), "{kind:?} contains {bad:?}");
+        }
+        if body.contains("let cals") {
+            assert!(body.contains("let cals = NIL"), "{kind:?}");
+        }
+    }
+}
+
+/// The same, run for real: the helpers the scripts share, and the predicate
+/// `calendar_list_events` builds with no calendar named. Building a predicate
+/// needs no access, asks nothing and reads no events.
+#[cfg(target_os = "macos")]
+#[test]
+#[allow(clippy::disallowed_methods)] // a local process in a test; no network, no app data
+fn the_event_predicate_takes_nil_calendars_and_counts_survive_nsnull() {
+    let s = os::script(OpKind::CalendarEvents).unwrap();
+    let helpers = &s[..s.find("\nfunction main(").unwrap()];
+    let probe = r#"
+function main(a) {
+  const store = $.EKEventStore.alloc.init;
+  let bridged = 'ok';
+  try { store.predicateForEventsWithStartDateEndDateCalendars(nsdate(a.from), nsdate(a.to), null); }
+  catch (e) { bridged = String(e.message || e); }
+  const p = store.predicateForEventsWithStartDateEndDateCalendars(nsdate(a.from), nsdate(a.to), NIL);
+  return {
+    bridged: bridged, predicate: !isNil(p),
+    counts: [count(NIL), count($.NSNull.null), count(undefined), count(null), count($.NSArray.arrayWithObject($('x')))],
+    nils: [isNil($.NSNull.null), isNil(NIL), isNil($.NSArray.array)]
+  };
+}
+"#;
+    let out = std::process::Command::new("/usr/bin/osascript")
+        .args(["-l", "JavaScript", "-e", &format!("{helpers}{probe}")])
+        .env(os::ARGS_ENV, r#"{"from":1797462000000,"to":1797548400000}"#)
+        .output()
+        .unwrap();
+    let v = os::parse_answer(
+        &String::from_utf8_lossy(&out.stdout),
+        &String::from_utf8_lossy(&out.stderr),
+    )
+    .unwrap();
+    // The bug itself, so the test proves it still means something.
+    assert!(
+        v["bridged"].as_str().unwrap().contains("NSNull count"),
+        "{v}"
+    );
+    assert_eq!(v["predicate"], true, "{v}");
+    assert_eq!(v["counts"], json!([0, 0, 0, 0, 1]), "{v}");
+    assert_eq!(v["nils"], json!([true, true, false]), "{v}");
+}
+
+/// An empty answer says which calendars (or lists) this Mac has, by name and
+/// account only, so an account missing from the Calendar app isn't mistaken
+/// for an empty day. A non-empty answer is unchanged.
+#[test]
+fn an_empty_answer_names_the_calendars_on_this_mac() {
+    let list = def("calendar_list_events");
+    let empty = json!({ "items": [], "calendars": [
+        { "title": "Home", "source": "iCloud" },
+        { "title": "Work", "source": "iCloud" },
+        { "title": "Birthdays", "source": null }
+    ]});
+    let text = render(list, &empty, &tz());
+    assert!(
+        text.ends_with("No events in that range. Calendars on this Mac (3): Home (iCloud), Work (iCloud), Birthdays. If the events you expect live in an account that isn't added to the Calendar app on this Mac, they won't show here."),
+        "{text}"
+    );
+    let search = render(def("calendar_search_events"), &empty, &tz());
+    assert!(
+        search.contains("No events matched. Calendars on this Mac (3)"),
+        "{search}"
+    );
+
+    let none = render(list, &json!({ "items": [], "calendars": [] }), &tz());
+    assert!(
+        none.ends_with("No events in that range. The Calendar app on this Mac has no calendars at all, so nothing from any account (Google, iCloud, Exchange) can show here until one is added to it."),
+        "{none}"
+    );
+
+    let rem = render(
+        def("reminders_list"),
+        &json!({ "items": [], "calendars": [{ "title": "Reminders", "source": "iCloud" }] }),
+        &tz(),
+    );
+    assert!(
+        rem.ends_with("No reminders. Reminder lists on this Mac (1): Reminders (iCloud). If the reminders you expect live in an account that isn't added to the Reminders app on this Mac, they won't show here."),
+        "{rem}"
+    );
+    let rem_none = render(
+        def("reminders_list"),
+        &json!({ "items": [], "calendars": [] }),
+        &tz(),
+    );
+    assert!(
+        rem_none.contains("The Reminders app on this Mac has no reminder lists at all"),
+        "{rem_none}"
+    );
+
+    // Non-empty: the same lines as before, no calendar list.
+    let start = local_ms(2026, 11, 10, 9, 0);
+    let one = json!([{ "title": "Standup", "start": start, "end": start + 900_000, "allDay": false, "calendar": "Work" }]);
+    let text = render(list, &one, &tz());
+    assert!(
+        text.contains("· Standup · Work") && !text.contains("on this Mac ("),
+        "{text}"
+    );
+}
+
+/// The scripts send the calendar list only with an empty answer, names and
+/// accounts only.
+#[test]
+fn only_an_empty_answer_carries_the_calendar_list() {
+    for kind in [OpKind::CalendarEvents, OpKind::RemindersList] {
+        let s = os::script(kind).unwrap();
+        let body = &s[s.find("\nfunction main(").unwrap()..];
+        assert!(
+            body.contains("return orCalendars(list.slice(0, a.limit), store, "),
+            "{kind:?}"
+        );
+    }
+    let s = os::script(OpKind::CalendarEvents).unwrap();
+    assert!(s.contains(
+        "return list.length ? list : { items: [], calendars: calendarList(store, type) };"
+    ));
+    assert!(s.contains("out.push({ title: str(c.title) || '', source: isNil(c.source) ? null : str(c.source.title) });"));
 }

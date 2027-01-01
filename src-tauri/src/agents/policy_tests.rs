@@ -447,7 +447,7 @@ fn reset_and_set_write_through_and_keep_the_mirrors_in_step() {
         load().agents[&a.id].projects.as_ref().unwrap().how,
         How::Direct
     );
-    // Admin is the Admin role's own switch on the agent: handed over, not kept here.
+    // Admins were removed (17 Dec 2026): an `admin` change is dropped, never kept or applied.
     set(
         &Target::Agent {
             agent_id: a.id.clone(),
@@ -459,7 +459,7 @@ fn reset_and_set_write_through_and_keep_the_mirrors_in_step() {
         &store::list().unwrap(),
     )
     .unwrap();
-    assert!(super::super::admin::is_admin(&store::get(&a.id).unwrap()));
+    assert!(!super::super::admin::is_admin(&store::get(&a.id).unwrap()));
     assert!(load().agents.get(&a.id).is_none_or(|o| o.admin.is_none()));
     store::set_root_for_tests(None);
 }
@@ -778,7 +778,7 @@ fn rules_and_the_way_to_change_them_are_in_the_prompt() {
     assert!(p.contains("for yourself only"));
     assert!(
         prompt_section(&eff_of(&team, &Overrides::default(), &chief()), &chief())
-            .contains("As an admin")
+            .contains("As the Chief of Staff")
     );
     // Fixed per policy: the prompt cache holds.
     assert_eq!(p, prompt_section(&e, &hiring));
@@ -866,7 +866,7 @@ fn a_proposal_says_the_change_in_plain_words() {
 }
 
 #[test]
-fn only_admins_propose_for_others_and_nobody_proposes_their_own_admin() {
+fn only_the_chief_proposes_for_others_and_nobody_proposes_admin() {
     let saved = migrate(&[]);
     let hiring = agent("h", "Hiring");
     let sales = agent("s", "Sales");
@@ -888,7 +888,7 @@ fn only_admins_propose_for_others_and_nobody_proposes_their_own_admin() {
         off.clone()
     )
     .is_ok());
-    // For another agent, or the team: admins only.
+    // For another agent, or the team: the Chief only.
     assert!(b(
         &hiring,
         false,
@@ -898,7 +898,7 @@ fn only_admins_propose_for_others_and_nobody_proposes_their_own_admin() {
         off.clone()
     )
     .unwrap_err()
-    .contains("admin"));
+    .contains("Only the Chief of Staff"));
     assert!(b(
         &hiring,
         false,
@@ -915,7 +915,7 @@ fn only_admins_propose_for_others_and_nobody_proposes_their_own_admin() {
         off.clone()
     )
     .is_ok());
-    // Its own admin role isn't its to propose.
+    // Admins were removed: nobody proposes one.
     assert!(b(
         &hiring,
         false,

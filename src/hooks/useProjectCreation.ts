@@ -40,7 +40,7 @@ import { trackError } from '../lib/analytics';
 import { buildMigrationPrompt, initMigration } from '../lib/migration';
 import { getDevServerPort } from '../lib/project';
 import { queueHandoff } from '../lib/promptHandoff';
-import { friendlyProcessError } from '../lib/errors';
+import { friendlyProcessError, errorText } from '../lib/errors';
 import { getWindowLabel } from '../lib/window';
 import { checkNpmCachePermissions } from '../lib/setup';
 import { basename } from '../lib/paths';
@@ -521,7 +521,7 @@ export function useProjectCreation({ onComplete, onCancel }: UseProjectCreationP
           );
         } catch (err) {
           logger.warn('[ProjectCreation] Could not start the migration', {
-            error: String(err),
+            error: errorText(err),
           });
           setError(
             'The project was created, but the migration could not be started. Open it and try again from the command palette.'

@@ -20,17 +20,6 @@ const BASE = [
     if (a.id === 'native') {
       return { ...a, failure: { kind: 'usage_limit' as const, resetsAt: Date.now() + 90 * MIN } };
     }
-    // You're driving its session: live, its legend lit.
-    if (a.id === 'hiring') {
-      return {
-        ...a,
-        takeover: {
-          since: Date.now() - 6 * MIN,
-          ptySession: 'takeover-hiring',
-          cli: 'claude-code',
-        },
-      };
-    }
     return a;
   }),
   agent('travel', 'Travel', {
@@ -154,7 +143,7 @@ export const agentsKeysScenarios: Scenario[] = [
     id: 'agents-keys-board',
     title: 'Agents — the team as a board of keys (What’s in flight)',
     looksRightWhen:
-      'What’s in flight ordered by attention (docs/design/in-flight-board-2026-11-10.md): Needs you · 1 leads with Lead Gen’s row (its key proud with an amber legend and spill, the loudest key) and its card; Working now has Acme Site and Research pressed and lit warm, each with Stop; Paused has Native App, drained grey and sunk; then Everyone else as a quiet well of small keys, each named with its bound letter at the top right (Hiring says “Live · You’re driving it” under its name), and the dashed New agent key. Readable in both themes; keys keep their colours.',
+      'What’s in flight ordered by attention (docs/design/in-flight-board-2026-11-10.md): Needs you · 1 leads with Lead Gen’s row (its key proud with a pulsing amber legend, the loudest key; nothing glows under any key) and its card; Working now has Acme Site and Research pressed and lit warm, each with Stop; Paused has Native App, drained grey and sunk; then Everyone else as a quiet well of small keys, each named with its bound letter at the top right (Hiring says “Live · You’re driving it” under its name), and the dashed New agent key. Readable in both themes; keys keep their colours.',
     requires: '.agents-team .agent-key[data-state="needsOk"]',
     command: 'agents.team',
     viewport: { width: 1440, height: 1000 },
@@ -164,7 +153,7 @@ export const agentsKeysScenarios: Scenario[] = [
     id: 'agents-keys-sidebar',
     title: 'Agents — small keys in the sidebar, the Chief’s chat open',
     looksRightWhen:
-      'Twelve sidebar rows, each led by a 30px key in its colourway with one legend: the app’s mark (the filled “M”) on Graphite for the Chief, money for Finance, people for Hiring, megaphone for Social Posts, shield for Security & DevOps, an inbox for Inbox. Working rows are pressed and warm-lit; Lead Gen’s key sits proud with an amber legend and spill (the loudest); Native App’s key is drained grey and sunk; Hiring’s row says “Live” in green. Every key still reads as a key at this size. The chat header shows the Chief’s 44px key.',
+      'Twelve sidebar rows, each led by a 30px key in its colourway with one legend: the app’s mark (the filled “M”) on Graphite for the Chief, money for Finance, people for Hiring, megaphone for Social Posts, shield for Security & DevOps, an inbox for Inbox. Working rows are pressed and warm-lit; Lead Gen’s key sits proud with a pulsing amber legend (the loudest); no light spills under or round any key; Native App’s key is drained grey and sunk; Hiring’s row says “Live” in green. Every key still reads as a key at this size. The chat header shows the Chief’s 44px key.',
     openSelector: AGENTS_TAB,
     requires: '.agents-list__row .agent-key[data-icon="mogbot"]',
     commands,

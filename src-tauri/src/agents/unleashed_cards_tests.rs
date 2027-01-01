@@ -88,22 +88,22 @@ fn an_unleashed_turn_that_read_a_page_then_sends_pushes_and_installs_raises_no_c
         },
         now,
     );
-    let typed = vec![words.to_string()];
+    let covers = |typed: &[String]| {
+        let step = crate::agents::plan_grant::TypedStep {
+            place: "www.linkedin.com",
+            control: "",
+            typed,
+            here: false,
+            batch: false,
+            exposed: false,
+        };
+        crate::agents::plan_grant::covers_typed("u", &step, now + 1_000)
+    };
     for _step in ["open", "paste", "Schedule", "Post"] {
-        assert!(crate::agents::plan_grant::covers_typed(
-            "u",
-            "www.linkedin.com",
-            &typed,
-            now + 1_000
-        ));
+        assert!(covers(&[words.to_string()]));
     }
     // Different words are a new send: a new card.
-    assert!(!crate::agents::plan_grant::covers_typed(
-        "u",
-        "www.linkedin.com",
-        &["Something else".to_string()],
-        now + 1_000
-    ));
+    assert!(!covers(&["Something else".to_string()]));
     // At Bold the web-read mark still asks for data leaving.
     independence::set_level(Level::GoHard, 2).unwrap();
     let b = agent("b", "Bold one");

@@ -7,10 +7,10 @@
  * hard-edged depth under them, one soft ambient shadow; the legend from the
  * icon registry shared with the desk (`agentKeyIcons.ts`).
  *
- * States (`keyPose`, `keyPaint`): working is pressed, warm-lit and breathing,
- * its light spilling under it in its own colour; live is lit and still;
- * Needs your OK, the loudest, sits proud with an amber legend and spill,
- * pulsing; paused is drained of colour, faded and sunk; new is an empty
+ * States (`keyPose`, `keyPaint`): working is pressed, warm-lit and breathing;
+ * live is lit and still; Needs your OK, the loudest, sits proud with an amber
+ * legend, pulsing. Only the face and its legend light up: nothing glows under
+ * or round the cap (no underglow; the owner, 17 Dec 2026). Paused is drained of colour, faded and sunk; new is an empty
  * socket that fades in. `pressed` (the row it's in is held) sends it down.
  *
  * Cheap by design: no timers; only opacity animates, on the UI thread, and
@@ -68,15 +68,7 @@ import {
 } from '../lib/agentKey';
 import { useMoving } from '../lib/moving';
 import { useApp } from '../lib/store';
-import {
-  fonts,
-  keyColorways,
-  keyLit,
-  keyNeutrals,
-  keySize,
-  mix,
-  type KeyColors,
-} from '../lib/theme';
+import { fonts, keyColorways, keyLit, keyNeutrals, keySize, mix } from '../lib/theme';
 
 type SavedLook = {
   colorway: string;
@@ -197,8 +189,9 @@ export const AgentKey = memo(function AgentKey({
   const pose = keyPose(g, state, pressed);
   const pips = g.details ? pipsFor(look.level) : 0;
   const paused = state === 'paused';
-  // Needs your OK at list size: steady and sharp, with no glow and no amber
-  // wash, which fill a small icon's gaps; a pale face's shade under it (agent-key.css).
+  // Needs your OK at list size: sharp, with no glow and no amber wash, which
+  // fill a small icon's gaps; a pale face's shade under it (agent-key.css).
+  // It still pulses (opacity only), the one thing that keeps it the loudest.
   const sharp = state === 'needsOk' && g.small;
   const legend = (
     <Legend
@@ -218,23 +211,6 @@ export const AgentKey = memo(function AgentKey({
       importantForAccessibility="no-hide-descendants"
       testID="agent-key"
     >
-      {pose.light !== 'none' && state !== 'live' ? (
-        <Breathing kind={pose.light === 'ask' ? 'pulse' : 'breathe'} fill>
-          <Spill
-            g={g}
-            color={spillColor(pose.light, base, neutrals.spillFace)}
-            opacity={neutrals.spill}
-          />
-        </Breathing>
-      ) : (
-        state === 'live' && (
-          <Spill
-            g={g}
-            color={spillColor('warm', base, neutrals.spillFace)}
-            opacity={neutrals.spill}
-          />
-        )
-      )}
       <View style={[StyleSheet.absoluteFill, paused && { opacity: neutrals.pausedOpacity }]}>
         {/* The depth: the cap's own shape, solid, set down under it; the soft ambient under that. */}
         <View
@@ -298,7 +274,7 @@ export const AgentKey = memo(function AgentKey({
             {state === 'needsOk' && !sharp && (
               <FaceGlow g={g} color={keyLit.askFace} opacity={0.24} />
             )}
-            {state === 'needsOk' && !sharp ? <Breathing kind="pulse">{legend}</Breathing> : legend}
+            {state === 'needsOk' ? <Breathing kind="pulse">{legend}</Breathing> : legend}
             {g.details && look.boundKey && (
               <Text
                 testID="agent-key-sub"
@@ -343,11 +319,6 @@ export const AgentKey = memo(function AgentKey({
   );
 });
 
-/** The spill's colour: the key's own face warmed (working, live), or amber (needs your OK). */
-function spillColor(light: KeyLight, paint: KeyColors, faceShare: number): string {
-  return light === 'ask' ? keyLit.askSpill : mix(paint.face, keyLit.spillWarm, faceShare);
-}
-
 /** A vertical light-to-shade wash over a cap or face: white at the top, clear at `at`, black at the foot. */
 function Wash({
   width,
@@ -376,31 +347,6 @@ function Wash({
         </LinearGradient>
       </Defs>
       <Rect width={width} height={height} rx={corner} fill={`url(#${gid})`} />
-    </Svg>
-  );
-}
-
-/** Light spilling onto what the key sits on: a soft radial wider than the key, behind it. */
-function Spill({ g, color, opacity }: { g: KeyGeometry; color: string; opacity: number }) {
-  const gid = `s${useId().replace(/:/g, '')}`;
-  const w = g.size * 1.7;
-  const h = g.size * 1.85;
-  return (
-    <Svg
-      testID="agent-key-spill"
-      width={w}
-      height={h}
-      pointerEvents="none"
-      style={{ position: 'absolute', left: -g.size * 0.35, top: -g.size * 0.35 }}
-    >
-      <Defs>
-        <RadialGradient id={gid} cx="50%" cy="50%" rx="50%" ry="50%">
-          <Stop offset="0" stopColor={color} stopOpacity={opacity} />
-          <Stop offset="0.55" stopColor={color} stopOpacity={opacity * 0.55} />
-          <Stop offset="1" stopColor={color} stopOpacity={0} />
-        </RadialGradient>
-      </Defs>
-      <Rect width={w} height={h} fill={`url(#${gid})`} />
     </Svg>
   );
 }

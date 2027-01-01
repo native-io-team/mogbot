@@ -126,6 +126,61 @@ describe('LoginCard', () => {
     expect(screen.getByRole('button', { name: 'Use my browser' })).toBeInTheDocument();
   });
 
+  it('a sign-in in the user’s Chrome is one Open it, then I’m signed in; never a key', async () => {
+    vi.useFakeTimers();
+    const calls: [string, unknown][] = [];
+    mockIPC((cmd, args) => {
+      calls.push([cmd, args]);
+      return null;
+    });
+    const studio: LoginRequest = {
+      service: 'other',
+      title: 'Sanity Studio (acme.com/studio)',
+      why: 'Add the 2 approved experts in Acme’s Studio.',
+      abilities: [{ id: 'read', label: 'Read your Sanity Studio' }],
+      options: [{ id: 'browser', method: 'browser', label: 'Open it', detail: 'Your Chrome.' }],
+      site: 'acme.com',
+      chromeSignIn: true,
+    };
+    const title = { title: 'Sign in to acme.com in your Chrome' };
+    const { rerender } = renderCard(card(studio, title));
+    expect(screen.getByText('Sign in to acme.com in your Chrome')).toBeInTheDocument();
+    expect(screen.queryByText(/API key|Keychain|Read your Sanity/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Other ways/ })).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(ARM_MS + 10);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Open it' }), { detail: 1 });
+      await Promise.resolve();
+    });
+    const opened = card(
+      {
+        ...studio,
+        flow: {
+          state: 'waiting',
+          option: 'browser',
+          startedAt: 0,
+          message: 'Sign in to acme.com in Chrome on this Mac.',
+        },
+      },
+      title
+    );
+    rerender(
+      <ApprovalCard message={opened} agentName="Recruiter" paused={false} onAnswer={vi.fn()} />
+    );
+    expect(screen.getByText('Sign in to acme.com in Chrome on this Mac.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'I’m signed in' }), { detail: 1 });
+      await Promise.resolve();
+    });
+    expect(calls).toEqual([
+      ['agents_login_start', { agentId: 'recruiter', requestId: 'r1', optionId: 'browser' }],
+      ['agents_login_start', { agentId: 'recruiter', requestId: 'r1', optionId: 'signed_in' }],
+    ]);
+  });
+
   it('Connect starts the sign-in on the Mac with the option chosen', async () => {
     vi.useFakeTimers();
     const calls: [string, unknown][] = [];

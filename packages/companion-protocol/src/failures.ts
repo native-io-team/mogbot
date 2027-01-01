@@ -142,9 +142,10 @@ export function failureFixAtMac(
 /**
  * `user_chrome`: set up Your Chrome; `user_chrome_check`: it's on but not
  * connected, so the button says to check it (the note says opening Chrome
- * reconnects it); `disk`: Settings → Agents → Disk space.
+ * reconnects it); `disk`: Settings → Agents → Disk space; `waiting`: "Waiting
+ * on you: …" under a turn's reply, Review brings its open cards into view.
  */
-export type NoteFix = 'user_chrome' | 'user_chrome_check' | 'disk';
+export type NoteFix = 'user_chrome' | 'user_chrome_check' | 'disk' | 'waiting';
 
 /** The button's words for a note's fix. */
 export function noteFixLabel(fix: NoteFix): string {
@@ -155,5 +156,7 @@ export function noteFixLabel(fix: NoteFix): string {
       return 'Check Your Chrome';
     case 'disk':
       return 'Free up space';
+    case 'waiting':
+      return 'Review';
   }
 }

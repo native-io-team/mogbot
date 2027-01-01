@@ -37,7 +37,7 @@ interface HomeSidebarProps {
   navContent?: ReactNode;
   /** Agents mode's conversation search, in the palette trigger's place. */
   searchContent?: ReactNode;
-  /** Agents mode's Catch up, under the search panel, never scrolled away. */
+  /** Agents mode's Needs you, under the search panel, never scrolled away. */
   pinnedContent?: ReactNode;
   isSidebarHidden: boolean;
   onToggleSidebar: () => void;

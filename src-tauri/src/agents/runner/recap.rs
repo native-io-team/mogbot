@@ -83,9 +83,18 @@ pub(in crate::agents) fn recap_prompt_with(
     out
 }
 
+fn since_fresh(log: &[store::AgentMessage]) -> &[store::AgentMessage] {
+    let since = log
+        .iter()
+        .rposition(|m| m.fresh && m.kind == MessageKind::Note)
+        .map_or(0, |i| i + 1);
+    &log[since..]
+}
+
 /// What is still open in the recap's window: requests waiting on the user,
 /// and the questions put to them they haven't answered.
 pub(super) fn recap_open(log: &[store::AgentMessage]) -> Vec<String> {
+    let log = since_fresh(log);
     let mut open: Vec<String> = log
         .iter()
         .filter_map(|m| m.approval.as_ref())
@@ -177,13 +186,9 @@ pub(super) fn recap_lines_except(
     log: &[store::AgentMessage],
     skip: &std::collections::HashSet<String>,
 ) -> Vec<String> {
-    let since = log
-        .iter()
-        .rposition(|m| m.fresh && m.kind == MessageKind::Note)
-        .map_or(0, |i| i + 1);
     let mut out = Vec::new();
     let mut used = 0;
-    for line in log[since..]
+    for line in since_fresh(log)
         .iter()
         .rev()
         // An import conversation was the sealed interview's, never this

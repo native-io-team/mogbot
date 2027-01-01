@@ -177,6 +177,11 @@ const chrome = (over: Record<string, unknown>) => ({
   ...over,
 });
 
+const SHARED_BROWSER = {
+  exists: true,
+  sites: ['figma.com', 'google.com', 'linkedin.com', 'os.example.com', 'vercel.com', 'x.com'],
+};
+
 const chromeAt = (
   id: string,
   title: string,
@@ -352,6 +357,40 @@ export const agentsProbeScenarios: Scenario[] = [
       { key: 'ArrowRight' },
     ],
     commands: keyboardCommands,
+  },
+  {
+    id: 'settings-shared-browser',
+    title: 'Settings — the browser all the agents shared',
+    looksRightWhen:
+      'Under Your Chrome: “Shared agents’ browser”, two lines saying agents use your own Chrome now and this one may still be signed in to the sites listed under it, a few to a row, then “Delete it and its sign-ins…” (outlined, not red).',
+    command: 'agents.userChrome',
+    requires: '.shared-browser',
+    clipSelector: 'section[aria-labelledby="agents-settings-shared-browser"]',
+    commands: { agents_overview: overview(TEAM), agents_shared_browser: SHARED_BROWSER },
+  },
+  {
+    id: 'settings-shared-browser-confirm',
+    title: 'Settings — deleting the shared browser',
+    looksRightWhen:
+      'A confirm titled “Delete the shared agents’ browser?”: the same sites listed, that it can’t be undone and your own Chrome isn’t touched, Cancel and a red Delete.',
+    command: 'agents.userChrome',
+    requires: '.shared-browser',
+    clipSelector: '[role="dialog"][aria-modal="true"]:last-of-type',
+    afterCommand: [{ click: '.shared-browser button' }],
+    commands: { agents_overview: overview(TEAM), agents_shared_browser: SHARED_BROWSER },
+  },
+  {
+    id: 'settings-shared-browser-unfinished',
+    title: 'Settings — a shared-browser delete that stopped partway',
+    looksRightWhen:
+      '“Shared agents’ browser”: deleting it didn’t finish, part of it is still on this computer, maybe with sign-ins; no list of sites; “Finish deleting it…” (outlined, not red).',
+    command: 'agents.userChrome',
+    requires: '.shared-browser',
+    clipSelector: 'section[aria-labelledby="agents-settings-shared-browser"]',
+    commands: {
+      agents_overview: overview(TEAM),
+      agents_shared_browser: { exists: false, sites: null, unfinished: true },
+    },
   },
   chromeAt(
     'settings-agents-user-chrome-off',

@@ -29,7 +29,7 @@ export interface LiveAlertDeps {
   agent: (agentId: string) => Pick<Agent, 'id' | 'name' | 'muted' | 'hidden'> | undefined;
   /** The app is in front with this agent's chat open. */
   inFront: (agentId: string) => boolean;
-  post: (alert: Alert) => Promise<unknown>;
+  post: (alert: Alert) => Promise<boolean>;
   postNotice: (notice: ApprovalNotice) => Promise<boolean>;
   dismissPushFor: (agentId: string, kinds: PushKind[]) => Promise<unknown>;
   now: () => number;
@@ -87,12 +87,12 @@ export class LiveAlerts {
       if (agent && (agent.muted || agent.hidden)) return;
       this.waiting.add(alert.messageId);
     }
-    await this.deps.post({
+    const posted = await this.deps.post({
       ...alert,
       title: redact(alert.title).text,
       body: redact(alert.body).text,
     });
-    this.dropPush(alert.agentId, pushKindsFor(alert));
+    if (posted) this.dropPush(alert.agentId, pushKindsFor(alert));
   }
 
   forget() {

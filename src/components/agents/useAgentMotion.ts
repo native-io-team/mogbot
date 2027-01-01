@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
+import { FADE_BACKSTOP_MS, fadeOnOpen } from '../../lib/chatMount';
 import { prefersReducedMotion } from '../../lib/motion';
 import { MOTION_DURATION } from '../../../packages/companion-protocol/src/motion';
 
@@ -22,6 +23,18 @@ import { MOTION_DURATION } from '../../../packages/companion-protocol/src/motion
 const END_BACKSTOP_MS = 3 * MOTION_DURATION.exitScreen;
 
 export { prefersReducedMotion };
+
+/**
+ * Nobody can be watching: the window is behind others, the app is hidden or
+ * the screen is locked. WebKit suspends CSS animations then, and an entrance
+ * that starts at opacity 0 holds its element invisible until the page is seen
+ * again (20 Dec: a chat driven from the phone was blank on the desk, every
+ * line in the DOM). So what arrives unseen is simply there, the same rule as
+ * a chat opening (`fadeOnOpen`).
+ */
+function unseen(): boolean {
+  return typeof document === 'undefined' || !fadeOnOpen(document);
+}
 
 /**
  * Which items arrived while this chat was open. The ids present when the
@@ -47,6 +60,8 @@ export function useArrivals(ids: readonly string[] | undefined): (id: string) =>
       seen.add(id);
     }
     setBaseline({ first: ids[0], seen });
+  } else if (ids && baseline && unseen() && ids.some((id) => !baseline.seen.has(id))) {
+    setBaseline({ first: baseline.first, seen: new Set([...baseline.seen, ...ids]) });
   }
   return useCallback((id: string) => baseline !== null && !baseline.seen.has(id), [baseline]);
 }
@@ -64,6 +79,9 @@ export function useArrivals(ids: readonly string[] | undefined): (id: string) =>
 export function useNewKeys(keys: readonly string[], ready = true): (key: string) => boolean {
   const [baseline, setBaseline] = useState<ReadonlySet<string> | null>(null);
   if (ready && baseline === null) setBaseline(new Set(keys));
+  else if (ready && baseline && unseen() && keys.some((key) => !baseline.has(key))) {
+    setBaseline(new Set([...baseline, ...keys]));
+  }
   return useCallback((key: string) => baseline !== null && !baseline.has(key), [baseline]);
 }
 
@@ -76,7 +94,9 @@ type Phase = 'static' | 'entering' | 'leaving' | 'hidden';
  */
 export function usePresence(visible: boolean) {
   const [phase, setPhase] = useState<Phase>(visible ? 'static' : 'hidden');
-  if (visible && (phase === 'hidden' || phase === 'leaving')) setPhase('entering');
+  if (visible && (phase === 'hidden' || phase === 'leaving')) {
+    setPhase(unseen() ? 'static' : 'entering');
+  }
   if (!visible && (phase === 'static' || phase === 'entering')) {
     setPhase(prefersReducedMotion() ? 'hidden' : 'leaving');
   }
@@ -121,6 +141,18 @@ export function useRecently(value: boolean, ms: number): boolean {
 /** How long a glide to a new line is given before it counts as over. */
 const GLIDE_MS = 500;
 
+/**
+ * After a chat opens it checks this often, for this long, that it is still on
+ * its newest line: timers, not frames or observers, which WebKit holds in a
+ * window that's behind others (a launch with `open -g`). A result card's
+ * pictures take their height only once loaded and measured, well after the
+ * first paint, and the observer never told a hidden window.
+ */
+export const OPEN_PIN_EVERY_MS = 500;
+export const OPEN_PIN_FOR_MS = 15_000;
+/** After a picture loads: once its shape is measured and drawn (a phone screen grows tall). */
+const AFTER_LOAD_MS = [50, 300];
+
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
 /** A key that scrolls the chat: a scrolling key, not typed into a field or pressed on a button. */
@@ -155,6 +187,8 @@ export function useFollowBottom(
   // after the page loads (performance.now() starts at 0), and a chat opened
   // then (the Chief, on launch) stopped following as its lines settled.
   const lastInput = useRef(-Infinity);
+  /** Where the last pin put the scroll: the reader leaves the bottom only by moving above it. */
+  const pinnedTop = useRef(Infinity);
 
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const follow = useCallback(
@@ -162,6 +196,7 @@ export function useFollowBottom(
       const el = scrollRef.current;
       if (!el) return;
       const top = el.scrollHeight - el.clientHeight;
+      pinnedTop.current = top;
       if (smooth && !prefersReducedMotion() && top > el.scrollTop + 1) {
         glideUntil.current = performance.now() + GLIDE_MS;
         el.scrollTo({ top, behavior: 'smooth' });
@@ -203,6 +238,15 @@ export function useFollowBottom(
    * is not the reader leaving the bottom, and must not stop the following.
    */
   const readerScrolled = useCallback(() => performance.now() - lastInput.current < 1000, []);
+  /**
+   * Whether the reader has left the bottom: their own input just now, and the
+   * scroll moved above where the chat last pinned it. Content growing under a
+   * pinned chat leaves the scroll where it was; that is not leaving.
+   */
+  const readerLeft = useCallback(() => {
+    const el = scrollRef.current;
+    return !!el && readerScrolled() && el.scrollTop < pinnedTop.current - 1;
+  }, [scrollRef, readerScrolled]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -230,11 +274,16 @@ export function useFollowBottom(
     // follow that landed made the next second's layout shifts (lines drawn
     // at their real height) read as the reader leaving the bottom.
     const landed = () => {
-      if (el.scrollHeight - el.clientHeight - el.scrollTop < 1) glideUntil.current = 0;
+      if (el.scrollHeight - el.clientHeight - el.scrollTop >= 1) return;
+      glideUntil.current = 0;
+      // On the bottom, however it got there (the reader scrolling back down):
+      // leaving it is moving above here.
+      pinnedTop.current = el.scrollTop;
     };
-    const observer = new ResizeObserver(() => {
+    const pinned = () => {
       if (atBottomRef.current) follow(false);
-    });
+    };
+    const observer = new ResizeObserver(pinned);
     observer.observe(content);
     // The scroller itself shrinks when a bar appears over the composer (an
     // import's, a take-over's): the newest card would slide under it, its
@@ -246,7 +295,39 @@ export function useFollowBottom(
     el.addEventListener('keydown', key);
     // The scrollbar, and a middle-click autoscroll.
     el.addEventListener('pointerdown', press, { passive: true });
+    // Growth the observer can miss: the Chief's chat opened short of its
+    // newest result card, launched behind other windows, as the card's phone
+    // screenshots loaded and grew tall. A picture finishing (a load event,
+    // delivered in a background window too, and again once its shape is
+    // drawn), the window coming back, and a pin every half second for the
+    // first seconds each put a chat that is still following back on its
+    // newest line. Only the reader's own scroll lets go (`readerLeft`).
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const later = (ms: number, then: () => void) => {
+      const t = setTimeout(() => {
+        timers.delete(t);
+        then();
+      }, ms);
+      timers.add(t);
+    };
+    const loaded = () => {
+      pinned();
+      AFTER_LOAD_MS.forEach((ms) => later(ms, pinned));
+    };
+    const opened = performance.now();
+    const tick = () => {
+      pinned();
+      if (performance.now() - opened < OPEN_PIN_FOR_MS) later(OPEN_PIN_EVERY_MS, tick);
+    };
+    later(OPEN_PIN_EVERY_MS, tick);
+    content.addEventListener('load', loaded, true);
+    document.addEventListener('visibilitychange', pinned);
+    window.addEventListener('focus', pinned);
     return () => {
+      timers.forEach(clearTimeout);
+      content.removeEventListener('load', loaded, true);
+      document.removeEventListener('visibilitychange', pinned);
+      window.removeEventListener('focus', pinned);
       observer.disconnect();
       el.removeEventListener('scroll', landed);
       el.removeEventListener('wheel', stop);
@@ -256,7 +337,7 @@ export function useFollowBottom(
     };
   }, [scrollRef, contentRef, atBottomRef, follow]);
 
-  return { follow, isGliding, readerScrolled };
+  return { follow, isGliding, readerScrolled, readerLeft };
 }
 
 /**
@@ -378,4 +459,20 @@ export function useFlipReorder(
       row.style.transform = '';
     }
   }, [containerRef, selector, orderKey]);
+}
+
+/**
+ * Whether a chat just opened fades its lines in (`data-fade`): only when the
+ * window is surely seen (`fadeOnOpen`), and never for longer than
+ * `FADE_BACKSTOP_MS`, a plain timer rather than a frame or an animation's
+ * end, which a hidden window never delivers. Off, the lines are just there.
+ */
+export function useOpenFade(): boolean {
+  const [fade, setFade] = useState(() => fadeOnOpen(document));
+  useEffect(() => {
+    if (!fade) return;
+    const off = window.setTimeout(() => setFade(false), FADE_BACKSTOP_MS);
+    return () => window.clearTimeout(off);
+  }, [fade]);
+  return fade;
 }

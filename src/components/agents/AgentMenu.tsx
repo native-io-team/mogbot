@@ -3,7 +3,7 @@
  * header's right edge. Three groups in the spec's order — what it has going
  * (Tasks, Usage, Routines, Conversations, Files), what it is (Instructions
  * and memory, Apps and logins, Model, Independence), and taking it over or
- * deleting it, Delete last. Pin, Mute, Hide and Share as a recipe are on the
+ * deleting it, Delete last. Pin, Mute and Hide are on the
  * sidebar row's right-click; What it was told is at the foot of Instructions
  * and memory; going back is Rewind on each message. Rows open the existing
  * popovers and pages; the menu adds only Tasks.
@@ -36,7 +36,7 @@ import type { Agent, AgentIndependence, TaskCounts } from '../../lib/agents';
 import { ENGINE_LABEL } from '../../lib/agents';
 import { INDEPENDENCE_LABEL } from '../../../packages/companion-protocol/src/independence';
 import { toDoLine } from './AgentTasksPanel';
-import { takeoverItems, type AgentActions } from './AgentActions';
+import type { AgentActions } from './AgentActions';
 
 export const MENU_COPY = {
   tasks: 'Tasks',
@@ -107,7 +107,7 @@ export function AgentMenu({
   onModel: () => void;
   /** "What it can reach" in the editor. Absent where there is no editor. */
   onApps?: () => void;
-  /** Instructions (Edit), Independence (on its own), Take over, Delete. */
+  /** Instructions (Edit), Independence (on its own), Delete. */
   actions: AgentActions;
   /** Pause (or resume) this agent. Absent where the Mac can't (older build). */
   onPause?: (agent: Agent, paused: boolean) => void;
@@ -116,7 +116,6 @@ export function AgentMenu({
 }) {
   const value = tasksValue(agent.tasks);
   const level = agent.independence ?? teamIndependence ?? undefined;
-  const takeover = takeoverItems(agent, actions.onTakeOver, actions.onHandBack);
   return (
     <Dropdown
       align="right"
@@ -178,10 +177,7 @@ export function AgentMenu({
           onSelect={() => actions.onOnItsOwn?.(agent)}
         />
       )}
-      {(takeover.length > 0 || !agent.isMain) && <DropdownDivider />}
-      {takeover.map((item) => (
-        <Row key={item.label} icon={item.icon} label={item.label} onSelect={item.run} />
-      ))}
+      {!agent.isMain && <DropdownDivider />}
       {!agent.isMain && onPause && (
         <Row
           icon={agent.paused ? <PlayOutlineIcon size={12} /> : <PauseOutlineIcon size={12} />}

@@ -27,8 +27,7 @@ import {
   SKILL_OFFER_NOTE,
   cantAlwaysAllow,
 } from '@shipstudio/companion-protocol';
-import {
-} from '../lib/agents';
+import {} from '../lib/agents';
 import { highRisk } from '../lib/needsYou';
 import {
   Children,
@@ -51,6 +50,7 @@ import {
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import {
   approvalFields,
+  isBrowserTool,
   capFields,
   cardOutcome,
   describeScope,
@@ -80,24 +80,69 @@ import { useComputer } from '../lib/computer';
  */
 export const ARM_MS = 400;
 
-const UNARMED = Symbol('unarmed');
+/**
+ * The longest a card that keeps changing shape may hold its answers back:
+ * past this they are live while it still changes, or an Allow could take no
+ * tap for as long as it does (issue 112).
+ */
+export const ARM_CAP_MS = 2000;
+
+/** Unchanged for this long, a card has stopped changing: the next change waits again. */
+const CALM_MS = 2 * ARM_MS;
+
+interface Beat {
+  pending: boolean;
+  layout: string | number | boolean;
+  /** Its shape has held for `ARM_MS`. */
+  settled: boolean;
+  /** Its shape has held for `CALM_MS`: whatever made it change is over. */
+  calm: boolean;
+  /** It has kept changing for `ARM_CAP_MS`: live until it is calm. */
+  capped: boolean;
+}
 
 /**
  * Whether a pending card's answers are live yet: false for `ARM_MS` after it
- * lands, and again for `ARM_MS` whenever its `layout` changes (a rotation, a
- * banner, the pin coming or going): a reflow can put a different answer
- * under a thumb that was already moving.
+ * lands, and again for `ARM_MS` after every change of its `layout` (a
+ * rotation, a banner, the pin coming or going, back to a shape it had before
+ * included): a reflow can put a different answer under a thumb that was
+ * already moving. Never for more than `ARM_CAP_MS` of changes in a row.
  */
 export function useArmed(pending: boolean, layout: string | number | boolean = '') {
-  const [armedFor, setArmedFor] = useState<unknown>(UNARMED);
+  const [beat, setBeat] = useState<Beat>(() => ({
+    pending,
+    layout,
+    settled: false,
+    calm: false,
+    capped: false,
+  }));
+  let now = beat;
+  // Set in the render that changes it, so there's no frame where a new shape
+  // is live before its beat has passed.
+  if (beat.pending !== pending || beat.layout !== layout) {
+    now = { pending, layout, settled: false, calm: false, capped: beat.capped && pending };
+    setBeat(now);
+  }
+  // Both start over at every change, and count only for the shape they timed:
+  // one can fire after a new shape is drawn, just before it is cleared.
   useEffect(() => {
     if (!pending) return;
-    const timer = setTimeout(() => setArmedFor(layout), ARM_MS);
-    return () => clearTimeout(timer);
+    const mine = (b: Beat, then: Partial<Beat>) => (b.layout === layout ? { ...b, ...then } : b);
+    const settle = setTimeout(() => setBeat((b) => mine(b, { settled: true })), ARM_MS);
+    const calm = setTimeout(() => setBeat((b) => mine(b, { calm: true, capped: false })), CALM_MS);
+    return () => {
+      clearTimeout(settle);
+      clearTimeout(calm);
+    };
   }, [pending, layout]);
-  // Derived in the render that changes the layout: there's no frame where the
-  // new layout is live before its beat has passed.
-  return pending && armedFor === layout;
+  // This one runs on from the first change until the card is calm.
+  const changing = pending && !now.calm;
+  useEffect(() => {
+    if (!changing) return;
+    const cap = setTimeout(() => setBeat((b) => (b.calm ? b : { ...b, capped: true })), ARM_CAP_MS);
+    return () => clearTimeout(cap);
+  }, [changing]);
+  return pending && (now.settled || now.capped);
 }
 
 /**
@@ -309,12 +354,12 @@ export function ApprovalCard({
   const [denyWord, allowWord] = approval.front
     ? ['Not now', 'Check again']
     : handoff
-        ? ['Ignore', 'Save to memory']
-        : gate
-          ? [GATE_DENY, GATE_ALLOW]
-          : skill
-            ? [SKILL_NOT_NOW, SKILL_SAVE]
-            : ['Deny', 'Allow'];
+      ? ['Ignore', 'Save to memory']
+      : gate
+        ? [GATE_DENY, GATE_ALLOW]
+        : skill
+          ? [SKILL_NOT_NOW, SKILL_SAVE]
+          : ['Deny', 'Allow'];
   // Deny and Allow share the row beside ⋯ while both say their word whole.
   const share = useActionShare(
     crossover ? [CROSSOVER_WAIT, CROSSOVER_ONCE, CROSSOVER_ALWAYS] : [denyWord, allowWord],
@@ -456,15 +501,15 @@ export function ApprovalCard({
           ? 'exclamationmark.triangle'
           : skill
             ? 'graduationcap'
-              : crossover
-                ? 'arrow.left.arrow.right'
-                : consent
-                  ? 'square.and.arrow.down'
-                  : approval.settings
-                    ? 'slider.horizontal.3'
-                    : gate
-                      ? 'arrow.trianglehead.2.clockwise'
-                      : 'checkmark.shield'
+            : crossover
+              ? 'arrow.left.arrow.right'
+              : consent
+                ? 'square.and.arrow.down'
+                : approval.settings
+                  ? 'slider.horizontal.3'
+                  : gate
+                    ? 'arrow.trianglehead.2.clockwise'
+                    : 'checkmark.shield'
       }
       title={heading}
       // Whose and where, as its sibling import card says it.
@@ -483,17 +528,17 @@ export function ApprovalCard({
         !connected
           ? offlineNote()
           : gate
-              ? 'It waits for you, and closes if the routine runs again first.'
-              : skill
-                ? [skillCardNote(skill), SKILL_OFFER_NOTE].filter(Boolean).join(' ')
-                : paused &&
-                    !fit.pinned &&
-                    !consent &&
-                    !approval.settings &&
-                    !approval.slackReply &&
-                    !crossover
-                  ? 'It paused here for you. Allow it and it picks up where it left off.'
-                  : undefined
+            ? 'It waits for you, and closes if the routine runs again first.'
+            : skill
+              ? [skillCardNote(skill), SKILL_OFFER_NOTE].filter(Boolean).join(' ')
+              : paused &&
+                  !fit.pinned &&
+                  !consent &&
+                  !approval.settings &&
+                  !approval.slackReply &&
+                  !crossover
+                ? 'It paused here for you. Allow it and it picks up where it left off.'
+                : undefined
       }
       actions={answers ? actions : undefined}
     >
@@ -1087,7 +1132,18 @@ function Summarized({
   const [open, setOpen] = useState(openAtFirst);
   const summary = approval.summary?.trim();
   if (approval.plan) return <PlanList plan={approval.plan} />;
-  if (!summary || approvalFields(approval.tool, approval.input)) {
+  const fields = approvalFields(approval.tool, approval.input, approval.detail);
+  // A browser step: what it would do and why, then its rows (the control,
+  // the page), as the desk shows it.
+  if (summary && fields && isBrowserTool(approval.tool)) {
+    return (
+      <View style={{ gap: space.xs }}>
+        <T color={colors.textBody}>{summary}</T>
+        <Fields fields={fields} lines={lines} />
+      </View>
+    );
+  }
+  if (!summary || fields) {
     return <Detail approval={approval} lines={lines} />;
   }
   return (
@@ -1113,7 +1169,7 @@ function Summarized({
 
 function Detail({ approval, lines }: { approval: Approval; lines: number }) {
   if (approval.settings) return <SettingsChange proposal={approval.settings} />;
-  const fields = approvalFields(approval.tool, approval.input);
+  const fields = approvalFields(approval.tool, approval.input, approval.detail);
   if (!fields) return <Command text={approval.detail} lines={lines} />;
   return <Fields fields={fields} lines={lines} />;
 }

@@ -58,7 +58,7 @@
     (var(--control-height-standard) * 4) + (var(--button-gap) * 3) + (var(--spacing-sm) * 2)
   );
   --agents-chat-width: 720px;
-  /* A full page (Missions, Team, Usage) has its own, wider column, centred the same way. */
+  /* A full page (Team, Usage) has its own, wider column, centred the same way. */
   --agents-page-width: 960px;
   --agents-page-inset: max(var(--agents-chat-gutter), (100% - var(--agents-page-width)) / 2);
   /* The least space either side of the column. */
@@ -366,8 +366,6 @@
   :is(
     .agents-list__row.is-current,
     .agents-search__hit.is-current,
-    .agents-catchup__row.is-selected,
-    button.agents-catchup__row:hover,
     .account-switcher__row[aria-current='page']
   ) {
   --text-secondary: var(--color-gray-300);
@@ -390,14 +388,6 @@
    dot, here and in the conversation header. */
 .agents-list__row .agents-list__preview[data-state='waiting'] {
   color: var(--accent-warning);
-}
-
-/* Live (you're driving it): the word in green, as on the board. */
-.agents-list__state-word {
-  font-weight: var(--font-weight-label);
-}
-.agents-list__state-word[data-state='live'] {
-  color: var(--text-success);
 }
 
 /* A state in a pill, then its words: one line, the words cut first. The pill
@@ -595,7 +585,7 @@
 }
 
 /* On the rail it sits on the badge's top-right corner, ringed in the panel's
-   colour so it reads apart from the cap and any light spilling round it. */
+   colour so it reads apart from the cap. */
 .workspace-sidebar.is-hidden .agents-list__status .agent-unread-dot {
   box-shadow: 0 0 0 var(--border-width-emphasis) var(--surface-panel);
 }
@@ -848,7 +838,9 @@ body[data-agent-dragging] * {
   user-select: none;
 }
 
-/* A working row's 6px grey dot before its step; the clock is in the time column. */
+/* A working row's 6px dot before its step, in the running colour the panel's
+   Now rows use (one dot colour per state, wherever it shows); the clock is in
+   the time column. */
 .agents-list__working-dot {
   flex: 0 0 auto;
   align-self: center;
@@ -856,7 +848,7 @@ body[data-agent-dragging] * {
   height: 6px; /* css-ok: the spec's 6px mark */
   margin-right: var(--spacing-xs);
   border-radius: var(--radius-pill);
-  background: var(--text-muted);
+  background: var(--status-running);
 }
 
 /* ------------------------------------------------- narrow (under 240px) */
@@ -926,12 +918,12 @@ body[data-agent-dragging] * {
   position: relative;
 }
 
-/* The Catch up tile's count: amber, on the tile's corner (rail only). */
-.agents-catchup-row__tile {
+/* The Needs you tile's count: amber, on the tile's corner (rail only). */
+.agents-needs-you-row__tile {
   position: relative;
 }
 
-.agents-catchup-row__count {
+.agents-needs-you-row__count {
   position: absolute;
   top: calc(var(--spacing-xs) * -1);
   right: calc(var(--spacing-xs) * -1);

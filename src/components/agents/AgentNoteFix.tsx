@@ -17,11 +17,13 @@ import {
   type SettingsSectionRequest,
 } from '../../lib/settings';
 import { TextButton } from '../primitives/TextButton';
+import { getAgentsSnapshot } from '../../lib/agentsStore';
+import { useOpenNeedsYou } from './NeedsYouQueue';
 
 export { noteFixLabel };
 
 /** Where each fix is done: a part of Settings → Agents. */
-const SECTION: Record<NoteFix, SettingsSectionRequest> = {
+const SECTION: Record<Exclude<NoteFix, 'waiting'>, SettingsSectionRequest> = {
   user_chrome: 'agent-user-chrome',
   user_chrome_check: 'agent-user-chrome',
   disk: 'agent-disk',
@@ -29,8 +31,15 @@ const SECTION: Record<NoteFix, SettingsSectionRequest> = {
 
 export function NoteFixLine({ message, arrived }: { message: AgentMessage; arrived?: boolean }) {
   const openModal = useOpenModal();
+  const openNeedsYou = useOpenNeedsYou();
   const fix = message.fix!;
   const open = () => {
+    // "Waiting on you": Needs you, on this agent's first card still open.
+    if (fix === 'waiting') {
+      const lines = getAgentsSnapshot().messages[message.agentId] ?? [];
+      openNeedsYou(lines.find((m) => m.approval?.status === 'pending')?.id);
+      return;
+    }
     requestSettingsTabOnOpen('agents');
     requestSettingsSectionOnOpen(SECTION[fix] ?? 'agent-user-chrome');
     openModal('settings');

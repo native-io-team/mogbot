@@ -23,8 +23,8 @@ Click it for the full view, also in **Settings → Accounts & usage**.
 - An account nobody has used for a while lets its sign-in lapse. The app asks Claude Code to renew
   it (no agent turn runs and nothing is spent), at most every 15 minutes, so the account keeps
   being read; if it can't be renewed, the row says so and keeps its "as of" time.
-- Each account has its own page with its limits (for example 5-hour and weekly), when each
-  refills, which agents used it this week, and **Where it went**.
+- Each account has its own page with its limits (for example 5-hour and weekly) and when each
+  refills.
 - On a Claude plan, costs are shown in tokens. A dollar figure only appears for an API-key login,
   and it's labelled as API prices.
 - OpenCode doesn't report plan limits, so no limits are shown for it, only tokens.
@@ -40,6 +40,14 @@ To keep one agent's routines from using too much, give it a routines cap in toke
 
 You can add more than one Claude Code or Codex account. Agents use them in the order you set, and
 a turn moves on to the next account when one runs out.
+
+If Claude Code says an account's login has expired before the agent answered or did anything, the
+turn runs on your next Claude Code account instead, and the chat says which login expired and which
+account it switched to. It never moves on once the agent has started work, so nothing is done
+twice, and an agent set to one account stays on it. With no other account to use, the turn ends on
+a line naming the account. On the desk, click **Accounts & usage** on that line (or open it in
+Settings), choose the account, then **Sign in** or **⋯ → Sign in again**, and send the message
+again. Refreshing usage doesn't renew a login.
 
 - Add one from **Settings → Accounts & usage → Add an account**, or from the usage-limit line when
   an account runs out.
@@ -108,17 +116,15 @@ If Claude Code and Codex are both set up, you choose what happens when every acc
 is out: **Ask first** (the default: a card asks whether to carry on with the other engine),
 **Carry on** with the other engine, or **Wait for the refill**.
 
+When the original engine is available again, each chat picks up separately. The app resumes
+that engine's session with the recent messages it missed. If the chat started on the other
+engine, the app gives it the recent conversation instead.
+
 ## How agents use your limits
 
-Pick a mode in **Settings → Accounts & usage**, or ask the Chief (it confirms on a card):
-
-- **Normal** (the default). Before something big, an agent says in one line roughly what it will
-  use and which account, then goes ahead.
-- **Save my limits.** Agents ask before heavy work and send light work to lighter models. Routines
-  that come due while every account they could use is over 90% wait for the refill, then run once.
-- **Use it all before the refill.** Room that's about to expire gets used. When an account is near
-  its refill with a good share left, the Chief hands out work from your **Ideas for leftover
-  usage** list. Approvals still apply: nothing sends, spends or pushes without the usual card.
+Agents never slow down for limits. Before something big, an agent says in one line roughly what it
+will use and which account, then goes ahead. When an account runs out, work moves to the next one
+in your order.
 
 You also get one warning per limit window when the account in use passes 90%.
 
@@ -144,3 +150,13 @@ unlocks anything else with it.
   To remove them from the push service too, turn off **Phone notifications** in **Settings → Phone**.
 
 Your phone doesn't sign in. It uses the relay because the computer it's paired with is signed in.
+
+## When a model is retired
+
+Codex and other engines drop older models now and then. If an agent, a routine or your setting for
+new agents was on one, it moves to the engine's default and carries on. Your Chief of Staff says so
+once for everyone it affects, and each agent's chat has a line ("Codex no longer offers GPT-5.6-Sol.
+Now on GPT-6.3-Astra."). To choose another model, open **Edit agent**.
+
+An agent on OpenCode is never moved for you, since its model may be one on your own computer and the
+next one might not be. Its turn stops, says the model is gone, and waits for you to pick another.

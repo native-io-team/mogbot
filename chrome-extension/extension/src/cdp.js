@@ -42,6 +42,16 @@ export const ON_ATTACH = [
   'Network.enable',
 ];
 
+/**
+ * Also sent on attach: the page acts as if its window had focus. The agents'
+ * window opens unfocused (so it never takes the user's typing), and a page
+ * in a window without focus refuses the clipboard ("Document is not
+ * focused": a site's own Copy and Paste buttons) and has menus that close
+ * when the window loses focus. Its focus is only pretended: the user's
+ * typing still goes where it went.
+ */
+export const FOCUS_EMULATION = ['Emulation.setFocusEmulationEnabled', { enabled: true }];
+
 /** The events kept for `tab_logs`. */
 export const LOGGED_EVENTS = new Set([
   'Runtime.consoleAPICalled',
@@ -55,6 +65,7 @@ export const LOGGED_EVENTS = new Set([
 export const EXPRESSIONS = new Set([
   /* FOCUSED_FIELD_JS */ "(() => { let e = document.activeElement; for (let i = 0; e; i++) { if (i > 32) return 'unknown'; if (e.shadowRoot && e.shadowRoot.activeElement) { e = e.shadowRoot.activeElement; continue; } const tag = (e.tagName || '').toUpperCase(); if (tag === 'IFRAME' || tag === 'FRAME') { let d = null; try { d = e.contentDocument; } catch (_) { return 'unknown'; } if (!d) return 'unknown'; e = d.activeElement; continue; } break; } if (!e || (e.tagName || '').toUpperCase() !== 'INPUT') return 'plain'; const t = (e.type || '').toLowerCase(); const a = (e.autocomplete || '').toLowerCase(); return (t === 'password' || a.includes('one-time-code') || a.includes('current-password') || a.includes('new-password')) ? 'secret' : 'plain'; })()",
   /* TEXT_JS */ "document.body ? document.body.innerText : ''",
+  /* ENTER_SAFE_JS */ "(() => { let e = document.activeElement; for (let i = 0; e && e.shadowRoot && e.shadowRoot.activeElement && i < 32; i++) e = e.shadowRoot.activeElement; if (!e || e === document.body) return 'none'; const tag = (e.tagName || '').toUpperCase(); if (tag === 'IFRAME' || tag === 'FRAME') return 'frame'; if (e.isContentEditable) return 'rich'; if (tag === 'TEXTAREA') return 'multiline'; if (tag !== 'INPUT') return 'other'; const t = (e.type || '').toLowerCase(); if (!['text', 'search', 'email', 'url', 'tel'].includes(t)) return 'other'; const f = e.form; if (!f) return 'ok'; const els = Array.from(f.elements); if (els.some((x) => (x.tagName === 'BUTTON' && x.type === 'submit') || (x.tagName === 'INPUT' && (x.type === 'submit' || x.type === 'image')))) return 'form'; const blocking = ['text', 'search', 'email', 'url', 'tel', 'password', 'date', 'datetime-local', 'month', 'week', 'time', 'number']; return els.filter((x) => x.tagName === 'INPUT' && blocking.includes((x.type || '').toLowerCase())).length > 1 ? 'ok' : 'form'; })()",
   /* READY_JS */ 'document.readyState',
   /* VISIBILITY_JS */ 'document.visibilityState',
   /* SCROLL_UP_JS */ 'window.scrollBy(0, -120)',
@@ -74,12 +85,31 @@ export const ATTACH_CHUNK_FN =
 export const ATTACH_FILE_FN =
   "function (id, name, type, mayDrop) { const s = window['__mogbotAttach'] || {}; const parts = s[id]; delete s[id]; if (!parts) return 'lost'; const b = atob(parts.join('')); const bytes = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i); const dt = new DataTransfer(); dt.items.add(new File([bytes], name, { type: type })); const ext = '.' + type.split('/')[1]; const fits = (e) => { const a = (e.accept || '').toLowerCase(); return !e.disabled && (a === '' || a.includes('image') || a.includes(type) || a.includes(ext)); }; const me = this && this.nodeType === 1 ? this : null; const all = []; const walk = (root) => { for (const e of root.querySelectorAll('input[type=file]')) all.push(e); for (const h of root.querySelectorAll('*')) if (h.shadowRoot) walk(h.shadowRoot); }; if (me && me.tagName === 'INPUT' && (me.type || '').toLowerCase() === 'file') all.push(me); else walk(document); const input = all.find((e) => fits(e) && (e.accept || '') !== '') || all.find(fits); if (input) { input.files = dt.files; input.dispatchEvent(new Event('input', { bubbles: true, composed: true })); input.dispatchEvent(new Event('change', { bubbles: true, composed: true })); return 'input'; } if (!mayDrop || !me) return 'none'; for (const t of ['dragenter', 'dragover', 'drop']) me.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, composed: true, dataTransfer: dt })); return 'drop'; }";
 
+/**
+ * Picks an option of a native `<select>` by its text or value, through the
+ * element's own setter, then `input` and `change` (`SELECT_FN`): a native
+ * select's menu is Chrome's own, which no click from here reaches.
+ */
+export const SELECT_FN =
+  "function (want) { let e = this && this.nodeType === 1 ? this : null; let opt = null; if (e && e.tagName === 'OPTION') { opt = e; e = e.closest('select'); } else if (e && e.tagName !== 'SELECT' && e.querySelector) { const inner = e.querySelector('select'); if (inner) e = inner; } if (!e || e.tagName !== 'SELECT') return { r: 'notselect' }; const n = (s) => String(s == null ? '' : s).trim().toLowerCase().split(' ').filter(Boolean).join(' '); const all = Array.from(e.options); const list = all.slice(0, 80).map((o) => (o.label || o.text || '').trim()); if (e.disabled) return { r: 'disabled', list: list }; const w = n(want); if (!opt && w) opt = all.find((o) => n(o.label || o.text) === w) || all.find((o) => n(o.value) === w) || null; if (!opt && w) { const some = all.filter((o) => n(o.label || o.text).includes(w)); if (some.length === 1) opt = some[0]; } if (!opt) return { r: 'options', list: list }; if (opt.disabled) return { r: 'disabled', list: list }; e.focus(); if (e.multiple) opt.selected = true; else Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'selectedIndex').set.call(e, opt.index); e.dispatchEvent(new Event('input', { bubbles: true, composed: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return { r: 'selected', text: (opt.label || opt.text || '').trim() }; }";
+
+/**
+ * Hands a collected file of any type to the file input nearest the node
+ * (hidden ones behind a drop zone too), or drops it there (`UPLOAD_FILE_FN`).
+ */
+export const UPLOAD_FILE_FN =
+  "function (id, name, type, mayDrop) { const s = window['__mogbotAttach'] || {}; const parts = s[id]; delete s[id]; if (!parts) return 'lost'; const b = atob(parts.join('')); const bytes = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i); const dt = new DataTransfer(); dt.items.add(new File([bytes], name, { type: type })); const lower = name.toLowerCase(); const ext = lower.includes('.') ? lower.slice(lower.lastIndexOf('.')) : ''; let saw = false; const fits = (e) => { saw = true; if (e.disabled) return false; const a = (e.accept || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean); return a.length === 0 || a.some((x) => x === type || x === ext || (x.endsWith('/*') && type.startsWith(x.slice(0, -1)))); }; const isFile = (e) => !!e && e.nodeType === 1 && e.tagName === 'INPUT' && (e.type || '').toLowerCase() === 'file'; const within = (root) => { const out = []; const walk = (r) => { for (const e of r.querySelectorAll('input[type=file]')) out.push(e); for (const h of r.querySelectorAll('*')) if (h.shadowRoot) walk(h.shadowRoot); }; if (root.shadowRoot) walk(root.shadowRoot); if (root.querySelectorAll) walk(root); return out; }; const me = this && this.nodeType === 1 ? this : null; let input = null; if (isFile(me)) { if (fits(me)) input = me; } else if (me && isFile(me.control)) { if (fits(me.control)) input = me.control; } if (!input && me && !isFile(me)) { for (let e = me, i = 0; e && i < 12 && !input; i++) { input = within(e).find(fits) || null; const r = e.getRootNode && e.getRootNode(); e = e.parentElement || (r && r.host) || null; } } if (!input && !isFile(me)) { const all = within(document).filter(fits); if (all.length === 1) input = all[0]; } if (input) { input.files = dt.files; input.dispatchEvent(new Event('input', { bubbles: true, composed: true })); input.dispatchEvent(new Event('change', { bubbles: true, composed: true })); return 'input'; } if (mayDrop && me && !isFile(me)) { for (const t of ['dragenter', 'dragover', 'drop']) me.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, composed: true, dataTransfer: dt })); return 'drop'; } return saw ? 'accept' : 'none'; }";
+
 /** The largest piece of base64 one call carries (the app sends 512 KB). */
 export const ATTACH_PIECE_MAX = 600 * 1024;
 
 const ATTACH_ID = /^a[0-9a-f]{1,40}$/;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const PICTURE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+/** A media type: `type/subtype`, nothing else. */
+const MEDIA_TYPE = /^[a-z]+\/[a-z0-9.+-]{1,100}$/;
+/** What `select` may be asked for: an option's text or value. */
+export const SELECT_WANT_MAX = 300;
 
 /**
  * The only functions the app calls on a page's node (`Runtime.callFunctionOn`),
@@ -90,6 +120,8 @@ export const FUNCTIONS = new Set([
   /* SCROLL_WITHIN_FN */ "function (dx, dy) { let e = this && this.nodeType === 1 ? this : this && this.parentElement; for (let i = 0; e && i < 64; i++) { if (e.nodeType === 1 && e !== document.body && e !== document.documentElement) { const s = getComputedStyle(e); const y = dy !== 0 && /(auto|scroll|overlay)/.test(s.overflowY) && e.scrollHeight > e.clientHeight; const x = dx !== 0 && /(auto|scroll|overlay)/.test(s.overflowX) && e.scrollWidth > e.clientWidth; if (x || y) { const t = e.scrollTop, l = e.scrollLeft; e.scrollBy({ left: dx, top: dy, behavior: 'instant' }); return e.scrollTop !== t || e.scrollLeft !== l ? 'moved' : 'end'; } } const r = e.getRootNode && e.getRootNode(); e = e.parentElement || (r && r.host) || null; } return 'none'; }",
   ATTACH_CHUNK_FN,
   ATTACH_FILE_FN,
+  SELECT_FN,
+  UPLOAD_FILE_FN,
 ]);
 
 /** How long the user's Cancel on Chrome's bar holds. */
@@ -107,7 +139,7 @@ export function protectedUrl(u) {
   );
 }
 
-/** Each function's arguments: numbers only, or exactly the attach ones. */
+/** Each function's arguments: numbers only, or exactly the attach, upload and select ones. */
 function attachArgsOk(fn, args) {
   const v = args.map((a) => (a && typeof a === 'object' ? a.value : undefined));
   if (!args.every((a) => a && typeof a === 'object' && Object.keys(a).every((k) => k === 'value')))
@@ -135,6 +167,20 @@ function attachArgsOk(fn, args) {
       PICTURE_TYPES.has(v[2]) &&
       (v[3] === 0 || v[3] === 1)
     );
+  if (fn === UPLOAD_FILE_FN)
+    return (
+      v.length === 4 &&
+      typeof v[0] === 'string' &&
+      ATTACH_ID.test(v[0]) &&
+      typeof v[1] === 'string' &&
+      v[1].length > 0 &&
+      v[1].length <= 200 &&
+      typeof v[2] === 'string' &&
+      MEDIA_TYPE.test(v[2]) &&
+      (v[3] === 0 || v[3] === 1)
+    );
+  if (fn === SELECT_FN)
+    return v.length === 1 && typeof v[0] === 'string' && v[0].length <= SELECT_WANT_MAX;
   return args.length <= 4 && v.every((x) => typeof x === 'number' && Number.isFinite(x));
 }
 
@@ -258,9 +304,9 @@ export class Cdp {
     this.attached.add(tab.id);
     // Before the domains are on, so nothing they report is missed.
     this.logs.start(tab.id);
-    for (const m of ON_ATTACH) {
+    for (const [m, params] of [...ON_ATTACH.map((m) => [m, {}]), FOCUS_EMULATION]) {
       try {
-        await this.chrome.debugger.sendCommand({ tabId: tab.id }, m, {});
+        await this.chrome.debugger.sendCommand({ tabId: tab.id }, m, params);
       } catch {
         // A domain that won't enable still leaves the rest usable.
       }

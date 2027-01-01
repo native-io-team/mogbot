@@ -6,7 +6,9 @@
  * Done) to close; one tap hides "3 of 8", the caption and Share (to send or
  * save the one shown). The gestures run on the UI thread (`ZoomGallery`). An attachment shows the Mac's thumbnail
  * at once and swaps in the full file when that has loaded; a file already
- * on the phone (`uri`, such as a preview screenshot) shows as it is.
+ * on the phone (`uri`, such as a preview screenshot) shows as it is. Only the
+ * picture shown is fetched, then the one either side of it: a chat can hold
+ * hundreds, and they used to be asked for all at once.
  */
 
 import { galleryCounter, galleryKey, type GalleryImage } from '@shipstudio/companion-protocol';
@@ -29,6 +31,10 @@ import { makeStyles, useColors } from '../lib/appearance';
 
 /** A picture that didn't load (it's fetched again every few seconds while shown). */
 export const PICTURE_RETRYING = 'This picture didn’t load. Trying again…';
+
+/** A page whose picture hasn't been asked for. */
+const NOT_YET: ZoomPage['source'] = {};
+const uriOf = (source: ZoomPage['source']) => (source && 'uri' in source ? source.uri : undefined);
 
 export default function Viewer() {
   const colors = useColors();
@@ -92,23 +98,32 @@ export default function Viewer() {
     // The picture tapped starts from the very thumbnail the chat drew (already
     // on the phone, so it shows at once); the others from a small one.
     const tapped = Number(params.thumb) || 0;
-    return images.map((image) => {
-      const source = attachmentSource(image.agentId, image.file.path);
+    const sourceOf = (i: number) =>
+      attachmentSource(images[i].agentId, images[i].file.path) as ZoomPage['source'];
+    const current = images[index] ? sourceOf(index) : null;
+    // The neighbours wait for the one being looked at (or for it to fail).
+    const settled = !current || !!uriOf(current);
+    return images.map((image, i) => {
+      const wanted = i === index || (settled && Math.abs(i - index) === 1);
+      // Not asked for yet: still coming, which isn't the same as failed.
+      const source = !wanted ? NOT_YET : i === index ? current : sourceOf(i);
       const own = tapped > 0 && image.agentId === agentId && image.file.path === path;
       return {
         key: image.key,
         source,
-        placeholder: attachmentSource(image.agentId, image.file.path, own ? tapped : 232),
+        placeholder: wanted
+          ? attachmentSource(image.agentId, image.file.path, own ? tapped : 232)
+          : null,
         retry: () => retryAttachmentSource(image.agentId, image.file.path),
         label: image.caption ?? image.file.name,
         // Over the relay a picture with no address yet is still coming, not broken.
         onError: () => {
-          if (source?.uri) setError(`${IMAGE_UNAVAILABLE}: ${image.file.name}`);
+          if (uriOf(source)) setError(`${IMAGE_UNAVAILABLE}: ${image.file.name}`);
         },
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `fetched` is the redraw
-  }, [uri, name, images, fetched, params.thumb, agentId, path]);
+  }, [uri, name, images, index, fetched, params.thumb, agentId, path]);
 
   const doShare = async () => {
     setSharing(true);

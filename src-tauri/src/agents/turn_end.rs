@@ -191,7 +191,17 @@ pub struct Left {
     pub silent: bool,
     /// Helpers it started in the background that stopped with it.
     pub helpers: usize,
+    /// Its only word was the no-reply marker (`schedule::NOTHING_NEW`),
+    /// which is never drawn as a bubble.
+    pub nothing_to_add: bool,
+    /// The user waits on this turn: it answers their own message, or work
+    /// asked for them.
+    pub user_waits: bool,
 }
+
+/// The closing line of a turn the user waits on whose only word was the
+/// no-reply marker.
+pub const NOTHING_TO_ADD_LINE: &str = "Had nothing to add.";
 
 static LEFT: LazyLock<Mutex<HashMap<String, Left>>> = LazyLock::new(Default::default);
 
@@ -213,8 +223,15 @@ pub fn take(agent_id: &str) -> Option<Left> {
 /// The one line a finished turn ends on when it said nothing (`shown`: it
 /// left a card, a question or an error instead), or when helpers it started
 /// stopped with it. `None`: the turn's own words are enough.
+///
+/// A turn whose only word was the no-reply marker meant to say nothing:
+/// nobody waiting, nothing is written; the user waiting, one plain line says
+/// it had nothing to add, never a blank or "[nothing new]" bubble.
 pub fn closing_line(left: Left, shown: bool) -> Option<String> {
     let silent = left.silent && !shown;
+    if silent && left.nothing_to_add && left.helpers == 0 {
+        return left.user_waits.then(|| NOTHING_TO_ADD_LINE.to_string());
+    }
     let helpers = match left.helpers {
         0 => None,
         1 => Some("The helper it started in the background stopped with it, before reporting back. Ask it to run that again.".to_string()),

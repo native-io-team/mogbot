@@ -11,6 +11,7 @@
  *   pnpm mock --importing          # the Chief mid-import, the Designer working: live bar + typing dots
  *   pnpm mock --heavy              # 17 agents, ~40 cards waiting, long chats
  *   pnpm mock --torture            # the chat torture set; /dev/torture?do=… drives events
+ *   pnpm mock --just-started       # Finance two seconds into a turn: the live row and its sheet with no steps yet
  *   pnpm mock --live-work          # QA 2 running Cypress for 5 min (output, timer), Finance gone quiet
  *   pnpm mock --probe              # 50 agents, an old step-in line, stale and orphaned cards, 3 accounts; /dev/probe?do=…
  *   pnpm mock --probe --restarted  # the same Mac after a restart cut Builder's turn off
@@ -102,6 +103,7 @@ function selfSigned(dir: string) {
     load: args.includes('--load'),
     torture: args.includes('--torture'),
     liveWork: args.includes('--live-work'),
+    justStarted: args.includes('--just-started'),
     probe: args.includes('--probe'),
     restarted: args.includes('--restarted'),
     lostPictures: args.includes('--lost-pictures'),

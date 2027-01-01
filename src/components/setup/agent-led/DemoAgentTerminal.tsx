@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { mockMarkSetupItemReady } from '../../../lib/agentOnboarding';
 import { logger } from '../../../lib/logger';
 import { THIS_COMPUTER } from '../../../lib/computer';
+import { errorText } from '../../../lib/errors';
 
 interface DemoLine {
   /** Styling: agent prose, executed command, command output, success note. */
@@ -110,7 +111,7 @@ export function DemoAgentTerminal({ includeGitHub }: DemoAgentTerminalProps) {
           mockMarkSetupItemReady(line.markReady).catch((err: unknown) => {
             logger.warn('Demo: failed to mark mock item ready', {
               itemId: line.markReady,
-              error: String(err),
+              error: errorText(err),
             });
           });
         }

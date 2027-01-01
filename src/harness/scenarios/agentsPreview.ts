@@ -245,12 +245,63 @@ const PRESS_PREVIEW = { click: '.agent-changes button', text: 'Preview' };
 /** Wait for the site's first page to load in the frame (a step waits; `requires` doesn't). */
 const SITE_LOADED = { hover: '.agent-preview__iframe[data-loaded]' };
 
+/** The panel beside the chat, from the palette (Acme Site is idle, so it never opens by itself). */
+const OPEN_PANEL = [
+  { key: 'mod+k' },
+  { fill: '.command-palette-input', value: 'Show what it’s doing' },
+  { click: '.command-palette [role="option"]', text: 'Show what it' },
+  { hover: '.agent-activity' },
+];
+const COMPOSER = '.agent-composer__input';
+/** Panel open, then the preview: the chat must keep its composer (`lib/agentColumns`). */
+const panelThenPreview = (width: number, looksRightWhen: string): Scenario => ({
+  id: `agents-preview-panel-${width}`,
+  title: `Agents — the panel open, then Preview, in a ${width}px window`,
+  looksRightWhen,
+  viewport: { width, height: 900 },
+  requires: '.agent-preview__iframe[data-loaded]',
+  sameColumn: CHAT_COLUMN,
+  openSelector: AGENTS_TAB,
+  steps: [OPEN_ACME, ...OPEN_PANEL, PRESS_PREVIEW, SITE_LOADED, { hover: COMPOSER }],
+  commands: pane(BASE_CHAT),
+});
+const TUCKED =
+  'Three columns only: the sidebar, the chat, the preview. The chat is whole: its header, the messages and the copy card, and the composer along the bottom at a width you can type in (at least 420px). The panel that was open beside the chat is put away, not lying over the chat. The preview keeps its header, toolbar and the site.';
+
 export const agentsPreviewScenarios: Scenario[] = [
+  panelThenPreview(1383, TUCKED),
+  panelThenPreview(
+    1180,
+    `${TUCKED} Here the preview is narrower than half the window: it gave width so the chat keeps 420px.`
+  ),
+  panelThenPreview(1728, TUCKED),
+  {
+    id: 'agents-preview-panel-asked-1728',
+    title: 'Agents — preview open, the panel asked for again: all three beside each other',
+    looksRightWhen:
+      'Four columns: the sidebar, the chat with its composer, the panel (“Acme Site”, its turns) beside the chat, and the preview, narrower than before but with its toolbar and the site whole. Nothing lies over anything.',
+    viewport: { width: 1728, height: 900 },
+    requires: '.agent-activity',
+    openSelector: AGENTS_TAB,
+    steps: [OPEN_ACME, ...OPEN_PANEL, PRESS_PREVIEW, SITE_LOADED, ...OPEN_PANEL],
+    commands: pane(BASE_CHAT),
+  },
+  {
+    id: 'agents-preview-panel-asked-1383',
+    title: 'Agents — preview open in a window too narrow for all three, the panel asked for',
+    looksRightWhen:
+      'The preview is at its narrowest (420px) and the panel lies over the right side of the chat with a shadow, as it does in any narrow window. The chat’s left part stays in view under it, with the start of its composer; the panel’s own button closes it.',
+    viewport: { width: 1383, height: 900 },
+    requires: '.agent-activity',
+    openSelector: AGENTS_TAB,
+    steps: [OPEN_ACME, ...OPEN_PANEL, PRESS_PREVIEW, SITE_LOADED, ...OPEN_PANEL],
+    commands: pane(BASE_CHAT),
+  },
   {
     id: 'agents-preview-open',
     title: 'Agents — Preview on a copy card opens the site beside the chat',
     looksRightWhen:
-      'The chat stays on the left (narrower), and a pane fills the right: a header with a globe, “Pricing cards on mobile” over a muted “A copy of acme-marketing”, then a neutral “Test it” button (play icon, not the agent’s colour), a ghost “Open in workspace” and an ×. Under it a toolbar: a Back arrow (disabled), the address “/” in a mono field, Reload, and a four-way width control (full / laptop / tablet / phone). The frame shows the fictional Acme Marketing home page (“Campaigns that ship on Monday…”). No steps column yet. The chat’s card is unchanged.',
+      'The chat stays on the left (narrower), and a pane fills the right: a header with a globe, “Pricing cards on mobile” over a muted “A copy of acme-marketing”, then a neutral “Test it” button (play icon, not the agent’s colour), two quiet icon buttons (a panel-layout icon for “Open in workspace”, an arrow-out icon for “Open in browser”, each named on hover) and an ×. Under it a toolbar: a Back arrow (disabled), the address “/” in a mono field, Reload, and a four-way width control (full / laptop / tablet / phone). The frame shows the fictional Acme Marketing home page (“Campaigns that ship on Monday…”). No steps column yet. The chat’s card is unchanged.',
     requires: '.agent-preview__iframe[data-loaded]',
     openSelector: AGENTS_TAB,
     steps: [OPEN_ACME, PRESS_PREVIEW, SITE_LOADED],

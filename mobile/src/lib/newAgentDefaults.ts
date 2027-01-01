@@ -64,9 +64,12 @@ export function modelOptions(engine: AgentEngine, engines: EngineInfo[]): ModelO
   ];
 }
 
-/** The model chosen for `engine`, or '' (its default). */
+/**
+ * The model chosen for `engine`, or '' (its default). One OpenCode doesn't
+ * offer now is still the choice: no row is ticked, so Default can be tapped.
+ */
 export const chosenModel = (defaults: NewAgentDefaults, engine: AgentEngine) =>
-  defaults.models[engine] ?? '';
+  defaults.models[engine] ?? (engine === 'opencode' ? defaults.missingOpencode : null) ?? '';
 
 /**
  * Why new agents start somewhere other than the engine chosen, the desk's

@@ -50,7 +50,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use super::engine::Engine;
 use crate::commands::accounts::{self, DEFAULT_ACCOUNT_ID};
@@ -166,8 +166,9 @@ struct WalletFile {
     /// and sign-in go when it ends, or at the next launch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     removing: Vec<String>,
-    /// "Use it all before the refill" is spending an account's room before it
-    /// expires: turns on its engine start on it until then (`spend_first`).
+    /// What "Use it all before the refill" was spending first. That mode was
+    /// removed (17 Dec 2026): kept as read, never consulted; turns follow the
+    /// user's order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     spend_first: Vec<SpendFirst>,
 }
@@ -432,64 +433,6 @@ pub fn use_first(engine: Engine, id: &str) -> Result<Vec<Account>, CommandError>
         ids.insert(0, first);
         reorder_in(file, engine, &ids)
     })
-}
-
-/// "Use it all before the refill" found room about to expire on `id`, not the
-/// account turns run on next: turns on `engine` start on it until `until`
-/// (the window's reset), then the user's order holds again. An agent set to
-/// one account stays on it; failover still moves on when it runs out.
-pub fn spend_first(engine: Engine, id: &str, until: i64) -> Result<(), CommandError> {
-    change(|file| {
-        if !file.of(engine).any(|a| a.id == id) {
-            return Err(not_found());
-        }
-        file.spend_first.retain(|s| s.engine != engine);
-        file.spend_first.push(SpendFirst {
-            engine,
-            id: id.to_string(),
-            until,
-        });
-        Ok(())
-    })
-}
-
-/// The user left "Use it all before the refill": their own order holds again.
-pub fn clear_spend_first() {
-    let has = {
-        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        !read().spend_first.is_empty()
-    };
-    if has {
-        let _ = change(|file| {
-            file.spend_first.clear();
-            Ok(())
-        });
-    }
-}
-
-/// The account `engine`'s turns start on for now, and until when, if any.
-pub fn spending_first(engine: Engine, now: i64) -> Option<SpendFirst> {
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    read()
-        .spend_first
-        .into_iter()
-        .find(|s| s.engine == engine && s.until > now)
-}
-
-/// `accounts` in the order turns try them now: the one being spent first
-/// (`spend_first`), while it lasts, then the rest in the user's order.
-pub fn in_spending_order<T>(
-    mut accounts: Vec<T>,
-    first: Option<&str>,
-    id: impl Fn(&T) -> &str,
-) -> Vec<T> {
-    if let Some(first) = first {
-        if let Some(at) = accounts.iter().position(|a| id(a) == first) {
-            let a = accounts.remove(at);
-            accounts.insert(0, a);
-        }
-    }
-    accounts
 }
 
 /// The accounts a turn may run on, for an agent set to run on `pin`: only
@@ -1063,9 +1006,7 @@ pub fn can_switch(candidates: &[Candidate], tried: &[String], now: i64) -> bool 
 /// account by the `auth.json` its sign-in wrote.
 pub async fn candidates(engine: Engine) -> Vec<Candidate> {
     let mut out = Vec::new();
-    let first = spending_first(engine, super::store::now_ms()).map(|s| s.id);
-    let order = in_spending_order(of(engine), first.as_deref(), |a| a.id.as_str());
-    for account in order {
+    for account in of(engine) {
         let signed_in = signed_in(&account).await;
         // Named as it is shown, so every line about it says the same.
         let account = labelled(account, signed_in);
@@ -1074,7 +1015,59 @@ pub async fn candidates(engine: Engine) -> Vec<Candidate> {
     out
 }
 
+/// Added Claude Code accounts whose login the engine refused as expired
+/// (`runner::accounts`), each against the time on its sign-in marker. The
+/// marker says a sign-in was made here once, not that Claude Code still
+/// takes it; a refusal is remembered only for that exact sign-in, and
+/// signing in again rewrites the marker, so the account reads signed in
+/// again at once. In memory only: nothing of the marker, the login, the
+/// Keychain, the order or the usage window is changed, and a restart
+/// forgets it (the engine then says so again, once).
+static EXPIRED_LOGINS: LazyLock<Mutex<std::collections::HashMap<String, std::time::SystemTime>>> =
+    LazyLock::new(Default::default);
+
+/// The time on an added Claude Code account's sign-in marker; `None` for
+/// this Mac's own sign-in, another engine, or an account not signed in so.
+pub(super) fn login_stamp(account: &Account) -> Option<std::time::SystemTime> {
+    if account.engine != Engine::Claude
+        || account.is_this_mac()
+        || !accounts::claude_folder_signed_in(&account.id)
+    {
+        return None;
+    }
+    std::fs::metadata(
+        accounts::claude_config_dir(&account.id).join(accounts::CLAUDE_FOLDER_LOGIN_MARKER),
+    )
+    .ok()?
+    .modified()
+    .ok()
+}
+
+/// The engine refused the login that `stamp` was read from.
+pub(super) fn note_login_expired(account: &Account, stamp: Option<std::time::SystemTime>) {
+    if let Some(stamp) = stamp {
+        EXPIRED_LOGINS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(account.id.clone(), stamp);
+    }
+}
+
+/// Whether the sign-in `stamp` names is one the engine already refused.
+pub(super) fn rejected_login(account: &Account, stamp: Option<std::time::SystemTime>) -> bool {
+    stamp.is_some_and(|at| {
+        EXPIRED_LOGINS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&account.id)
+            == Some(&at)
+    })
+}
+
 pub async fn signed_in(account: &Account) -> bool {
+    if rejected_login(account, login_stamp(account)) {
+        return false;
+    }
     if account.is_this_mac() {
         return super::engine::signed_in_here(account.engine).await;
     }
@@ -1860,6 +1853,23 @@ mod tests {
             at: now() - H,
             resets_at: Some(at),
         })
+    }
+
+    #[test]
+    fn expired_login_skips_only_the_rejected_sign_in() {
+        let a = cand("expired-login-test", "Account 2", true, None);
+        let b = cand("alternate-login-test", "Other", true, None);
+        let stamp = std::time::SystemTime::now();
+        note_login_expired(&a.account, Some(stamp));
+        assert!(rejected_login(&a.account, Some(stamp)));
+        assert!(!rejected_login(
+            &a.account,
+            Some(stamp + std::time::Duration::from_secs(1))
+        ));
+        assert!(!rejected_login(&b.account, Some(stamp)));
+        let tried = vec![a.account.id.clone()];
+        assert!(!can_switch(std::slice::from_ref(&a), &tried, now()));
+        assert!(can_switch(&[a, b], &tried, now()));
     }
 
     #[test]

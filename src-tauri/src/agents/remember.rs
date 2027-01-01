@@ -377,7 +377,7 @@ fn never_always_in(ctx: Option<&Ctx>, tool: &str, input: &Value) -> Option<&'sta
     if !on_floor {
         return None;
     }
-    let why = floor_reason(tool, input);
+    let why = floor_reason(tool, input, ctx);
     // A plain push is on Bold's ask list but not on the floor no rule may
     // cover (money, credentials, `sudo`, deleting for good, force pushes,
     // system persistence): "Mogbot repo: go ahead" is a rule worth keeping.
@@ -386,7 +386,31 @@ fn never_always_in(ctx: Option<&Ctx>, tool: &str, input: &Value) -> Option<&'sta
 
 const PLAIN_PUSH: &str = "it publishes for others to see";
 
-fn floor_reason(tool: &str, input: &Value) -> &'static str {
+/// A command's words as one shell line again, quoted where needed.
+fn shell_line(words: &[String]) -> String {
+    words
+        .iter()
+        .map(|w| {
+            let op = !w.is_empty() && w.chars().all(|c| matches!(c, '<' | '>' | '&' | '|'));
+            let plain = w
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_./~=:,@%+".contains(c));
+            if op || plain {
+                w.clone()
+            } else {
+                format!("'{}'", w.replace('\'', "'\\''"))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Why the call is on the floor, in a few words: the first command on the
+/// line whose own kind is a reason and which is on the floor by itself (with
+/// a context to judge by). Observed 2026-12-17: a card for a signed-in
+/// `curl` that ended with `rm -f /tmp/me.json` said "it deletes for good";
+/// a temporary file going is no reason, the token is.
+fn floor_reason(tool: &str, input: &Value, ctx: Option<&Ctx>) -> &'static str {
     let Some(command) = input
         .get("command")
         .and_then(Value::as_str)
@@ -394,15 +418,16 @@ fn floor_reason(tool: &str, input: &Value) -> &'static str {
     else {
         return "this kind of request asks every time";
     };
-    for words in super::go_hard::commands(command) {
+    let commands = super::go_hard::commands(command);
+    for words in &commands {
         let all: Vec<&str> = words.iter().map(String::as_str).collect();
         let all = super::go_hard::unwrapped(&all);
         let Some((prog, args)) = all.split_first() else {
             continue;
         };
-        match super::go_hard::base(prog) {
-            "rm" | "rmdir" | "trash" | "unlink" | "shred" => return "it deletes for good",
-            "sudo" | "doas" => return "it runs as the administrator",
+        let why = match super::go_hard::base(prog) {
+            "rm" | "rmdir" | "trash" | "unlink" | "shred" => "it deletes for good",
+            "sudo" | "doas" => "it runs as the administrator",
             "git" if args.contains(&"push") => {
                 let forced = args.iter().any(|a| {
                     matches!(
@@ -411,20 +436,53 @@ fn floor_reason(tool: &str, input: &Value) -> &'static str {
                     ) || a.starts_with("--force")
                         || a.starts_with('+')
                 });
-                return if forced {
+                if forced {
                     "it force-pushes or deletes on the remote"
                 } else {
                     PLAIN_PUSH
-                };
+                }
             }
             "launchctl" | "crontab" | "defaults" | "pmset" | "scutil" | "systemsetup" => {
-                return "it changes how this Mac runs"
+                "it changes how this Mac runs"
             }
             "security" | "gpg" | "ssh-add" | "op" | "pass" | "aws" | "gcloud" => {
-                return "it touches credentials"
+                "it touches credentials"
             }
-            _ => {}
+            _ => continue,
+        };
+        let alone = ctx.is_none_or(|ctx| {
+            super::go_hard::floor(
+                "Bash",
+                &serde_json::json!({ "command": shell_line(words) }),
+                ctx,
+            )
+        });
+        if alone {
+            return why;
         }
+    }
+    // A key read from a file, or sent in a header.
+    let lower = command.to_ascii_lowercase();
+    let sources_secret = commands.iter().any(|w| {
+        matches!(w.first().map(String::as_str), Some("." | "source"))
+            && w.iter().skip(1).any(|a| {
+                let n = a.rsplit('/').next().unwrap_or(a).to_ascii_lowercase();
+                n.starts_with(".env") || n.contains("secret") || n.contains("token")
+            })
+    });
+    if sources_secret
+        || [
+            "authorization:",
+            "bearer ",
+            "x-api-key",
+            "api-key:",
+            "private-token",
+            "access-token",
+        ]
+        .iter()
+        .any(|m| lower.contains(m))
+    {
+        return "it uses a credential";
     }
     "this kind of request asks every time"
 }

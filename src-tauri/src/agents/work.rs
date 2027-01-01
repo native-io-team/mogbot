@@ -123,6 +123,10 @@ pub struct WorkStep {
     /// it never reaches the phone or a notification.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_exact: bool,
+    /// A `message_agent` call: the teammate it asked, by id, so its step can
+    /// open that agent's chat. Absent on every other step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
 }
 
 impl WorkStep {
@@ -138,6 +142,7 @@ impl WorkStep {
             summary: None,
             output: Vec::new(),
             has_exact: false,
+            agent_id: None,
         }
     }
 }
@@ -175,6 +180,10 @@ pub struct LiveCall {
     /// can't show its Allow window until someone unlocks it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
+    /// A `message_agent` call waiting on a teammate's turn: that agent's id,
+    /// so the working line can say what the teammate is doing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
 }
 
 /// A turn's timeline. Live (on the status) while it runs, `endedAt` once over.
@@ -233,6 +242,11 @@ pub struct TurnWork {
     /// asked keeps getting the steps inline.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub steps_omitted: bool,
+    /// With `steps_omitted`: when its newest step was seen, so the chat can
+    /// tell the turn's final reply (written after it) from what it said on
+    /// the way (`turnChatter` in the companion protocol).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_step_at: Option<i64>,
     /// The engine the turn ran on ("Claude Code"), as the runner started it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
@@ -251,6 +265,7 @@ impl TurnWork {
         if self.steps.is_empty() {
             return;
         }
+        self.last_step_at = self.steps.iter().map(|s| s.at).max();
         self.steps = Vec::new();
         self.steps_omitted = true;
     }
@@ -289,6 +304,8 @@ pub struct Action {
     /// The tool's bare name as the engine reported it (`save_skill`, `Bash`),
     /// so a tool can tell the engine has reported its own call ([`caught_up`]).
     pub tool: String,
+    /// The teammate a `message_agent` call asks, by id.
+    pub peer: Option<String>,
 }
 
 /// A tool's bare name: `mcp__app__save_skill` is `save_skill`.
@@ -655,6 +672,7 @@ fn act(
         command: None,
         exact: None,
         tool: String::new(),
+        peer: None,
     }
 }
 
@@ -685,7 +703,8 @@ fn browsed(url: Option<&str>) -> Action {
 }
 
 /// The agents' own browser (`agent_browser::tools`): told apart from the
-/// user's Chrome on every step, "Using its own browser · example.com". The
+/// user's Chrome on every step, and each says what happened: "Took a
+/// screenshot in its own browser · example.com". The
 /// site is the address the call names (`open`, `navigate`); otherwise
 /// [`on_action`] fills in the page it's on.
 pub const OWN_BROWSER: &str = "its own browser";
@@ -697,13 +716,55 @@ fn own_browser(which: &str, tool: &str, url: Option<&str>) -> Action {
         "screenshot" => StepKind::Screenshot,
         _ => StepKind::Web,
     };
+    // What happened, by the tool alone: a run of browser steps used to be a
+    // column of "Used your Chrome · localhost". Never an argument: what was
+    // typed, a control's ref and a page's path stay out of the words.
+    let (did, doing, ask) = match tool {
+        "open" | "navigate" => ("Opened a page", "Opening a page", "open a page"),
+        "screenshot" => (
+            "Took a screenshot",
+            "Taking a screenshot",
+            "take a screenshot",
+        ),
+        "read_page" | "find" | "get_text" => ("Read the page", "Reading the page", "read the page"),
+        "click" => ("Clicked", "Clicking", "click"),
+        "hover" => (
+            "Pointed at a control",
+            "Pointing at a control",
+            "point at a control",
+        ),
+        "type" => ("Typed in a field", "Typing in a field", "type in a field"),
+        "select" => ("Chose an option", "Choosing an option", "choose an option"),
+        "press" => ("Pressed a key", "Pressing a key", "press a key"),
+        "scroll" => ("Scrolled", "Scrolling", "scroll"),
+        "wait_for" => (
+            "Waited for the page",
+            "Waiting for the page",
+            "wait for the page",
+        ),
+        "tabs" => ("Checked its tabs", "Checking its tabs", "check its tabs"),
+        "close_tab" => ("Closed a tab", "Closing a tab", "close a tab"),
+        "attach_image" | "upload" => ("Attached a file", "Attaching a file", "attach a file"),
+        "read_console" => (
+            "Read the console",
+            "Reading the console",
+            "read the console",
+        ),
+        "read_network" => (
+            "Read the network log",
+            "Reading the network log",
+            "read the network log",
+        ),
+        _ => ("Used", "Using", "use"),
+    };
+    let join = if did == "Used" { " " } else { " in " };
     let site = url.and_then(site_of);
     let tail = site.map(|h| format!(" · {h}")).unwrap_or_default();
     act(
         kind,
-        format!("Used {which}{tail}"),
-        format!("Using {which}{tail}"),
-        format!("use {which}{tail}"),
+        format!("{did}{join}{which}{tail}"),
+        format!("{doing}{join}{which}{tail}"),
+        format!("{ask}{join}{which}{tail}"),
     )
 }
 
@@ -717,18 +778,20 @@ fn site_of(url: &str) -> Option<String> {
 /// An own-browser step that didn't name a site: the page that agent's
 /// browser is on.
 fn with_site(agent_id: &str, mut action: Action) -> Action {
-    let (which, key) = if action.label == format!("Used {OWN_BROWSER}") {
-        (OWN_BROWSER, super::browser_gate::agents_key(agent_id))
-    } else if action.label == format!("Used {YOUR_CHROME}") {
-        (YOUR_CHROME, super::browser_gate::user_chrome_key(agent_id))
+    // Only a browser step ends on the browser's name; one that named its
+    // site already ends on the site.
+    let key = if action.label.ends_with(OWN_BROWSER) {
+        super::browser_gate::agents_key(agent_id)
+    } else if action.label.ends_with(YOUR_CHROME) {
+        super::browser_gate::user_chrome_key(agent_id)
     } else {
         return action;
     };
     let page = super::browser_gate::page_of(&key);
     if let Some(h) = page.url.as_deref().and_then(site_of) {
-        action.label = format!("Used {which} · {h}");
-        action.doing = format!("Using {which} · {h}");
-        action.ask = format!("use {which} · {h}");
+        for words in [&mut action.label, &mut action.doing, &mut action.ask] {
+            words.push_str(&format!(" · {h}"));
+        }
     }
     action
 }
@@ -747,12 +810,17 @@ fn ours_tool(tool: &str, field: &dyn Fn(&str) -> Option<String>) -> Option<Actio
         "approve" => return None,
         "message_agent" => {
             let n = named("agent", "an agent");
-            act(
+            let mut a = act(
                 StepKind::Message,
                 format!("Messaged {n}"),
                 format!("Messaging {n}"),
                 format!("message {n}"),
-            )
+            );
+            // Who it waits on (`runner::switchboard`), as the call itself resolves it.
+            a.peer = field("agent")
+                .and_then(|name| store::find_addressed(&name).ok().flatten())
+                .map(|t| t.id);
+            a
         }
         "create_agent" => {
             let n = named("name", "an agent");
@@ -779,34 +847,6 @@ fn ours_tool(tool: &str, field: &dyn Fn(&str) -> Option<String>) -> Option<Actio
                 format!("Deleted {n}"),
                 format!("Deleting {n}"),
                 format!("delete {n}"),
-            )
-        }
-        "create_room" => {
-            let n = named("name", "a room");
-            act(
-                StepKind::Delegate,
-                format!("Made the room {n}"),
-                format!("Making the room {n}"),
-                format!("make the room {n}"),
-            )
-        }
-        "add_to_room" | "remove_from_room" => {
-            let (n, r) = (named("agent", "an agent"), named("room", "a room"));
-            let (done, doing, to) = if tool == "add_to_room" {
-                ("Added", "Adding", "add")
-            } else {
-                ("Took", "Taking", "take")
-            };
-            let tail = if tool == "add_to_room" {
-                format!("to {r}")
-            } else {
-                format!("out of {r}")
-            };
-            act(
-                StepKind::Delegate,
-                format!("{done} {n} {tail}"),
-                format!("{doing} {n} {tail}"),
-                format!("{to} {n} {tail}"),
             )
         }
         "list_agents" => act(
@@ -844,25 +884,19 @@ fn ours_tool(tool: &str, field: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             "Looking back through the chat",
             "look back through the chat",
         ),
-        super::missions_run::TOOL => act(
-            StepKind::Note,
-            "Updated a mission",
-            "Updating a mission",
-            "update a mission",
-        ),
-        super::tasks::ASSIGN_TOOL => act(
+        "task_assign" => act(
             StepKind::Message,
             "Added a task to a teammate's list",
             "Adding a task to a teammate's list",
             "add a task to a teammate's list",
         ),
-        super::tasks::ADD_TOOL | super::tasks::UPDATE_TOOL => act(
+        "task_add" | "task_update" => act(
             StepKind::Note,
             "Updated its task list",
             "Updating its task list",
             "update its task list",
         ),
-        super::tasks::TOOL => act(
+        "tasks" => act(
             StepKind::Read,
             "Looked at its task list",
             "Looking at its task list",
@@ -1087,24 +1121,12 @@ fn ours_tool(tool: &str, field: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             format!("Opening a pull request in {p}"),
             format!("open a pull request in {p}"),
         ),
-        // Usage and spare capacity (`usage_tools`).
+        // Usage (`usage_tools`).
         "usage_overview" => act(
             StepKind::Plan,
             "Checked the team's usage",
             "Checking the team's usage",
             "check the team's usage",
-        ),
-        "forecast_usage" => act(
-            StepKind::Plan,
-            "Estimated what the work will use",
-            "Estimating what the work will use",
-            "estimate what the work will use",
-        ),
-        "set_usage_mode" => act(
-            StepKind::Plan,
-            "Changed how your limits are used",
-            "Changing how your limits are used",
-            "change how your limits are used",
         ),
         "set_engine_fallback" => act(
             StepKind::Plan,
@@ -1117,24 +1139,6 @@ fn ours_tool(tool: &str, field: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             "Switched the account turns run on",
             "Switching the account turns run on",
             "switch the account turns run on",
-        ),
-        "add_spare_work" => act(
-            StepKind::Plan,
-            "Added to the spare-time list",
-            "Adding to the spare-time list",
-            "add to the spare-time list",
-        ),
-        "finish_spare_work" => act(
-            StepKind::Plan,
-            "Updated the spare-time list",
-            "Updating the spare-time list",
-            "update the spare-time list",
-        ),
-        "run_routine_now" => act(
-            StepKind::Plan,
-            "Ran a routine now",
-            "Running a routine now",
-            "run a routine now",
         ),
         "set_routine_model" => act(
             StepKind::Plan,
@@ -1689,14 +1693,22 @@ struct Running {
     /// A call that waits on someone else by design (a helper, a session):
     /// quiet isn't stuck ([`waits_on_others`]).
     waits: bool,
+    /// The teammate a `message_agent` call waits on.
+    peer: Option<String>,
 }
 
 /// The app's tools that sit until another agent or a session answers. Their
 /// silence is the wait, not a stall (issue #31).
 fn waits_on_others(tool: &str) -> bool {
-    ["session_wait", "session_progress", "wait_for_agent"]
-        .iter()
-        .any(|t| tool == *t || tool.ends_with(&format!("__{t}")))
+    // `message_agent` waits on the teammate's turn (`runner::switchboard`).
+    [
+        "session_wait",
+        "session_progress",
+        "wait_for_agent",
+        "message_agent",
+    ]
+    .iter()
+    .any(|t| tool == *t || tool.ends_with(&format!("__{t}")))
 }
 
 /// A Claude in Chrome tool, under its own name or the name an added account
@@ -1708,7 +1720,7 @@ fn claude_in_chrome(tool: &str) -> bool {
 
 /// [`super::chrome_health::screen_locked`], read at most every 15 s: the
 /// status is built on every step, and `ioreg` is a process.
-fn locked_now() -> bool {
+pub(super) fn locked_now() -> bool {
     static SEEN: std::sync::Mutex<Option<(i64, bool)>> = std::sync::Mutex::new(None);
     let now = store::now_ms();
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
@@ -1892,6 +1904,7 @@ impl Live {
             outcome: None,
             image: None,
             has_exact: exact.is_some(),
+            agent_id: action.peer.clone(),
             ..WorkStep::blank()
         });
         self.keep_exact(n, exact);
@@ -1916,6 +1929,7 @@ impl Live {
             needle: action.command.as_deref().and_then(needle),
             chrome: claude_in_chrome(&action.tool),
             waits: waits_on_others(&action.tool),
+            peer: action.peer,
             ..Running::default()
         });
         self.running = Some(id);
@@ -2216,6 +2230,21 @@ pub fn on_step(agent_id: &str, kind: StepKind, label: &str, now: i64) {
     });
 }
 
+/// Something that went wrong in the turn that wasn't a tool call (the
+/// engine's own API error, `stream::Step::EngineError`): a failed step.
+pub fn on_failed_step(agent_id: &str, label: &str, now: i64) {
+    let label = clean(label);
+    with_live(agent_id, |live| {
+        live.push(WorkStep {
+            at: now,
+            kind: StepKind::Note,
+            label,
+            outcome: Some(StepOutcome::Failed),
+            ..WorkStep::blank()
+        });
+    });
+}
+
 /// What the turn runs on: the engine and the account the runner started
 /// it with (the last try's, when a limit moved it to another account).
 pub fn on_ran_on(agent_id: &str, engine: &str, account: &str) {
@@ -2338,6 +2367,7 @@ pub fn live(agent_id: &str) -> Option<TurnWork> {
                     can_stop: command && r.needle.is_some(),
                     chrome: r.chrome,
                     locked: r.chrome && locked_now(),
+                    agent_id: r.peer.clone(),
                 }
             }),
             last_sign_at: Some(live.last_sign),
@@ -2345,6 +2375,7 @@ pub fn live(agent_id: &str) -> Option<TurnWork> {
             project: None,
             own_browser: false,
             steps_omitted: false,
+            last_step_at: None,
             engine: live.work.engine.clone(),
             account: live.work.account.clone(),
             model: live.work.model.clone(),
@@ -2531,11 +2562,15 @@ pub fn omit_steps_json(page: &mut [serde_json::Value]) {
         .iter_mut()
         .filter_map(|m| m.get_mut("work").and_then(serde_json::Value::as_object_mut))
     {
-        let has_steps = work
+        let last = work
             .get("steps")
             .and_then(serde_json::Value::as_array)
-            .is_some_and(|s| !s.is_empty());
-        if has_steps {
+            .filter(|s| !s.is_empty())
+            .map(|s| s.iter().filter_map(|x| x.get("at")?.as_i64()).max());
+        if let Some(last) = last {
+            if let Some(at) = last {
+                work.insert("lastStepAt".into(), serde_json::Value::from(at));
+            }
             work.insert("steps".into(), serde_json::Value::Array(Vec::new()));
             work.insert("stepsOmitted".into(), serde_json::Value::Bool(true));
         }

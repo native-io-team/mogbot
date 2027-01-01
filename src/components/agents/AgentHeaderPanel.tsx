@@ -18,7 +18,7 @@ import {
   ChevronRightIcon,
   PlusIcon,
 } from '@/components/icons';
-import { Dropdown, DropdownItem } from '../primitives/Dropdown';
+import { Dropdown, DropdownDivider, DropdownItem } from '../primitives/Dropdown';
 import { Button } from '../primitives/Button';
 import { AgentKey } from './AgentKey';
 import { AgentModelItems, modelChipWords } from './AgentModelMenu';
@@ -70,6 +70,7 @@ export const HEADER_COPY = {
   instructions: 'Instructions and memory',
   nextTurn: 'Next turn',
   model: 'Model',
+  changeEngine: 'Change engine…',
 } as const;
 
 /** "1 waits on you" / "2 wait on you". */
@@ -232,6 +233,17 @@ export function AgentHeaderPanel({
             <span className="agent-header-panel__row-label">{agent.name}</span>
           </DropdownItem>
           <AgentModelItems agent={agent} />
+          <DropdownDivider />
+          {/* The engine itself is the editor's to change (it starts a new
+              conversation there); this is the way to it from where you look. */}
+          <DropdownItem
+            onSelect={() => {
+              close();
+              onEdit();
+            }}
+          >
+            <span className="agent-header-panel__row-label">{HEADER_COPY.changeEngine}</span>
+          </DropdownItem>
         </div>
       ) : (
         <>

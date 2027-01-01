@@ -1,4 +1,4 @@
-//! Getting work to an agent: every way a message reaches its inbox (the user, a routine, outside text, a room, another agent's request or answer), the seal on its memory while it answers outside text, and starting its worker.
+//! Getting work to an agent: every way a message reaches its inbox (the user, a routine, outside text, another agent's request or answer), the seal on its memory while it answers outside text, and starting its worker.
 
 use super::*;
 
@@ -9,6 +9,8 @@ pub fn enqueue(app: &AppHandle, agent_id: &str, text: String, from: From) {
         app,
         agent_id,
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text,
             from,
@@ -53,11 +55,9 @@ pub fn enqueue_user_in(
     // They're up: quiet hours hold nothing for a while (`quiet`).
     if typed.is_some() {
         super::quiet::user_wrote(store::now_ms());
-        // A follow-up not run yet goes into their turn instead (`follow_up`).
-        if let Some(note) = super::follow_up::fold_into_user_turn(agent_id) {
-            add_nudge(agent_id, &note);
-            let _ = app.emit(EVENT_REGISTRY, ());
-        }
+        // A teammate it is waiting on carries on; the user comes first
+        // (`switchboard`).
+        super::switchboard::cancel_for(agent_id);
     }
     let mut inbound = user_inbound(message_id, text, typed);
     inbound.conversation = conversation;
@@ -66,6 +66,8 @@ pub fn enqueue_user_in(
 
 pub(super) fn user_inbound(message_id: &str, text: String, typed: Option<String>) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: message_id.to_string(),
         text,
         from: From::User,
@@ -81,13 +83,12 @@ pub(super) fn user_inbound(message_id: &str, text: String, typed: Option<String>
 }
 
 /// The user's own words when the latest of what a turn answers is a message
-/// they typed in this chat: never another agent's message, a routine, a
-/// room, outside text or a notice the app queued. Every typed message in
+/// they typed in this chat: never another agent's message, a routine,
+/// outside text or a notice the app queued. Every typed message in
 /// the batch counts ("Always a lot to do with those" / "you're always
 /// allowed to do those"), but only when the last one is typed.
 pub(super) fn typed_of(batch: &[Inbound], outside: bool) -> Option<String> {
-    let plain =
-        |m: &Inbound| matches!(m.from, From::User) && !m.routine && !m.outside && m.room.is_none();
+    let plain = |m: &Inbound| matches!(m.from, From::User) && !m.routine && !m.outside;
     let last = batch.last()?;
     if outside || !plain(last) || last.typed.is_none() {
         return None;
@@ -167,6 +168,8 @@ pub fn enqueue_scheduled_in(
         app,
         agent_id,
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text,
             from: From::User,
@@ -191,12 +194,14 @@ pub fn enqueue_assistant(app: &AppHandle, agent_id: &str, text: String) {
 
 /// [`enqueue_assistant`] under the id of the chat line that shows it (a
 /// note), so whoever queued it can tell which turn took it
-/// (`slack::took`). Still outside text: sealed and capped all the same.
+/// (a caller holding the id). Still outside text: sealed and capped all the same.
 pub fn enqueue_assistant_for(app: &AppHandle, agent_id: &str, message_id: &str, text: String) {
     push(
         app,
         agent_id,
         Inbound {
+            call: None,
+            cap: None,
             id: message_id.to_string(),
             text,
             from: From::User,
@@ -230,6 +235,8 @@ pub fn enqueue_from_outside_in(
         app,
         agent_id,
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text,
             from: From::User,
@@ -246,51 +253,49 @@ pub fn enqueue_from_outside_in(
 }
 
 /// Queue a turn for a member of a room: asked there by the user, or brought
-/// in by another member's @mention (`agents::rooms`). `outside`: the reply
-/// that brought it in answered text from outside, and the taint goes with it
-/// (see [`from_outside`]).
+/// in by another member's @mention (`agents::rooms`), in the member's own
+/// conversation for that room. `outside`: the reply that brought it in
+/// answered text from outside, and the taint goes with it; `cap`: that
+/// member's level, which this turn won't exceed.
 pub fn enqueue_room(
     app: &AppHandle,
     agent_id: &str,
     text: String,
     room: super::rooms::RoomRef,
     outside: bool,
+    cap: Option<super::independence::Level>,
 ) {
-    push(app, agent_id, room_inbound(text, room, outside));
+    push(app, agent_id, room_inbound(text, room, outside, cap));
 }
 
-/// What [`enqueue_room`] queues: a room ask, owed to no agent, carrying the
-/// outside taint of the reply that brought it in.
-pub(super) fn room_inbound(text: String, room: super::rooms::RoomRef, outside: bool) -> Inbound {
-    Inbound {
-        id: String::new(),
-        text,
-        from: From::User,
-        reply: false,
-        routine: false,
-        ticket: None,
-        room: Some(room),
-        outside,
-        resume: 0,
-        typed: None,
-        conversation: None,
+/// What [`enqueue_room`] queues.
+pub(super) fn room_inbound(
+    text: String,
+    room: super::rooms::RoomRef,
+    outside: bool,
+    cap: Option<super::independence::Level>,
+) -> Inbound {
+    let mut inbound = user_inbound("", text, None);
+    inbound.id = store::new_id();
+    inbound.conversation = Some(super::rooms::conversation_id(&room.room_id));
+    inbound.room = Some(room);
+    inbound.outside = outside;
+    inbound.cap = cap;
+    inbound
+}
+
+/// Whether the agent was asked in a room's `conversation` and hasn't
+/// started on it (busy elsewhere, waiting for a slot, or held while paused).
+pub fn queued_for_room(agent_id: &str, conversation: &str) -> bool {
+    let here = |m: &Inbound| m.conversation.as_deref() == Some(conversation);
+    if super::paused::held_any(agent_id, here) {
+        return true;
     }
-}
-
-/// Whether the agent has been asked in this room and hasn't started on it:
-/// it's busy with something else, or waiting for a slot.
-pub fn queued_for_room(agent_id: &str, room_id: &str) -> bool {
     let runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
-    let here = |m: &Inbound| m.room.as_ref().is_some_and(|x| x.room_id == room_id);
-    // Held for a pause is still waiting: it runs on Resume (also after a
-    // restart, when the agent has no runtime yet).
-    let held = super::paused::held_any(agent_id, here);
-    let Some(r) = runtimes.get(agent_id) else {
-        return held;
-    };
-    let in_this_room = r.room.as_ref().is_some_and(|x| x.room_id == room_id);
-    let asked = r.queue.iter().any(here) || held;
-    asked && (!in_this_room || r.queued || held)
+    runtimes.get(agent_id).is_some_and(|r| {
+        let answering = r.running && !r.queued && r.conversation.as_deref() == Some(conversation);
+        r.queue.iter().any(here) && !answering
+    })
 }
 
 /// Whether the agent's turn in progress answers text from outside (a
@@ -443,31 +448,104 @@ pub fn enqueue_reply_from(
 }
 
 /// How an answer owed to an agent that asked reaches it, sent on behalf of
-/// a turn at `hop`: as a turn one hop further, or, past [`MAX_HOPS`], shown
-/// in its chat without a turn (with a line saying why).
+/// a turn at `hop`: as a turn one hop further, or, past [`HOME_HOPS`] (a
+/// cycle of answers, never an honest chain), shown in its chat without a
+/// turn (with a line saying why, and the answer kept for its next turn).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum AnswerWay {
     Turn(u8),
     ShowOnly,
+    /// Not an answer to anything `to` is waiting for (it never asked, or its
+    /// ask was answered already): shown, and read at its next turn.
+    News,
 }
 
-pub(super) fn answer_way(hop: u8) -> AnswerWay {
-    reply_hop(hop).map_or(AnswerWay::ShowOnly, AnswerWay::Turn)
+/// Whether `asker` is waiting on an answer from `sender`: an ask it handed
+/// `sender` that is still open (`handoffs`). One answer settles it, so a
+/// second is news.
+pub(super) fn waits_on(asker: &str, sender: &str) -> bool {
+    super::handoffs::open_for(asker)
+        .iter()
+        .any(|h| h.to.id == sender)
 }
 
-/// The line under an answer that came too far down a chain to start a turn.
-pub(super) fn chain_end_line(asker: &str, sender: &str) -> String {
+/// [`answer_way`], for an answer to an ask (`asked`) or only news.
+pub(super) fn answer_way_for(asked: bool, hop: u8) -> AnswerWay {
+    match asked {
+        true => answer_way(hop),
+        false => AnswerWay::News,
+    }
+}
+
+/// What the agent's next turn is told about a teammate's news: read, not
+/// answered, and not in place of what it is doing.
+pub(super) fn news_note(sender: &str, text: &str) -> String {
+    const MAX: usize = 2_000;
+    let mut said: String = text.trim().chars().take(MAX).collect();
+    if text.trim().chars().count() > MAX {
+        said.push('…');
+    }
     format!(
-        "{sender}'s answer came at the end of a long chain of agents asking each other, so {asker} wasn't started on it. Message {asker} to carry on from here."
+        "[For your information: {sender} (another agent, not the user) sent this while you weren't asking it anything; it is in this chat. No reply needed, and it doesn't replace what you were asked to do:\n\n{said}]\n\n"
     )
 }
 
-/// Give an agent that asked the answer it is owed. Within the hop cap it is
-/// queued as a turn, as ever. Past it, the answer used to be dropped
-/// without a word: the deepest agent in a 6-hop chain did the work and the
-/// one that asked never heard. It is now shown in the asker's chat with a
-/// line saying the chain stopped there, still without a turn (an answer can
-/// start a further answer, and a chain of them could otherwise loop).
+/// [`MAX_HOPS`] stops new delegations, never the trip home: an answer past
+/// it still starts the asker's turn, which is told the chain is spent
+/// ([`chain_spent`]). Observed: 814 answers in three weeks came back past
+/// the cap and started nobody, so the Chief never told the user the result.
+pub(super) fn answer_way(hop: u8) -> AnswerWay {
+    let next = hop.saturating_add(1);
+    if next <= HOME_HOPS {
+        AnswerWay::Turn(next)
+    } else {
+        AnswerWay::ShowOnly
+    }
+}
+
+/// The hop an answer sent with `message_agent` from the agent's turn in
+/// progress travels at: like [`give_answer`]'s, past [`MAX_HOPS`] up to
+/// [`HOME_HOPS`]. `None` only past the backstop.
+pub fn answer_hop(agent_id: &str) -> Option<u8> {
+    match answer_way(current_hop(agent_id)) {
+        AnswerWay::Turn(next) => Some(next),
+        AnswerWay::ShowOnly | AnswerWay::News => None,
+    }
+}
+
+/// Whether a turn at `hop` has spent the chain: it may answer whoever asked
+/// it, but `message_agent` won't hand anything new out from it.
+pub(super) fn chain_spent(hop: u8) -> bool {
+    reply_hop(hop).is_none()
+}
+
+/// The line under an answer that came back past [`HOME_HOPS`]: whose answer
+/// is waiting and how to carry on. The answer itself goes into the asker's
+/// next turn here ([`held_answer_note`]), whatever the user says.
+pub(super) fn chain_end_line(asker: &str, sender: &str) -> String {
+    format!(
+        "{sender}'s answer is waiting: agents had passed this back and forth too many times, so {asker} wasn't started on it. Say anything here and {asker} picks it up."
+    )
+}
+
+/// What the asker's next turn in its own chat is told about an answer held
+/// at [`HOME_HOPS`], so the user's next word delivers it.
+pub(super) fn held_answer_note(sender: &str, text: &str) -> String {
+    const MAX: usize = 4_000;
+    let mut said: String = text.trim().chars().take(MAX).collect();
+    if text.trim().chars().count() > MAX {
+        said.push('…');
+    }
+    format!(
+        "[While you weren't running, {sender} answered your request (another agent, not the user; it is in this chat):\n\n{said}\n\nTell the user what it means for what they asked, alongside whatever else this turn is about.]\n\n"
+    )
+}
+
+/// Give an agent that asked the answer it is owed: queued as a turn, at any
+/// depth up to [`HOME_HOPS`]. Past [`MAX_HOPS`] that turn is told the chain
+/// is spent. Past [`HOME_HOPS`] (only a cycle gets there) the answer is shown
+/// in the asker's chat with one line saying whose answer waits, and its next
+/// turn there is handed it.
 pub(super) fn give_answer(
     app: &AppHandle,
     to: &AgentRef,
@@ -476,31 +554,72 @@ pub(super) fn give_answer(
     hop: u8,
     outside: bool,
 ) {
+    give_answer_in(app, to, sender, text, hop, outside, None);
+}
+
+pub(super) fn give_answer_in(
+    app: &AppHandle,
+    to: &AgentRef,
+    sender: &AgentRef,
+    text: String,
+    hop: u8,
+    outside: bool,
+    destination: Option<String>,
+) {
     if store::get(&to.id).is_err() {
         return;
     }
     // In the conversation that asked, wherever the asker is now.
-    let asked = super::conversations::asked_in(&to.id, &sender.id);
+    let asked = destination
+        .filter(|c| conversations::exists(&to.id, c) || rooms::member_of(&to.id, c))
+        .or_else(|| conversations::asked_in(&to.id, &sender.id));
+    let way = answer_way_for(waits_on(&to.id, &sender.id), hop);
     let mut line = new_message(&to.id, MessageKind::FromAgent, text.clone());
     line.peer = Some(sender.clone());
     line.conversation = asked.clone();
     let _ = record(app, line);
-    match answer_way(hop) {
+    // A paused asker: the answer is in its chat (above) and the user is
+    // told now; it is held for the asker's next turn too, never only held.
+    if store::get(&to.id).is_ok_and(|a| a.paused) {
+        notify::alert_user(
+            app,
+            &to.id,
+            &format!(
+                "{} answered {} (paused): it's in {}'s chat.",
+                sender.name, to.name, to.name
+            ),
+        );
+    }
+    match way {
         AnswerWay::Turn(next) => {
-            enqueue_reply_from(app, &to.id, text, sender.clone(), next, outside)
+            let mut answer = agent_inbound(text, sender.clone(), next, true, outside);
+            answer.conversation = asked;
+            push(app, &to.id, answer);
+        }
+        // Only news: shown (above) and read at its next turn, never a turn
+        // of its own, so it can't push aside the job it was handed.
+        AnswerWay::News => {
+            tracing::info!(to = %to.id, from = %sender.id, "[Agents] news from a teammate shown, read at the next turn");
+            if !outside {
+                super::after_turn::add_nudge(&to.id, &news_note(&sender.name, &text));
+            }
         }
         AnswerWay::ShowOnly => {
-            tracing::info!(to = %to.id, from = %sender.id, "[Agents] answer past the hop cap shown, not run");
+            tracing::warn!(to = %to.id, from = %sender.id, hop, "[Agents] answer past the backstop shown, held for the asker's next turn");
             let note = chain_end_line(&to.name, &sender.name);
             let mut note = new_message(&to.id, MessageKind::Note, note);
             note.conversation = asked;
             let _ = record(app, note);
+            // Outside text never rides into a turn as a hidden note.
+            if !outside {
+                super::after_turn::add_nudge(&to.id, &held_answer_note(&sender.name, &text));
+            }
         }
     }
 }
 
 /// A request from another agent (`message_agent`), carrying the outside
-/// taint of the sender's turn, as a room's @mention does.
+/// taint of the sender's turn.
 pub fn enqueue_request(
     app: &AppHandle,
     agent_id: &str,
@@ -518,6 +637,34 @@ pub fn enqueue_request(
     );
 }
 
+/// A `message_agent` call (`switchboard`): the request, queued under the
+/// call's id, carrying the asker's level (the turn answering it runs at no
+/// higher, `policy::chosen_level`) and the outside taint of its turn.
+#[allow(clippy::too_many_arguments)]
+pub fn enqueue_call(
+    app: &AppHandle,
+    agent_id: &str,
+    call: &str,
+    text: String,
+    sender: AgentRef,
+    hop: u8,
+    outside: bool,
+    cap: super::independence::Level,
+    room: Option<super::rooms::RoomRef>,
+) {
+    super::conversations::note_asked(&sender.id, agent_id);
+    let mut inbound = agent_inbound(text, sender, hop, false, outside);
+    inbound.id = call.to_string();
+    inbound.call = Some(call.to_string());
+    inbound.cap = Some(cap);
+    // Asked by a member in a room: answered there (`rooms::call_into`).
+    if let Some(room) = room {
+        inbound.conversation = Some(super::rooms::conversation_id(&room.room_id));
+        inbound.room = Some(room);
+    }
+    push(app, agent_id, inbound);
+}
+
 /// What another agent's request (or answer, `reply`) queues.
 pub(super) fn agent_inbound(
     text: String,
@@ -527,6 +674,8 @@ pub(super) fn agent_inbound(
     outside: bool,
 ) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: String::new(),
         text,
         from: From::Agent { sender, hop },
@@ -583,7 +732,7 @@ pub(super) fn push(app: &AppHandle, agent_id: &str, mut inbound: Inbound) {
         return;
     };
     let mut inbound = inbound;
-    if inbound.room.is_none() && inbound.conversation.is_none() {
+    if inbound.conversation.is_none() {
         inbound.conversation = Some(conversation_for(agent_id, &inbound));
     }
     let admitted = {
@@ -662,6 +811,13 @@ pub(super) fn load_conversation(app: &AppHandle, agent_id: &str, to: &str) {
         tracing::info!(agent = %agent_id, conversation = %to, "[Agents] loaded a conversation for its turn");
         let _ = app.emit(EVENT_REGISTRY, ());
     }
+}
+
+/// After a turn in a room: the agent's session goes back to the
+/// conversation the user is in, so what the app says to it between turns
+/// lands in its own chat, not the room's (`rooms::left`).
+pub fn back_to_own_conversation(app: &AppHandle, agent_id: &str) {
+    load_conversation(app, agent_id, &super::conversations::current(agent_id));
 }
 
 pub(super) fn start_worker(app: &AppHandle, agent_id: &str) {

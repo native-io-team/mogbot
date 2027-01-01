@@ -28,8 +28,6 @@ import {
   ELEMENT_BREADCRUMB_ENABLED_CHANGED_EVENT,
   PINNED_PROJECTS_ENABLED_CHANGED_EVENT,
   SPOTIFY_WIDGET_ENABLED_CHANGED_EVENT,
-  takeSettingsSectionRequest,
-  peekSettingsTabOnOpen,
 } from '../../lib/settings';
 import { takeAccountsRequest } from '../../lib/agentAccounts';
 import { followAppSettings, takeAccountSignIn } from '../../lib/settingsFromChat';
@@ -123,14 +121,6 @@ describe('slow down on battery', () => {
 });
 
 describe('the Chief opening Settings on the Mac', () => {
-  it('opens Slack’s setup, never anything carrying a token', () => {
-    const open = vi.fn();
-    openSettingsFor({ section: 'slack' }, open);
-    expect(open).toHaveBeenCalledOnce();
-    expect(peekSettingsTabOnOpen()).toBe('agents');
-    expect(takeSettingsSectionRequest('agent-slack')).toBe(true);
-  });
-
   it('opens Accounts with the new account’s sign-in', () => {
     const open = vi.fn();
     openSettingsFor({ section: 'accounts', engine: 'claude', accountId: 'acc-9' }, open);

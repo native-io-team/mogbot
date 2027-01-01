@@ -98,6 +98,11 @@ export function fakeChrome() {
         if (!windows.has(id)) throw new Error('No window');
         return windows.get(id);
       },
+      async update(id, props) {
+        if (!windows.has(id)) throw new Error('No window');
+        Object.assign(windows.get(id), props);
+        return windows.get(id);
+      },
       async create({ url }) {
         const w = { id: 1 };
         windows.set(1, w);

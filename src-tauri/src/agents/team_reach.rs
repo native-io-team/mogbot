@@ -129,7 +129,7 @@ pub fn facts(agent: &Agent, service: &Service) -> Facts {
 /// Only agents with at least one way.
 pub fn team(caller: &Agent, service: &Service) -> Vec<(String, Vec<String>)> {
     let mut agents = super::store::list().unwrap_or_default();
-    agents.retain(|a| !a.hidden);
+    agents.retain(|a| !a.off_team());
     agents.sort_by_key(|a| a.id != caller.id);
     agents
         .iter()
@@ -146,7 +146,7 @@ pub fn team(caller: &Agent, service: &Service) -> Vec<(String, Vec<String>)> {
 /// to one of these instead of raising a card (`access_chain`).
 pub fn holders(caller: &Agent, service: &Service, access: Access) -> Vec<(String, String)> {
     let mut agents = super::store::list().unwrap_or_default();
-    agents.retain(|a| !a.hidden && a.id != caller.id);
+    agents.retain(|a| !a.off_team() && a.id != caller.id);
     agents
         .iter()
         .filter_map(|a| {

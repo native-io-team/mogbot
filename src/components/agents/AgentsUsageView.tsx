@@ -16,15 +16,13 @@
  *    column on the others (`AccountRow`).
  * 3b. **Runs on**: each agent with the account it runs on (any, in order, or
  *    one only), changed in place (`agents_update` with `account`).
- * 4. **How agents use your limits**: Normal / Save my limits / Use it all
- *    before reset, its one line, and the spare-capacity nudge.
- * 5. Add an account, the crossover choice, the list of ideas for leftover usage and other
- *    compute on this Mac.
+ * 4. Add an account, the crossover choice and other compute on this Mac.
+ *    (Usage modes, the list of ideas for leftover usage, forecasts and
+ *    "Where it went" were removed on 17 Dec 2026.)
  *
  * **An account's page** (`AccountDetail`, "Usage › Work", Esc or the back
  * arrow to return; `requestUsageAccount` opens one from elsewhere): its
- * limit cards against pace, who used it this week (Limits | Tokens), where
- * its usage went, its notices and what to do with it.
+ * limit cards against pace, its notices and what to do with it.
  *
  * Every figure is a reading the Mac served; none is made up here
  * (`companion-protocol/usageGlance`).
@@ -33,10 +31,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AddIcon, ArrowLeftIcon, CheckIcon, ZapIcon } from '@/components/icons';
+import { AddIcon, ArrowLeftIcon, CheckIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
 import { IconButton } from '../primitives/IconButton';
-import { SegmentedControl } from '../primitives/SegmentedControl';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -68,21 +65,14 @@ import {
   USAGE_ID,
 } from '../../lib/agentAccounts';
 import {
-  USAGE_MODES,
-  USAGE_MODE_DETAIL,
-  USAGE_MODE_LABEL,
   ADD_IT,
   NOT_NOW,
-  estimateLine,
   localLine,
   markSignInChangeSeen,
-  setUsageMode,
   setCrossover,
-  spendSpareNow,
   totalWords,
   type StackKey,
   type UsageGlance,
-  type UsageMode,
 } from '../../lib/agentsUsage';
 import { takeSettingsSectionRequest } from '../../lib/settings';
 import { onAccountSignIn, takeAccountSignIn } from '../../lib/settingsFromChat';
@@ -92,7 +82,6 @@ import { EngineSignInModal } from './EngineSignInModal';
 import { AgentsPageHeader, type AgentsPageCompact, type UsageCrumb } from './AgentsPageHeader';
 import { AgentsCrossover } from './AgentsCrossover';
 import { AgentsTabAccounts } from './AgentsTabAccounts';
-import { SpareList } from './AgentsUsage';
 import { useUsageGlance } from './AccountSwitcher';
 import { AccountDetail, AccountRow, SameNotes, TotalBar } from './UsageStack';
 import { AgentKey } from './AgentKey';
@@ -167,7 +156,6 @@ export function UsagePanel({
   const [macSignIn, setMacSignIn] = useState<AgentEngine | null>(null);
   // An engine not on this Mac yet: its install, then its sign-in.
   const [setUp, setSetUp] = useState<AgentEngine | null>(null);
-  const [busy, setBusy] = useState(false);
   // The account whose page is showing; null on the overview.
   const [open, setOpen] = useState<UsageAccountRef | null>(() => takeUsageAccount());
   const installed = engines.filter((e) => e.installed).map((e) => e.id);
@@ -287,27 +275,6 @@ export function UsagePanel({
     if (!account) return;
     if (account.thisMac) setMacSignIn(engine);
     else setSigningIn(account);
-  };
-
-  const choose = async (mode: UsageMode) => {
-    try {
-      await setUsageMode(mode);
-      reload();
-    } catch (e) {
-      showToast(say(e), 'error');
-    }
-  };
-
-  const spend = async () => {
-    setBusy(true);
-    try {
-      showToast(await spendSpareNow(), 'success');
-      reload();
-    } catch (e) {
-      showToast(say(e), 'error');
-    } finally {
-      setBusy(false);
-    }
   };
 
   const carryOn = async (from: AgentEngine) => {
@@ -524,48 +491,6 @@ export function UsagePanel({
             </div>
           )}
 
-          {inventory && (
-            <section className="usage-section" aria-labelledby="usage-max">
-              <h3 className="usage-section__title" id="usage-max">
-                How agents use your limits
-              </h3>
-              <SegmentedControl
-                aria-label="How agents use your limits"
-                value={inventory.mode}
-                size="default"
-                options={USAGE_MODES.map((m) => ({ value: m, label: USAGE_MODE_LABEL[m] }))}
-                onValueChange={(m) => void choose(m)}
-              />
-              <p className="usage-section__muted">{USAGE_MODE_DETAIL[inventory.mode]}</p>
-              {glance.nudge && (
-                <div className="usage-nudge" data-testid="usage-nudge">
-                  <ZapIcon size={16} className="usage-nudge__icon" />
-                  <div className="usage-nudge__body">
-                    <p className="usage-nudge__text">{glance.nudge.text}</p>
-                    <p className="usage-nudge__question">{glance.nudge.question}</p>
-                    {glance.nudge.items.length > 0 && (
-                      <ul className="usage-nudge__items" aria-label="It would start">
-                        {glance.nudge.items.map((t) => (
-                          <li key={t}>{t}</li>
-                        ))}
-                        {glance.nudge.more > 0 && (
-                          <li className="usage-nudge__more">and {glance.nudge.more} more</li>
-                        )}
-                      </ul>
-                    )}
-                    {!glance.nudge.empty && (
-                      <div className="usage-nudge__actions">
-                        <Button variant="strong" disabled={busy} onClick={() => void spend()}>
-                          Give agents something to do
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </section>
-          )}
-
           {installed.length > 0 && (
             <AgentsCrossover
               installed={installed}
@@ -576,7 +501,6 @@ export function UsagePanel({
           <AgentsTabAccounts
             claudeSignedIn={all.filter((a) => a.engine === 'claude' && a.signedIn).length}
           />
-          {inventory && <SpareList inventory={inventory} onChanged={reload} />}
 
           {inventory && inventory.local.length > 0 && (
             <section className="usage-section" aria-labelledby="usage-local">
@@ -594,18 +518,6 @@ export function UsagePanel({
               </ul>
             </section>
           )}
-
-          {inventory &&
-            inventory.engines
-              .filter((e) => e.installed)
-              .map((e) => ({ id: e.id, line: estimateLine(e.perTurn) }))
-              .filter((e) => e.line !== null)
-              .map((e) => (
-                // An estimate from past runs, said as one; absent with too little history.
-                <p className="usage-section__muted" key={e.id} data-estimate={e.id}>
-                  {ENGINE_LABEL[e.id]}: {e.line}
-                </p>
-              ))}
 
           <p className="usage-section__muted usage-view__foot">
             As each account last reported it. Use of the same plan anywhere else counts too.

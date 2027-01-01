@@ -7,6 +7,12 @@ vi.mock('../lib/errorReporting', () => ({
 
 import { toastDuration, useToasts } from './useToasts';
 import { reportError } from '../lib/errorReporting';
+import {
+  asCommandError,
+  formatCommandError,
+  forgetExpectedMessages,
+  wasExpectedMessage,
+} from '../lib/errors';
 
 describe('useToasts', () => {
   beforeEach(() => {
@@ -289,6 +295,49 @@ describe('useToasts', () => {
     expect(vi.mocked(reportError)).toHaveBeenCalledWith({
       message: 'Real failure',
       source: 'toast',
+    });
+  });
+
+  describe('an Expected error the call site forgot to mark (#129 #110 #105 #99 #98 #97 #86 #78)', () => {
+    beforeEach(() => {
+      forgetExpectedMessages();
+      vi.mocked(reportError).mockClear();
+    });
+
+    it('is not reported, whole or inside the call site’s own framing', () => {
+      const { result } = renderHook(() => useToasts());
+      // The backend's CommandError::expected, as it crosses IPC.
+      const gone = { type: 'Other', message: 'That routine no longer exists.', expected: true };
+      const folder = {
+        type: 'Other',
+        message: "The folder '/x/common-people' no longer exists",
+        expected: true,
+      };
+      act(() => {
+        result.current.showToast(formatCommandError(asCommandError(gone)), 'error');
+        result.current.showToast(
+          `Failed to remove project: ${formatCommandError(asCommandError(folder))}`,
+          'error'
+        );
+      });
+      expect(vi.mocked(reportError)).not.toHaveBeenCalled();
+      // Still shown: only telemetry changes.
+      expect(result.current.toasts).toHaveLength(2);
+    });
+
+    it('a real failure, an unrelated message and a stale one are still reported', () => {
+      const { result } = renderHook(() => useToasts());
+      formatCommandError(asCommandError({ type: 'Other', message: 'Gone.', expected: true }));
+      act(() => {
+        result.current.showToast(
+          formatCommandError(asCommandError({ type: 'Other', message: 'disk full' })),
+          'error'
+        );
+        result.current.showToast('Gone.', 'error', undefined, { expected: false });
+      });
+      expect(vi.mocked(reportError)).toHaveBeenCalledTimes(2);
+      expect(wasExpectedMessage('Gone.')).toBe(true);
+      expect(wasExpectedMessage('Gone.', Date.now() + 31_000)).toBe(false);
     });
   });
 

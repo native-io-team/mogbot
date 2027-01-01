@@ -33,7 +33,19 @@ the level as it was. Lowering a level never asks.
 
 At Bold and Unleashed, opening something in your browser (a LinkedIn post, a Slack message, a GitHub
 issue, a tab) never asks, even when its name has a word like "Post" or "Merge" in it. Only the
-button that does the send asks, and only at Bold.
+button that does the send asks, and only at Bold. A short link that says it deletes, removes, invites,
+buys or sends counts as a button. Changing someone's role or access asks at Bold too, and so do
+a button with no words on it and the Delete key outside a text box.
+
+If the page changes between the agent reading it and taking the step, nothing is done and it reads
+the page again.
+
+A card for a click says what is clicked and where: "Click “Send” on mail.google.com". When the
+button has no name it says its kind and the form or dialog it is in ("Click the unnamed button in
+“Contact us” on …"); when the agent clicked a spot that is no button, it says the words shown there
+("Click the text “North field” on …"). Only when the app can read nothing does it say just "Click on
+<site>". If the app can't see the words being sent, it says so once: "The app can't see the text
+being sent; open Details or the page to check."
 
 ## What always asks
 
@@ -44,9 +56,25 @@ for good, pushing to production or a protected branch (like `main`), publishing 
 changing settings that affect what others see (domains, DNS, repository visibility), and anything that
 would keep running on your computer by itself (like a launch agent or a change to your shell profile).
 
+Below Unleashed, Convex `dev` and `deploy` ask because even a one-time development run can
+update a cloud deployment.
+
 At Unleashed none of those ask, and neither do these, which ask below it: having read a web page or
 an email earlier in the conversation, a plan of sends and pushes (it goes ahead with a line listing
 them), and installs when the disk is nearly full (a line says so instead).
+
+At Bold, using one of your apps or online services (a CRM, Notion, Linear, a client portal),
+an agent asks before anything that reaches another person: asking, telling or answering a client,
+messaging, emailing, texting, notifying or reminding someone, queueing something for someone,
+handing a client over, inviting, sharing, posting or sending. Updating your own records there
+(a deal, a note, a task, a page) runs without a card.
+
+When Codex asks for more access, the card lists the network or file access it needs.
+Allow gives it that access for the current turn.
+
+If an agent runs on Codex, the app asks you itself, whatever Codex's own settings say: Codex's
+automatic reviewer never answers for you there. A Codex turn that would have been answered without
+you stops before it starts, with a line saying so.
 
 At Bold and Unleashed, a tool the app doesn't know how to read asks rather than running unchecked;
 the engines' own planning tools (to-do lists, tasks, skills) don't. A command whose program name is
@@ -63,14 +91,24 @@ own download and install tools (`certutil -urlcache`, `bitsadmin`, `mshta`, `msi
 
 At Bold, the first time in a task that an agent sends data to a site (a request with a body, an
 upload, `scp` or `rsync` to another computer), it asks you once: "Send data to example.com?". Allow
-lets it send there again without asking until the task finishes; the next task asks again. That
+lets it send there again without asking until the task finishes; the next task asks again. If you
+answer after the agent has moved on (or on a "Do these under your name?" card for a teammate), the
+task is the work your Allow starts: the site stays allowed while the agent finishes it. That
 Allow covers sending data written in the command to that site, nothing more: anything worked out as it runs (`$(…)`, a `$NAME`) or read from a file (a body, header or query starting `@`, or curl's `--variable`), a
 signed-in request (a token or cookie), a delete, or a post to an app's API (Slack, GitHub, Vercel, a
 payment service) still asks as it always did. Feeding a file to `ssh`, `nc` or `openssl` counts as sending it. Reading a page never
 asks, and neither does sending to this computer (`localhost`). Data put in a web address itself (a
-GET request's query) isn't caught by this. Neither is what a script does once it runs: at Bold,
-running code (`python -c …`, a script file) is work the agent does, and only the commands the app
-can read in it are checked.
+GET request's query) isn't caught by this, and neither is the same thing written as `curl -G` with
+its values on the line; a value read from a file, worked out as it runs, or that looks like a key
+or password still asks. A script the agent runs (`python3 -c …`, a here-document,
+a script file it just wrote) runs without a card when it works on files on this computer: counting
+rows, reading spreadsheets, rewriting a file. One whose code posts, uploads or mails somewhere other
+than this computer (`requests.post`, `fetch` with a body, `smtplib`) asks, as `curl -X POST` does.
+Beyond that, what a script does once it runs is work the agent does: only what the app can read in
+its code is checked, so a script that hides what it calls isn't caught. A script file the agent wrote in the
+last half hour is read the same way when it runs, and so is one it calls; an older one runs without
+being read. Reading your shell profiles, cargo or npm settings and launch agents never asks at Bold;
+changing them does.
 
 With "exact words" on (Settings → Independence), every send still shows you its words first, at
 Unleashed too. That one card is the OK for the whole send: allowing it covers every step that gets
@@ -108,7 +146,8 @@ package asks you for the rest of that conversation.
 When an agent needs your OK, a card appears in its chat showing exactly what it wants to do: the
 command, the file, the site or the message. The agent's row says "Needs your OK" while it waits,
 and opening its chat takes you to the card, in whichever of its conversations it was asked, however
-far back it is. **Review** on the "needs your OK" bar does the same.
+far back it is. When more than one waits in a chat, they don't stack: the chat shows one line,
+"Waiting on you: … · Review", and every card waiting anywhere is in **Needs you** (below).
 
 - **Allow** or **Deny**. Some cards also offer **Always allow** for that kind of thing (for
   example, web searches). When an agent reads one of your apps (searching your Gmail, say), it
@@ -121,28 +160,39 @@ far back it is. **Review** on the "needs your OK" bar does the same.
   exactly one card open.
 - A card can be answered once. If you answer on the phone and the computer at the same moment, only the
   first answer counts and the other says "Already answered".
-- The app records where each answer came from (this Mac, your phone, your phone's lock screen, another agent
-  you made an admin, the app at your independence level, or a rule you made) beside the answer.
+- The app records where each answer came from (this Mac, your phone, your phone's lock screen, the app at your
+  independence level, or a rule you made; an answer an admin agent gave before admins were removed
+  still says so) beside the answer.
 - A card that offers **Always allow** says in one line what it would cover ("Every future command starting
   with `git push` from this agent."). A card for something that can never be kept as a rule (spending, deleting for good, force pushes, credentials, administrator commands, system changes) says it can't be always allowed, and refuses it. A plain push can be: "this repo, go ahead" is a rule you can keep.
 - An answered card folds to one line and says where the answer came from when it wasn't at your desk: "Allowed on your phone", "Allowed from the Lock Screen", "Allowed by the Chief", "Allowed by your rule". A card that can't be always allowed shows the app's one-sentence reason in place of **Always allow**; one that can shows a sentence of what it skips under the answers.
 - A card waits for you, even after the agent's turn ends or the app restarts. Allow it later and
-  the agent picks that exact step back up on its own, with a line saying so. Pressing Stop withdraws
-  an agent's open cards; one left unanswered for three days closes by itself.
+  the agent picks that exact step back up on its own, with a line saying so, and doesn't ask you
+  for it a second time. Pressing Stop withdraws
+  an agent's open cards; one left unanswered for a day closes by itself. Two different actions
+  can have the same short description, so check the details before allowing each one.
 - To stop accidental clicks, Allow is inactive for a moment after a card appears, and typing in the
   message box never answers a card.
 
 **One yes for a whole plan.** When an agent has several outward steps ahead (say, a redeploy, an
-issue and two comments), it can list them on one card, "Do these under your name?". One Allow
-covers exactly those steps for an hour, and a listed deploy covers redeploying that project while
-the hour lasts. It never covers money, credentials, deleting or force pushes.
+issue and two comments), it can list them on one card, "Do these under your name?". When the
+agent says why, the card leads with that ("The footer fix, live on northwind.studio") and "3 steps ·
+one OK covers them for an hour after the last step, 8 hours at most" under it, then each step and
+where it happens. One Allow covers exactly those steps for an hour after the last step, 8 hours at most, and a listed
+deploy covers redeploying that project for as long. It never covers money, credentials, deleting or force pushes.
+When one card collects steps from several agents, each step goes back to the agent that prepared
+it. Showing the card gives the Chief no extra permission to run a teammate's steps.
+The words in brackets after a step are the place it touches: the project folder, the site or the
+repository. Before a deploy reaches a card, the agent has to say which folder it puts online, so
+the card names it and your one Allow fits the step the agent then runs.
 
 Every action taken without a card leaves a line in **What it did**, under the agent's reply. At
 Unleashed, the turn also ends with one line listing what was sent or pushed without asking.
 
 ## Passwords and keys
 
-Agents never ask for a password in the chat. When one needs a key or token, it shows a masked card,
+Before asking for a key, agents are told to check connected apps, tools already signed in on
+your Mac and your Chrome session. Agents never ask for a password in the chat. When one needs a key or token, it shows a masked card,
 and what you type goes into your Mac's Keychain, not the chat. To connect a service, you get a
 sign-in card: connect the app, use your own browser, or paste an API key.
 

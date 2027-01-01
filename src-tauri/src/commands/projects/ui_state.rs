@@ -191,10 +191,8 @@ pub async fn get_terminal_state(
 ) -> Result<Option<TerminalState>, CommandError> {
     let project = validate_project_path(&project_path)?;
     let metadata_path = project.join(".shipstudio").join("project.json");
-    let live = crate::agents::takeover::live_tabs_for(&project_path);
-
     if !metadata_path.exists() {
-        return Ok(with_live_takeovers(None, &live));
+        return Ok(None);
     }
 
     let contents = std::fs::read_to_string(&metadata_path).map_err(|e| {
@@ -203,39 +201,19 @@ pub async fn get_terminal_state(
     let metadata: ProjectMetadata = serde_json::from_str(&contents)
         .map_err(|e| format!("Failed to parse project metadata: {e}"))?;
 
-    Ok(with_live_takeovers(metadata.terminal_state, &live))
+    Ok(metadata.terminal_state.map(without_takeovers))
 }
 
-/// A project's tabs as they are restored: never a take-over's terminal from
-/// disk (one left by a quit, a crash or an old build), and the take-overs
-/// running in it now, which are never saved. `live` is (PTY id, CLI id).
-pub(crate) fn with_live_takeovers(
-    saved: Option<TerminalState>,
-    live: &[(String, &'static str)],
-) -> Option<TerminalState> {
-    let mut state = saved.map(without_takeovers);
-    for (pty, cli) in live {
-        let state = state.get_or_insert_with(|| TerminalState {
-            tabs: Vec::new(),
-            active_tab_index: 0,
-        });
-        if !state.tabs.iter().any(|t| &t.session_id == pty) {
-            state.tabs.push(crate::types::SavedTerminalTab {
-                agent_id: cli.to_string(),
-                session_id: pty.clone(),
-                custom_title: None,
-            });
-        }
-    }
-    state
+/// A take-over's terminal id (driving an agent's session by hand, removed
+/// 17 Dec 2026): an older build may have saved one as a project tab.
+pub(crate) fn is_takeover_pty(id: &str) -> bool {
+    id.starts_with("takeover-")
 }
 
-/// `state` without take-over tabs, its active tab still the same tab
+/// `state` without an older build's take-over tabs, its active tab still the same tab
 /// (or, if that was one, the tab before it).
 pub(crate) fn without_takeovers(mut state: TerminalState) -> TerminalState {
-    let is_takeover = |t: &crate::types::SavedTerminalTab| {
-        crate::agents::takeover::is_takeover_pty(&t.session_id)
-    };
+    let is_takeover = |t: &crate::types::SavedTerminalTab| is_takeover_pty(&t.session_id);
     let active = state.active_tab_index;
     let before = state
         .tabs
@@ -533,23 +511,5 @@ mod takeover_tab_tests {
         });
         assert!(only.tabs.is_empty());
         assert_eq!(only.active_tab_index, 0);
-    }
-
-    #[test]
-    fn restoring_drops_a_dead_take_over_and_adds_the_live_one() {
-        let saved = Some(TerminalState {
-            tabs: vec![tab("a"), tab("takeover-old")],
-            active_tab_index: 0,
-        });
-        let live = vec![("takeover-now".to_string(), "codex")];
-        let restored = with_live_takeovers(saved, &live).unwrap();
-        assert_eq!(ids(&restored), ["a", "takeover-now"]);
-        assert_eq!(restored.tabs[1].agent_id, "codex");
-        assert_eq!(restored.active_tab_index, 0);
-
-        // Nothing saved yet: the take-over is the project's one tab.
-        let fresh = with_live_takeovers(None, &live).unwrap();
-        assert_eq!(ids(&fresh), ["takeover-now"]);
-        assert!(with_live_takeovers(None, &[]).is_none());
     }
 }

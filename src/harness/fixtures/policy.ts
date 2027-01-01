@@ -29,7 +29,6 @@ export const BALANCED_LINES: PolicyLine[] = [
   line('apps', 'Apps', 'Every app you’ve connected'),
   line('browser', 'Your browser', 'Yes'),
   line('independence', 'Independence', 'Steady', 'prompt'),
-  line('admin', 'Admin', 'No'),
   line('outward_text', 'Sent under your name', 'As its independence allows'),
   line('rules', 'Rules', 'None', 'prompt'),
 ];
@@ -74,7 +73,7 @@ export const PRESETS: TeamPolicyView['presets'] = [
 export const BALANCED_TEAM: TeamPolicyView = {
   preset: 'balanced',
   presets: PRESETS,
-  lines: BALANCED_LINES.filter((l) => l.key !== 'admin'),
+  lines: BALANCED_LINES,
   team: {
     projects: { scope: 'all', how: 'copy', elsewhere: 'change' },
     folders: [],

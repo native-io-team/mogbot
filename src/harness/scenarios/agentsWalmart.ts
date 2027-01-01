@@ -53,8 +53,11 @@ const CHAT = [
       title: 'Click “Place order” on walmart.com',
       summary:
         'This would spend your money, in your signed-in Chrome.\n\n6 items, pickup Thursday.',
-      detail: 'left_click ref_42 (“Place order”) on walmart.com/checkout',
+      // As the Mac sends it (`browser_gate::card_detail`), with the call's
+      // own input: the card must show the first and never the second's ids.
+      detail: 'Control: button "Place order"\nIn: Order summary\nPage: walmart.com/checkout',
       tool: 'mcp__user_chrome__click',
+      input: { ref: 'ref_42', tab: 686937655 },
       status: 'pending',
     },
   }),
@@ -83,8 +86,10 @@ export const agentsWalmartScenarios: Scenario[] = [
     id: 'agents-walmart-order',
     title: 'Agents — Groceries places the Walmart order in your Chrome',
     looksRightWhen:
-      'Groceries’ chat: “can you do this week’s Walmart order? same list as last week”, then “On it: opening Walmart in your Chrome.”, “Last week’s 6 items are in the cart…”, and the card “Click “Place order” on walmart.com” with “This would spend your money, in your signed-in Chrome.” and “6 items, pickup Thursday.”, Deny and Allow (neutral).',
+      'Groceries’ chat: “can you do this week’s Walmart order? same list as last week”, then “On it: opening Walmart in your Chrome.”, “Last week’s 6 items are in the cart…”, and the card “Click “Place order” on walmart.com” with “This would spend your money, in your signed-in Chrome.” and “6 items, pickup Thursday.”, then three plain rows (Control: button "Place order" · In: Order summary · Page: walmart.com/checkout) and nothing like “Ref ref_42” or a tab number, Deny and Allow (neutral).',
     requires: '.agent-approval',
+    // The panel closed, so the card is in the chat (the panel would list it instead).
+    storage: { 'shipstudio.agents.activityAuto': '0' },
     openSelector: AGENTS_TAB,
     commands,
     steps: [{ click: '[data-agent-id="groceries"]' }],

@@ -1,0 +1,388 @@
+/* components/agents/ActivityResult.tsx: a finished result as the open card
+   under "Needs you", and a result's tiny picture on a row.
+
+   The glance: title, one line of summary (two lines at most), one strip
+   (a picture in a 16:10 box, a before and after in two square boxes, or
+   chips; nothing when the result has none), one trust line. The details open in the same card. The
+   card's surface, edge and type are the panel's (agents-activity.css); a
+   picture has a hairline and nothing else does. Everything is on a 4/8 grid. */
+
+.activity-result {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Opens and closes at its own height: a grid row from none to all of it. */
+.activity-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  min-width: 0;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--motion-move),
+    opacity var(--motion-change),
+    visibility var(--motion-move);
+}
+
+.activity-fold[data-shown] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  opacity: 1;
+}
+
+/* Clipped while it moves; room at the sides so a focus ring inside isn't. */
+.activity-fold__in {
+  min-width: 0;
+  min-height: 0;
+  margin: 0 calc(-1 * var(--spacing-xs));
+  padding: 0 var(--spacing-xs);
+  overflow: hidden;
+}
+
+/* The glance: the whole of it opens the details. */
+.activity-result__glance[data-opens] {
+  cursor: pointer;
+}
+
+.activity-result .activity-result__summary {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+/* The strip. */
+.activity-strip {
+  display: flex;
+  gap: var(--spacing-sm);
+  min-width: 0;
+  margin: var(--spacing-sm) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A before and after side by side: two boxes of one shape, taller than a
+   single picture's 16:10 and cropped from the same top, so the pair shows
+   the page under its header and not two headlines (panel critique 7). */
+:root {
+  --agents-result-pair-ratio: 1 / 1; /* css-ok: a square thumbnail's shape */
+}
+
+.activity-strip[data-kind='pair'] .activity-shot {
+  aspect-ratio: var(--agents-result-pair-ratio);
+}
+
+/* A picture: its box is there before it is, so nothing moves when it lands. */
+.activity-shot {
+  position: relative;
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  aspect-ratio: var(--agents-result-shot-ratio);
+  overflow: hidden;
+  background: var(--surface-recessed);
+  border: var(--border-width-default) solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  transition: border-color var(--transition-interaction);
+}
+
+.activity-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  opacity: 0;
+  transition: opacity var(--motion-arrive);
+}
+
+.activity-shot[data-loaded] img {
+  opacity: 1;
+}
+
+.activity-result__glance[data-opens]:hover .activity-shot {
+  border-color: var(--border-strong);
+}
+
+/* A file that can't be shown says so, in the picture's own box. */
+.activity-shot .agent-attachments__missing {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+/* A before and after: each picture over its own word, clear of the page. */
+.activity-shot-cell {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.activity-shot-cell > .activity-shot {
+  flex: 0 0 auto;
+}
+
+.activity-shot__tag {
+  overflow: hidden;
+  line-height: var(--spacing-lg);
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* "+2": small, on the picture's corner. */
+.activity-shot__more {
+  position: absolute;
+  top: var(--spacing-xs);
+  right: var(--spacing-xs);
+  padding: 0 var(--spacing-tight);
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-label);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--spacing-lg);
+  color: var(--text-primary);
+  background: var(--agents-card-surface);
+  border-radius: var(--radius-sm);
+}
+
+/* On a row: the same picture, small. Beside two lines it has both lines' height. */
+.activity-shot[data-size='row'] {
+  flex: 0 0 auto;
+  height: var(--spacing-lg);
+  border-radius: var(--radius-sm);
+}
+
+.activity-row > .activity-shot[data-size='row'] {
+  grid-row: 1 / -1;
+  grid-column: 3;
+  align-self: center;
+  height: var(--activity-thumb);
+}
+
+.activity-row[data-wide] > .activity-shot[data-size='row'] {
+  grid-column: 2;
+}
+
+.activity-shot[data-size='row'] .agent-attachments__missing > :not(svg) {
+  display: none;
+}
+
+/* Files, links and the project: a glyph and a name, no edge. */
+.activity-strip[data-kind='chips'] {
+  flex-wrap: nowrap;
+  gap: var(--spacing-xs);
+}
+
+.activity-chip {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  height: var(--spacing-xl);
+  padding: 0 var(--spacing-sm) 0 var(--spacing-tight);
+  color: var(--text-secondary);
+  background: var(--surface-control);
+  border-radius: var(--radius-control);
+}
+
+.activity-chip__glyph {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.activity-chip__glyph svg {
+  width: var(--spacing-md);
+  height: var(--spacing-md);
+}
+
+.activity-chip__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-chip__more {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  height: var(--spacing-xl);
+  padding: 0 var(--spacing-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+/* The trust line: two quiet counts. What isn't verified has its icon. */
+.activity-card p.activity-trust {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--spacing-md);
+  margin-top: var(--spacing-sm);
+  line-height: var(--spacing-xl);
+}
+
+.text-button.button.activity-trust__part {
+  gap: var(--spacing-xs);
+  min-height: var(--spacing-xl);
+  font-size: var(--activity-text);
+  font-weight: var(--font-weight-body);
+  color: var(--text-muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.text-button.button.activity-trust__part[data-unverified] {
+  color: var(--text-secondary);
+}
+
+.text-button.button.activity-trust__part:hover {
+  color: var(--text-primary);
+}
+
+/* The details: Back and "Open in chat" above the title, the chat card's own
+   body under it. */
+.activity-result__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  height: var(--spacing-xl);
+  margin-bottom: var(--spacing-sm);
+}
+
+.activity-result__bar .text-button.button {
+  gap: var(--spacing-xs);
+  font-size: var(--activity-text);
+  font-weight: var(--font-weight-body);
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.activity-result__bar .text-button.button:hover {
+  color: var(--text-primary);
+}
+
+/* An agent's own panel puts the age in the card's corner: the bar ends short of it. */
+.activity-card:not([data-who]) .activity-result__bar {
+  padding-right: var(--activity-age);
+}
+
+.activity-result__details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  min-width: 0;
+  padding-top: var(--spacing-sm);
+}
+
+/* The chat card's body, at the panel's size. */
+.activity-result__details .agent-result__summary {
+  font-size: var(--activity-text);
+  line-height: var(--spacing-lg);
+  color: var(--text-secondary);
+}
+
+.activity-result__details .agent-result__frame,
+.activity-result__details .agent-result__shot-image {
+  border-radius: var(--radius-control);
+}
+
+.activity-result__details .agent-result__checks[data-split] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.activity-result__details .agent-result__checks[data-split] > .agent-result__unverified {
+  border-top: var(--border-width-default) solid var(--border-subtle);
+  border-left: 0;
+}
+
+.activity-result .agent-result-ask {
+  margin-top: var(--spacing-md);
+}
+
+.activity-result .agent-result-ask__input {
+  font-size: var(--activity-strong);
+}
+
+/* A turn that ended on a result: its title and its picture, on the turn's line. */
+.activity-turn__label {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.activity-turn__words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* How long it took, after what it was: kept whole when the title is cut. */
+.activity-turn__took {
+  flex: 0 0 auto;
+  margin-left: calc(-1 * var(--spacing-xs));
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.activity-turn__took::before {
+  content: '·';
+  margin-right: var(--spacing-xs);
+}
+
+/* A site to look at: its two ways in, as quiet as the trust line. */
+.activity-card p.activity-preview {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  margin-top: var(--spacing-sm);
+  line-height: var(--spacing-xl);
+}
+
+.text-button.button.activity-preview__link {
+  min-height: var(--spacing-xl);
+  font-size: var(--activity-text);
+  font-weight: var(--font-weight-body);
+  color: var(--text-secondary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.text-button.button.activity-preview__link:hover {
+  color: var(--text-primary);
+}
+
+/* The details' own type: the panel's, not the chat's. */
+.activity-result__details .agent-result__summary p + p {
+  margin-top: var(--spacing-sm);
+}
+
+.activity-result__details :is(.agent-result__checked, .agent-result__unverified) li {
+  font-size: var(--activity-text);
+  line-height: var(--spacing-lg);
+}
+
+.activity-result__details .agent-result__preview-actions {
+  flex: 1 1 100%;
+  justify-content: flex-end;
+}
+
+.activity-result__details .agent-result__preview-title {
+  font-size: var(--activity-strong);
+  line-height: var(--spacing-xl);
+}
+
+.activity-result__details .agent-result__preview-meta {
+  font-size: var(--activity-text);
+}

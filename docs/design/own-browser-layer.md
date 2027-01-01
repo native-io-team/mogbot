@@ -35,7 +35,7 @@ turn, Claude Code and Codex alike.
    │
  extension (chrome-extension/extension, MV3)
    │ chrome.tabs / tabGroups: the agent's own tabs in its own group
-   │ chrome.debugger: 13 allow-listed CDP commands, the app's own expressions
+   │ chrome.debugger: 15 allow-listed CDP commands, the app's own expressions
    ▼
  the user's Chrome, signed in as them
 ```
@@ -70,8 +70,8 @@ else (tests hold `cdp.js` to both lists).
 | `protocol.js` | The JS half of the protocol; Rust tests check its version, ops and codes. |
 | `link.js` | One native port; hello; states (`connecting`, `connected`, `app_not_running`, `no_host`, `update_needed`, `refused`, `stopped`); backoff 1/2/5/10/30 s while awake, then a one-minute alarm. An open native port keeps an MV3 service worker alive; the alarm restarts one Chrome stopped. Stale ports (replaced) are ignored. |
 | `tabs.js` | Which tab is whose (`storage.session`, so a restarted worker still knows), the agents' window (unfocused, normal), a tab group per agent with its name, waiting for the first load before anything attaches, events (`tab_closed`, `tab_updated`). |
-| `cdp.js` | `chrome.debugger` with the allow-list; `Runtime.evaluate` narrowed to the app's expressions and `returnByValue`; `Page.navigate` to http(s) only; protected pages refused; the user's Cancel on Chrome's debugging bar pauses all driving for five minutes. On attach the extension itself enables `Page`, `DOM`, `Accessibility`, `Runtime` and `Network`; the app can send none of those domains' commands. |
-| `logs.js` | A tab's console and requests for `tab_logs` (`read_console`, `read_network`), from `chrome.debugger.onEvent`: `Runtime.consoleAPICalled` and `Runtime.exceptionThrown` (as errors); `Network.requestWillBeSent` merged by request with `responseReceived` (status) and `loadingFailed` (the error), a redirect closing the hop before it. Recorded from when the extension first drives the tab (a tab only opened is attached on the first read, which says so), at most 200 of each per tab, text cut at 1,000 characters and addresses at 2,000, in the service worker's memory only: dropped when the tab closes or its agent is let go, and empty after Chrome restarts the worker. No bodies, headers or cookies. |
+| `cdp.js` | `chrome.debugger` with the allow-list; `Runtime.evaluate` narrowed to the app's expressions and `returnByValue`; `Page.navigate` to http(s) only; protected pages refused; the user's Cancel on Chrome's debugging bar pauses all driving for five minutes. On attach the extension itself enables `Page`, `DOM`, `Accessibility`, `Runtime` and `Network`, and turns on focus emulation (`Emulation.setFocusEmulationEnabled`, 0.1.4): the agents' window opens unfocused, and a page without focus refuses the clipboard ("Document is not focused", a site's own Copy and Paste buttons) and closes menus that watch window focus; the user's typing is unaffected. The app can send none of those commands. |
+| `logs.js` | A tab's console and requests for `tab_logs` (`read_console`, `read_network`), from `chrome.debugger.onEvent`: `Runtime.consoleAPICalled` and `Runtime.exceptionThrown` (as errors); `Network.requestWillBeSent` merged by request with `responseReceived` (status) and `loadingFailed` (the error), a redirect closing the hop before it. Recorded from when the extension first drives the tab (a tab only opened is attached on the first read, which says so), at most 200 of each per tab, text cut at 1,000 characters and addresses at 2,000, in the service worker's memory only: dropped when the tab closes or its agent is let go, and empty after Chrome restarts the worker. No bodies, headers or cookies. The app scrubs both before the agent sees them (`egress::scrub_text`, `scrub_address`): a request address keeps scheme, host, path and query names, with every query value and the fragment shown as `…` and the password dropped; console text has its addresses scrubbed the same way and known secrets, credential-shaped tokens, `Bearer …` and values under a credential's name shown as `[hidden]`. |
 | `ops.js`, `service_worker.js` | Op dispatch; top-level listeners; the badge. |
 | `popup.*` | One line of state, the profile's name (shown to agents by `browsers`), Try again. |
 
@@ -379,10 +379,13 @@ signed-in profile, which is what Claude in Chrome does too.
 | tabs_context / tabs_create / navigate | `tabs`, `open`, `navigate` (back/forward) |
 | read_page / find / get_page_text | `read_page`, `find`, `get_text` (same refs as the agents' browser) |
 | computer: click, type, key, scroll, screenshot, hover, wait | `click`, `type`, `press`, `scroll`, `screenshot`, `hover`, `wait_for` |
-| form_input | `type` by ref |
+| form_input | `type` by ref; `select` for a native dropdown (by option text or value: the element's own setter, then `input` and `change`, so React hears it). A click on a dropdown's ref isn't sent (Chrome's own menu would open outside the page, and nothing reaches it): a click on one of its options chooses it, a click on the dropdown answers its options. Extension 0.1.4 |
+| computer: key after typing (a tag, a list item) | `type` with `enter: true` (needs a ref): Enter is pressed only where the page says it can't send (`ENTER_SAFE_JS`: a one-line input, not an editor or textarea, not in a form Enter would submit) and the gate judges it as typing only in a named box whose label names no send and no message (`browser_gate::adds_value`); elsewhere it's Enter, judged as before. Extension 0.1.4 |
+| file_upload | `upload` (any file, 30 MB, from the agent's home or a project, never a secret file: `agents::files::shareable`, the `share_result` rules). Sent as bytes in 512 KB pieces and set on the file input nearest the ref (`UPLOAD_FILE_FN`: the node, its label's control, then each ancestor up 12, hidden inputs included; else the page's only one that takes the type), else dropped on the ref. Not `DOM.setFileInputFiles`: through `chrome.debugger` that needs the user to switch on "Allow access to file URLs" for the extension. Judged as an upload (`file_upload`), as `attach_image` is. Extension 0.1.4 |
 | list/select/switch_browser | `browsers`, `use_browser` (one connection per profile, named in the popup) |
 | tab groups | yes, one per agent, in an agents' window |
-| javascript_tool, file_upload, upload_image, gif_creator, shortcuts | deliberately not offered (arbitrary script and uploads are the widest ways out; the gate would ask for every one anyway) |
+| upload_image | `attach_image` (pictures; as a file on the page's input, else pasted) |
+| javascript_tool, gif_creator, shortcuts | deliberately not offered (arbitrary script is the widest way out; the gate would ask for every one anyway) |
 | read_console_messages / read_network_requests | `read_console` (`level`), `read_network` (`failed_only`): reads, free at every level; recorded by the extension (`logs.js`) since it first drove the tab. Extension 0.1.3 or later; an older one is named with the version to update to |
 
 ## Computer use, next, on the same bridge
@@ -487,3 +490,38 @@ reach" wording per agent; console/network reads if wanted; a live card test
 in the app with both engines; docs/agents.md "Your browser" folded in once
 it's the default over Claude in Chrome. Computer use is a separate 2-3 week
 piece on the same bridge.
+
+## Forms: what failed in a CMS, and why (17 Dec 2026)
+
+An agent filling a Sanity Studio form in the owner's Chrome set text fields
+and nothing else. Each cause, and what 0.1.4 does:
+
+- **Dropdowns.** A native `<select>` reads as `combobox` with `option`
+  children; its options have no box while it's closed, and a click on it
+  opens Chrome's own menu, outside the page, where no CDP click lands.
+  `select` sets it through the element's setter with bubbling events; a click
+  on an option's ref is a `select`, and a click on the dropdown is answered
+  with its options instead of being sent.
+- **Tags.** `press Enter` after `type {ref}` was judged as Enter in a box
+  clicked by position (refused once, then a card): the gate's memory of the
+  last box was never written by the app's own browsers. It is now, for both.
+  Enter into a tag box still asks (it could submit a form); `type` with
+  `enter` is the free way, checked on the page first.
+- **Uploads.** There was no tool for a file that isn't a picture, and
+  `attach_image` put a picture on the first image input of the whole page,
+  not the field the ref was in. `upload` takes any file and finds the input
+  nearest the ref.
+- **Menus.** A menu in a portal opens and its items click by ref in a real
+  Chrome (`chrome-extension/tests/page-functions.test.mjs`); Chrome sends the
+  held button on a press without being told. What differs in the user's
+  Chrome is focus: the agents' window never has it, which breaks the
+  clipboard (Copy and Paste field) and menus that close on window blur.
+  Focus emulation addresses that; **not verified against a real Studio**.
+  Pasting from the clipboard can still raise Chrome's own permission prompt,
+  which the user answers.
+
+`chrome-extension/tests/page-functions.test.mjs` runs the page functions,
+through the extension's own `vet`, in a headless Chrome against
+`tests/fixtures/forms.html` (a native and a React-style controlled select, a
+tag input, two image fields behind drop zones and a PDF drop zone, a comment
+form, a portal menu). It skips where there's no Chrome.

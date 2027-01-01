@@ -691,6 +691,7 @@ pub fn report_card(
             project: Some(project.to_string()),
             test: Some(report),
             checkpoint: false,
+            reviewed: false,
         },
     }
 }

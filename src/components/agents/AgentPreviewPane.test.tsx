@@ -51,6 +51,8 @@ const conn = vi.hoisted(() => ({
   serverReady: true,
   hasError: false,
   currentUrl: 'http://localhost:51234/pricing',
+  // The dev server's own address (not the proxy's), when the app has one.
+  externalUrl: undefined as string | undefined,
   baseUrl: 'http://localhost:51234',
   currentLocation: '/pricing',
   currentPage: '/pricing',
@@ -65,6 +67,8 @@ const conn = vi.hoisted(() => ({
 vi.mock('../../hooks/usePreviewConnection', () => ({ usePreviewConnection: () => conn }));
 const bridge = vi.hoisted(() => vi.fn());
 vi.mock('../../hooks/useAgentBridge', () => ({ useAgentBridge: bridge }));
+const opener = vi.hoisted(() => ({ openUrl: vi.fn(() => Promise.resolve()) }));
+vi.mock('@tauri-apps/plugin-opener', () => opener);
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../../contexts/ToastContext', async (orig) => ({
   ...(await orig<typeof import('../../contexts/ToastContext')>()),
@@ -74,6 +78,7 @@ vi.mock('../../contexts/ToastContext', async (orig) => ({
 import { AgentPreviewPane } from './AgentPreviewPane';
 import { devServerConsentStore } from '../../lib/devServerConsent';
 import { paneAgentFor, type PreviewFix } from '../../lib/agentPreviewFix';
+import { getSnapshot } from '../../commands/registry';
 
 const agent = {
   id: 'site',
@@ -120,6 +125,8 @@ beforeEach(() => {
 afterEach(() => {
   api.handlers.length = 0;
   fixApi.handlers.length = 0;
+  conn.externalUrl = undefined;
+  conn.serverReady = true;
   vi.clearAllMocks();
   devServerConsentStore.clear(TARGET.path);
 });
@@ -222,12 +229,27 @@ describe('opening the preview', () => {
 });
 
 describe('Test it', () => {
+  it('tests the link the pane was opened from, not the card (#72)', async () => {
+    const s = server({ status: 'ready', address: 'localhost:4311' });
+    render(
+      <AgentPreviewPane
+        agent={agent}
+        request={{ ...request, link: 2 }}
+        server={s}
+        onClose={vi.fn()}
+      />
+    );
+    await screen.findByTitle('Preview of harbor-bakery');
+    fireEvent.click(screen.getByRole('button', { name: 'Test it' }));
+    await waitFor(() => expect(api.startPreviewTest).toHaveBeenCalledWith('site', 'm1', 2));
+  });
+
   it('asks the agent, then shows each step live beside the frame', async () => {
     const s = server({ status: 'ready', address: 'localhost:4311' });
     render(<AgentPreviewPane agent={agent} request={request} server={s} onClose={vi.fn()} />);
     await screen.findByTitle('Preview of harbor-bakery');
     fireEvent.click(screen.getByRole('button', { name: 'Test it' }));
-    await waitFor(() => expect(api.startPreviewTest).toHaveBeenCalledWith('site', 'm1'));
+    await waitFor(() => expect(api.startPreviewTest).toHaveBeenCalledWith('site', 'm1', undefined));
     act(() => {
       for (const h of api.handlers) {
         h(
@@ -443,5 +465,87 @@ describe('closing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close the preview' }));
     expect(onClose).toHaveBeenCalled();
     expect(api.stopPreviewTest).not.toHaveBeenCalled();
+  });
+});
+
+describe('Open in browser', () => {
+  const READY = { status: 'ready' as const, address: 'localhost:4311' };
+  const browserCommand = () => getSnapshot().find((c) => c.id === 'agents.preview.openInBrowser');
+
+  it('opens the page on show at the dev server’s own address, from the header and ⌘K', async () => {
+    conn.externalUrl = 'http://localhost:4311';
+    render(
+      <AgentPreviewPane agent={agent} request={request} server={server(READY)} onClose={vi.fn()} />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in browser' }));
+    // The current path, and never the preview proxy's port (51234).
+    await waitFor(() =>
+      expect(opener.openUrl).toHaveBeenCalledWith('http://localhost:4311/pricing')
+    );
+    expect(opener.openUrl).toHaveBeenCalledTimes(1);
+    const command = browserCommand();
+    expect(command?.title).toBe('Open preview in browser');
+    await act(async () => {
+      await command?.run();
+    });
+    expect(opener.openUrl).toHaveBeenCalledTimes(2);
+    expect(opener.openUrl).toHaveBeenLastCalledWith('http://localhost:4311/pricing');
+  });
+
+  it('is not offered when the app has no address a browser can reach', async () => {
+    render(
+      <AgentPreviewPane agent={agent} request={request} server={server(READY)} onClose={vi.fn()} />
+    );
+    await screen.findByLabelText('Address');
+    expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull();
+    expect(browserCommand()).toBeUndefined();
+  });
+
+  it('is not offered while the site isn’t answering, or before it has started', async () => {
+    conn.externalUrl = 'http://localhost:4311';
+    conn.serverReady = false;
+    const view = render(
+      <AgentPreviewPane agent={agent} request={request} server={server(READY)} onClose={vi.fn()} />
+    );
+    await screen.findByLabelText('Address');
+    expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull();
+    view.unmount();
+    render(
+      <AgentPreviewPane agent={agent} request={request} server={server()} onClose={vi.fn()} />
+    );
+    await screen.findByText('Starting harbor-bakery…');
+    expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull();
+    expect(opener.openUrl).not.toHaveBeenCalled();
+  });
+
+  it('pressed on a card: opens once the site has an address, and only once', async () => {
+    conn.externalUrl = 'http://localhost:4311';
+    const asked = { ...request, inBrowser: true };
+    const view = render(
+      <AgentPreviewPane agent={agent} request={asked} server={server(READY)} onClose={vi.fn()} />
+    );
+    await waitFor(() =>
+      expect(opener.openUrl).toHaveBeenCalledWith('http://localhost:4311/pricing')
+    );
+    view.rerender(
+      <AgentPreviewPane agent={agent} request={asked} server={server(READY)} onClose={vi.fn()} />
+    );
+    await screen.findByLabelText('Address');
+    expect(opener.openUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('“Open in workspace” is still there, by name', async () => {
+    const onOpenInWorkspace = vi.fn();
+    render(
+      <AgentPreviewPane
+        agent={agent}
+        request={request}
+        server={server(READY)}
+        onClose={vi.fn()}
+        onOpenInWorkspace={onOpenInWorkspace}
+      />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in workspace' }));
+    expect(onOpenInWorkspace).toHaveBeenCalledWith(TARGET.path);
   });
 });

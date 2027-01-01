@@ -140,7 +140,7 @@ export function ImportAgentRow({
   /** Whose badge it wears (the main one wears the Chief's). */
   avatarName?: string;
   color: string;
-  /** A recipe's own key (colourway and legend): the key it arrives with. */
+  /** The key it came with (colourway and legend): the key it arrives with. */
   look?: { colorway?: string; icon?: string };
   chip?: { kind: ImportChipKind; label: string };
   role?: string;

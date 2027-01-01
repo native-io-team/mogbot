@@ -41,7 +41,7 @@
 //! Reading a link the user gave isn't a login: it's read directly first
 //! (claude.ai artifacts through Claude Code's `Artifact` tool, anything else
 //! fetched), and the browser only when it needs a signed-in page
-//! (`prompts::links_section`).
+//! (the brief's Access section, `prompts::BRIEF`).
 //!
 //! Full design: docs/agents.md, "Just try first".
 
@@ -378,8 +378,7 @@ fn browser_step(r: &LoginRequest, tried: &Tried, here: &Here) -> Option<Step> {
     if here.outside {
         return None;
     }
-    let site = logins::service(&r.service).and_then(|s| s.site)?;
-    let (site, title) = (site.to_string(), r.title.clone());
+    let (site, title) = (r.site.clone()?, r.title.clone());
     // Mogbot for Chrome is the only browser an agent is sent to: the built-in
     // agents' browser is no longer a route (its signed-in sessions are only
     // used by the phone sign-in). A sign-in page seen anywhere but in that
@@ -429,11 +428,26 @@ pub async fn request(
     outside: bool,
 ) -> Result<String, CommandError> {
     let r = logins::build(agent, ask)?;
+    // 0. Its project already holds a credential for it: use that.
+    if !outside {
+        let names = [
+            ask.service.as_str(),
+            r.title.as_str(),
+            r.site.as_deref().unwrap_or(""),
+        ];
+        if let Some(said) = project_has(agent, &names) {
+            return Ok(said);
+        }
+    }
     // The app knows which browser it was working in: a site open in the
-    // user's own Chrome is that Chrome, whatever the agent said.
+    // user's own Chrome is that Chrome, whatever the agent said, and asking
+    // for it from there means its page wants a sign-in.
     let mut tried = tried.clone();
-    if let Some(site) = logins::service(&r.service).and_then(|s| s.site) {
-        tried.in_chrome |= super::browser_gate::in_users_chrome_on(&agent.id, site);
+    if let Some(site) = r.site.as_deref() {
+        if super::browser_gate::in_users_chrome_on(&agent.id, site) {
+            tried.in_chrome = true;
+            tried.signed_out = true;
+        }
     }
     let tried = &tried;
     let here = Here {
@@ -462,6 +476,13 @@ pub async fn request(
     };
     let team = seen();
     let step = decide(agent, &r, tried, &here, &team);
+    // A sign-in page with no address named: the address first, so the card
+    // is a sign-in and never a key.
+    if matches!(step, Step::Ask) {
+        if let Some(said) = logins::chrome_signin::name_the_site(&r, tried.signed_out) {
+            return Ok(said);
+        }
+    }
     // The user asked for it again: say so, once, where they are.
     let lifted = here.user_named
         && matches!(
@@ -486,7 +507,23 @@ pub async fn request(
         let _ = super::runner::record(app, line);
     }
     match &step {
-        Step::Ask => return logins::raise_as(app, agent, ask, lifted),
+        // A teammate working on the user's request: the sign-in is asked
+        // where the user is talking, the Chief's chat, and it waits on it.
+        Step::Ask => match root_chat(agent, &r) {
+            Some(chief) => {
+                let request_id = logins::record_card(
+                    app,
+                    &chief,
+                    LoginRequest {
+                        on_behalf: true,
+                        ..r.clone()
+                    },
+                )?;
+                add_waiter(&request_id, &chief.id, &agent.id, r.access(), ask.quiet)?;
+                return Ok(logins::asked_reply(&r));
+            }
+            None => return logins::raise_as(app, agent, ask, lifted),
+        },
         Step::Gh(login) => {
             connections::add_and_grant("github", "GitHub", login, Kind::Gh, &agent.id, r.access())?;
         }
@@ -515,6 +552,98 @@ pub async fn request(
         ));
     }
     Ok(reply(&step))
+}
+
+/// Words too common to tie an env variable to a service.
+const GENERIC: &[&str] = &[
+    "studio", "google", "login", "account", "work", "site", "the", "with", "your", "next",
+    "public", "token", "secret", "password", "access", "auth", "keys",
+];
+
+/// The variable in a project's env file (`.env.local`, then `.env`) that
+/// holds a credential for a service named by `names` (its id, title or
+/// site): a name with one of their words and TOKEN, KEY, SECRET or AUTH in
+/// it, and a value. `(variable, file)`; the value is never read out.
+pub fn env_credential(dir: &std::path::Path, names: &[&str]) -> Option<(String, String)> {
+    let words: Vec<String> = names
+        .iter()
+        .flat_map(|n| n.split(|c: char| !c.is_ascii_alphanumeric()))
+        .map(str::to_ascii_uppercase)
+        .filter(|w| w.len() >= 4 && !GENERIC.contains(&w.to_ascii_lowercase().as_str()))
+        .collect();
+    if words.is_empty() {
+        return None;
+    }
+    for file in [".env.local", ".env"] {
+        let Ok(text) = std::fs::read_to_string(dir.join(file)) else {
+            continue;
+        };
+        for line in text.lines() {
+            let line = line.trim().trim_start_matches("export ");
+            let Some((var, value)) = line.split_once('=') else {
+                continue;
+            };
+            let var = var.trim();
+            let value = value.trim().trim_matches(['"', '\'']);
+            let parts: Vec<&str> = var.split('_').collect();
+            let names_it = parts.iter().any(|p| words.iter().any(|w| w == p));
+            let secretish = parts
+                .iter()
+                .any(|p| matches!(*p, "TOKEN" | "KEY" | "SECRET" | "AUTH"));
+            if !line.starts_with('#') && names_it && secretish && !value.is_empty() {
+                return Some((var.to_string(), file.to_string()));
+            }
+        }
+    }
+    None
+}
+
+/// "This project already has SANITY_API_TOKEN in .env.local": the answer to
+/// an ask its bound project can already meet, before any card. With no
+/// project of its own, or nothing there, a teammate's bound project (those
+/// it handed work to first): the step goes to that teammate, never the value.
+pub fn project_has(agent: &Agent, names: &[&str]) -> Option<String> {
+    if let Some(dir) = agent.project.as_deref().map(std::path::PathBuf::from) {
+        if let Some((var, file)) = env_credential(&dir, names) {
+            return Some(format!(
+                "This project already has {var} in {file} ({}). Use it from there (load the file in your script; never print the value) instead of asking the user. Ask only if it turns out not to work.",
+                dir.display()
+            ));
+        }
+    }
+    let handed: Vec<String> = super::runner::handoffs::read(&agent.id)
+        .into_iter()
+        .rev()
+        .map(|h| h.to.id)
+        .collect();
+    let mut team: Vec<Agent> = store::list()
+        .ok()?
+        .into_iter()
+        .filter(|a| a.id != agent.id && a.project.is_some() && a.project != agent.project)
+        .collect();
+    team.sort_by_key(|a| {
+        handed
+            .iter()
+            .position(|id| *id == a.id)
+            .unwrap_or(usize::MAX)
+    });
+    team.iter().find_map(|mate| {
+        let (var, file) = env_credential(std::path::Path::new(mate.project.as_deref()?), names)?;
+        let name = &mate.name;
+        Some(format!(
+            "{name}'s project already has {var} in {file}: hand this step to {name} with message_agent (the whole step, the final one and its go-live card included) instead of asking the user for access, and don't ask for or copy the value."
+        ))
+    })
+}
+
+/// Where a teammate's sign-in card goes: the Chief's chat, when the teammate
+/// is working on another agent's request (the user talks to the Chief) and
+/// all the card asks is a sign-in in the user's Chrome.
+fn root_chat(agent: &Agent, r: &LoginRequest) -> Option<Agent> {
+    if !r.chrome_sign_in || agent.is_main || !super::runner::delegated(&agent.id) {
+        return None;
+    }
+    store::list().ok()?.into_iter().find(|a| a.is_main)
 }
 
 /// Rows the user marked "Not needed" on the setup checklist, kept even

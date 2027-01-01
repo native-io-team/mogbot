@@ -142,6 +142,29 @@ export function stepLine(step: WorkStep): string {
   return [step.label, ...stepDetails(step)].join(' · ');
 }
 
+/** A step that came back this recently is still what the line says. */
+export const JUST_DID_MS = 6_000;
+
+/**
+ * Between two calls the Mac's line is a bare "Thinking". While steps keep
+ * arriving that word hid what it was doing (a turn driving the browser read
+ * "Thinking" throughout), so for a few seconds after a step comes back the
+ * line is that step's own words. "Thinking" is for before the first step,
+ * and for when the newest one has been over a while with nothing started.
+ */
+export function justDid(
+  activity: string | null | undefined,
+  work: TurnWork | undefined,
+  now: number
+): string | null {
+  if (!work || work.current) return null;
+  const said = activity?.trim() ?? '';
+  if (said && said !== 'Thinking') return null;
+  const last = work.steps[work.steps.length - 1];
+  if (!last || last.outcome) return null;
+  return now - (last.endedAt ?? last.at) < JUST_DID_MS ? last.label : null;
+}
+
 /**
  * A working row in a list: the live step in plain words and how long it has
  * been at it ("Running the Cypress tests · 5m"), or the turn's time when no
@@ -162,7 +185,7 @@ export function workingRowLine(
       ? CHROME_LOCKED_ROW
       : CHROME_ALLOW_ROW
     : null;
-  const text = chrome ?? call?.label ?? activity?.trim() ?? '';
+  const text = chrome ?? call?.label ?? justDid(activity, work, now) ?? activity?.trim() ?? '';
   const from = call?.startedAt ?? since ?? null;
   return {
     text: text || 'Thinking',
@@ -222,4 +245,33 @@ export function atWorkText(
 ): string {
   if (asking(agent)) return 'needs you';
   return workingRowLine(activity, agent.status.work, agent.status.since, now).text;
+}
+
+/**
+ * A model id as the engine reported it, in the Model menu's own words:
+ * "claude-opus-4-6" is "Opus" (the family the menu names beside Smartest).
+ * Anything else (Codex's models) is shown by its own name.
+ */
+export function modelWords(model: string): string {
+  const family = /(?:^|[-_.\s])(opus|sonnet|haiku)(?:$|[-_.\s\d])/i.exec(model)?.[1];
+  return family ? family[0].toUpperCase() + family.slice(1).toLowerCase() : model;
+}
+
+/**
+ * "Claude Code · work@acme.com · Opus": what one turn ran on, only the parts
+ * the Mac recorded for that turn, the model in plain words. A later change of
+ * settings never rewrites it. `exact` keeps the model id as reported, for a
+ * tooltip. Desk and phone say it alike.
+ */
+export function ranOnLine(
+  work: Pick<TurnWork, 'engine' | 'account' | 'model'> | null | undefined,
+  exact = false
+): string | null {
+  if (!work) return null;
+  const model = work.model && !exact ? modelWords(work.model) : work.model;
+  const parts = [work.engine, work.account, model]
+    .filter((p): p is string => typeof p === 'string')
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+  return parts.length > 0 ? parts.join(' · ') : null;
 }

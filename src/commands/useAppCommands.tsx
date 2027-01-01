@@ -19,12 +19,12 @@ import { checkIdeAvailability, openInIde, openInFinder } from '../lib/ide';
 import { logger } from '../lib/logger';
 import { kbd } from '../lib/shortcuts';
 import { basename } from '../lib/paths';
-import { requestPairOnOpen } from '../lib/companion';
+import { requestPairOnOpen, sendTestPush, testPushLine, TEST_PUSH_COPY } from '../lib/companion';
+import { asCommandError, formatCommandError, errorText } from '../lib/errors';
 import { COMPANION_INSTALL_ENABLED, requestInstallOnOpen } from '../lib/companionInstall';
 import { fileManagerName } from '../lib/setup';
 import { BRAND } from '../lib/brand';
 import { requestSettingsSectionOnOpen, requestSettingsTabOnOpen } from '../lib/settings';
-import { checkSlackNow } from '../lib/slack';
 import { requestAccountsOnOpen, requestSwitcher } from '../lib/agentAccounts';
 import {
   CodeIcon,
@@ -120,7 +120,7 @@ export function useAppCommands({
         if (!cancelled) setIde(r);
       })
       .catch((err) =>
-        logger.warn('[useAppCommands] checkIdeAvailability failed', { error: String(err) })
+        logger.warn('[useAppCommands] checkIdeAvailability failed', { error: errorText(err) })
       );
     return () => {
       cancelled = true;
@@ -134,7 +134,7 @@ export function useAppCommands({
         await openInIde(currentProject.path, which);
       } catch (err) {
         showToast(`Could not open in ${which === 'vscode' ? 'VS Code' : 'Cursor'}`, 'error');
-        logger.warn('[useAppCommands] openInIde failed', { ide: which, error: String(err) });
+        logger.warn('[useAppCommands] openInIde failed', { ide: which, error: errorText(err) });
       }
     },
     [currentProject, showToast]
@@ -146,7 +146,7 @@ export function useAppCommands({
       await openInFinder(currentProject.path);
     } catch (err) {
       showToast(`Could not reveal in ${fileManagerName()}`, 'error');
-      logger.warn('[useAppCommands] openInFinder failed', { error: String(err) });
+      logger.warn('[useAppCommands] openInFinder failed', { error: errorText(err) });
     }
   }, [currentProject, showToast]);
 
@@ -196,7 +196,7 @@ export function useAppCommands({
         if (!cancelled) setAllProjects(list);
       })
       .catch((err) =>
-        logger.warn('[useAppCommands] getDashboardProjects failed', { error: String(err) })
+        logger.warn('[useAppCommands] getDashboardProjects failed', { error: errorText(err) })
       );
     return () => {
       cancelled = true;
@@ -408,18 +408,6 @@ export function useAppCommands({
         },
       },
       {
-        id: 'agents.slack',
-        title: 'Talk to your agents from Slack…',
-        icon: <SettingsIcon size={14} />,
-        category: 'settings',
-        keywords: ['slack', 'message', 'thread', 'dm', 'channel', 'connect', 'reply', 'trigger'],
-        run: () => {
-          requestSettingsTabOnOpen('agents');
-          requestSettingsSectionOnOpen('agent-slack');
-          openModal('settings');
-        },
-      },
-      {
         id: 'agents.quietHours',
         title: 'Quiet hours…',
         icon: <SettingsIcon size={14} />,
@@ -453,24 +441,6 @@ export function useAppCommands({
           requestSettingsTabOnOpen('agents');
           requestSettingsSectionOnOpen('agent-low-power');
           openModal('settings');
-        },
-      },
-      {
-        id: 'agents.slackCheckNow',
-        title: 'Check Slack for new asks now',
-        icon: <SettingsIcon size={14} />,
-        category: 'settings',
-        keywords: ['slack', 'check', 'poll', 'refresh'],
-        run: async () => {
-          try {
-            const s = await checkSlackNow();
-            if (!s.connected)
-              showToast('Slack isn’t connected. Connect it in Settings → Agents.', 'info');
-            else if (s.lastError) showToast(s.lastError, 'error');
-            else showToast('Checked Slack', 'success');
-          } catch (e) {
-            showToast(e instanceof Error ? e.message : String(e), 'error');
-          }
         },
       },
       {
@@ -550,20 +520,11 @@ export function useAppCommands({
         },
       },
       {
-        id: 'agents.admins',
-        title: 'Admins: who manages and approves for your team…',
+        id: 'agents.recentlyDeleted',
+        title: 'Recently deleted agents…',
         icon: <SettingsIcon size={14} />,
         category: 'settings',
-        keywords: [
-          'admin',
-          'delegate',
-          'handle requests',
-          'approve for',
-          'team requests',
-          'recently deleted',
-          'restore agent',
-          'admin activity',
-        ],
+        keywords: ['recently deleted', 'restore agent', 'deleted agent', 'undelete'],
         run: () => {
           requestSettingsTabOnOpen('agents');
           requestSettingsSectionOnOpen('agent-admins');
@@ -600,21 +561,7 @@ export function useAppCommands({
         title: 'Usage and accounts…',
         icon: <SettingsIcon size={14} />,
         category: 'settings',
-        keywords: [
-          'usage',
-          'limits',
-          'reset',
-          'forecast',
-          'save my limits',
-          'use it all',
-          'spare capacity',
-          'backlog',
-          'opencode',
-          'ollama',
-          'accounts',
-          'where did my usage go',
-          'stacking',
-        ],
+        keywords: ['usage', 'limits', 'reset', 'opencode', 'ollama', 'accounts', 'stacking'],
         // The Usage view when Agents shows it; else Settings → Accounts & usage.
         run: () => {
           if (requestSwitcher('open')) return;
@@ -737,6 +684,23 @@ export function useAppCommands({
         run: () => {
           requestPairOnOpen();
           openModal('phone');
+        },
+      },
+      {
+        id: 'companion.testPush',
+        title: 'Send a test notification to your phone',
+        icon: <MobileIcon size={14} />,
+        category: 'settings',
+        keywords: ['phone', 'push', 'notification', 'notifications', 'test', 'alert', 'apns'],
+        run: async () => {
+          try {
+            const results = await sendTestPush();
+            if (results.length === 0) showToast(TEST_PUSH_COPY.none, 'info');
+            for (const r of results)
+              showToast(testPushLine(r), r.outcome === 'accepted' ? 'info' : 'error');
+          } catch (err) {
+            showToast(formatCommandError(asCommandError(err)), 'error');
+          }
         },
       },
       {

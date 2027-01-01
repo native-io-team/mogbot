@@ -1,98 +1,16 @@
-/* Admins: AgentAdmin.tsx (Settings → Independence → Admins, the editor's switch,
-   and an admin's "only you can decide" batch in the chat). Semantic tokens
-   only: both themes. */
+/* What is left of admins: AgentAdmin.tsx (Settings → Independence →
+   Recently deleted, and an admin's old "only you can decide" batch). */
 
-.agent-admin-switch__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-md);
-}
-
-/* One switch per agent is a list, not a stack of settings: the rows sit at
-   a list's rhythm instead of the section's gap plus each row's padding,
-   which spread seven agents over most of a screen. */
-.agent-admin-settings > .settings-section:first-of-type {
-  gap: 0;
-}
-
-.agent-admin-settings > .settings-section:first-of-type > .settings-row {
-  padding: var(--spacing-sm) 0;
-}
-
-.agent-admin-settings__heading {
-  /* 16px above a section's label, 4px between the label and its card. */
-  margin: var(--spacing-lg) 0 var(--spacing-xs);
-  font-size: var(--font-size-label);
-  font-weight: var(--font-weight-label);
-  color: var(--text-secondary);
-}
-
-.agent-admin-settings__note,
-.agent-admin-settings__empty {
-  margin: var(--spacing-xs) 0 0;
-  font-size: var(--font-size-caption);
-  color: var(--text-muted);
-}
-
-/* Admin activity: a log, so its columns line up down the list (who, what,
-   when), each line a subgrid of the list's one grid. Per-line grids put
-   each action wherever its admin's name happened to end. */
-.agent-admin-activity {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  column-gap: var(--spacing-md);
-  row-gap: var(--spacing-xs);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.agent-admin-activity__line {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  font-size: var(--font-size-body-sm);
-  line-height: var(--line-height-help);
-  color: var(--text-secondary);
-}
-
-/* Recently deleted is the same card as Admins above it (the group's card:
-   inset, surface, radius, no border). Its rows take the group's own spacing,
-   so they start where Admins' rows do. Rows get no hairline between them. */
+/* Recently deleted is the group's card (inset, surface, radius, no border).
+   Rows get no hairline between them. */
 .settings-group .agent-admin-deleted > .settings-row::before,
 .settings-group .agent-admin-deleted > .settings-row + .settings-row::before {
   display: none;
 }
 
-/* No hairlines between rows, in Admins or Recently deleted (the two cards
-   match): the rows' fill and hover carry the grouping, not a line. The note
-   under the Admins rows keeps its own separator, which is not a row's. */
+/* No hairlines between rows: the rows' fill and hover carry the grouping. */
 .settings-group.agent-admin-settings .settings-row::before {
   display: none;
-}
-
-/* The separator above the Admins note runs from the note's text inset to the
-   toggles' right edge: the same inset on both sides, not out to the card's edge. */
-.settings-group.agent-admin-settings .settings-section > .agent-admin-settings__note::before {
-  right: 0;
-}
-
-/* A list or an empty line in a card is not a row: it takes no hairline across
-   its top (the group draws one above every non-row child). */
-.settings-group .settings-section > .agent-admin-activity::before,
-.settings-group .settings-section > .agent-admin-settings__empty::before {
-  display: none;
-}
-
-.agent-admin-activity__who {
-  color: var(--text-primary);
-}
-
-.agent-admin-activity__when {
-  color: var(--text-muted);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 
 .agent-decide-message {

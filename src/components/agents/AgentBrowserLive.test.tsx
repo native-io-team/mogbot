@@ -189,7 +189,7 @@ describe('the pane beside the chat', () => {
     });
   });
 
-  it('once the turn is over, shows its last picture and asks for nothing', () => {
+  it('once the turn is over, keeps its last picture and the way in to the page', async () => {
     rememberLastFrame('leadgen', T0, frame(7));
     render(
       <AgentBrowserPane
@@ -200,9 +200,28 @@ describe('the pane beside the chat', () => {
     );
     expect(document.querySelector('.agent-browser-pane img')).not.toBeNull();
     expect(screen.getByText('Last seen')).toBeInTheDocument();
-    expect(screen.getByText(/Lead Gen is done with this page/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Open in Chrome' })).toBeNull();
+    // It stopped at a sign-in: the tab is still there to be signed in on (#68).
+    expect(screen.getByText(/needs you to sign in, open it in Chrome/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Chrome' }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        cmd: 'agents_show_agent_browser',
+        args: { agentId: 'leadgen', show: true },
+      })
+    );
     expect(frameCalls()).toHaveLength(0);
+  });
+
+  it('with no page ever seen, there is nothing to open', () => {
+    render(
+      <AgentBrowserPane
+        agent={agentWith(undefined, 'idle')}
+        turnStartedAt={T0}
+        onClose={() => undefined}
+      />
+    );
+    expect(screen.getByText('Lead Gen has no page open now.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open in Chrome' })).toBeNull();
   });
 });
 

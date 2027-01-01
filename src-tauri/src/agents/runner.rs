@@ -28,7 +28,7 @@
 //! - `turn`: one turn on one account, its stream turned into chat and timeline
 //! - `record`: recording and announcing what the user sees
 //! - `after_turn`: bookkeeping between and after turns
-//! - `control`: take over, stop, start fresh, interrupt
+//! - `control`: stop, start fresh, interrupt
 //! - `mark`, `recovery`, `recap`, `panic`: a turn on disk, and picking
 //!   up after a restart, a lost conversation or a panic
 //! - `session_env`: the inherited Claude Code session variables, stripped
@@ -58,14 +58,14 @@ use crate::errors::CommandError;
 // so `runner::x` paths stay as they were; its `super::x` paths reach
 // `agents::x` through this import.
 use super::{
-    account_reach, admin, agency, apps, attachments, blocks, briefing, broker, browser,
-    browser_gate, capabilities, capacity, chrome_health, claude, codex, codex_app, connections,
-    connector, context, conversations, crossover, declined, dev_servers, disk, e2e_alias, engine,
-    err_io, err_other, expiry, exposure, failure, follow_up, full_send, independence, is_disk_full,
-    level_hint, local_links, mcp, narration, opencode, page, policy, preview_test, project, quiet,
+    account_reach, agency, apps, attachments, blocks, briefing, broker, browser, browser_gate,
+    capabilities, capacity, chrome_health, claude, codex, codex_app, connections, connector,
+    context, conversations, crossover, declined, dev_servers, disk, e2e_alias, engine, err_io,
+    err_other, expiry, exposure, failure, full_send, independence, is_disk_full, level_hint,
+    local_links, mcp, model_gone, narration, opencode, page, policy, preview_test, project, quiet,
     quota, reach, results, rewind, rewind_code, rooms, runs, schedule, secrets, share_text,
-    skills_learn, slack, starters, survive, takeover, task, tidy, transcript, turn_end, usage,
-    usage_plan, wallet, work, workplace, DISK_FULL_LINE,
+    skills_learn, starters, survive, task, tidy, transcript, turn_end, usage, usage_plan, wallet,
+    work, workplace, DISK_FULL_LINE,
 };
 
 mod state;
@@ -118,6 +118,13 @@ pub use session_env::*;
 
 mod steer;
 
+pub mod switchboard;
+
+pub mod handoffs;
+
+mod parked;
+pub use parked::*;
+
 mod paused;
 pub use paused::{held_count, release as release_held};
 
@@ -131,7 +138,7 @@ pub const EVENT_CONVERSATIONS: &str = "agents://conversations";
 pub const EVENT_DRAFT: &str = "agents://draft";
 /// An engine reported how much of the plan is left (`super::quota`).
 pub const EVENT_QUOTA: &str = "agents://quota";
-/// The usage mode or the list of ideas for leftover usage changed (`agents::usage_plan`).
+/// Accounts or their usage changed: the Usage page reads again.
 pub const EVENT_USAGE_PLAN: &str = "agents://usage-plan";
 
 /// How often a growing draft is sent to the UI: smooth to the eye, and a
@@ -141,6 +148,14 @@ const DRAFT_EVERY: std::time::Duration = std::time::Duration::from_millis(40);
 /// Agents messaging agents can ping-pong forever. A chain started by the user
 /// may run this many agent-to-agent hops before `message_agent` refuses.
 pub const MAX_HOPS: u8 = 6;
+/// The cap stops new work being handed out, never the trip home: an answer
+/// to an agent that asked always starts its turn (`runner::answer_way`), and
+/// a turn past [`MAX_HOPS`] is told the chain is spent. Answers still count a
+/// hop each, and past this one an answer is shown without a turn: the hard
+/// backstop against a cycle of answers. An honest chain never reaches it: a
+/// chain at hop *n* is at most *n* agents deep, so the way back from the
+/// deepest answer at the cap takes at most [`MAX_HOPS`] more.
+pub const HOME_HOPS: u8 = 2 * MAX_HOPS;
 
 /// A turn that runs this long is stopped. Long enough to babysit a CI run.
 const TURN_TIMEOUT_SECS: u64 = 3 * 60 * 60;
@@ -265,6 +280,10 @@ mod app_note_runner_tests;
 #[cfg(test)]
 #[path = "breaks_runner_tests.rs"]
 mod breaks_runner_tests;
+
+#[cfg(test)]
+#[path = "chain_home_runner_tests.rs"]
+mod chain_home_runner_tests;
 
 #[cfg(test)]
 #[path = "conversations_runner_tests.rs"]

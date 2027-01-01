@@ -214,17 +214,6 @@ const CHIEF_ROOM = room({
   preview: undefined,
 });
 
-/** The Chief's chat after it made that room: its audit line, then its reply. */
-const CHIEF_MADE_ROOM = [
-  msg('user', 'Run my launch as a team, and put us all in a room.', 4),
-  msg('note', 'Made a room, Launch, with Chief of Staff, Acme Site, Social Posts & Finance', 2),
-  msg(
-    'agent',
-    'Done: Launch is under Rooms with Acme Site, Social Posts, Finance and me. Write there to talk to everyone at once; I answer unless you @ someone.',
-    2
-  ),
-];
-
 /** Its other members were deleted: one left. */
 const SOLO_ROOM = room({
   id: 'solo',
@@ -297,6 +286,70 @@ const APPROVAL_TEAM = () =>
     },
   });
 
+/** Finance asks Acme a question and uses the answer; Social asks you one; a go-live card. */
+const ASK_THREAD = [
+  msg(
+    'user',
+    '@everyone Where do we stand for Thursday? Finance, check the price on staging with Acme.',
+    6,
+    inRoom('', { mentions: [] })
+  ),
+  msg(
+    'sent_to_agent',
+    'What annual price is live on staging right now?',
+    5,
+    inRoom('finance', { peer: { id: 'acme', name: 'Acme Site' } })
+  ),
+  msg('agent', 'Staging shows $96 a year (billed yearly), up from $80.', 4, inRoom('acme')),
+  msg(
+    'agent',
+    'Acme says staging has $96 a year, so the invoices match the new price. Nothing blocks Thursday on my side.',
+    3,
+    inRoom('finance')
+  ),
+  msg(
+    'agent',
+    '',
+    2,
+    inRoom('social', {
+      blocks: {
+        v: 1,
+        items: [
+          {
+            kind: 'choices',
+            summary: '',
+            question: 'Post the launch thread at 10am or noon?',
+            options: [
+              { label: '10am', reply: '10am.' },
+              { label: 'Noon', reply: 'Noon.' },
+            ],
+          },
+        ],
+      },
+    })
+  ),
+  msg(
+    'approval',
+    '',
+    1,
+    inRoom('acme', {
+      approval: {
+        requestId: 'room-go-live',
+        title: 'Do these under your name?',
+        detail: '',
+        summary: '1. Push pricing-annual to GitHub\n2. Deploy it to production',
+        status: 'pending',
+        plan: {
+          actions: [
+            { kind: 'push', target: 'acme/site', summary: 'Push pricing-annual to GitHub' },
+            { kind: 'deploy', target: 'acme.com', summary: 'Deploy it to production' },
+          ],
+        },
+      },
+    })
+  ),
+];
+
 export const agentsRoomsScenarios: Scenario[] = [
   {
     id: 'agents-room-thread',
@@ -336,6 +389,25 @@ export const agentsRoomsScenarios: Scenario[] = [
     steps: [openRoom(LAUNCH)],
     commands: roomCommands(
       [...THREAD, APPROVAL],
+      team({
+        ...IDLE,
+        acme: {
+          status: { ...status('waiting', 'Waiting for your OK'), room: LAUNCH },
+          pendingApprovals: 1,
+        },
+      })
+    ),
+  },
+  {
+    id: 'agents-room-ask',
+    title: 'Rooms — one member asks another and uses the answer; a question and a go-live card',
+    looksRightWhen:
+      'Pricing launch: your @everyone message, then Finance’s quiet line “Finance asked Acme Site: What annual price is live on staging right now?”, Acme Site’s answer ($96 a year), and Finance’s reply using it. Social Posts asks “Post the launch thread at 10am or noon?” with two choice buttons (10am, Noon) that are live. Last, Acme Site’s go-live card “Do these under your name?” listing the push and the production deploy, with its Allow button neutral (never green). Sidebar: Pricing launch says Acme Site needs your OK.',
+    requires: '.agent-room .agent-approval',
+    openSelector: AGENTS_TAB,
+    steps: [openRoom(LAUNCH)],
+    commands: roomCommands(
+      ASK_THREAD,
       team({
         ...IDLE,
         acme: {
@@ -403,7 +475,7 @@ export const agentsRoomsScenarios: Scenario[] = [
     id: 'agents-room-empty',
     title: 'Rooms — a new room with nothing said yet',
     looksRightWhen:
-      'Weekly review open, empty. Header and body agree: three member badges and “+1”. The body says “Talk to everyone here at once. Chief of Staff answers unless you @ someone; @everyone asks all 4.”, then “Each agent keeps its own memory, and remembers what it says here in its own chat too.”, then @Chief of Staff · @Finance · @Lead Gen · @Hiring · @everyone chips. In the sidebar the row is one line with an outlined “WR” badge.',
+      'Weekly review open, empty. Header and body agree: three member badges and “+1”. The body says “Talk to everyone here at once. Chief of Staff answers unless you @ someone; @everyone asks all 4.”, then three numbered lines (Ask once, everyone hears it · They talk to each other · They bring what they know), then @Chief of Staff · @Finance · @Lead Gen · @Hiring · @everyone chips. In the sidebar the row is one line with an outlined “WR” badge.',
     requires: '.agent-room__empty',
     openSelector: AGENTS_TAB,
     steps: [openRoom('empty')],
@@ -411,27 +483,13 @@ export const agentsRoomsScenarios: Scenario[] = [
   },
   {
     id: 'agents-room-chief-made',
-    title: 'Rooms — a room the Chief made with create_room',
+    title: 'Rooms — a room the Chief made before agents stopped making rooms',
     looksRightWhen:
       'Launch open, empty: three member badges and “+1”, “Launch”, then its purpose “Ship the annual pricing launch on Thursday: site, posts and invoices.”, then “Talk to everyone here at once. Chief of Staff answers unless you @ someone; @everyone asks all 4.”, then “Chief of Staff made this room. Each agent keeps its own memory…”, then the @ chips. The sidebar lists Launch first under Rooms with an outlined “LA” badge.',
     requires: '.agent-room__empty',
     openSelector: AGENTS_TAB,
     steps: [openRoom('chief-made')],
     commands: roomCommands(THREAD, team(IDLE), [CHIEF_ROOM, LAUNCH_ROOM, OPS_ROOM]),
-  },
-  {
-    id: 'agents-room-chief-made-chat',
-    title: 'Rooms — the Chief’s chat after it made a room',
-    looksRightWhen:
-      'The Chief’s chat: your message, a quiet centred note “Made a room, Launch, with Chief of Staff, Acme Site, Social Posts & Finance”, then the Chief’s reply saying where the room is. Launch is in the sidebar under Rooms.',
-    requires: '.agent-chat',
-    openSelector: AGENTS_TAB,
-    steps: [{ click: '[data-agent-id="chief"]' }],
-    commands: {
-      ...roomCommands(THREAD, team(IDLE), [CHIEF_ROOM, LAUNCH_ROOM, OPS_ROOM]),
-      agents_messages: (args: Record<string, unknown>) =>
-        args.agentId === 'chief' ? CHIEF_MADE_ROOM : messagesFor(args),
-    },
   },
   {
     id: 'agents-room-too-few',
@@ -532,12 +590,12 @@ export const agentsRoomsScenarios: Scenario[] = [
   },
   {
     id: 'agents-team-room-approval',
-    title: 'Rooms — What’s in flight answers a room’s card in place',
+    title: 'Rooms — What’s in flight lists a room’s card',
     looksRightWhen:
-      'What’s in flight, Needs you: Acme Site’s one-line row says “in Pricing launch” after its name and “· Push to GitHub”, open with its Allow / Deny card for “Push to GitHub” under it (compact, answerable here). Done recently credits room replies “in Pricing launch”; clicking one opens the room, not Acme’s own chat.',
-    requires: '.agents-team .agent-approval',
+      'What’s in flight, Needs you: Acme Site’s one-line row says “in Pricing launch” after its name and “· Push to GitHub”; no card under it (the row opens Needs you on it). Done recently credits room replies “in Pricing launch”; clicking one opens the room, not Acme’s own chat.',
+    requires: '.agents-team .agents-team__ask',
     openSelector: AGENTS_TAB,
-    // The bell opens Catch up now; What's in flight is its own ⌘K command.
+    // The bell opens Needs you; What's in flight is its own ⌘K command.
     command: 'agents.team',
     commands: {
       ...roomCommands([...THREAD, APPROVAL], APPROVAL_TEAM()),
@@ -548,11 +606,11 @@ export const agentsRoomsScenarios: Scenario[] = [
     },
   },
   {
-    id: 'agents-catchup-room-approval',
-    title: 'Rooms — Catch up counts a card asked for in a room',
+    id: 'agents-needs-you-room-approval',
+    title: 'Rooms — Needs you holds a card asked for in a room',
     looksRightWhen:
-      'Catch up (the bell) opens on its page: the queue’s “Needs you · 1” row, Acme Site’s “Push to GitHub” open on the right with Allow and Deny, the same request What’s in flight shows “in Pricing launch”; never “nothing waiting” while the bell says 1.',
-    requires: '.agents-catchup__card',
+      'The bell opens Needs you on Acme Site’s “Push to GitHub” with Allow and Deny, “1 of 1”, the same request What’s in flight shows “in Pricing launch”; never “Nothing is waiting on you” while the bell says 1.',
+    requires: '.needs-you__body .agent-approval',
     openSelector: AGENTS_TAB,
     steps: [{ click: '.agents-inflight button' }],
     commands: {

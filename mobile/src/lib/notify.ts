@@ -80,10 +80,10 @@ export const notificationId = (alert: Alert) =>
   alert.messageId ? `${alert.kind}:${alert.messageId}` : undefined;
 
 export async function post(alert: Alert) {
-  const { granted } = await Notifications.getPermissionsAsync();
-  if (!granted) return;
+  const { granted } = await Notifications.getPermissionsAsync().catch(() => ({ granted: false }));
+  if (!granted) return false;
   const identifier = notificationId(alert);
-  await Notifications.scheduleNotificationAsync({
+  return Notifications.scheduleNotificationAsync({
     ...(identifier ? { identifier } : {}),
     content: {
       title: alert.title,
@@ -97,7 +97,10 @@ export async function post(alert: Alert) {
       Platform.OS === 'android'
         ? { channelId: alert.kind === 'approval' ? CHANNEL.needsYou : CHANNEL.replies }
         : null,
-  }).catch(() => {});
+  }).then(
+    () => true,
+    () => false
+  );
 }
 
 /**
@@ -114,7 +117,7 @@ export async function postNotice(notice: {
 }) {
   const { granted } = await Notifications.getPermissionsAsync().catch(() => ({ granted: false }));
   if (!granted) return false;
-  await Notifications.scheduleNotificationAsync({
+  return Notifications.scheduleNotificationAsync({
     identifier: notice.identifier,
     content: {
       title: notice.title,
@@ -125,8 +128,10 @@ export async function postNotice(notice: {
       data: notice.data,
     },
     trigger: Platform.OS === 'android' ? { channelId: CHANNEL.needsYou } : null,
-  }).catch(() => {});
-  return true;
+  }).then(
+    () => true,
+    () => false
+  );
 }
 
 /** A line about an answer that didn't land, opening the card it was about. */

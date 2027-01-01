@@ -16,6 +16,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { devServerConsentStore } from './devServerConsent';
 import { preferredPortForProject } from './ports';
 import { isMobileProjectType, type ProjectType } from './static-server';
+import { errorText } from './errors';
 
 export const AGENT_DEV_SERVER_EVENT = 'agents://dev-server';
 
@@ -104,7 +105,7 @@ export async function handleDevServerRequest(
   } catch (e) {
     return {
       ...report(owner, path),
-      error: e instanceof Error ? e.message : String(e),
+      error: errorText(e),
     };
   }
 }

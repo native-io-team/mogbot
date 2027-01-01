@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react';
 import { useOpenModal } from '../contexts/ModalContext';
 import { getWindowLabel } from '../lib/window';
-import { requestSettingsSectionOnOpen, requestSettingsTabOnOpen } from '../lib/settings';
+import { requestSettingsTabOnOpen } from '../lib/settings';
 import { requestAccountsOnOpen } from '../lib/agentAccounts';
 import { isSettingsPage } from '../lib/settingsPages';
 import {
@@ -30,12 +30,8 @@ export function openSettingsFor(request: OpenSettingsRequest, open: () => void) 
     return;
   }
   requestSettingsTabOnOpen('agents');
-  if (request.section === 'slack') {
-    requestSettingsSectionOnOpen('agent-slack');
-  } else {
-    requestAccountsOnOpen('show');
-    if (request.accountId) requestAccountSignIn(request.accountId);
-  }
+  requestAccountsOnOpen('show');
+  if (request.accountId) requestAccountSignIn(request.accountId);
   open();
 }
 

@@ -15,6 +15,7 @@ import {
   DownloadIcon,
   FileTextIcon,
   GlobeIcon,
+  InfoIcon,
   PlugIcon,
   PlusIcon,
   RoutineIcon,
@@ -24,21 +25,20 @@ import {
 import { useCommands } from './useCommands';
 import { kbd } from '../lib/shortcuts';
 import { onMenuAction } from '../lib/nativeMenu';
-import { requestMissionSetup } from '../lib/missions';
 import { useOptionalToast } from '../contexts/ToastContext';
 import { setStayOn, type StayOnChange } from '../lib/remoteAccess';
 import { useAgentsSelector, type AgentsState } from '../lib/agentsStore';
+import { ANNOUNCEMENT, showAnnouncementAgain } from '../lib/announcements';
 import type { AppView } from '../lib/types';
 import {
   AGENT_EVENTS,
-  CATCHUP_ID,
+  NEEDS_YOU_ID,
   OTHER_APP_NAME,
   otherAppExists,
   sendAgentMessage,
   TEAM_ID,
 } from '../lib/agents';
 import { DESCRIBE_START, ROLE_TEMPLATES } from '../lib/agentTemplates';
-import { SHARE_RECIPE_EVENT } from '../lib/agentRecipe';
 import { openLogs } from '../lib/agentDesk';
 import { composerDraft, setComposerDraft } from '../lib/composerDraft';
 import {
@@ -68,7 +68,15 @@ import {
 } from '../lib/teamSetup';
 import { THIS_COMPUTER, THIS_COMPUTER_CAP } from '../lib/computer';
 
+interface NotificationTarget {
+  agentId: string;
+  messageId: string;
+  conversation: string;
+  roomId: string | null;
+}
+
 type AgentsIntent =
+  | { kind: 'notification'; target: NotificationTarget }
   | { kind: 'new'; template?: string }
   | { kind: 'import'; from?: 'otherApp' | 'paste' }
   | { kind: 'apps' }
@@ -76,7 +84,6 @@ type AgentsIntent =
   | { kind: 'ideas' }
   | { kind: 'logins' }
   | { kind: 'browser' }
-  | { kind: 'recipe'; agentId: string }
   | { kind: 'routines'; ask?: 'pause' | 'resume' }
   | { kind: 'open'; agentId: string };
 let pendingIntent: AgentsIntent | null = null;
@@ -99,6 +106,7 @@ export function useAgentsIntents(handlers: {
   onImportAgents: (from?: 'otherApp' | 'paste') => void;
   onApps: () => void;
   onOpenAgent: (agentId: string) => void;
+  onNotification: (target: NotificationTarget) => void;
   onSearch: () => void;
   /** The gallery of things to ask the Chief. */
   onIdeas: () => void;
@@ -106,8 +114,6 @@ export function useAgentsIntents(handlers: {
   onLogins?: () => void;
   /** "Let agents use your browser": the guided card. */
   onBrowser?: () => void;
-  /** Share an agent as a recipe (the Chief's `share_recipe`). */
-  onShareRecipe?: (agentId: string) => void;
   /** Routines, every agent's; `ask`: open on "Pause all" / "Resume all". */
   onRoutines?: (ask?: 'pause' | 'resume') => void;
 }) {
@@ -116,11 +122,11 @@ export function useAgentsIntents(handlers: {
     onImportAgents,
     onApps,
     onOpenAgent,
+    onNotification,
     onSearch,
     onIdeas,
     onLogins,
     onBrowser,
-    onShareRecipe,
     onRoutines,
   } = handlers;
   useEffect(() => {
@@ -132,8 +138,8 @@ export function useAgentsIntents(handlers: {
       else if (intent.kind === 'ideas') onIdeas();
       else if (intent.kind === 'logins') onLogins?.();
       else if (intent.kind === 'browser') onBrowser?.();
-      else if (intent.kind === 'recipe') onShareRecipe?.(intent.agentId);
       else if (intent.kind === 'routines') onRoutines?.(intent.ask);
+      else if (intent.kind === 'notification') onNotification(intent.target);
       else onOpenAgent(intent.agentId);
     };
     intentListeners.add(listener);
@@ -150,11 +156,11 @@ export function useAgentsIntents(handlers: {
     onImportAgents,
     onApps,
     onOpenAgent,
+    onNotification,
     onSearch,
     onIdeas,
     onLogins,
     onBrowser,
-    onShareRecipe,
     onRoutines,
   ]);
 }
@@ -228,8 +234,12 @@ export function useAgentsNavCommands({ setView }: { setView: (view: AppView) => 
   }, []);
   // A clicked notification (the backend already focused this window): open that agent.
   useEffect(() => {
-    const unlisten = listen<string>(AGENT_EVENTS.open, (e) => {
-      requestAgentsIntent({ kind: 'open', agentId: e.payload });
+    const unlisten = listen<string | NotificationTarget>(AGENT_EVENTS.open, (e) => {
+      requestAgentsIntent(
+        typeof e.payload === 'string'
+          ? { kind: 'open', agentId: e.payload }
+          : { kind: 'notification', target: e.payload }
+      );
       setView('agents');
     });
     return () => void unlisten.then((off) => off());
@@ -245,14 +255,6 @@ export function useAgentsNavCommands({ setView }: { setView: (view: AppView) => 
       }),
     [setView]
   );
-  // The Chief's `share_recipe`: that agent's recipe, on the desk.
-  useEffect(() => {
-    const unlisten = listen<string>(SHARE_RECIPE_EVENT, (e) => {
-      requestAgentsIntent({ kind: 'recipe', agentId: e.payload });
-      setView('agents');
-    });
-    return () => void unlisten.then((off) => off());
-  }, [setView]);
   // The Chief's `bring_agents_over` with no file: Import, at an export or a paste.
   useEffect(() => {
     const unlisten = listen<string>(AGENT_EVENTS.openImport, () => {
@@ -352,6 +354,23 @@ export function useAgentsNavCommands({ setView }: { setView: (view: AppView) => 
           setView('agents');
         },
       },
+      // The one-time note in the Chief's chat (`ChiefAnnouncement`), again.
+      ...(chiefId
+        ? [
+            {
+              id: 'agents.whatChanged',
+              title: ANNOUNCEMENT.commandTitle,
+              icon: <InfoIcon size={14} />,
+              category: 'navigation' as const,
+              keywords: ['news', 'update', 'announcement', 'quiet', 'plain', 'fixed', 'changes'],
+              run: () => {
+                showAnnouncementAgain(ANNOUNCEMENT.id);
+                requestAgentsIntent({ kind: 'open', agentId: chiefId });
+                setView('agents');
+              },
+            },
+          ]
+        : []),
       {
         id: 'agents.ideas',
         title: 'Ideas for your team…',
@@ -417,13 +436,13 @@ export function useAgentsNavCommands({ setView }: { setView: (view: AppView) => 
           ]
         : []),
       {
-        id: 'agents.catchUp',
-        title: 'Catch up',
+        id: 'agents.needsYou',
+        title: 'Needs you',
         icon: <CollaboratorsIcon size={14} />,
         category: 'navigation',
-        keywords: ['needs you', 'approvals', 'waiting', 'decisions', 'requests', 'one at a time'],
+        keywords: ['review', 'approvals', 'waiting', 'decisions', 'requests', 'catch up', 'queue'],
         run: () => {
-          requestAgentsIntent({ kind: 'open', agentId: CATCHUP_ID });
+          requestAgentsIntent({ kind: 'open', agentId: NEEDS_YOU_ID });
           setView('agents');
         },
       },
@@ -443,18 +462,6 @@ export function useAgentsNavCommands({ setView }: { setView: (view: AppView) => 
           'status',
         ],
         run: () => {
-          requestAgentsIntent({ kind: 'open', agentId: TEAM_ID });
-          setView('agents');
-        },
-      },
-      {
-        id: 'missions.new',
-        title: 'Start a mission…',
-        icon: <PlusIcon size={14} />,
-        category: 'action' as const,
-        keywords: ['mission', 'goal', 'usage', 'share', 'new'],
-        run: () => {
-          requestMissionSetup();
           requestAgentsIntent({ kind: 'open', agentId: TEAM_ID });
           setView('agents');
         },

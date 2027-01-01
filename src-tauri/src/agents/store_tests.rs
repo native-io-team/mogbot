@@ -200,9 +200,17 @@ fn pages_back_through_the_log() {
             ids(messages_page(&a.id, 3, Some("m7"), Some(("m5", 100))).unwrap()),
             ["m4", "m5", "m6"]
         );
+        // A hit further back than the cap: the newest `cap` lines, and no
+        // more of the log read than that (a week-old card in a 27 MB chat
+        // had every open read back to it).
         assert_eq!(
             ids(messages_page(&a.id, 2, None, Some(("m0", 4))).unwrap()),
             ["m6", "m7", "m8", "m9"]
+        );
+        // A hit that isn't in the log at all: the page alone.
+        assert_eq!(
+            ids(messages_page(&a.id, 2, None, Some(("gone", 100))).unwrap()),
+            ["m8", "m9"]
         );
         assert!(messages_page(&a.id, 3, Some("gone"), None)
             .unwrap()
@@ -1040,7 +1048,6 @@ fn a_rebuild_never_gives_back_room_the_user_took_away() {
             ..new(crate::agents::prompts::CHIEF_NAME)
         })
         .unwrap();
-        crate::agents::admin::set_admin(&chief.id, false).unwrap();
         let finance = create(new("Finance")).unwrap();
         update(&finance.id, |a| a.reach.browser_off = true).unwrap();
         let path = registry_path().unwrap();
@@ -1050,23 +1057,13 @@ fn a_rebuild_never_gives_back_room_the_user_took_away() {
         let back = list().unwrap();
         let rebuilt_chief = back.iter().find(|a| a.id == chief.id).unwrap();
         assert!(rebuilt_chief.is_main);
-        assert!(
-            !crate::agents::admin::is_admin(rebuilt_chief),
-            "the Chief's admin came back on"
-        );
         let rebuilt_finance = back.iter().find(|a| a.id == finance.id).unwrap();
         assert!(
             rebuilt_finance.reach.browser_off,
             "Finance's browser came back"
         );
-        assert!(back.iter().all(|a| !crate::agents::admin::is_admin(a)));
         let lines = crate::agents::survive::take_pending();
-        assert!(
-            lines
-                .iter()
-                .any(|l| l.contains("browser") && l.contains("admin")),
-            "{lines:?}"
-        );
+        assert!(lines.iter().any(|l| l.contains("browser")), "{lines:?}");
     });
 }
 
@@ -1112,7 +1109,6 @@ fn a_rebuild_restores_what_the_user_narrowed() {
         assert!(o.reach.browser_off);
         let c = back.iter().find(|a| a.id == chief.id).unwrap();
         assert!(!c.muted);
-        assert!(!crate::agents::admin::is_admin(c));
         let _ = crate::agents::survive::take_pending();
     });
 }
@@ -1145,8 +1141,10 @@ fn a_limits_file_never_widens_a_rebuild() {
         let back = list().unwrap();
         let c = back.iter().find(|a| a.id == chief.id).unwrap();
         assert!(c.reach.browser_off);
-        assert!(!crate::agents::admin::is_admin(c));
-        assert!(back.iter().all(|a| !crate::agents::admin::is_admin(a)));
+        // Only the Chief manages the team: a limits file can't make another.
+        assert!(back
+            .iter()
+            .all(|a| crate::agents::admin::is_admin(a) == a.is_main));
         let f = back.iter().find(|a| a.id == other.id).unwrap();
         assert!(f.reach.blocked_apps.is_empty() && !f.muted && f.reach.browser_off);
         let _ = crate::agents::survive::take_pending();
@@ -1382,4 +1380,53 @@ fn paused_is_kept_only_when_true() {
     let mut v = serde_json::to_value(&a).unwrap();
     v.as_object_mut().unwrap().remove("paused");
     assert!(!serde_json::from_value::<Agent>(v).unwrap().paused);
+}
+
+/// Opt-in timing against a real log, read only (`MOGBOT_REAL_LOG=<path to
+/// messages.jsonl>`, `MOGBOT_REAL_CARD=<an old card's message id>`): the
+/// newest page as it was read before (reaching back to a week-old card, cap
+/// 5,000) and now (cap three pages). Prints; asserts only that the new read
+/// is bounded.
+#[test]
+#[ignore]
+fn time_the_newest_page_of_a_real_log() {
+    let Ok(path) = std::env::var("MOGBOT_REAL_LOG") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(path);
+    let card = std::env::var("MOGBOT_REAL_CARD").ok();
+    let time = |label: &str, cap: usize| {
+        let began = std::time::Instant::now();
+        let page = page_back(&path, 150, None, card.as_deref().map(|id| (id, cap))).unwrap();
+        let bytes: usize = page
+            .iter()
+            .map(|m| serde_json::to_string(m).map(|s| s.len()).unwrap_or(0))
+            .sum();
+        eprintln!(
+            "{label}: {} lines, {bytes} bytes, {:?}",
+            page.len(),
+            began.elapsed()
+        );
+        page.len()
+    };
+    time(
+        "reaching back with cap 5000 (the old automatic reach)",
+        5000,
+    );
+    let after = time(
+        "reaching back with cap 450 (now)",
+        crate::commands::agents::reach_back_cap(150),
+    );
+    assert!(after <= 450);
+    let began = std::time::Instant::now();
+    let raw = std::fs::read_to_string(&path).unwrap();
+    let n = raw
+        .lines()
+        .filter(|l| l.contains("\"requestId\""))
+        .filter_map(|l| serde_json::from_str::<AgentMessage>(l).ok())
+        .count();
+    eprintln!(
+        "every card line parsed (the open-cards read): {n} in {:?}",
+        began.elapsed()
+    );
 }

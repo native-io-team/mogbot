@@ -445,13 +445,6 @@
   margin-top: var(--spacing-xl);
 }
 
-/* One set of dots per member: the working line's ⋯ (its session, take over)
-   belongs to that agent's own chat, and beside the typing dots it read as a
-   second set. */
-.agent-room__working .agent-working__more {
-  display: none;
-}
-
 .agent-room__working .agent-room__turns {
   align-self: center;
 }

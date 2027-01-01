@@ -116,6 +116,7 @@ export function readResultCard(v: unknown): ResultCard {
     ...(text(raw.project) ? { project: text(raw.project) } : {}),
     ...(test ? { test } : {}),
     ...(raw.checkpoint === true ? { checkpoint: true } : {}),
+    ...(raw.reviewed === true ? { reviewed: true } : {}),
   };
 }
 

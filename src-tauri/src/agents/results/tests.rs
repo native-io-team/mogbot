@@ -149,6 +149,7 @@ fn result_message(id: &str, card_id: &str, version: u32) -> AgentMessage {
         project: None,
         test: None,
         checkpoint: false,
+        reviewed: false,
     });
     m
 }

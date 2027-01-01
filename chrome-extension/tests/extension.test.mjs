@@ -9,8 +9,11 @@ import {
   ATTACH_CHUNK_FN,
   ATTACH_FILE_FN,
   Cdp,
+  FOCUS_EMULATION,
   FUNCTIONS,
   METHODS,
+  SELECT_FN,
+  UPLOAD_FILE_FN,
   vet,
 } from '../extension/src/cdp.js';
 import { BACKOFF_MS, Link } from '../extension/src/link.js';
@@ -152,6 +155,20 @@ test('an agent reaches only the tabs it opened', async () => {
   const released = await handle({ kind: 'release', agent: 'bo' }, parts);
   assert.equal(released.closed, 1);
   assert.equal((await handle({ kind: 'tabs_list' }, parts)).length, 0);
+});
+
+test('a sign-in card’s Open it brings the tab’s window to the front; a plain focus doesn’t', async () => {
+  const { chrome } = fakeChrome();
+  const tabs = new Tabs(chrome);
+  const parts = { tabs, cdp: new Cdp(chrome, tabs) };
+  const a = await handle(
+    { kind: 'tabs_open', agent: 'ana', label: 'Ana', url: 'https://example.com/' },
+    parts
+  );
+  await handle({ kind: 'tab_focus', agent: 'ana', tab_id: a.tab_id }, parts);
+  assert.notEqual((await chrome.windows.get(a.window_id)).focused, true);
+  await handle({ kind: 'tab_focus', agent: 'ana', tab_id: a.tab_id, raise: true }, parts);
+  assert.equal((await chrome.windows.get(a.window_id)).focused, true);
 });
 
 test('a page Chrome protects, or the user’s Cancel, stops driving', async () => {
@@ -482,4 +499,62 @@ test('the attach functions take exactly their own arguments', () => {
       JSON.stringify(bad).slice(0, 80)
     );
   }
+});
+
+test('the select and upload functions take exactly their own arguments', () => {
+  assert.ok(FUNCTIONS.has(SELECT_FN) && FUNCTIONS.has(UPLOAD_FILE_FN));
+  const call = (fn, values) => ({
+    objectId: 'o-1',
+    functionDeclaration: fn,
+    arguments: values.map((value) => ({ value })),
+  });
+  assert.deepEqual(vet('Runtime.callFunctionOn', call(SELECT_FN, ['Published'])).arguments, [
+    { value: 'Published' },
+  ]);
+  vet('Runtime.callFunctionOn', call(SELECT_FN, ['']));
+  vet('Runtime.callFunctionOn', call(UPLOAD_FILE_FN, ['a1f', 'report.pdf', 'application/pdf', 1]));
+  vet(
+    'Runtime.callFunctionOn',
+    call(UPLOAD_FILE_FN, [
+      'a1f',
+      'brief.docx',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      0,
+    ])
+  );
+  for (const bad of [
+    call(SELECT_FN, [1]),
+    call(SELECT_FN, ['x'.repeat(301)]),
+    call(SELECT_FN, ['a', 'b']),
+    call(SELECT_FN, []),
+    call(UPLOAD_FILE_FN, ['a1f', 'x.pdf', 'application/pdf; a=1', 1]),
+    call(UPLOAD_FILE_FN, ['a1f', 'x.pdf', 'pdf', 1]),
+    call(UPLOAD_FILE_FN, ['x; alert(1)', 'x.pdf', 'application/pdf', 1]),
+    call(UPLOAD_FILE_FN, ['a1f', '', 'application/pdf', 1]),
+    call(UPLOAD_FILE_FN, ['a1f', 'x.pdf', 'application/pdf', 2]),
+  ]) {
+    assert.throws(
+      () => vet('Runtime.callFunctionOn', bad),
+      (e) => e.code === CODES.notAllowed,
+      JSON.stringify(bad).slice(-80)
+    );
+  }
+});
+
+test('a tab it starts driving acts as if its window had focus', async () => {
+  const { chrome, sent } = fakeChrome();
+  const tabs = new Tabs(chrome);
+  tabs.listen(() => {});
+  const cdp = new Cdp(chrome, tabs);
+  cdp.listen(() => {});
+  const t = await tabs.open('ana', 'Ana', 'https://example.com/');
+  await cdp.send('ana', t.tab_id, 'Page.getLayoutMetrics', {});
+  const focus = sent.find((s) => s.method === 'Emulation.setFocusEmulationEnabled');
+  assert.deepEqual(focus && focus.params, { enabled: true });
+  assert.deepEqual(FOCUS_EMULATION, ['Emulation.setFocusEmulationEnabled', { enabled: true }]);
+  // Never the agent's to send.
+  assert.throws(
+    () => vet('Emulation.setFocusEmulationEnabled', { enabled: false }),
+    (e) => e.code === CODES.notAllowed
+  );
 });

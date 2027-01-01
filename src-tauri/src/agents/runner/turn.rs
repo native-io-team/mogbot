@@ -183,10 +183,34 @@ pub(super) enum Ended {
     /// Its engine's process ended mid-turn on its own (crashed, killed):
     /// what the chat would say. Picked up once by [`run_on_accounts`].
     Died(String),
+    /// Its engine wouldn't run the model (`ran`, `None`: the turn named none).
+    /// [`run_on_engine`] carries the turn on with another, once
+    /// (`model_gone`); never the chat's words.
+    ModelGone {
+        detail: String,
+        ran: Option<String>,
+    },
+    /// Claude Code refused the account's login (`stream::expired_login`)
+    /// before the try said or did anything. [`run_on_engine`] moves to the
+    /// next account or ends the turn signed out; never the chat's words.
+    ExpiredLogin,
+}
+
+/// What one attempt at a turn came to: an end, or "run it again" with this
+/// prompt (a vanished or very long session, a failed going-back, an error
+/// a second try can get past).
+#[derive(Debug, PartialEq)]
+pub(super) enum Attempt {
+    Ended(Ended),
+    Again(String),
 }
 
 /// Run one turn on `account`. `retry_fresh` lets a vanished session be replaced once.
-#[allow(clippy::expect_used, clippy::unwrap_used)] // an invariant checked at this site, a static pattern or an OS call that cannot fail
+///
+/// A retry is a loop here, never `run_turn` calling itself: an attempt's
+/// poll frame is over half a MiB in a debug build, and a retry nested inside
+/// the attempt that asked for it put two of them on one 2 MiB worker stack,
+/// which overflowed on a real agents folder (a session gone on this Mac).
 pub(super) async fn run_turn(
     app: &AppHandle,
     agent_id: &str,
@@ -195,6 +219,48 @@ pub(super) async fn run_turn(
     retry_fresh: bool,
     account: &super::wallet::Account,
 ) -> Result<Ended, CommandError> {
+    attempts(
+        prompt.to_string(),
+        retry_fresh,
+        |prompt, fresh| async move {
+            run_attempt(app, agent_id, &prompt, routine, fresh, account).await
+        },
+    )
+    .await
+}
+
+/// Runs `attempt` until it ends: each retry starts after the attempt that
+/// asked for it has returned and dropped, with `retry_fresh` off.
+pub(super) async fn attempts<F, Fut>(
+    mut prompt: String,
+    mut retry_fresh: bool,
+    mut attempt: F,
+) -> Result<Ended, CommandError>
+where
+    F: FnMut(String, bool) -> Fut,
+    Fut: std::future::Future<Output = Result<Attempt, CommandError>>,
+{
+    loop {
+        match attempt(prompt, retry_fresh).await? {
+            Attempt::Ended(ended) => return Ok(ended),
+            Attempt::Again(next) => {
+                prompt = next;
+                retry_fresh = false;
+            }
+        }
+    }
+}
+
+/// One attempt at a turn (see [`run_turn`]).
+#[allow(clippy::expect_used, clippy::unwrap_used)] // an invariant checked at this site, a static pattern or an OS call that cannot fail
+async fn run_attempt(
+    app: &AppHandle,
+    agent_id: &str,
+    prompt: &str,
+    routine: bool,
+    retry_fresh: bool,
+    account: &super::wallet::Account,
+) -> Result<Attempt, CommandError> {
     let began = std::time::Instant::now();
     // On the other engine while its own is out (`crossover`): the agent as
     // it is there, its own engine's session and settings left as they are.
@@ -338,14 +404,28 @@ pub(super) async fn run_turn(
                 new_message(agent_id, MessageKind::Note, LONG_SESSION_NOTE),
             );
             let prompt = with_recap(agent_id, prompt);
-            return Box::pin(run_turn(app, agent_id, &prompt, routine, false, account)).await;
+            return Ok(Attempt::Again(prompt));
         }
     }
     let recapped = !resuming
         && (agent.new_engine || !retry_fresh || branch == Some(super::rewind::Branch::Recap));
-    // First turn on a new engine: it starts blank, so it gets the conversation.
+    // A resumed session needs only the part it missed. A chat started
+    // entirely on the other engine needs the recent conversation.
+    let missed = agent
+        .conversations
+        .missed_since
+        .get(&loaded_conversation)
+        .copied()
+        .filter(|_| !crossed && !quiet && retry_fresh && branch.is_none());
     let prompt = if agent.new_engine && !resuming {
         with_recap(agent_id, prompt)
+    } else if let Some(since) = missed {
+        with_recap_as(
+            agent_id,
+            &super::crossover::back_header(engine, super::crossover::other(engine)),
+            resuming.then_some(since),
+            prompt,
+        )
     } else if branch == Some(super::rewind::Branch::Recap) && !resuming {
         with_recap_as(agent_id, super::rewind::RECAP_HEADER, None, prompt)
     } else {
@@ -465,11 +545,26 @@ pub(super) async fn run_turn(
     } else {
         None
     };
-    let model = if routine {
-        super::schedule::model_for(&agent, chosen.as_deref())
+    let picked = if routine {
+        super::model_gone::routine_model(
+            agent_id,
+            engine,
+            super::schedule::model_for(&agent, chosen.as_deref()),
+            agent.model.as_deref(),
+        )
     } else {
         agent.model.as_deref()
     };
+    // Off a model Codex dropped: a resumed conversation keeps the one it last
+    // ran on, so this turn names the new one (`model_gone`).
+    let instead = (engine == Engine::Codex && picked.is_none())
+        .then(|| super::model_gone::explicit(agent_id))
+        .flatten();
+    let model = picked.or(instead.as_deref());
+    // An OpenCode model that's gone: nothing else runs in its place unasked.
+    if let Some(line) = super::model_gone::stopped(engine, model, &binary).await {
+        return Err(CommandError::expected(line));
+    }
     // Its effort is for its conversation: a routine mostly checks, on a
     // cheaper model that may not offer the same levels.
     let effort = if routine {
@@ -666,6 +761,7 @@ pub(super) async fn run_turn(
 
     // An app-server conversation: stdin stays open for the turn, written by
     // one task (approval answers come from tasks of their own); `None` closes it.
+    let mut codex_briefing = None;
     let (writer, mut conversation) = if driver.converses() {
         let (conversation, first) = if driver == Driver::OpenCodeAcp {
             let mut servers = vec![super::opencode::McpServer {
@@ -725,7 +821,21 @@ pub(super) async fn run_turn(
             let conversation = if super::tidy::is_compacting(agent_id) {
                 conversation.compacting()
             } else {
-                conversation
+                let key = super::briefing::key_of(&system_prompt, None);
+                let fork = matches!(&branch, Some(super::rewind::Branch::CodexFork { .. }));
+                let changed = fork
+                    || (resuming
+                        && std::fs::read_to_string(super::briefing::codex_marker(
+                            &home,
+                            &session_id,
+                        ))
+                        .ok()
+                        .as_deref()
+                            != Some(key.as_str()));
+                if !resuming || changed {
+                    codex_briefing = Some(key);
+                }
+                conversation.refresh_briefing(changed)
             };
             (Conversation::Codex(conversation), first)
         };
@@ -829,9 +939,17 @@ pub(super) async fn run_turn(
     let mut turn_end = super::turn_end::TurnEnd::default();
     let mut tally = super::usage::TurnTally::default();
     let mut said_anything = false;
+    // It replied with the no-reply marker alone where a bubble would have
+    // shown it (see `Step::Reply`).
+    let mut nothing_to_add = false;
     let mut result_error: Option<String> = None;
     // What the engine said along the way, for a turn that ends without a result.
     let mut last_detail: Option<String> = None;
+    // The engine's own API error, kept out of the chat (`Step::EngineError`),
+    // and whether the turn called any tool: together they say whether a turn
+    // that ended on one did nothing at all.
+    let mut engine_error: Option<String> = None;
+    let mut acted = false;
     let mut session_confirmed = false;
     // The session this turn is in, once known: a context reading is kept only
     // while the agent is still on it (not after a fresh start).
@@ -846,7 +964,7 @@ pub(super) async fn run_turn(
         app: app.clone(),
         agent_id: agent_id.to_string(),
         // Another engine's readings aren't its own conversation's.
-        armed: !crossed && model == agent.model.as_deref(),
+        armed: !crossed && picked == agent.model.as_deref(),
         read: false,
     };
     let deadline = tokio::time::sleep(std::time::Duration::from_secs(TURN_TIMEOUT_SECS));
@@ -954,6 +1072,13 @@ pub(super) async fn run_turn(
                     }
                     Driver::CodexApp | Driver::OpenCodeAcp => match conversation.as_mut() {
                         Some(conversation) => {
+                            // Codex's answer to a steer: taken into the turn, or
+                            // refused (too late for it) and so never read.
+                            match super::codex_app::steer_answer(&value) {
+                                Some((id, true)) => super::steer::accepted(agent_id, id),
+                                Some((id, false)) => super::steer::refused(agent_id, id),
+                                None => {}
+                            }
                             let mut steps = Vec::new();
                             for out in conversation.on_message(&value) {
                                 match out {
@@ -1004,7 +1129,14 @@ pub(super) async fn run_turn(
                             session_confirmed = true;
                             this_session = Some(sid.clone());
                             let id = agent_id.to_string();
+                            // A new thread, or an update Codex acknowledged: marked
+                            // delivered. One an older Codex refused is offered again.
+                            let refused = matches!(&conversation, Some(Conversation::Codex(c)) if c.briefing_refused());
+                            let briefing = codex_briefing.take().filter(|_| !refused).map(|key| (super::briefing::codex_marker(&home, &sid), key));
                             let _ = tokio::task::spawn_blocking(move || {
+                                if let Some((path, key)) = briefing {
+                                    store::write_atomic(&path, key.as_bytes()).or_log("the Codex briefing key");
+                                }
                                 // The conversation a pick-up resumes.
                                 update_mark(&id, |m| m.session_id = Some(sid.clone()));
                                 store::update(&id, |a| {
@@ -1029,18 +1161,25 @@ pub(super) async fn run_turn(
                                 nothing_new(app, agent_id);
                                 continue;
                             }
-                            // An agent's answer with nothing new for the user.
-                            if !quiet && super::schedule::is_nothing_new(&text) && quiet_answer(agent_id) {
-                                if let Some(id) = &draft_id {
-                                    emit_draft(app, agent_id, id, "");
+                            // The marker anywhere else is never a bubble: the
+                            // words around it are the reply, and the marker
+                            // alone is said by the turn's closing line, if the
+                            // user waits on it (`turn_end::closing_line`).
+                            // Observed: 177 "[nothing new]" bubbles in three
+                            // weeks, 96 of them right after a teammate's answer.
+                            let text = if !quiet && super::schedule::is_nothing_new(&text) {
+                                let rest = super::schedule::without_marker(&text);
+                                if rest.is_empty() {
+                                    if let Some(id) = &draft_id {
+                                        emit_draft(app, agent_id, id, "");
+                                    }
+                                    nothing_to_add = true;
+                                    continue;
                                 }
-                                said_anything = true;
-                                let _ = record_in_turn(
-                                    app,
-                                    new_message(agent_id, MessageKind::Note, ANSWER_READ_LINE),
-                                );
-                                continue;
-                            }
+                                rest
+                            } else {
+                                text
+                            };
                             // Asked with blocks: the question is the last word.
                             // Shown without asking: a line only restating it.
                             if !text.is_empty()
@@ -1072,6 +1211,7 @@ pub(super) async fn run_turn(
                             }
                         }
                         Step::Action(action) => {
+                            acted = true;
                             note_acted(agent_id);
                             show_read |= super::blocks::is_call(&action);
                             settle_narration(app, agent_id, narration.work(), &mut said_anything).await;
@@ -1140,7 +1280,7 @@ pub(super) async fn run_turn(
                         }
                         Step::Context(fill) if reading.armed => {
                             let (id, on) = (agent_id.to_string(), this_session.clone());
-                            let turn_model = model.map(str::to_string);
+                            let turn_model = picked.map(str::to_string);
                             let kept = tokio::task::spawn_blocking(move || {
                                 let mut kept = false;
                                 store::update(&id, |a| {
@@ -1160,6 +1300,13 @@ pub(super) async fn run_turn(
                         Step::Model(model) => super::work::on_model(agent_id, &model),
                         Step::Failed(text) => result_error = Some(text),
                         Step::Detail(text) => last_detail = Some(text),
+                        Step::EngineError(text) => {
+                            tracing::warn!("[Agents] {agent_id}'s engine reported an API error: {text}");
+                            if !quiet {
+                                super::work::on_failed_step(agent_id, &super::failure::engine_error_step(engine, &text), store::now_ms());
+                            }
+                            engine_error = Some(text);
+                        }
                         Step::Done => {
                             saw_result = true;
                             turn_end.on_done();
@@ -1201,11 +1348,12 @@ pub(super) async fn run_turn(
                             let _ = tx.send(Some(super::steer::claude_line(&handed.text, Some(&handed.id))));
                         }
                     }
-                    (_, Some(c)) => match c.steer(&handed.text) {
+                    (_, Some(c)) => match c.steer(&handed.id, &handed.text) {
                         Some(msg) => {
                             send(&writer, Some(msg));
-                            // Codex says nothing when it reads a steer: taken is read.
-                            super::steer::heard(agent_id, &handed.id);
+                            // Codex says nothing when it reads a steer: taken,
+                            // and read once the turn ends on its own (`steer::taken`).
+                            super::steer::taken(agent_id, &handed.id);
                         }
                         None => super::steer::not_taken(agent_id, &handed.id),
                     },
@@ -1323,6 +1471,11 @@ pub(super) async fn run_turn(
     }
 
     // The way in closes with the turn; what it never read waits for the next.
+    // A turn that ended on its own read what Codex took; one cut off may not
+    // have, nor one that ended early (the engine gone, an error, no result).
+    if super::steer::turn_read_it(stopped.is_none(), saw_result, result_error.is_none()) {
+        super::steer::confirm(agent_id);
+    }
     super::steer::close(agent_id);
     if driver == Driver::ClaudePrint {
         send(&writer, None);
@@ -1383,13 +1536,19 @@ pub(super) async fn run_turn(
         .unwrap_or_default();
 
     // A reply cut off mid-sentence keeps what it had said, marked as stopped.
-    let cut_off = drafts.take().filter(|_| !quiet).map(|(id, text)| {
-        let mut message = new_message(agent_id, MessageKind::Agent, text);
-        message.id = id;
-        message.stopped = true;
-        said_anything = true;
-        let _ = record(app, message);
-    });
+    // Never a blank bubble, nor the marker alone (`schedule::is_bare_nothing_new`).
+    let cut_off = drafts
+        .take()
+        .filter(|(_, text)| {
+            !quiet && !text.trim().is_empty() && !super::schedule::is_bare_nothing_new(text)
+        })
+        .map(|(id, text)| {
+            let mut message = new_message(agent_id, MessageKind::Agent, text);
+            message.id = id;
+            message.stopped = true;
+            said_anything = true;
+            let _ = record(app, message);
+        });
 
     if let Some(note) = stopped {
         // Helpers it started went with it: said, so nobody waits on them.
@@ -1402,16 +1561,19 @@ pub(super) async fn run_turn(
             // The app's own turn gave way: nothing was cut off for the next to hear.
             if quiet {
                 clear_interrupted(agent_id);
-                return Ok(Ended::Interrupted);
+                return Ok(Attempt::Ended(Ended::Interrupted));
             }
             // Cut off in a room for a message in its own chat: the room hears
-            // it won't get an answer, and nothing said there goes with it.
-            let line = match turn_room(agent_id) {
-                Some(_) => interrupted_in_room_line(agent_id),
-                None => "Interrupted to read your new message".to_string(),
+            // it won't get an answer here.
+            let line = match conversation_now(agent_id)
+                .as_deref()
+                .and_then(rooms::of_conversation)
+            {
+                Some(_) => "Interrupted for a message in its own chat, so it didn't answer here.",
+                None => "Interrupted to read your new message",
             };
             let _ = record_in_turn(app, new_message(agent_id, MessageKind::Note, line));
-            return Ok(Ended::Interrupted);
+            return Ok(Attempt::Ended(Ended::Interrupted));
         }
         // Stopped by the user is their doing, not a failure: a quiet line,
         // unless the cut-off reply already says so. Our own stop is an error.
@@ -1428,7 +1590,7 @@ pub(super) async fn run_turn(
             }
             None => {}
         }
-        return Ok(Ended::Stopped(note));
+        return Ok(Attempt::Ended(Ended::Stopped(note)));
     }
 
     // Going back to the exact point failed before the engine started a
@@ -1450,7 +1612,7 @@ pub(super) async fn run_turn(
             app,
             new_message(agent_id, MessageKind::Note, super::rewind::RECAP_CLAUSE),
         );
-        return Box::pin(run_turn(app, agent_id, asked, routine, false, account)).await;
+        return Ok(Attempt::Again(asked.to_string()));
     }
 
     let missing_session =
@@ -1470,10 +1632,42 @@ pub(super) async fn run_turn(
             new_message(agent_id, MessageKind::Note, FRESH_SESSION_NOTE),
         );
         let prompt = with_recap(agent_id, &prompt);
-        return Box::pin(run_turn(app, agent_id, &prompt, routine, false, account)).await;
+        return Ok(Attempt::Again(prompt));
     }
 
+    // The engine's API error was all the turn said: it failed, in the
+    // app's words (`failure`), never as the agent's answer.
+    if engine == Engine::Claude
+        && saw_result
+        && result_error.is_some()
+        && login_retry_safe(engine_error.as_deref(), acted, said_anything, quiet)
+    {
+        return Ok(Attempt::Ended(Ended::ExpiredLogin));
+    }
+    let result_error = match (result_error, engine_error) {
+        (None, Some(e)) if !said_anything => Some(e),
+        (r, _) => r,
+    };
     if let Some(err) = result_error {
+        // The model, not the work: the turn goes on with another. The app's
+        // own tidy turn just ends; the next real one moves the agent.
+        if !quiet && super::model_gone::refusal(&err).is_some() {
+            return Ok(Attempt::Ended(Ended::ModelGone {
+                detail: err,
+                ran: model.map(str::to_string),
+            }));
+        }
+        // Ended on an error before doing or saying anything, and one a
+        // second try can get past: run once more by itself, in the same
+        // conversation (`retry_fresh` is false on the retry: never twice).
+        if engine_retry_due(retry_fresh, quiet, saw_result, acted, said_anything, &err) {
+            tracing::warn!("[Agents] {agent_id}'s turn ended on an error before doing anything; running it once more: {err}");
+            let _ = record_in_turn(
+                app,
+                new_message(agent_id, MessageKind::Note, engine_retry_note(engine)),
+            );
+            return Ok(Attempt::Again(asked.to_string()));
+        }
         let err = super::failure::cli_failure(engine.label(), &err).unwrap_or(err);
         return Err(CommandError::expected(err));
     }
@@ -1483,6 +1677,12 @@ pub(super) async fn run_turn(
             _ => stderr_text,
         };
         let detail = unfinished_turn(engine, status.success(), stderr_text);
+        if !quiet && super::model_gone::refusal(&detail).is_some() {
+            return Ok(Attempt::Ended(Ended::ModelGone {
+                detail,
+                ran: model.map(str::to_string),
+            }));
+        }
         // Agents' own words for what it can name (never PR generation's).
         let text = super::failure::cli_failure(engine.label(), &detail)
             .unwrap_or_else(|| crate::external_command::truncate_output(detail.trim()));
@@ -1496,7 +1696,7 @@ pub(super) async fn run_turn(
                 exit_description(&status),
                 crate::external_command::truncate_output(text.trim())
             );
-            return Ok(Ended::Died(text));
+            return Ok(Attempt::Ended(Ended::Died(text)));
         }
         return Err(CommandError::expected(text));
     }
@@ -1511,10 +1711,53 @@ pub(super) async fn run_turn(
             super::turn_end::Left {
                 silent: !said_anything,
                 helpers: turn_end.waiting_on(),
+                nothing_to_add,
+                user_waits: user_waits(agent_id),
             },
         );
     }
-    Ok(Ended::Finished)
+    Ok(Attempt::Ended(Ended::Finished))
+}
+
+/// Whether the user waits on what the turn in progress says: it answers
+/// their own message, or an answer to work asked for them (`switchboard`).
+fn user_waits(agent_id: &str) -> bool {
+    RUNTIMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .is_some_and(|r| r.user_asked || r.for_user)
+}
+
+/// Whether a try that ended on Claude Code's "this login … cannot be
+/// renewed" may run again on another account ([`Ended::ExpiredLogin`]):
+/// only when that was all it did. A tool call, a word in the chat (a reply,
+/// a question in blocks) or the app's own tidy turn ends it as signed out
+/// instead, so nothing is done or said twice.
+fn login_retry_safe(error: Option<&str>, acted: bool, answered: bool, quiet: bool) -> bool {
+    !acted && !answered && !quiet && error.is_some_and(stream::expired_login)
+}
+
+/// Whether a turn that ended on `err` runs once more by itself
+/// ([`super::failure::retry_once`]): only a turn the engine finished (its
+/// `result` came), that called no tool and said nothing, on its first try.
+pub(super) fn engine_retry_due(
+    first_try: bool,
+    quiet: bool,
+    saw_result: bool,
+    acted: bool,
+    said_anything: bool,
+    err: &str,
+) -> bool {
+    first_try && !quiet && saw_result && !acted && !said_anything && super::failure::retry_once(err)
+}
+
+/// The line a turn run again by itself leaves in the chat.
+pub(super) fn engine_retry_note(engine: Engine) -> String {
+    format!(
+        "{} hit an error before doing anything, so your message was sent to it again.",
+        engine.label()
+    )
 }
 
 /// Whether a turn's reading describes the agent's conversation as it is
@@ -1590,6 +1833,73 @@ fn signal_name(sig: i32) -> &'static str {
 mod exit_tests {
     use super::*;
 
+    /// An expired login moves to another account only when the try called
+    /// no tool, said nothing and wasn't the app's own tidy; any other error
+    /// (a 401 from elsewhere, an API error) is never read as one.
+    #[test]
+    fn expired_login_retry_never_replays_work() {
+        let err = Some(
+            "Failed to authenticate: this login reached its time limit and cannot be renewed.",
+        );
+        assert!(login_retry_safe(err, false, false, false));
+        assert!(!login_retry_safe(err, true, false, false));
+        assert!(!login_retry_safe(err, false, true, false));
+        assert!(!login_retry_safe(err, false, false, true));
+        assert!(!login_retry_safe(None, false, false, false));
+        assert!(!login_retry_safe(
+            Some("API Error: 401"),
+            false,
+            false,
+            false
+        ));
+        // The wording quoted mid-sentence is not the engine saying it.
+        assert!(!login_retry_safe(
+            Some("API Error: Failed to authenticate: this login reached its time limit and cannot be renewed"),
+            false,
+            false,
+            false
+        ));
+        // Nor does it run again on the same account as a passing error would.
+        assert!(!engine_retry_due(
+            true,
+            false,
+            true,
+            false,
+            false,
+            err.unwrap()
+        ));
+    }
+
+    /// A turn that ended on the engine's error having done nothing runs once
+    /// more, and only once: the retry runs with `first_try` false.
+    #[test]
+    fn a_turn_that_only_hit_an_engine_error_runs_again_once() {
+        let image =
+            "API Error: an image in the conversation could not be processed and was removed.";
+        assert!(engine_retry_due(true, false, true, false, false, image));
+        // The retry itself, a second time: never.
+        assert!(!engine_retry_due(false, false, true, false, false, image));
+        // It did something, said something, is the app's own turn, or the
+        // engine never finished: not run again.
+        assert!(!engine_retry_due(true, false, true, true, false, image));
+        assert!(!engine_retry_due(true, false, true, false, true, image));
+        assert!(!engine_retry_due(true, true, true, false, false, image));
+        assert!(!engine_retry_due(true, false, false, false, false, image));
+        // Not an error a second try gets past.
+        assert!(!engine_retry_due(
+            true,
+            false,
+            true,
+            false,
+            false,
+            "You've hit your session limit · resets 4:40pm"
+        ));
+        assert_eq!(
+            engine_retry_note(Engine::Claude),
+            "Claude Code hit an error before doing anything, so your message was sent to it again."
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_killed_engine_says_which_signal_and_an_exit_says_its_code() {
@@ -1602,3 +1912,7 @@ mod exit_tests {
         assert_eq!(exit_description(&exited), "exit code 3");
     }
 }
+
+#[cfg(test)]
+#[path = "turn_retry_tests.rs"]
+mod retry_tests;

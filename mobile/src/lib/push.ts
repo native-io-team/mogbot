@@ -49,6 +49,8 @@ export type PhonePush =
   | 'mac_outdated'
   /** iOS Settings has notifications off for this app: there is no token to give. */
   | 'denied'
+  /** Never asked: the pairing flow's alerts step or Settings asks, once. */
+  | 'not_asked'
   /** The build has no push entitlement with Apple (it can't say which Apple service its tokens are for). */
   | 'no_entitlement'
   /** Apple (or Google) wouldn't hand this phone a token. */
@@ -90,6 +92,11 @@ export function pushLine(
         value: 'Off in Settings',
         footer: `Notifications are off for this app in ${os === 'android' ? 'Android' : 'iOS'} Settings, so this phone has no way to be woken. Turn them on there, then come back.`,
       };
+    case 'not_asked':
+      return {
+        value: 'Not turned on',
+        footer: `Turn on notifications above so ${comp.your} can wake this phone with the app closed.`,
+      };
     case 'no_entitlement':
       return {
         value: 'This build can’t register',
@@ -122,7 +129,12 @@ export const agentFromResponse = (response: Notifications.NotificationResponse |
 async function environment(): Promise<PushEnvironment | null> {
   if (Platform.OS !== 'ios') return 'production';
   const env = await Application.getIosPushNotificationServiceEnvironmentAsync().catch(() => null);
-  return env === 'development' || env === 'production' ? env : null;
+  if (env === 'development' || env === 'production') return env;
+  // An App Store or TestFlight install carries no provisioning profile, so the
+  // library has nothing to read and answers null. Those builds are production.
+  // Reading null as "no entitlement" meant no store install ever sent its token.
+  const release = await Application.getIosApplicationReleaseTypeAsync().catch(() => null);
+  return release === Application.ApplicationReleaseType.APP_STORE ? 'production' : null;
 }
 
 /** Say why this phone has no token, so Settings can: nothing was silently dropped. */
@@ -133,23 +145,46 @@ const noteWhy = (why: PhonePush) => {
 /**
  * Tell the Mac this phone's token, if it may have one. Never asks for
  * permission. `call` is the session's request function.
+ *
+ * Sent on every connect, whatever was stored before: a phone that upgrades
+ * from a build that registered a development token hands over its current
+ * one (and environment) without pairing again; the Mac replaces it.
+ *
+ * A failed token refresh can be temporary. Keep the last registration until
+ * a new token replaces it or the provider reports the old token as invalid.
+ * Notifications turned off in Settings keep the token at the Mac: turning
+ * them back on there works at once, with no connect needed. The Mac is told
+ * they're off (`sayOff`), so its Phone panel says so.
  */
 export async function registerPush(
-  call: (token: string | null, environment: PushEnvironment) => Promise<{ status: PushStatus }>
+  call: (token: string | null, environment?: PushEnvironment) => Promise<{ status: PushStatus }>,
+  /** Tells a Mac that takes it that notifications are off here (`devices.setPush {off}`). */
+  sayOff?: () => Promise<unknown>
 ): Promise<void> {
   if (!isOfficialBuild()) return setApp({ push: 'self_build' });
   // An official Android build without Firebase has no token to give.
   if (!canReceivePush()) return;
   // iOS simulators have no APNs token; Android emulators with Google Play do get FCM ones.
   if (Platform.OS === 'ios' && !Device.isDevice) return;
-  const { granted } = await Notifications.getPermissionsAsync();
-  if (!granted) return noteWhy('denied');
+  const { granted, status: permission } = await Notifications.getPermissionsAsync();
+  if (!granted) {
+    const asked = permission !== Notifications.PermissionStatus.UNDETERMINED;
+    noteWhy(asked ? 'denied' : 'not_asked');
+    // So the Mac's Phone panel can say it too, and not look healthy (#66).
+    if (asked) await sayOff?.().catch(() => null);
+    return;
+  }
   const env = await environment();
-  if (!env) return noteWhy('no_entitlement');
-  const token: unknown = await Notifications.getDevicePushTokenAsync()
-    .then((t): unknown => t.data)
-    .catch(() => null);
-  if (typeof token !== 'string') return noteWhy('no_token');
+  const token: unknown = env
+    ? await Notifications.getDevicePushTokenAsync()
+        .then((t): unknown => t.data)
+        .catch(() => null)
+    : null;
+  if (!env || typeof token !== 'string' || !token) {
+    noteWhy(env ? 'no_token' : 'no_entitlement');
+    if (!env) await call(null, undefined).catch(() => null);
+    return;
+  }
   const { status } = await call(token, env);
   if (getApp().push !== status) setApp({ push: status });
 }

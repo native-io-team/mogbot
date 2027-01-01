@@ -5,6 +5,8 @@
  * same thing and the rules are tested.
  *
  * - No step observed yet: "Working on it".
+ * - Just after a step, with nothing else started: that step's words, for a
+ *   few seconds (`justDid`), instead of a bare "Thinking".
  * - A step: its words as the Mac gave them ("Reading Northwind's site",
  *   "In Chrome on linkedin.com", "Running the tests"), and "3 of 8" only when
  *   the step itself reports it (`LiveCall.progress`), never worked out.
@@ -16,7 +18,7 @@
  */
 
 import type { Approval, LiveCall, TurnWork } from './model';
-import { formatDuration } from './work';
+import { formatDuration, justDid } from './work';
 
 /** The timer shows only once a turn has run this long. */
 export const TIMER_FROM_MS = 8_000;
@@ -59,7 +61,7 @@ export function indicatorWords(
   const ran = work ? now - work.startedAt : 0;
   const elapsed = work && ran >= TIMER_FROM_MS ? formatDuration(ran) : null;
   const quiet = Boolean(work && now - lastMoveAt(work) >= STILL_WORKING_AFTER_MS);
-  const observed = call?.label ?? activity ?? null;
+  const observed = call?.label ?? justDid(activity, work, now) ?? activity ?? null;
   if (quiet) return { phrase: STILL_WORKING, progress: null, elapsed, quiet: true };
   return {
     phrase: observed || WORKING_ON_IT,
@@ -74,7 +76,11 @@ export function okWhat(pending: Approval[]): string {
   if (pending.length === 1) {
     const actions = pending[0].plan?.actions ?? [];
     const sends = actions.filter((a) => a.kind === 'send');
-    if (sends.length > 0 && sends.length === actions.length && sends.every((a) => a.target.includes('@'))) {
+    if (
+      sends.length > 0 &&
+      sends.length === actions.length &&
+      sends.every((a) => a.target.includes('@'))
+    ) {
       return `${sends.length} ${sends.length === 1 ? 'email' : 'emails'}`;
     }
   }

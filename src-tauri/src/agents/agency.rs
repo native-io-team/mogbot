@@ -1,7 +1,7 @@
 //! A cheap check after each turn in the agent's own chat for the replies
 //! that give up instead of doing: "I have no Slack tool", "Julian would need
 //! to say yes to that", or the app's plumbing (`message_agent`) in words
-//! meant for the user. The prompt already rules these out (`prompts::AGENCY`,
+//! meant for the user. The prompt already rules these out (`prompts::BRIEF`,
 //! "Plumbing stays out of the chat"); this catches the ones that get through.
 //!
 //! What it does is deliberately small: the agent's next turn in its chat

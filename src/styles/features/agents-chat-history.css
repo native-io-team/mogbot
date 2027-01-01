@@ -74,12 +74,25 @@
   margin-bottom: calc((var(--button-height-compact) + var(--agents-chat-card-room-top)) * -1);
 }
 
-/* The working line sits 10px under whatever is above it, a bubble or a card
+/* The working line sits the dock's clear gap under whatever is above it, a bubble or a card
    (`--agents-working-gap`, agents-work.css): the reply gives its Copy room back as
-   it does for any following row, and the row draws above the reply's hover actions. */
+   it does for any following row, and the row draws above the reply's hover actions.
+   It stays in sight just above the composer when the reader scrolls up: the
+   way into what the agent is doing is always there. With something hanging
+   under it (a hint, its live browser) it scrolls with the chat instead. */
 .agent-chat__messages > .agent-chat__row--working {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-sticky-band);
+}
+
+.agent-chat__messages > .agent-chat__row--working:not([data-leaving], :has(.agent-working__under)) {
+  position: sticky;
+  bottom: var(--agents-dock-gap);
+}
+
+/* Jump to latest rides above the row while it is pinned there. */
+.agent-chat:has(.agent-chat__row--working) .agent-chat__jump {
+  bottom: calc(100% + var(--spacing-md) + var(--agents-working-height));
 }
 
 /* A reply's Copy, pin and time hang in the room under it, a control's

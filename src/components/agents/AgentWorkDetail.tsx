@@ -24,12 +24,17 @@ import { Spinner } from '../primitives/Spinner';
 import { useAsyncState } from '../../hooks/useAsyncState';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { getStepExact, getTurnBriefing, ranOnLine } from '../../lib/agentDesk';
+import { getStepExact, getTurnBriefing, modelWords, ranOnLine } from '../../lib/agentDesk';
 import type { TurnWork } from '../../lib/agents';
 
-/** Beside the folded line: what ran the turn, only as recorded. */
+/**
+ * Beside the folded line: the model the turn ran on, only as recorded, and
+ * nothing when none was. The engine and the account are in the panel the
+ * line opens (`RanOnRecord`) and on hover: a receipt under every reply
+ * repeated the same address down the chat.
+ */
 export function RanOn({ work }: { work: TurnWork }) {
-  const line = ranOnLine(work);
+  const line = work.model?.trim() ? modelWords(work.model.trim()) : null;
   if (!line) return null;
   return (
     <span className="agent-work__ran-on" title={`Ran on ${ranOnLine(work, true)}`}>
@@ -121,7 +126,9 @@ export function ExactBody({ exact }: { exact: Exact }) {
         </span>
       ) : read.data ? (
         <>
-          <pre className="agent-work__exact-text">{read.data}</pre>
+          <pre className="agent-work__exact-text" tabIndex={0} role="region" aria-label="Command">
+            {read.data}
+          </pre>
           <CopyText text={read.data} label="Copy" />
         </>
       ) : (

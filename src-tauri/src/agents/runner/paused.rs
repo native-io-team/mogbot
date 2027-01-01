@@ -31,11 +31,10 @@ pub(super) fn fate(m: &Inbound) -> Fate {
     if m.routine {
         return Fate::Refuse;
     }
-    // A room ask another member brought in with an @mention is typed by no
-    // one at this agent's door: it is another agent's.
+    // A room ask another member made is typed by no one at this door.
     if m.room
         .as_ref()
-        .is_some_and(|r| matches!(r.asker, super::super::rooms::Asker::Agent { .. }))
+        .is_some_and(|r| r.asker != super::rooms::Asker::User)
     {
         return Fate::Hold;
     }
@@ -202,12 +201,10 @@ pub(super) fn take_all(agent_id: &str) -> Vec<Inbound> {
     with_held(agent_id, std::mem::take)
 }
 
-/// What is held for one room, taken out (the room was stopped).
-pub(super) fn take_for_room(agent_id: &str, room_id: &str) -> Vec<Inbound> {
+/// What is held that `f` picks, taken out (a room's Stop).
+pub(super) fn take_where(agent_id: &str, f: impl Fn(&Inbound) -> bool) -> Vec<Inbound> {
     with_held(agent_id, |held| {
-        let (here, rest): (Vec<_>, Vec<_>) = held
-            .drain(..)
-            .partition(|m| m.room.as_ref().is_some_and(|r| r.room_id == room_id));
+        let (here, rest): (Vec<_>, Vec<_>) = held.drain(..).partition(|m| f(m));
         *held = rest;
         here
     })
@@ -294,7 +291,7 @@ pub(super) fn release_step(agent_id: &str) -> bool {
 fn conversations_of_held(agent_id: &str) -> HashMap<String, String> {
     held_all(agent_id)
         .into_iter()
-        .filter(|m| m.room.is_none() && m.conversation.is_none())
+        .filter(|m| m.conversation.is_none())
         .map(|m| {
             let c = conversation_for(agent_id, &m);
             (m.id, c)
@@ -322,7 +319,7 @@ pub(super) fn release_locked(
     let mut again = false;
     let mut batch = Vec::new();
     for mut m in held_all(agent_id) {
-        if m.room.is_none() && m.conversation.is_none() {
+        if m.conversation.is_none() {
             match conversations.get(&m.id) {
                 Some(c) => m.conversation = Some(c.clone()),
                 None => {

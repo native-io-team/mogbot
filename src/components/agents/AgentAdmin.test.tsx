@@ -1,14 +1,12 @@
 /**
- * Admins on the desk: the per-agent switch (on for the Chief by default),
- * Admin activity and Recently deleted in Settings, and an admin's batch of
- * requests answered for the agent that asked. Fictional agents only.
+ * What is left of admins on the desk (admins were removed): Recently deleted
+ * in Settings, and an admin's old batch of requests answered for the agent
+ * that asked. Fictional agents only.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({
-  setAdmin: vi.fn(),
-  adminActivity: vi.fn(),
   recentlyDeleted: vi.fn(),
   restoreAgent: vi.fn(),
 }));
@@ -32,20 +30,13 @@ const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../../contexts/ToastContext', () => ({ useOptionalToast: () => ({ showToast }) }));
 
 import { AgentAdminSettings, DecideCards } from './AgentAdmin';
-import { isAdmin, restorableLine } from '../../lib/agentAdmin';
+import { restorableLine } from '../../lib/agentAdmin';
 import type { Agent, AgentMessage } from '../../lib/agents';
 
 const agent = (id: string, name: string, over: Partial<Agent> = {}) =>
   ({ id, name, role: '', isMain: false, hidden: false, ...over }) as Agent;
 
-describe('isAdmin', () => {
-  it('is on for the Chief unless the user turned it off, off for others unless turned on', () => {
-    expect(isAdmin({ isMain: true })).toBe(true);
-    expect(isAdmin({ isMain: true, admin: false })).toBe(false);
-    expect(isAdmin({ isMain: false })).toBe(false);
-    expect(isAdmin({ isMain: false, admin: true })).toBe(true);
-  });
-
+describe('restorableLine', () => {
   it('says how long a deleted agent can come back', () => {
     const now = 1_000_000_000;
     expect(restorableLine(now + 12 * 86_400_000, now)).toBe('Restorable for 12 more days');
@@ -56,15 +47,6 @@ describe('isAdmin', () => {
 
 describe('AgentAdminSettings', () => {
   beforeEach(() => {
-    api.setAdmin.mockReset().mockResolvedValue({});
-    api.adminActivity.mockReset().mockResolvedValue([
-      {
-        ts: Date.now(),
-        admin: { id: 'chief', name: 'Chief of Staff' },
-        target: { id: 'ledger', name: 'Ledger' },
-        action: 'Allowed for Ledger: look inside your Kite folder',
-      },
-    ]);
     api.recentlyDeleted.mockReset().mockResolvedValue([
       {
         id: 'kite',
@@ -84,28 +66,10 @@ describe('AgentAdminSettings', () => {
     };
   });
 
-  it('shows who is admin, what admins did, and restores a deleted agent', async () => {
+  it('lists recently deleted agents with Restore, and no admin switches', async () => {
     render(<AgentAdminSettings />);
-    await screen.findByText('Allowed for Ledger: look inside your Kite folder');
-    expect(screen.getByRole('switch', { name: 'Chief of Staff: admin' })).toHaveAttribute(
-      'aria-checked',
-      'true'
-    );
-    expect(screen.getByRole('switch', { name: 'Ledger: admin' })).toHaveAttribute(
-      'aria-checked',
-      'false'
-    );
-    expect(
-      screen.getByText('Allowed for Ledger: look inside your Kite folder')
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Deleted by Chief of Staff · Restorable for 30 more days/)
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('switch', { name: 'Ledger: admin' }));
-    await act(() => Promise.resolve());
-    expect(api.setAdmin).toHaveBeenCalledWith('ledger', true);
-
+    await screen.findByText(/Deleted by Chief of Staff · Restorable for 30 more days/);
+    expect(screen.queryByRole('switch')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
     await act(() => Promise.resolve());
     expect(api.restoreAgent).toHaveBeenCalledWith('kite');

@@ -88,6 +88,12 @@ pub struct View {
     /// agent is created, not sent: the phone and Settings word it themselves.
     #[serde(skip)]
     pub fallback: Option<String>,
+    /// The OpenCode model saved for new agents, while OpenCode is ready and
+    /// doesn't list it. Never replaced by its default, which may be a cloud
+    /// model that costs money where this one was on the computer (`model_gone`):
+    /// no agent starts there until the user picks ([`View::model_for_new`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing_opencode: Option<String>,
 }
 
 /// A saved model, only while the engine still offers it.
@@ -107,7 +113,13 @@ pub fn view_of(saved: &Saved, engines: &[EngineInfo]) -> View {
         Some(chosen) if find(chosen).is_some_and(EngineInfo::ready) => chosen,
         _ => engine::default_for(engines),
     };
+    let opencode = find(Engine::OpenCode);
+    let missing_opencode = opencode
+        .filter(|e| e.ready() && offered(saved, opencode, Engine::OpenCode).is_none())
+        .and(saved.model(Engine::OpenCode))
+        .map(str::to_string);
     View {
+        missing_opencode,
         engine: saved.engine,
         models: Models {
             claude: offered(saved, find(Engine::Claude), Engine::Claude),
@@ -136,6 +148,17 @@ impl View {
             Engine::Claude => self.models.claude.clone(),
             Engine::Codex => self.models.codex.clone(),
             Engine::OpenCode => self.models.opencode.clone(),
+        }
+    }
+
+    /// [`View::model_for`] for an agent being made now: refused rather than
+    /// put on OpenCode's default in place of a model that's gone.
+    pub fn model_for_new(&self, engine: Engine) -> Result<Option<String>, CommandError> {
+        match &self.missing_opencode {
+            Some(gone) if engine == Engine::OpenCode => Err(CommandError::expected(format!(
+                "OpenCode doesn't offer {gone}, the model you chose for new agents, right now. Pick another in Settings → Agents, then try again."
+            ))),
+            _ => Ok(self.model_for(engine)),
         }
     }
 
@@ -247,6 +270,22 @@ pub async fn set(change: Change) -> Result<View, CommandError> {
         crate::agent::set_default_agent_cached(engine.terminal_id());
     }
     Ok(view().await)
+}
+
+/// Take a model `gone` says its engine doesn't run any more off the setting:
+/// new agents start on the engine's own. Answers which it was (`model_gone`).
+pub fn unpin(engine: Engine, gone: &dyn Fn(&str) -> bool) -> Option<String> {
+    // Read first: the file is written only when there is something to change.
+    saved().model(engine).filter(|m| gone(m))?;
+    crate::commands::setup::update_app_state(|s| {
+        let mut saved = s.agent_defaults.clone().unwrap_or_default();
+        let model = saved.model(engine).filter(|m| gone(m))?.to_string();
+        saved.set_model(engine, None);
+        s.agent_defaults = (saved != Saved::default()).then_some(saved);
+        Some(model)
+    })
+    .ok()
+    .flatten()
 }
 
 /// The model a project terminal for `terminal_id` (`claude-code`, `codex`,
@@ -453,6 +492,51 @@ mod tests {
         assert_eq!(view.models.codex, None);
         // Not found at all (no overview yet): nothing is claimed either.
         assert_eq!(view_of(&saved, &[]).models.codex, None);
+    }
+
+    /// A model on this computer, chosen for new agents and then removed.
+    #[test]
+    fn no_agent_starts_on_opencodes_default_in_place_of_a_model_thats_gone() {
+        let saved = Saved {
+            engine: Some(Engine::OpenCode),
+            opencode_model: Some("ollama/private".into()),
+            codex_model: Some("gpt-gone".into()),
+            ..Saved::default()
+        };
+        let with = |ready: bool, models: &[&str]| {
+            let mut engines = both(true);
+            engines.push(engine(Engine::OpenCode, ready, models));
+            view_of(&saved, &engines)
+        };
+        for listed in [&["ollama/llama", "openai/gpt-6"][..], &["openai/gpt-6"][..]] {
+            let view = with(true, listed);
+            assert_eq!(view.starts_on, Engine::OpenCode);
+            assert_eq!(view.missing_opencode.as_deref(), Some("ollama/private"));
+            let said = view
+                .model_for_new(Engine::OpenCode)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                said.contains("ollama/private") && said.contains("Pick another"),
+                "{said}"
+            );
+            // Its own maker's default is fine on the others.
+            assert_eq!(view.model_for_new(Engine::Codex).unwrap(), None);
+        }
+        let there = with(true, &["ollama/private"]);
+        assert_eq!(there.missing_opencode, None);
+        assert_eq!(
+            there.model_for_new(Engine::OpenCode).unwrap().as_deref(),
+            Some("ollama/private")
+        );
+        // Not ready: no agent can go there, and nothing is claimed.
+        assert_eq!(with(false, &[]).missing_opencode, None);
+        // Nothing chosen is OpenCode's default, as picked.
+        let unset = view_of(
+            &Saved::default(),
+            &[engine(Engine::OpenCode, true, &["a/b"])],
+        );
+        assert_eq!(unset.model_for_new(Engine::OpenCode).unwrap(), None);
     }
 
     #[test]

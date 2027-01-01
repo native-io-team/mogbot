@@ -272,4 +272,42 @@ describe('reconnecting', () => {
     expect(t.state).not.toHaveProperty('macClosing');
     t.close();
   });
+
+  it('a goodbye in words counts at once: over the relay the close arrives without the code', () => {
+    const { t } = make(true);
+    last().welcome();
+    last().say({ t: 'bye', why: 'closing' });
+    expect(t.state).toMatchObject({ kind: 'reconnecting', macClosing: true });
+    t.close();
+  });
+
+  it('a Mac that said it was going to sleep, then went quiet, is asleep, until it’s heard again', () => {
+    const { t } = make(true);
+    last().welcome();
+    last().say({ t: 'bye', why: 'sleep' });
+    // Still connected: the sleep may be called off.
+    expect(t.state.kind).toBe('connected');
+    jest.advanceTimersByTime(20_000);
+    expect(t.state).toMatchObject({ kind: 'reconnecting', macAsleep: true });
+    // Failed tries don't change what it said.
+    jest.advanceTimersByTime(60_000);
+    expect(pillFor(t.state, Date.now())).toEqual({ tone: 'problem', label: 'Computer asleep' });
+    t.retryNow();
+    last().welcome();
+    expect(t.state.kind).toBe('connected');
+    last().drop();
+    expect(t.state).not.toHaveProperty('macAsleep');
+    t.close();
+  });
+
+  it('a sleep called off is forgotten with the next heartbeat', () => {
+    const { t } = make(true);
+    last().welcome();
+    last().say({ t: 'bye', why: 'sleep' });
+    last().say({ t: 'pong' });
+    last().drop();
+    expect(t.state).toMatchObject({ kind: 'reconnecting' });
+    expect(t.state).not.toHaveProperty('macAsleep');
+    t.close();
+  });
 });

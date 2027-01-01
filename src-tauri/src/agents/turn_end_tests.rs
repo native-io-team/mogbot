@@ -170,6 +170,7 @@ fn a_silent_turn_always_gets_one_line() {
     let quiet = Left {
         silent: true,
         helpers: 0,
+        ..Left::default()
     };
     let line = closing_line(quiet, false).expect("never silent");
     assert!(line.starts_with("Finished without a reply"));
@@ -184,6 +185,7 @@ fn helpers_that_stopped_with_the_turn_are_said_whether_or_not_it_replied() {
     let lost = Left {
         silent: true,
         helpers: 2,
+        ..Left::default()
     };
     let line = closing_line(lost, false).unwrap();
     assert!(line.starts_with("Finished without a reply."));
@@ -192,6 +194,7 @@ fn helpers_that_stopped_with_the_turn_are_said_whether_or_not_it_replied() {
     let replied = Left {
         silent: false,
         helpers: 1,
+        ..Left::default()
     };
     let line = closing_line(replied, false).unwrap();
     assert!(line.starts_with("The helper it started in the background stopped with it"));
@@ -215,6 +218,7 @@ fn what_a_turn_left_is_taken_once() {
     let left = Left {
         silent: true,
         helpers: 0,
+        ..Left::default()
     };
     leave("turn-end-test-agent", left);
     assert_eq!(take("turn-end-test-agent"), Some(left));
@@ -231,4 +235,35 @@ fn the_waiting_line_counts_helpers() {
         waiting_line(4),
         "Waiting for the 4 helpers it started to report back"
     );
+}
+
+/// 2026-12-11 10:29: "yooo good morning where we at on all fronts", sent
+/// twice, and both replies were a literal "[nothing new]" bubble. The marker
+/// is never a bubble now: answering the user, the turn ends on one plain
+/// line; answering nobody who waits, it writes nothing at all.
+#[test]
+fn the_marker_alone_ends_on_a_plain_line_only_when_the_user_waits() {
+    let for_user = Left {
+        silent: true,
+        nothing_to_add: true,
+        user_waits: true,
+        ..Left::default()
+    };
+    assert_eq!(
+        closing_line(for_user, false).as_deref(),
+        Some(NOTHING_TO_ADD_LINE)
+    );
+    // It left a card instead: that is its word.
+    assert_eq!(closing_line(for_user, true), None);
+    let nobody = Left {
+        user_waits: false,
+        ..for_user
+    };
+    assert_eq!(closing_line(nobody, false), None);
+    // Helpers that stopped with it are still said.
+    let helpers = Left {
+        helpers: 1,
+        ..nobody
+    };
+    assert!(closing_line(helpers, false).unwrap().contains("helper"));
 }

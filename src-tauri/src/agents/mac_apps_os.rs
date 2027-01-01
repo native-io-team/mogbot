@@ -171,6 +171,21 @@ function ms(d) {
   try { if (d.isNil()) return null; } catch (e) { return null; }
   return Math.round(d.timeIntervalSince1970 * 1000);
 }
+// JXA bridges a JS `null` argument to `[NSNull null]`, not nil, so a
+// framework that then counts or reads it throws ("-[NSNull count]"). `$()`
+// is nil: pass NIL wherever a method's argument may be nil.
+const NIL = $();
+function isNil(v) {
+  if (v === undefined || v === null) return true;
+  try { if (v.isNil()) return true; } catch (e) { return true; }
+  try { if (v.isKindOfClass($.NSNull.class)) return true; } catch (e) {}
+  return false;
+}
+// A collection's length, 0 for nil, NSNull or a non-collection.
+function count(v) {
+  if (isNil(v)) return 0;
+  try { const n = Number(v.count); return isFinite(n) && n > 0 ? n : 0; } catch (e) { return 0; }
+}
 function nsdate(n) { return $.NSDate.dateWithTimeIntervalSince1970(n / 1000); }
 function spin(done, secs) {
   const end = Date.now() + secs * 1000;
@@ -196,11 +211,26 @@ function access(type) {
 function calendarsNamed(store, type, name) {
   const all = store.calendarsForEntityType(type);
   const found = $.NSMutableArray.array;
-  for (let i = 0; i < all.count; i++) {
+  for (let i = 0; i < count(all); i++) {
     const c = all.objectAtIndex(i);
     if ((str(c.title) || '').toLowerCase() === name.toLowerCase()) found.addObject(c);
   }
   return found;
+}
+// Every calendar (0) or list (1) on this Mac: its name and the account it is
+// in, nothing inside it. Sent with an empty answer so "nothing" explains itself.
+function calendarList(store, type) {
+  const all = store.calendarsForEntityType(type);
+  const out = [];
+  for (let i = 0; i < count(all); i++) {
+    const c = all.objectAtIndex(i);
+    out.push({ title: str(c.title) || '', source: isNil(c.source) ? null : str(c.source.title) });
+  }
+  return out;
+}
+// A list, or when it is empty, `{ items: [], calendars: [...] }`.
+function orCalendars(list, store, type) {
+  return list.length ? list : { items: [], calendars: calendarList(store, type) };
 }
 "#;
 
@@ -208,16 +238,17 @@ const CALENDAR_EVENTS: &str = r#"
 function main(a) {
   access(0);
   const store = $.EKEventStore.alloc.init;
-  let cals = null;
+  let cals = NIL;
   if (a.calendar) {
     cals = calendarsNamed(store, 0, a.calendar);
     if (cals.count === 0) throw new Error('NOTFOUND:calendar');
   }
   const pred = store.predicateForEventsWithStartDateEndDateCalendars(nsdate(a.from), nsdate(a.to), cals);
   const evs = store.eventsMatchingPredicate(pred);
+  const n = count(evs);
   const q = (a.query || '').toLowerCase();
   const list = [];
-  for (let i = 0; i < evs.count; i++) {
+  for (let i = 0; i < n; i++) {
     const e = evs.objectAtIndex(i);
     const title = str(e.title) || '';
     const location = str(e.location);
@@ -225,12 +256,12 @@ function main(a) {
     if (q && !(title + ' ' + (location || '') + ' ' + (notes || '')).toLowerCase().includes(q)) continue;
     list.push({
       id: str(e.eventIdentifier), title: title, start: ms(e.startDate), end: ms(e.endDate),
-      allDay: !!e.isAllDay, calendar: str(e.calendar.title), location: location,
+      allDay: !!e.isAllDay, calendar: isNil(e.calendar) ? null : str(e.calendar.title), location: location,
       notes: notes ? notes.slice(0, 500) : null
     });
   }
   list.sort(function (x, y) { return x.start - y.start; });
-  return list.slice(0, a.limit);
+  return orCalendars(list.slice(0, a.limit), store, 0);
 }
 "#;
 
@@ -265,34 +296,34 @@ const REMINDERS_LIST: &str = r#"
 function main(a) {
   access(1);
   const store = $.EKEventStore.alloc.init;
-  let cals = null;
+  let cals = NIL;
   if (a.list) {
     cals = calendarsNamed(store, 1, a.list);
     if (cals.count === 0) throw new Error('NOTFOUND:list');
   }
   const pred = a.includeCompleted
     ? store.predicateForRemindersInCalendars(cals)
-    : store.predicateForIncompleteRemindersWithDueDateStartingEndingCalendars(null, null, cals);
+    : store.predicateForIncompleteRemindersWithDueDateStartingEndingCalendars(NIL, NIL, cals);
   let got = null;
   store.fetchRemindersMatchingPredicateCompletion(pred, function (rs) { got = rs; });
   spin(function () { return got !== null; }, 20);
   if (got === null) throw new Error('FAILED:Reminders did not answer');
   const list = [];
-  const n = got.isNil() ? 0 : got.count;
+  const n = count(got);
   for (let i = 0; i < n; i++) {
     const r = got.objectAtIndex(i);
     const dc = r.dueDateComponents;
     let due = null;
-    if (dc && !dc.isNil()) due = ms($.NSCalendar.currentCalendar.dateFromComponents(dc));
+    if (!isNil(dc)) due = ms($.NSCalendar.currentCalendar.dateFromComponents(dc));
     const notes = str(r.notes);
     list.push({
       id: str(r.calendarItemIdentifier), title: str(r.title) || '', due: due,
-      list: str(r.calendar.title), completed: !!r.isCompleted,
+      list: isNil(r.calendar) ? null : str(r.calendar.title), completed: !!r.isCompleted,
       notes: notes ? notes.slice(0, 300) : null
     });
   }
   list.sort(function (x, y) { return (x.due || 8e15) - (y.due || 8e15); });
-  return list.slice(0, a.limit);
+  return orCalendars(list.slice(0, a.limit), store, 1);
 }
 "#;
 
@@ -357,12 +388,12 @@ function main(a) {
   const found = cs.unifiedContactsMatchingPredicateKeysToFetchError(pred, keys, err);
   if (!found || found.isNil()) throw new Error('FAILED:' + (str(err[0] && err[0].localizedDescription) || 'no answer'));
   const list = [];
-  for (let i = 0; i < found.count && list.length < a.limit; i++) {
+  for (let i = 0; i < count(found) && list.length < a.limit; i++) {
     const c = found.objectAtIndex(i);
     const emails = [];
-    for (let j = 0; j < c.emailAddresses.count; j++) emails.push(str(c.emailAddresses.objectAtIndex(j).value));
+    for (let j = 0; j < count(c.emailAddresses); j++) emails.push(str(c.emailAddresses.objectAtIndex(j).value));
     const phones = [];
-    for (let j = 0; j < c.phoneNumbers.count; j++) phones.push(str(c.phoneNumbers.objectAtIndex(j).value.stringValue));
+    for (let j = 0; j < count(c.phoneNumbers); j++) phones.push(str(c.phoneNumbers.objectAtIndex(j).value.stringValue));
     list.push({
       id: str(c.identifier),
       name: [str(c.givenName), str(c.familyName)].filter(function (x) { return x; }).join(' '),

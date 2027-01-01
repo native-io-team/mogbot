@@ -128,11 +128,276 @@ pub fn header_carries_secret(header: &str, known: &[String]) -> bool {
     secret_name(name.trim()) && !value.trim().is_empty()
 }
 
+/// What a hidden value reads as in text an agent is shown.
+pub const HIDDEN: &str = "[hidden]";
+
+/// An address as an agent may see it: scheme, host and path kept; any
+/// user or password dropped; every query value and the fragment replaced
+/// by `…` (names kept, so `?code=…&state=…` still says what was sent); and
+/// anything secret in the path hidden. OAuth codes, magic links and tokens
+/// ride in exactly those places, under names no list can cover.
+pub fn scrub_address(address: &str, known: &[String]) -> String {
+    let trimmed = address.trim();
+    let Ok(mut url) = url::Url::parse(trimmed) else {
+        return scrub_plain(trimmed, known);
+    };
+    if url.cannot_be_a_base() {
+        // data:, javascript:, blob: and the like: the scheme says enough.
+        return format!("{}:…", url.scheme());
+    }
+    let query: Option<String> = url.query().map(|q| {
+        let names: Vec<String> = url::form_urlencoded::parse(q.as_bytes())
+            .map(|(name, value)| {
+                let name = scrub_plain(&name, known);
+                if value.is_empty() {
+                    name
+                } else {
+                    format!("{name}=…")
+                }
+            })
+            .collect();
+        names.join("&")
+    });
+    let fragment = url.fragment().is_some_and(|f| !f.is_empty());
+    let _ = url.set_password(None);
+    let _ = url.set_username("");
+    url.set_query(None);
+    url.set_fragment(None);
+    if let Some(segments) = url
+        .path_segments()
+        .map(|s| s.map(str::to_string).collect::<Vec<_>>())
+    {
+        let mut after_word = false;
+        let kept: Vec<String> = segments
+            .iter()
+            .map(|seg| {
+                let hide = (after_word && !seg.is_empty()) || random_segment(seg);
+                after_word = LINK_WORDS.contains(&seg.to_ascii_lowercase().as_str());
+                if hide {
+                    HIDDEN.to_string()
+                } else {
+                    seg.clone()
+                }
+            })
+            .collect();
+        url.set_path(&kept.join("/"));
+    }
+    let mut out = scrub_plain(url.as_str(), known);
+    if let Some(q) = query {
+        out.push('?');
+        out.push_str(&q);
+    }
+    if fragment {
+        out.push_str("#…");
+    }
+    out
+}
+
+/// Text an agent is about to be shown (a console line, a request line),
+/// with every address in it scrubbed ([`scrub_address`]) and every value
+/// [`holds_secret`] would catch replaced by [`HIDDEN`]: a known secret,
+/// something shaped like a credential, `Bearer …`, or a value under a
+/// credential's name (`"token": "…"`, `password=…`).
+pub fn scrub_text(text: &str, known: &[String]) -> String {
+    let with_addresses = address_re().replace_all(text, |c: &regex::Captures| {
+        let whole = &c[0];
+        // Trailing punctuation belongs to the sentence, not the address.
+        let cut = whole.trim_end_matches(['.', ',', ';', ')', ']', '}', '\'', '"', '!', '?']);
+        format!("{}{}", scrub_address(cut, known), &whole[cut.len()..])
+    });
+    scrub_plain(&with_addresses, known)
+}
+
+#[allow(clippy::expect_used, clippy::unwrap_used)] // a static pattern, compiled by every test here
+fn address_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r#"(?i)\b(?:https?|wss?)://[^\s"'<>`]+"#).unwrap())
+}
+
+/// [`scrub_text`] without looking for addresses.
+fn scrub_plain(text: &str, known: &[String]) -> String {
+    let mut out = text.to_string();
+    for v in known {
+        if v.is_empty() {
+            continue;
+        }
+        if out.contains(v.as_str()) {
+            out = out.replace(v.as_str(), HIDDEN);
+        }
+        let enc = urlencoding::encode(v);
+        if enc.as_ref() != v && out.contains(enc.as_ref()) {
+            out = out.replace(enc.as_ref(), HIDDEN);
+        }
+    }
+    if out.contains("-----BEGIN") {
+        return HIDDEN.to_string();
+    }
+    // Credential-shaped runs.
+    let mut shaped = String::with_capacity(out.len());
+    let mut run_start: Option<usize> = None;
+    let is_run = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.');
+    for (i, c) in out.char_indices().chain(std::iter::once((out.len(), ' '))) {
+        if i < out.len() && is_run(c) {
+            run_start.get_or_insert(i);
+            continue;
+        }
+        if let Some(s) = run_start.take() {
+            let run = &out[s..i];
+            shaped.push_str(if run_is_token(run) { HIDDEN } else { run });
+        }
+        if i < out.len() {
+            shaped.push(c);
+        }
+    }
+    // A cookie line: every value to the end, whatever its names.
+    let cookies = cookie_re().replace_all(&shaped, |c: &regex::Captures| {
+        format!("{}{}{HIDDEN}", &c[1], &c[2])
+    });
+    // `Authorization: Basic …` and the like: the word after the scheme.
+    let schemed = scheme_re().replace_all(&cookies, |c: &regex::Captures| {
+        let whole = &c[0];
+        // After a credential's name and its scheme, the rest of the line
+        // (`Token token="…"`, `Digest username="…", response="…"`).
+        if let Some(rest) = c.get(4) {
+            let rest = rest.as_str();
+            let head = &whole[..whole.len() - rest.len()];
+            if secret_name(&c[1]) {
+                return format!("{head}{HIDDEN}");
+            }
+            // Under any other name, a Bearer's token still goes.
+            if c[3].eq_ignore_ascii_case("bearer") {
+                let token_len = rest
+                    .find(|ch: char| !(ch.is_ascii_alphanumeric() || "._~+/=-".contains(ch)))
+                    .unwrap_or(rest.len());
+                if token_len >= 6 {
+                    return format!("{head}{HIDDEN}{}", &rest[token_len..]);
+                }
+            }
+            return whole.to_string();
+        }
+        match c.get(5) {
+            Some(v) => format!("{}{HIDDEN}", &whole[..whole.len() - v.as_str().len()]),
+            None => whole.to_string(),
+        }
+    });
+    // A query string outside a full address (`/auth/callback?code=…`).
+    let queried = query_re().replace_all(&schemed, |c: &regex::Captures| {
+        if c[3].is_empty() || c[3].starts_with('…') {
+            c[0].to_string()
+        } else {
+            format!("{}{}=…", &c[1], &c[2])
+        }
+    });
+    // Values under a credential's name, quoted (escaped or not) or bare.
+    named_re()
+        .replace_all(&queried, |c: &regex::Captures| {
+            let (open, value, close) = if let Some(v) = c.get(4) {
+                (&c[3], v.as_str(), &c[5])
+            } else if let Some(v) = c.get(7) {
+                (&c[6], v.as_str(), &c[8])
+            } else {
+                ("", c.get(9).map_or("", |m| m.as_str()), "")
+            };
+            if secret_name(&c[1])
+                && credential_value(value)
+                && value != HIDDEN
+                && !SCHEMES.contains(&value.to_ascii_lowercase().as_str())
+            {
+                format!("{}{}{open}{HIDDEN}{close}", &c[1], &c[2])
+            } else {
+                c[0].to_string()
+            }
+        })
+        .into_owned()
+}
+
+/// Path words a one-time link's secret follows (`/reset/<uid>/<token>`).
+const LINK_WORDS: &[&str] = &[
+    "reset",
+    "verify",
+    "magic",
+    "invite",
+    "confirm",
+    "activate",
+    "token",
+    "login",
+    "signin",
+    "unsubscribe",
+];
+
+/// Words that name an auth scheme: the credential is the word after.
+const SCHEMES: &[&str] = &["bearer", "basic", "token", "digest", "apikey", "negotiate"];
+
+/// A path segment that reads as a random token: 32+ of `[A-Za-z0-9_-]`
+/// with letters and digits both, and not a UUID.
+fn random_segment(seg: &str) -> bool {
+    let uuid = seg.len() == 36
+        && seg.char_indices().all(|(i, c)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                c == '-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        });
+    seg.len() >= 32
+        && !uuid
+        && seg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        && seg.chars().any(|c| c.is_ascii_alphabetic())
+        && seg.chars().any(|c| c.is_ascii_digit())
+}
+
+#[allow(clippy::expect_used, clippy::unwrap_used)] // a static pattern, compiled by every test here
+fn cookie_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| {
+        regex::Regex::new(r#"(?i)\b((?:set-)?cookie|document\.cookie)(\\?["']?\s*[:=]\s*).+$"#)
+            .unwrap()
+    })
+}
+
+#[allow(clippy::expect_used, clippy::unwrap_used)] // a static pattern, compiled by every test here
+fn scheme_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    // A credential's name, a scheme word and the rest of the line; or `Bearer x` alone.
+    RE.get_or_init(|| {
+        regex::Regex::new(
+            r#"(?i)\b([A-Za-z_][A-Za-z0-9_.-]*)(\\?["']?\s*[:=]\s*\\?["']?)(basic|token|digest|apikey|negotiate|bearer)\s+(\S.*)$|\bbearer\s+([A-Za-z0-9._~+/=-]{6,})"#,
+        )
+        .unwrap()
+    })
+}
+
+#[allow(clippy::expect_used, clippy::unwrap_used)] // a static pattern, compiled by every test here
+fn query_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r#"([?&])([A-Za-z0-9_.%\[\]-]+)=([^\s&#"'<>]*)"#).unwrap())
+}
+
+#[allow(clippy::expect_used, clippy::unwrap_used)] // a static pattern, compiled by every test here
+fn named_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| {
+        regex::Regex::new(
+            r#"([A-Za-z_][A-Za-z0-9_.-]*)(\\?["']?\s*[:=]\s*)(?:(\\?")([^"\\]*)(\\?")|(')([^']*)(')|([^\s"'&,;}\])\[\\][^\s"'&,;}\])\\]*))"#,
+        )
+        .unwrap()
+    })
+}
+
 /// Something shaped like a credential, anywhere in `text`.
 pub fn token_shaped(text: &str) -> bool {
     if text.contains("-----BEGIN") {
         return true;
     }
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')))
+        .any(run_is_token)
+}
+
+/// One run of `[A-Za-z0-9_.-]` that is a credential: a known prefix with a
+/// long enough body, or a JWT.
+fn run_is_token(run: &str) -> bool {
     const PREFIXES: &[&str] = &[
         "ghp_",
         "gho_",
@@ -165,23 +430,17 @@ pub fn token_shaped(text: &str) -> bool {
         "AIza",
         "ya29.",
     ];
-    let runs = text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')));
-    for run in runs {
-        for p in PREFIXES {
-            if let Some(rest) = run.strip_prefix(p) {
-                let body = rest.chars().filter(|c| c.is_ascii_alphanumeric()).count();
-                if body >= 16 {
-                    return true;
-                }
+    for p in PREFIXES {
+        if let Some(rest) = run.strip_prefix(p) {
+            let body = rest.chars().filter(|c| c.is_ascii_alphanumeric()).count();
+            if body >= 16 {
+                return true;
             }
         }
-        // A JWT: three base64url parts, the first a JSON header.
-        let parts: Vec<&str> = run.split('.').collect();
-        if parts.len() == 3 && parts[0].starts_with("eyJ") && parts.iter().all(|p| p.len() >= 10) {
-            return true;
-        }
     }
-    false
+    // A JWT: three base64url parts, the first a JSON header.
+    let parts: Vec<&str> = run.split('.').collect();
+    parts.len() == 3 && parts[0].starts_with("eyJ") && parts.iter().all(|p| p.len() >= 10)
 }
 
 #[cfg(test)]
@@ -292,5 +551,82 @@ mod tests {
             "https://example.test/cb?access_token=abc123xyz",
             &known()
         ));
+    }
+
+    #[test]
+    fn scrubbed_addresses_keep_where_and_drop_what() {
+        assert_eq!(
+            scrub_address("https://a.test/docs/page", &known()),
+            "https://a.test/docs/page"
+        );
+        assert_eq!(
+            scrub_address("https://a.test/cb?code=abc&state=1&flag#frag", &known()),
+            "https://a.test/cb?code=…&state=…&flag#…"
+        );
+        assert_eq!(
+            scrub_address("https://u:p@a.test:8443/x", &known()),
+            "https://a.test:8443/x"
+        );
+        assert_eq!(
+            scrub_address(&format!("https://a.test/{KNOWN}/x"), &known()),
+            "https://a.test/[hidden]/x"
+        );
+        assert_eq!(
+            scrub_address(
+                "https://a.test/k/ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123",
+                &known()
+            ),
+            "https://a.test/k/[hidden]"
+        );
+        assert_eq!(
+            scrub_address("data:text/plain;base64,c2VjcmV0", &known()),
+            "data:…"
+        );
+    }
+
+    #[test]
+    fn scrubbed_text_hides_secrets_and_keeps_the_rest() {
+        let plain = "TypeError: cannot read properties of undefined (reading 'map') at render";
+        assert_eq!(scrub_text(plain, &known()), plain);
+        assert_eq!(
+            scrub_text("task-runner started for author: Ana", &known()),
+            "task-runner started for author: Ana"
+        );
+        for (input, want) in [
+            ("password=hunter2-fictional ok", "password=[hidden] ok"),
+            ("\"api_key\": \"abcdef123456\"", "\"api_key\": \"[hidden]\""),
+            (
+                "Authorization: Bearer abcdefgh12345678",
+                "Authorization: Bearer [hidden]",
+            ),
+            (
+                "got sk-fictionalAbCdEf0123456789xyz back",
+                "got [hidden] back",
+            ),
+            (
+                "see https://a.test/x?token=abc123456. Then",
+                "see https://a.test/x?token=…. Then",
+            ),
+        ] {
+            assert_eq!(scrub_text(input, &known()), want, "{input}");
+        }
+        let s = scrub_text(
+            &format!(
+                "saved {KNOWN} and {}",
+                urlencoding::encode(&format!("{KNOWN} x"))
+            ),
+            &known(),
+        );
+        assert!(!s.contains(KNOWN), "{s}");
+        for leak in [
+            "-----BEGIN PRIVATE KEY----- abc",
+            "jwt eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0NTY3.SflKxwRJSMeKKF2QT4",
+        ] {
+            let s = scrub_text(leak, &known());
+            assert!(
+                !s.contains("eyJzdWIi") && !s.contains("BEGIN PRIVATE"),
+                "{s}"
+            );
+        }
     }
 }

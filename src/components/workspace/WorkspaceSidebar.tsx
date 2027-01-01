@@ -216,7 +216,7 @@ interface Props {
   navContent?: ReactNode;
   /** Replaces the palette trigger at the top (Agents mode searches conversations there). */
   searchContent?: ReactNode;
-  /** Agents mode's Catch up: one row under the search panel's border that never scrolls. */
+  /** Agents mode's Needs you: one row under the search panel's border that never scrolls. */
   pinnedContent?: ReactNode;
 
   // Projects

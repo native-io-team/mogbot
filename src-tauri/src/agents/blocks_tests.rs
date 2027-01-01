@@ -498,7 +498,7 @@ fn a_show_call_is_recognised_from_every_engines_events() {
     // Codex on app-server.
     let (mut app, _) =
         codex_app::Conversation::new(None, std::path::Path::new("/h/a"), None, "", "go", true);
-    app.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" } } }));
+    app.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request" } }));
     app.on_message(&json!({ "id": 3, "result": { "turn": { "id": "u1" } } }));
     let app_server = from_out(
         app.on_message(&json!({ "method": "item/started", "params": {

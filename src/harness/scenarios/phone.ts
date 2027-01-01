@@ -34,7 +34,7 @@ export function phoneStatus(over: Record<string, unknown> = {}) {
       'projects.list',
       'sessions.read',
     ],
-    push: { available: false, enabled: false },
+    push: { available: false, enabled: false, withoutToken: [] },
     relay: { state: 'off', account: null },
     ...over,
   };
@@ -407,8 +407,45 @@ export const phoneScenarios: Scenario[] = [
     'Below the paired phones, a "Notifications" section with a ticked checkbox "Phone ' +
       'notifications", a muted line saying only a generic alert ' +
       'is sent with no message, agent name or project, and one saying it needs the official app.',
-    { ...ON, devices, push: { available: true, enabled: true } },
+    { ...ON, devices, push: { available: true, enabled: true, withoutToken: [] } },
     { commands: { companion_set_push: phoneStatus({ ...ON, devices }) } }
+  ),
+  phone(
+    'phone-push-missing',
+    'Phone — a phone that can’t be woken',
+    'The Notifications section with an amber warning line under the checkbox: Sam’s iPhone hears ' +
+      'nothing while its app is closed, and to open the app’s Settings, where Notifications says ' +
+      'what’s missing. The rest of the section as usual.',
+    { ...ON, devices, push: { available: true, enabled: true, withoutToken: ['Sam’s iPhone'] } }
+  ),
+  phone(
+    'phone-push-test',
+    'Phone — a test notification, one line per phone',
+    'Under the "Phone notifications" checkbox, a neutral "Send a test notification" button, a ' +
+      'muted hint to close the app on the phone first, then two quiet lines: the first phone ' +
+      '"accepted by the notification service" and that this doesn’t confirm it arrived, the ' +
+      'second "not sent" because it hasn’t handed over a notification token. Nothing says delivered.',
+    { ...ON, devices, push: { available: true, enabled: true, withoutToken: [] } },
+    {
+      // Steps run before a scenario's command, so this one opens the panel
+      // the way a person does: Settings, then Phone.
+      command: undefined,
+      openSelector: '[data-settings-menu-trigger]',
+      steps: [{ click: '[role="menuitem"]', text: 'Phone' }, { click: '.phone-test-push button' }],
+      commands: {
+        get_terminal_gpu_enabled: true,
+        companion_test_push: [
+          { deviceId: devices[0].id, name: devices[0].name, outcome: 'accepted' },
+          {
+            deviceId: devices[1].id,
+            name: devices[1].name,
+            outcome: 'not_sent',
+            reason:
+              'This phone hasn’t handed over a notification token. Open the app on it and allow notifications, then try again.',
+          },
+        ],
+      },
+    }
   ),
   phone(
     'phone-off-paired',

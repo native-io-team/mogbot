@@ -21,15 +21,16 @@ fn the_agents_browser_tools_are_all_here_with_the_same_arguments() {
             .iter()
             .find(|o| o.name == t.name)
             .unwrap_or_else(|| panic!("{} is missing", t.name));
-        assert_eq!(
-            (ours.schema)(),
-            (t.schema)(),
-            "{}'s arguments differ",
-            t.name
-        );
+        // The same arguments; the user's Chrome may take more (`type`'s
+        // `enter`), never fewer or different ones.
+        let (o, a) = ((ours.schema)(), (t.schema)());
+        assert_eq!(o["required"], a["required"], "{}'s required differ", t.name);
+        for (k, v) in a["properties"].as_object().unwrap() {
+            assert_eq!(&o["properties"][k], v, "{}'s {k} differs", t.name);
+        }
     }
     let names: Vec<&str> = TOOLS.iter().map(|t| t.name).collect();
-    for extra in ["hover", "browsers", "use_browser"] {
+    for extra in ["hover", "browsers", "use_browser", "select", "upload"] {
         assert!(names.contains(&extra));
     }
     let mut sorted = names.clone();
@@ -141,6 +142,25 @@ fn own_browser_helpers_cover_the_users_chrome() {
 }
 
 #[test]
+fn a_call_that_names_no_tab_acts_in_the_one_used_last() {
+    let tab = |id: i64| Owned {
+        profile: "p".into(),
+        tab_id: id,
+        url: format!("https://example.com/{id}"),
+        title: String::new(),
+    };
+    let mine = [tab(1), tab(2), tab(3)];
+    let id = |active, named| pick_tab(&mine, active, named).map(|t| t.tab_id);
+    assert_eq!(id(Some(1), None), Some(1));
+    assert_eq!(id(Some(1), Some(2)), Some(2));
+    // The one used last was closed, or none was used yet: the newest.
+    assert_eq!(id(Some(9), None), Some(3));
+    assert_eq!(id(None, None), Some(3));
+    // Not one of its tabs: unknown, never a guess.
+    assert_eq!(id(Some(1), Some(9)), None);
+}
+
+#[test]
 fn a_sign_in_page_says_where_to_go() {
     let t = Owned {
         profile: "p".into(),
@@ -161,10 +181,10 @@ fn a_sign_in_page_says_where_to_go() {
 
 #[test]
 fn with_no_chrome_connected_it_says_so() {
-    let e = run("nobody-here", "Nobody", "tabs", &json!({})).unwrap_err();
+    let e = run("nobody-here", "Nobody", "tabs", &json!({}), None).unwrap_err();
     assert!(e.contains("isn't connected"), "{e}");
     assert_eq!(
-        run("nobody-here", "Nobody", "browsers", &json!({})).unwrap()[0]["text"],
+        run("nobody-here", "Nobody", "browsers", &json!({}), None).unwrap()[0]["text"],
         "No Chrome is connected right now."
     );
 }
@@ -215,9 +235,11 @@ fn the_extension_relays_exactly_the_page_logics_methods_and_expressions() {
         assert!(js.contains(&double), "cdp.js doesn't allow {double}");
     }
     // Nothing else: every quoted CDP method in the file is one of ours, a
-    // domain the extension switches on itself, or an event it keeps for
-    // read_console / read_network.
+    // domain the extension switches on itself (and the focus it pretends
+    // the agents' window has), or an event it keeps for read_console /
+    // read_network.
     let own = [
+        "Emulation.setFocusEmulationEnabled",
         "Page.enable",
         "DOM.enable",
         "Accessibility.enable",
@@ -251,16 +273,13 @@ fn the_smallest_control_under_a_click_names_it() {
         ("radio \"Yes\"".to_string(), q(100.0, 670.0, 130.0, 700.0)),
         ("button \"Next\"".to_string(), q(400.0, 450.0, 480.0, 480.0)),
     ];
-    assert_eq!(
-        smallest_under(&boxes, 114.0, 683.0).as_deref(),
-        Some("radio \"Yes\"")
-    );
-    assert_eq!(
-        smallest_under(&boxes, 420.0, 460.0).as_deref(),
-        Some("button \"Next\"")
-    );
-    assert_eq!(smallest_under(&boxes, 50.0, 50.0), None);
-    assert_eq!(smallest_under(&boxes, 900.0, 900.0), None);
+    let under = |x: f64, y: f64| {
+        crate::agent_browser::page::smallest_under(&boxes, x, y).map(|i| boxes[i].0.clone())
+    };
+    assert_eq!(under(114.0, 683.0).as_deref(), Some("radio \"Yes\""));
+    assert_eq!(under(420.0, 460.0).as_deref(), Some("button \"Next\""));
+    assert_eq!(under(50.0, 50.0), None);
+    assert_eq!(under(900.0, 900.0), None);
 }
 
 #[test]
@@ -337,32 +356,34 @@ fn console_lines_say_level_text_and_where() {
         ]),
     );
     assert_eq!(
-        console_text(&got, None, 50),
+        console_text(&got, None, 50, &[]),
         "[log] booted\n[warn] slow render (https://a.test/app.js:12)\n[error] TypeError: x is undefined (https://a.test/app.js:40)"
     );
     assert_eq!(
-        console_text(&got, Some("error"), 50),
+        console_text(&got, Some("error"), 50, &[]),
         "[error] TypeError: x is undefined (https://a.test/app.js:40)"
     );
     assert_eq!(
-        console_text(&got, Some("warning"), 50),
+        console_text(&got, Some("warning"), 50, &[]),
         "[warn] slow render (https://a.test/app.js:12)"
     );
     // The newest, with a count of what's left out.
     assert_eq!(
-        console_text(&got, None, 1),
+        console_text(&got, None, 1, &[]),
         "(2 older not shown)\n[error] TypeError: x is undefined (https://a.test/app.js:40)"
     );
     assert_eq!(
-        console_text(&got, Some("debug"), 50),
+        console_text(&got, Some("debug"), 50, &[]),
         "No debug messages in this tab's console."
     );
     assert_eq!(
-        console_text(&logged(false, json!([])), None, 50),
+        console_text(&logged(false, json!([])), None, 50, &[]),
         "This tab's console is empty."
     );
     // Just attached: says recording started, not "empty".
-    assert!(console_text(&logged(true, json!([])), None, 50).starts_with("Nothing recorded yet"));
+    assert!(
+        console_text(&logged(true, json!([])), None, 50, &[]).starts_with("Nothing recorded yet")
+    );
 }
 
 #[test]
@@ -377,11 +398,11 @@ fn request_lines_say_method_status_and_address() {
         ]),
     );
     assert_eq!(
-        network_text(&got, false, 50),
+        network_text(&got, false, 50, &[]),
         "GET 200 https://a.test/\nPOST 500 https://a.test/api\nGET failed (net::ERR_BLOCKED_BY_CLIENT) https://cdn.test/x.js\nGET pending https://a.test/slow"
     );
     assert_eq!(
-        network_text(&got, true, 50),
+        network_text(&got, true, 50, &[]),
         "POST 500 https://a.test/api\nGET failed (net::ERR_BLOCKED_BY_CLIENT) https://cdn.test/x.js"
     );
     assert_eq!(
@@ -391,7 +412,8 @@ fn request_lines_say_method_status_and_address() {
                 json!([{ "method": "GET", "url": "https://a.test/", "status": 200 }])
             ),
             true,
-            50
+            50,
+            &[]
         ),
         "No failed requests in this tab."
     );
@@ -441,4 +463,263 @@ fn the_logs_op_has_the_shape_the_extension_reads() {
         json!({ "kind": "tab_logs", "agent": "ops", "tab_id": 3, "log": "network", "since": null, "limit": 200 })
     );
     assert_eq!(op.agent(), Some("ops"));
+}
+
+#[test]
+fn a_click_on_a_native_dropdown_is_told_apart_from_a_list() {
+    let d = |name: &str, attrs: Value| json!({ "node": { "nodeName": name, "attributes": attrs } });
+    assert_eq!(
+        dropdown_kind(&d("SELECT", json!(["id", "status"]))),
+        Dropdown::Select
+    );
+    assert_eq!(dropdown_kind(&d("select", json!([]))), Dropdown::Select);
+    assert_eq!(
+        dropdown_kind(&d("OPTION", json!(["value", "pub"]))),
+        Dropdown::Option
+    );
+    // Shown as a list: its options are on the page, clicked as usual.
+    assert_eq!(
+        dropdown_kind(&d("SELECT", json!(["multiple", ""]))),
+        Dropdown::No
+    );
+    assert_eq!(
+        dropdown_kind(&d("SELECT", json!(["size", "5"]))),
+        Dropdown::No
+    );
+    assert_eq!(
+        dropdown_kind(&d("SELECT", json!(["size", "1"]))),
+        Dropdown::Select
+    );
+    assert_eq!(
+        dropdown_kind(&d("DIV", json!(["role", "combobox"]))),
+        Dropdown::No
+    );
+    assert_eq!(dropdown_kind(&json!({})), Dropdown::No);
+    assert!(maybe_dropdown("combobox \"Status\""));
+    assert!(maybe_dropdown("option \"Draft\""));
+    assert!(!maybe_dropdown("button \"Publish\""));
+}
+
+#[test]
+fn enter_with_type_needs_a_ref_and_says_why_it_was_not_pressed() {
+    assert!(precheck("type", &json!({"text": "a", "enter": true})).is_err());
+    assert!(precheck("type", &json!({"text": "a", "enter": true, "ref": "ref_1"})).is_ok());
+    assert!(precheck("type", &json!({"text": "a"})).is_ok());
+    assert!(precheck("click", &json!({"enter": true})).is_ok());
+    assert!(enter_not_pressed("form", "0.1.4").contains("submit its form"));
+    assert!(enter_not_pressed("rich", "0.1.4").contains("editor"));
+    let old = enter_not_pressed("old", "0.1.3");
+    assert!(old.contains("0.1.3") && old.contains(FORMS_SINCE), "{old}");
+    assert!(enter_not_pressed("other", "0.1.4").contains("press Enter"));
+}
+
+#[test]
+fn an_older_extension_is_named_for_the_form_tools() {
+    assert!(crate::user_chrome::older("0.1.3", FORMS_SINCE));
+    assert!(!crate::user_chrome::older("0.1.4", FORMS_SINCE));
+    let line = forms_need_update("0.1.3", "upload a file");
+    assert!(
+        line.contains("0.1.3") && line.contains(FORMS_SINCE) && line.contains("Nothing was done")
+    );
+    // A refusal from the extension reads as that, other errors as they are.
+    assert_eq!(
+        refused_means_update(
+            "The extension refused that (x).".into(),
+            "0.1.3",
+            "upload a file"
+        ),
+        line
+    );
+    assert_eq!(refused_means_update("Other".into(), "0.1.3", "x"), "Other");
+    // This build ships an extension new enough.
+    let manifest: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../chrome-extension/extension/manifest.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(!crate::user_chrome::older(
+        manifest["version"].as_str().unwrap(),
+        FORMS_SINCE
+    ));
+}
+
+#[test]
+fn select_answers_say_what_happened() {
+    use crate::agent_browser::page::Selected;
+    let ok = selected_answer(Selected::Chosen("Published".into()), "pub").unwrap();
+    assert!(ok[0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Selected “Published”"));
+    let e = selected_answer(
+        Selected::Options(vec!["Draft".into(), "Published".into()]),
+        "Gone",
+    )
+    .unwrap_err();
+    assert!(
+        e.contains("“Gone”") && e.contains("“Draft”, “Published”"),
+        "{e}"
+    );
+    let e = selected_answer(Selected::Options(vec!["A".into()]), "").unwrap_err();
+    assert!(e.starts_with("Say which option"), "{e}");
+    assert!(selected_answer(Selected::NotSelect, "x")
+        .unwrap_err()
+        .contains("Click it to open"));
+}
+
+#[test]
+fn uploads_come_only_from_the_agents_folder_or_a_project_and_never_a_secret() {
+    let base = std::env::temp_dir().join(format!("uc-upload-{}", std::process::id()));
+    let home = base.join("home");
+    let project = base.join("project");
+    let elsewhere = base.join("elsewhere");
+    for d in [&home, &project, &elsewhere] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(home.join("report.pdf"), b"%PDF").unwrap();
+    std::fs::write(project.join("hero.png"), b"png").unwrap();
+    std::fs::write(project.join(".env"), b"KEY=1").unwrap();
+    std::fs::write(elsewhere.join("x.png"), b"png").unwrap();
+    let roots = vec![home.clone(), project.clone()];
+    assert!(
+        uploadable("report.pdf", &home, &roots).is_ok(),
+        "relative to its home"
+    );
+    assert!(uploadable(project.join("hero.png").to_str().unwrap(), &home, &roots).is_ok());
+    let e = uploadable(elsewhere.join("x.png").to_str().unwrap(), &home, &roots).unwrap_err();
+    assert!(e.contains("only upload files"), "{e}");
+    let e = uploadable(project.join(".env").to_str().unwrap(), &home, &roots).unwrap_err();
+    assert!(e.contains("Nothing was uploaded"), "{e}");
+    // Through a link, judged where it lands.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(elsewhere.join("x.png"), home.join("link.png")).unwrap();
+        assert!(uploadable("link.png", &home, &roots).is_err());
+    }
+    let _ = std::fs::remove_dir_all(&base);
+    assert_eq!(file_mime("a.PDF"), "application/pdf");
+    assert_eq!(file_mime("clip.mov"), "video/quicktime");
+    assert_eq!(
+        file_mime("x.docx"),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+    assert_eq!(file_mime("noext"), "application/octet-stream");
+}
+
+#[test]
+fn console_and_request_lines_never_carry_a_secret() {
+    let known = vec!["fictional-kept-value-9876".to_string()];
+    let net = logged(
+        false,
+        json!([
+            { "method": "GET", "url": "https://app.test/callback?code=4%2F0AbCdEf123&state=xyz#access_token=ya29.fictionalAbCdEf0123456789", "status": 302 },
+            { "method": "GET", "url": "https://app.test/magic?t=a1b2c3d4e5f6", "status": 200 },
+            { "method": "POST", "url": "https://user:hunter2@api.test/v1/fictional-kept-value-9876/x", "status": 401 },
+        ]),
+    );
+    assert_eq!(
+        network_text(&net, false, 50, &known),
+        "GET 302 https://app.test/callback?code=…&state=…#…\nGET 200 https://app.test/magic?t=…\nPOST 401 https://api.test/v1/[hidden]/x"
+    );
+    let con = logged(
+        false,
+        json!([
+            { "level": "log", "text": "signed in, token=abcdef123456 next", "source": "https://app.test/a.js?v=fictionalcache:3" },
+            { "level": "log", "text": "header Authorization: Bearer abcdefgh12345678" },
+            { "level": "error", "text": "fetch https://app.test/cb?code=XYZ123abc failed." },
+            { "level": "log", "text": "{\"access_token\":\"ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123\"}" },
+            { "level": "log", "text": "kept fictional-kept-value-9876 here" },
+        ]),
+    );
+    let out = console_text(&con, None, 50, &known);
+    for leak in [
+        "abcdef123456",
+        "abcdefgh12345678",
+        "XYZ123abc",
+        "ghp_",
+        "fictional-kept-value-9876",
+        "fictionalcache",
+    ] {
+        assert!(!out.contains(leak), "{leak} in:\n{out}");
+    }
+    assert!(
+        out.contains("[log] signed in, token=[hidden] next (https://app.test/a.js?v=…)"),
+        "{out}"
+    );
+    assert!(
+        out.contains("fetch https://app.test/cb?code=… failed."),
+        "{out}"
+    );
+}
+
+#[test]
+fn console_lines_hide_schemes_cookies_bare_queries_escaped_json_and_link_tokens() {
+    let tok = "c4x1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8";
+    let con = logged(
+        false,
+        json!([
+            { "level": "log", "text": "Authorization: Basic dXNlcjpwYXNzd29yZA==" },
+            { "level": "log", "text": "authorization=Digest fictionaldigest99 ok" },
+            { "level": "log", "text": "Authorization: Token token=\"abc123secret\"" },
+            { "level": "log", "text": "value: Bearer abc123def456" },
+            { "level": "log", "text": "Authorization: Digest username=\"ana\", response=\"fictionalresp77\"" },
+            { "level": "log", "text": "Cookie: theme=dark; connect.sid=s%3Aabcfictional; _gh_sess=fictional42" },
+            { "level": "log", "text": "document.cookie = \"_gh_sess=fictional43; path=/\"" },
+            { "level": "error", "text": "fetch /auth/callback?code=4/0AbCfictional&t=a1b2c3d4e5 failed" },
+            { "level": "log", "text": "{\\\"access_token\\\":\\\"xyz123456fictional\\\"}" },
+            { "level": "log", "text": "{\"password\": \"correct horse battery\"}" },
+            { "level": "log", "text": format!("open https://app.test/reset/MQ/{tok} now") },
+        ]),
+    );
+    let out = console_text(&con, None, 50, &[]);
+    for leak in [
+        "dXNlcjpwYXNzd29yZA",
+        "fictionaldigest99",
+        "abc123secret",
+        "abc123def456",
+        "fictionalresp77",
+        "abcfictional",
+        "fictional42",
+        "fictional43",
+        "4/0AbCfictional",
+        "a1b2c3d4e5",
+        "xyz123456fictional",
+        "horse",
+        "battery",
+        "/MQ/",
+        tok,
+    ] {
+        assert!(!out.contains(leak), "{leak} in:\n{out}");
+    }
+    assert!(out.contains("Authorization: Basic [hidden]"), "{out}");
+    assert!(
+        out.contains("fetch /auth/callback?code=…&t=… failed"),
+        "{out}"
+    );
+    assert!(
+        out.contains("https://app.test/reset/[hidden]/[hidden] now"),
+        "{out}"
+    );
+    assert!(out.contains("\"password\": \"[hidden]\""), "{out}");
+}
+
+#[test]
+fn request_lines_hide_link_tokens_and_keep_ordinary_paths() {
+    let magic = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0";
+    let net = logged(
+        false,
+        json!([
+            { "method": "GET", "url": format!("https://app.test/magic/{magic}"), "status": 200 },
+            { "method": "GET", "url": "https://app.test/users/123/settings", "status": 200 },
+            { "method": "GET", "url": "https://app.test/posts/2b6e1c4a-9f3d-4e8b-a1c2-3d4e5f6a7b8c", "status": 200 },
+            { "method": "GET", "url": "https://app.test/reset/MQ/c4x1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8", "status": 200 },
+        ]),
+    );
+    assert_eq!(
+        network_text(&net, false, 50, &[]),
+        "GET 200 https://app.test/magic/[hidden]\nGET 200 https://app.test/users/123/settings\nGET 200 https://app.test/posts/2b6e1c4a-9f3d-4e8b-a1c2-3d4e5f6a7b8c\nGET 200 https://app.test/reset/[hidden]/[hidden]"
+    );
 }

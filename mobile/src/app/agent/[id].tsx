@@ -16,7 +16,6 @@ import {
   describeWatchCheck,
   describeWatchStatus,
   describeWatchTitle,
-  isAdmin,
   keyLookFor,
   MAC_FEATURES,
   onClaudePlan,
@@ -78,7 +77,6 @@ import {
 } from '../../lib/agents';
 import { haptic } from '../../lib/haptics';
 import {
-  call,
   canCall,
   describeError,
   moveRoutine,
@@ -284,8 +282,7 @@ function AgentSheet() {
         <OpenAsks agentId={id} />
 
         {(canCall('agents.setAgentIndependence', welcome) ||
-          canCall('agents.onItsOwn', welcome) ||
-          canCall('agents.setAdmin', welcome)) && (
+          canCall('agents.onItsOwn', welcome)) && (
           <>
             <SectionTitle title="On its own" style={styles.sectionTitle} />
             <View style={styles.list}>
@@ -294,9 +291,7 @@ function AgentSheet() {
                   agent={agent}
                   enabled={quiet}
                   onError={setError}
-                  last={
-                    !canCall('agents.onItsOwn', welcome) && !canCall('agents.setAdmin', welcome)
-                  }
+                  last={!canCall('agents.onItsOwn', welcome)}
                 />
               )}
               {canCall('agents.onItsOwn', welcome) && (
@@ -310,11 +305,8 @@ function AgentSheet() {
                     />
                   }
                   onPress={() => router.push({ pathname: '/on-its-own', params: { id } })}
-                  last={!canCall('agents.setAdmin', welcome)}
+                  last
                 />
-              )}
-              {canCall('agents.setAdmin', welcome) && (
-                <AdminToggle agent={agent} enabled={quiet} onError={setError} />
               )}
             </View>
           </>
@@ -756,45 +748,6 @@ function Toggle({
             haptic.select();
             onError(null);
             setAgentToggles(agent.id, { [field]: on }).catch((e: unknown) =>
-              onError(describeError(e))
-            );
-          }}
-        />
-      }
-    />
-  );
-}
-
-/**
- * "Admin — can manage and approve for other agents": the user's own switch
- * (`agents.setAdmin`, audited on the Mac). On for the Chief by default.
- */
-function AdminToggle({
-  agent,
-  enabled,
-  onError,
-}: {
-  agent: Agent;
-  enabled: boolean;
-  onError: (text: string | null) => void;
-}) {
-  const on = isAdmin(agent);
-  const switchProps = useSwitchColors(on);
-  return (
-    <Row
-      label="Admin"
-      detail="Can manage and approve for other agents. Spending, sending, publishing, pushing and keys still come to you."
-      last
-      trailing={
-        <Switch
-          value={on}
-          {...switchProps}
-          disabled={!enabled}
-          accessibilityLabel="Admin — can manage and approve for other agents"
-          onValueChange={(next) => {
-            haptic.select();
-            onError(null);
-            call('agents.setAdmin', { agentId: agent.id, admin: next }).catch((e: unknown) =>
               onError(describeError(e))
             );
           }}

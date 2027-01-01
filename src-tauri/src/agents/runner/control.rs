@@ -1,56 +1,6 @@
-//! The user's controls over an agent's turns: take over and hand back, stop (and what that drops), start fresh, interrupt.
+//! The user's controls over an agent's turns: stop (and what that drops), start fresh, interrupt.
 
 use super::*;
-
-/// Pause the agent for the user to drive its session (see `takeover`).
-pub fn claim_for_takeover(agent_id: &str) -> Result<(), Claim> {
-    RUNTIMES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(agent_id.to_string())
-        .or_default()
-        .claim()
-}
-
-/// Whether the user is driving this agent's session.
-pub fn driven(agent_id: &str) -> bool {
-    RUNTIMES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(agent_id)
-        .is_some_and(|r| r.driven)
-}
-
-/// The session is the agent's again: what waited runs now, its turn told
-/// `told` first. Only once the terminal's process is gone (`takeover`).
-/// `drop_queue`: the agent is being deleted, so what waited goes too.
-pub fn release_takeover(app: &AppHandle, agent_id: &str, told: Option<String>, drop_queue: bool) {
-    let start = {
-        let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
-        match runtimes.get_mut(agent_id) {
-            Some(r) => {
-                let had = !r.queue.is_empty();
-                let start = r.release(told, drop_queue);
-                if drop_queue && had {
-                    save_inbox(agent_id, &r.queue);
-                }
-                start
-            }
-            None => false,
-        }
-    };
-    if start {
-        start_worker(app, agent_id);
-    }
-}
-
-/// The refusal for a change that would move the agent out of the session
-/// the user is driving (its engine, or its project's folder).
-pub fn driven_refusal(name: &str) -> CommandError {
-    CommandError::expected(format!(
-        "You're driving {name} in a terminal. Hand it back first, then change what it runs on or where it works."
-    ))
-}
 
 /// Change an agent's settings, for the editor and the Chief's
 /// `update_agent` alike. `moves_session` (a new engine or project) is
@@ -62,10 +12,8 @@ pub fn update_settings<F: FnOnce(&mut store::Agent)>(
     moves_session: bool,
     change: F,
 ) -> Result<store::Agent, CommandError> {
+    let _ = moves_session;
     let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
-    if moves_session && runtimes.get(agent_id).is_some_and(|r| r.driven) {
-        return Err(driven_refusal(&store::get(agent_id)?.name));
-    }
     let mut switched = false;
     let updated = store::update(agent_id, |a| {
         let before = a.engine;
@@ -144,35 +92,44 @@ pub(super) fn pause_queue(agent_id: &str) -> (bool, Vec<Inbound>) {
 }
 
 /// Stop only what this agent was doing for a room: what was asked of it
-/// there and hasn't started is dropped, and a turn answering there is
-/// stopped. Anything said to it elsewhere stays queued and runs next.
-pub fn stop_in_room(agent_id: &str, room_id: &str) -> bool {
+/// there and hasn't started is dropped (whoever asked is told), and a turn
+/// answering there is stopped. Anything said to it elsewhere stays queued.
+pub fn stop_in_room(app: &AppHandle, agent_id: &str, room_id: &str) -> bool {
+    let (stopped, dropped) = stop_in_room_queue(agent_id, room_id);
+    let any = stopped || !dropped.is_empty();
+    tell_dropped(app, agent_id, dropped, Dropped::Stopped);
+    any
+}
+
+/// [`stop_in_room`]'s part under the lock: whether a turn there was told to
+/// stop, and the asks there it dropped (queued or held).
+pub(super) fn stop_in_room_queue(agent_id: &str, room_id: &str) -> (bool, Vec<Inbound>) {
+    let conversation = rooms::conversation_id(room_id);
+    let here = |m: &Inbound| m.conversation.as_deref() == Some(conversation.as_str());
+    let mut dropped = super::paused::take_where(agent_id, here);
     let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
-    // A held ask for this room goes with the room's Stop too, whether or not
-    // the agent has a runtime (after a restart a paused agent has only its
-    // held.json).
-    let held_here = !super::paused::take_for_room(agent_id, room_id).is_empty();
     let Some(runtime) = runtimes.get_mut(agent_id) else {
-        return held_here;
+        return (false, dropped);
     };
-    let here = |m: &Inbound| m.room.as_ref().is_some_and(|r| r.room_id == room_id);
-    let before = runtime.queue.len();
-    runtime.queue.retain(|m| !here(m));
-    let dropped = runtime.queue.len() < before;
-    let dropped = dropped || held_here;
-    if dropped {
+    let (gone, kept): (VecDeque<Inbound>, VecDeque<Inbound>) = std::mem::take(&mut runtime.queue)
+        .into_iter()
+        .partition(here);
+    runtime.queue = kept;
+    if !gone.is_empty() {
         save_inbox(agent_id, &runtime.queue);
     }
-    let running_here = runtime.room.as_ref().is_some_and(|r| r.room_id == room_id);
-    if running_here {
-        if let Some(cancel) = &runtime.cancel {
+    dropped.extend(gone);
+    let answering = runtime.running && runtime.conversation.as_deref() == Some(&conversation);
+    let stopped = match (answering, &runtime.cancel) {
+        (true, Some(cancel)) => {
             update_mark(agent_id, |m| m.stopped = true);
             runtime.interrupt = false;
             cancel.notify_one();
-            return true;
+            true
         }
-    }
-    dropped
+        _ => false,
+    };
+    (stopped, dropped)
 }
 
 /// [`stop`] for an agent about to be deleted: from now on nothing more is
@@ -242,30 +199,6 @@ pub(super) fn dropped_debts(dropped: &[Inbound]) -> (Vec<(AgentRef, u8)>, Vec<St
     (askers, tickets)
 }
 
-/// The rooms `dropped` asked in, each once, in order.
-pub(super) fn rooms_asking(dropped: &[Inbound]) -> Vec<String> {
-    let mut rooms: Vec<String> = Vec::new();
-    for m in dropped {
-        if let Some(r) = &m.room {
-            if !rooms.contains(&r.room_id) {
-                rooms.push(r.room_id.clone());
-            }
-        }
-    }
-    rooms
-}
-
-/// The room's line for an ask of `name` that was dropped before it started.
-pub(super) fn dropped_in_room_line(name: &str, why: Dropped) -> String {
-    match why {
-        Dropped::Stopped => format!("{name} was stopped before answering."),
-        Dropped::Deleting => format!("{name} is being deleted, so it won't answer."),
-        Dropped::Failed => {
-            format!("{name} couldn't start on this: something went wrong running it.")
-        }
-    }
-}
-
 /// Why messages left the queue without a turn taking them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Dropped {
@@ -279,13 +212,18 @@ pub(super) enum Dropped {
 
 pub(super) fn tell_dropped(app: &AppHandle, agent_id: &str, dropped: Vec<Inbound>, why: Dropped) {
     // A room that asked hears it won't be answered, once per room.
-    let rooms = rooms_asking(&dropped);
-    if !rooms.is_empty() {
-        let name = store::get(agent_id).map(|a| a.name).unwrap_or_default();
-        let text = dropped_in_room_line(&name, why);
-        for room in rooms {
-            super::rooms::say(app, &room, text.clone());
-        }
+    let mut asked_in: Vec<&str> = dropped
+        .iter()
+        .filter_map(|m| m.room.as_ref().map(|r| r.room_id.as_str()))
+        .collect();
+    asked_in.dedup();
+    for room in asked_in {
+        let line = match why {
+            Dropped::Stopped => "was stopped before answering.",
+            Dropped::Deleting => "is being deleted, so it won't answer.",
+            Dropped::Failed => "couldn't start on this: something went wrong running it.",
+        };
+        rooms::dropped(app, agent_id, room, line);
     }
     let (askers, tickets) = dropped_debts(&dropped);
     if !tickets.is_empty() {
@@ -312,8 +250,27 @@ pub(super) fn tell_dropped(app: &AppHandle, agent_id: &str, dropped: Vec<Inbound
         id: me.id.clone(),
         name: me.name.clone(),
     };
+    // A call still waited on hears it in the asker's turn (`switchboard`).
+    let mut answered: Vec<String> = Vec::new();
+    let mut later: Vec<(String, String)> = Vec::new();
+    for m in &dropped {
+        if let (From::Agent { sender, .. }, false, Some(call)) = (&m.from, m.reply, &m.call) {
+            if super::switchboard::answer(call, &text) {
+                answered.push(sender.id.clone());
+            } else {
+                later.push((sender.id.clone(), call.clone()));
+            }
+        }
+    }
     for (to, hop) in askers {
+        if answered.contains(&to.id) {
+            continue;
+        }
         give_answer(app, &to, &sender, text.clone(), hop, false);
+    }
+    // Settled after it was given, so the asker hears it as its answer.
+    for (asker, call) in later {
+        super::handoffs::settle(&asker, &call, "stopped");
     }
 }
 
@@ -377,11 +334,6 @@ pub(super) fn begin_fresh_as(
     let waiting_on_you = !store::pending_approvals(agent_id)?.is_empty();
     let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
     let mine = runtimes.get(agent_id);
-    if mine.is_some_and(|r| r.driven) {
-        return Err(CommandError::expected(format!(
-            "You're driving {name} in a terminal. Hand it back first, then start fresh."
-        )));
-    }
     // A running or waiting turn is in the old conversation, and would record
     // it again when its session is confirmed.
     let busy = if worker {
@@ -458,25 +410,104 @@ pub(super) fn owes_reply(runtimes: &HashMap<String, Runtime>, agent_id: &str) ->
 }
 
 /// Stop the turn in progress so what's queued in the agent's own chat runs
-/// now, as the next turn: it is moved ahead of anything waiting for a room,
-/// so the message the user interrupted for is the one answered. That turn
+/// now, as the next turn, so the message the user interrupted for is the
+/// one answered. That turn
 /// is told what it was doing when it was cut off, if it was doing it in the
 /// same chat. Nothing queued there, nothing to interrupt for: false.
-pub fn interrupt(agent_id: &str) -> bool {
+///
+/// `message_id` (the desk's Send now on one message) names the message it
+/// is for: that chat's waiting messages go first, and a message that no
+/// longer waits (read already, gone, never the user's own) stops nothing.
+/// `None` (the phone, ⌘↵ from older callers) interrupts for the queue as
+/// it stands.
+pub fn interrupt(agent_id: &str, message_id: Option<&str>) -> bool {
     let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
     let Some(runtime) = runtimes.get_mut(agent_id) else {
         return false;
     };
-    if !runtime.running || !put_first(&mut runtime.queue, None) {
+    if !runtime.running || runtime.queue.is_empty() {
         return false;
     }
     let Some(cancel) = runtime.cancel.clone() else {
         return false;
     };
+    if let Some(id) = message_id {
+        if !prioritize_message(runtime, id) {
+            return false;
+        }
+        // Asked for already (a second click): the message is first now, and
+        // the turn is told to stop once, not twice.
+        if runtime.interrupt {
+            save_inbox(agent_id, &runtime.queue);
+            return true;
+        }
+    }
     save_inbox(agent_id, &runtime.queue);
     runtime.interrupt = true;
     cancel.notify_one();
     true
+}
+
+/// A stale button must never stop another job. The chosen message and the
+/// user's own waiting messages before it in the same chat go to the front,
+/// in order; everything else keeps its order behind them.
+fn prioritize_message(runtime: &mut Runtime, id: &str) -> bool {
+    let direct = |m: &Inbound| {
+        matches!(m.from, From::User)
+            && m.room.is_none()
+            && !m.routine
+            && !m.outside
+            && m.resume == 0
+    };
+    let heard = super::steer::heard_ids(runtime);
+    let waiting = |m: &Inbound| direct(m) && !heard.contains(&m.id);
+    let Some(index) = runtime
+        .queue
+        .iter()
+        .position(|m| !id.is_empty() && m.id == id && waiting(m))
+    else {
+        return false;
+    };
+    let place = place_of(runtime.queue[index].conversation.as_deref());
+    let (first, rest): (Vec<_>, Vec<_>) = runtime
+        .queue
+        .drain(..=index)
+        .partition(|m| waiting(m) && place_of(m.conversation.as_deref()) == place);
+    for message in first.into_iter().chain(rest).rev() {
+        runtime.queue.push_front(message);
+    }
+    true
+}
+
+#[cfg(test)]
+#[test]
+fn send_now_targets_only_waiting_user_messages_in_order() {
+    let mut runtime = Runtime::default();
+    for (id, chat) in [
+        ("other", "b"),
+        ("first", "a"),
+        ("routine", "a"),
+        ("chosen", "a"),
+        ("later", "b"),
+    ] {
+        let mut m = user_inbound(id, id.into(), Some(id.into()));
+        m.conversation = Some(chat.into());
+        m.routine = id == "routine";
+        runtime.queue.push_back(m);
+    }
+    assert!(!prioritize_message(&mut runtime, "gone"));
+    assert!(!prioritize_message(&mut runtime, "routine"));
+    assert_eq!(runtime.queue[0].id, "other");
+    assert!(prioritize_message(&mut runtime, "chosen"));
+    assert_eq!(same_place_prefix(&runtime.queue), 2);
+    assert_eq!(
+        runtime
+            .queue
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "chosen", "other", "routine", "later"]
+    );
 }
 
 /// The app's own quiet turn (a memory tidy, a compaction) gives way: it is
@@ -531,21 +562,6 @@ pub async fn clear_tidy(agent_id: &str, bound: Duration) -> bool {
     }
 }
 
-/// Move what was said in `place` (a room's id, or `None` for the agent's own
-/// chat) ahead of the rest, each side keeping its order. False when nothing
-/// queued was said there.
-pub(super) fn put_first(queue: &mut VecDeque<Inbound>, place: Option<&str>) -> bool {
-    let here = |m: &Inbound| m.room.as_ref().map(|r| r.room_id.as_str()) == place;
-    if !queue.iter().any(here) {
-        return false;
-    }
-    let (mut first, rest): (VecDeque<Inbound>, VecDeque<Inbound>) =
-        std::mem::take(queue).into_iter().partition(here);
-    first.extend(rest);
-    *queue = first;
-    true
-}
-
 /// Called when a turn's cancel fired: whether it was an interruption, and if
 /// so, leave the next turn its preamble.
 pub(super) fn take_interrupt(agent_id: &str) -> bool {
@@ -559,13 +575,17 @@ pub(super) fn take_interrupt(agent_id: &str) -> bool {
     let activity = runtime.status.as_ref().and_then(|s| s.activity.clone());
     let was = runtime.prompt.as_deref().unwrap_or("");
     // A room turn's prompt is what it was asked there, quoted under the
-    // app's headers (`rooms::asks`): its note says so, and never that the
-    // user sent it.
-    runtime.interrupted = Some(match runtime.room {
-        Some(_) => prompts::interrupted_in_room(was, activity.as_deref()),
-        None => prompts::interrupted(was, activity.as_deref()),
+    // app's headers (`rooms::asks`): its note never says the user sent it.
+    let in_room = runtime
+        .conversation
+        .as_deref()
+        .and_then(rooms::of_conversation)
+        .is_some();
+    runtime.interrupted = Some(match in_room {
+        true => prompts::interrupted_in_room(was, activity.as_deref()),
+        false => prompts::interrupted(was, activity.as_deref()),
     });
-    runtime.interrupted_in = place_of(runtime.room.as_ref(), runtime.conversation.as_deref());
+    runtime.interrupted_in = place_of(runtime.conversation.as_deref());
     true
 }
 

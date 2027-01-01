@@ -52,28 +52,6 @@
   }
 }
 
-@keyframes agents-motion-working-open {
-  from {
-    height: 0;
-    margin-top: 0;
-    opacity: 0;
-  }
-  to {
-    height: var(--agents-motion-working-height);
-  }
-}
-
-@keyframes agents-motion-working-close {
-  from {
-    height: var(--agents-motion-working-height);
-  }
-  to {
-    height: 0;
-    margin-top: 0;
-    opacity: 0;
-  }
-}
-
 @keyframes agents-motion-resolve {
   from {
     min-height: var(--control-height-standard);
@@ -110,38 +88,40 @@
 /* Switching agents: AgentsView keeps the old conversation up until the new
    one's messages are in, and the new one lands already scrolled to its
    bottom (measured: no scroll frames, no layout shift). Its lines then fade
-   up in place — opacity only, so nothing moves. */
-.agent-chat__messages {
-  animation: agents-motion-fade-in var(--transition-interaction) backwards;
+   up in place — opacity only, so nothing moves. Only with `data-fade`, set
+   when the window is surely seen (fadeOnOpen, lib/chatMount.ts) and taken
+   off soon after: WebKit suspends animations in a hidden window, and a
+   launch behind other windows held every line at this fade's opacity 0. */
+.agent-chat__messages[data-fade] {
+  animation: agents-motion-fade-in var(--motion-hover) backwards;
 }
 
 /* The transcript fades out under the header and above the composer instead
    of hard-cutting. The band sits inside the messages' own padding, so at
-   rest nothing is faded. */
+   rest nothing is faded: at the bottom it is the dock's small gap, which is
+   all that is ever under the live row pinned there. */
 .agent-chat__scroll {
   mask-image: linear-gradient(
     to bottom,
     transparent,
     black var(--agents-motion-edge-fade),
-    black calc(100% - var(--agents-motion-edge-fade)),
+    black calc(100% - var(--agents-dock-gap)),
     transparent
   ); /* css-ok: mask alpha, not a colour */
 }
 
 /* ----------------------------------------------- working indicator */
 
-/* The indicator's height is known (one line, fixed min-height in
-   agents-chat.css), so it can open and close instead of popping. The chat's
-   ResizeObserver keeps the bottom pinned while it does, which turns the
-   height change into a smooth scroll rather than a jump. */
+/* The live row has its room from the first frame (its one line and the gap
+   under it), so the message box's edge never moves: it fades in and lifts
+   4px from the composer, and goes back the same way. Its timer, its counts
+   and a step's words changing move nothing. */
 .agent-chat__row--working[data-entering] {
-  overflow: hidden;
-  animation: agents-motion-working-open var(--agents-motion-enter) backwards;
+  animation: agents-motion-jump-in var(--motion-change) backwards;
 }
 
 .agent-chat__row--working[data-leaving] {
-  overflow: hidden;
-  animation: agents-motion-working-close var(--transition-interaction) forwards;
+  animation: agents-motion-jump-out var(--motion-exit) forwards;
 }
 
 /* "Editing PricingTable.tsx" → "Running tests": the new text eases in. */
@@ -221,13 +201,18 @@
 
 /* ---------------------------------------------------------- sidebar */
 
-/* Hover and selection keep the project row's fast background change; the
-   transform is what useFlipReorder animates when an agent moves to the
-   top, settling like a dragged project does. */
+/* Hover keeps the project row's fast background change; the transform is
+   what useFlipReorder animates when an agent moves to the top, settling
+   like a dragged project does. The chat you switch to is highlighted at
+   once: selection is not something to wait for. */
 .agents-list__row {
   transition:
     background var(--transition-interaction-fast),
     transform var(--agents-motion-settle);
+}
+
+.agents-list__row.is-current {
+  transition: transform var(--agents-motion-settle);
 }
 
 /* The unread mark pops in instead of cutting. */
@@ -262,6 +247,43 @@
 .agents-list > .agents-search__note,
 .agents-list > .agents-list__row[data-hidden] {
   animation: agents-motion-fade-in var(--transition-interaction) backwards;
+}
+
+/* ------------------------------------------------- the panel beside */
+
+/* The panel beside the chat (AgentActivity) arrives as a whole (its shell,
+   agents-work.css), and what it opens on is simply there. After that:
+
+   A card answered: its contents fade out (exit), then the next request's
+   come up from 4px below in the same card (change). The card's own surface
+   and its top edge never move; while it leaves nothing in it can be pressed.
+
+   A row that joins Now, or lands in Done, fades in 4px from its place
+   (change). Nothing flies across the list.
+
+   What follows any of those closes up once (usePanelSettle sets the
+   transform; this is its timing). No bounce, no scale, no stagger. */
+.activity-card[data-leaving] > * {
+  opacity: 0;
+  transition: opacity var(--motion-exit);
+}
+
+.activity-card[data-swapped] > * {
+  animation: agents-motion-jump-in var(--motion-change) backwards;
+}
+
+.activity-row[data-arrived] {
+  animation: agents-motion-jump-in var(--motion-change) backwards;
+}
+
+.agent-activity [data-settle] {
+  transition: transform var(--motion-change);
+}
+
+/* While a turn runs, a step new to its list arrives the same way (a call
+   that came back keeps its row; opening a run or history moves nothing). */
+.agent-work__steps[data-thread] > .agent-work__step[data-arrived] {
+  animation: agents-motion-jump-in var(--motion-change) backwards;
 }
 
 /* ---------------------------------------------------- menus & modals */
@@ -314,7 +336,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .agent-chat__messages,
+  .agent-chat__messages[data-fade],
   .agent-chat__messages > [data-arrived],
   .agent-chat__footer .agent-chat__jump,
   .agents-list > *,
@@ -329,8 +351,16 @@
   .agent-composer__notice,
   .agents-list__status > *,
   .agents-team__group[data-arrived],
-  .agents-team__row[data-arrived] {
+  .agents-team__row[data-arrived],
+  .activity-card[data-swapped] > *,
+  .agent-work__steps[data-thread] > .agent-work__step[data-arrived],
+  .activity-row[data-arrived] {
     animation: none;
+  }
+
+  .activity-card[data-leaving] > *,
+  .agent-activity [data-settle] {
+    transition: none;
   }
 
   .agent-peer__thread,

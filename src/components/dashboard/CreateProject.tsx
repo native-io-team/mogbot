@@ -24,9 +24,9 @@ import {
   UploadIcon,
 } from '@/components/icons';
 import { Button } from '../primitives/Button';
+import { IconButton } from '../primitives/IconButton';
 import { ModalFrame } from '../primitives/ModalFrame';
 import { Spinner } from '../primitives/Spinner';
-import { TextButton } from '../primitives/TextButton';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '../primitives/Tabs';
 import {
   useProjectCreation,
@@ -43,9 +43,6 @@ import { BRAND_LINKS } from '../../lib/brand';
 const TEMPLATE_GALLERY_ENABLED = BRAND_LINKS.templateApi !== null;
 import { TemplateCard } from './TemplateCard';
 import { SiteUrlPanel, normaliseUrl } from '../migration/SiteUrlPanel';
-import { availableOutcomes, outcomeFor, templateForOutcome } from '../../lib/projectOutcomes';
-
-const OUTCOMES = availableOutcomes(TEMPLATES);
 
 /** The three ways in: start from scratch, a template, or a live site's URL. */
 export type CreateProjectTab = 'scratch' | 'template' | 'url';
@@ -101,12 +98,6 @@ export function CreateProject({
   } = useProjectCreation({ onComplete, onCancel });
 
   const [setAsDefaultChecked, setSetAsDefaultChecked] = useState(false);
-  // Frameworks are a second question, asked only of people who open it. It
-  // starts open when the saved default belongs to no outcome (Eve agent).
-  const [showFrameworks, setShowFrameworks] = useState(
-    () => selectedTemplate !== null && outcomeFor(selectedTemplate.id) === null
-  );
-  const selectedOutcome = hasZipTemplate ? null : outcomeFor(selectedTemplate?.id);
 
   // Tab state: "scratch" = start from scratch, "template" = community templates
   const [activeTab, setActiveTab] = useState<CreateProjectTab>(initialTab);
@@ -308,13 +299,28 @@ export function CreateProject({
     if (formStep === 'select-template') {
       return (
         <div className="create-modal-content">
+          <div className="create-modal-header">
+            <div>
+              <h2>New project</h2>
+              <p>Select a starting point</p>
+            </div>
+            <IconButton
+              variant="ghost"
+              className="create-project-close"
+              onClick={onCancel}
+              aria-label="Close dialog"
+              title="Close dialog"
+              icon={<CloseIcon size={16} />}
+            />
+          </div>
+
           <Tabs value={activeTab} onValueChange={(next) => setActiveTab(next as typeof activeTab)}>
             <TabsList className="create-tabs" variant="stretch" aria-label="Project source">
               <TabsTab value="scratch" className="create-tab">
-                Start fresh
+                Start from Scratch
               </TabsTab>
               <TabsTab value="template" className="create-tab">
-                From a template
+                Start from Template
               </TabsTab>
               <TabsTab value="url" className="create-tab">
                 From a URL
@@ -324,66 +330,29 @@ export function CreateProject({
             <TabsPanel value="scratch" className="create-tab-panel">
               {activeTab === 'scratch' && (
                 <>
-                  <div className="stack-grid stack-grid--outcomes">
-                    {OUTCOMES.map((outcome) => {
-                      const picked = selectedOutcome?.id === outcome.id;
-                      const framework = templateForOutcome(
-                        outcome,
-                        TEMPLATES,
-                        selectedTemplate?.id ?? null,
-                        defaultTemplateId
-                      );
-                      // Which framework it will use, only where there's a choice.
-                      const meta =
-                        outcome.templateIds.length > 1 && framework ? framework.name : undefined;
-                      return (
-                        <TemplateCard
-                          key={outcome.id}
-                          name={outcome.name}
-                          description={outcome.description}
-                          meta={meta}
-                          selected={picked}
-                          onSelect={() => {
-                            if (framework) handleTemplateSelect(framework);
-                            setSetAsDefaultChecked(false);
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
-
-                  <TextButton
-                    className="create-more-options"
-                    aria-expanded={showFrameworks}
-                    onClick={() => setShowFrameworks((v) => !v)}
-                  >
-                    {showFrameworks ? 'Fewer options' : 'More options'}
-                  </TextButton>
-
-                  {showFrameworks &&
-                    TEMPLATE_GROUPS.map((group) => {
-                      const groupTemplates = TEMPLATES.filter((t) => t.category === group.id);
-                      if (groupTemplates.length === 0) return null;
-                      return (
-                        <div key={group.id} className="stack-group">
-                          <h3 className="stack-group-title">{group.label}</h3>
-                          <div className="stack-grid">
-                            {groupTemplates.map((template) => (
-                              <TemplateCard
-                                key={template.id}
-                                name={template.name}
-                                description={template.description}
-                                selected={selectedTemplate?.id === template.id && !hasZipTemplate}
-                                onSelect={() => {
-                                  handleTemplateSelect(template);
-                                  setSetAsDefaultChecked(false);
-                                }}
-                              />
-                            ))}
-                          </div>
+                  {TEMPLATE_GROUPS.map((group) => {
+                    const groupTemplates = TEMPLATES.filter((t) => t.category === group.id);
+                    if (groupTemplates.length === 0) return null;
+                    return (
+                      <div key={group.id} className="stack-group">
+                        <h3 className="stack-group-title">{group.label}</h3>
+                        <div className="stack-grid">
+                          {groupTemplates.map((template) => (
+                            <TemplateCard
+                              key={template.id}
+                              name={template.name}
+                              description={template.description}
+                              selected={selectedTemplate?.id === template.id && !hasZipTemplate}
+                              onSelect={() => {
+                                handleTemplateSelect(template);
+                                setSetAsDefaultChecked(false);
+                              }}
+                            />
+                          ))}
                         </div>
-                      );
-                    })}
+                      </div>
+                    );
+                  })}
 
                   {selectedTemplate &&
                     selectedTemplate.id !== defaultTemplateId &&
@@ -510,12 +479,25 @@ export function CreateProject({
     // Name entry step
     return (
       <div className="create-modal-content">
-        <p className="template-context">
-          Using{' '}
-          <strong>
-            {hasZipTemplate ? displayZipName?.replace('.zip', '') : selectedTemplate?.name}
-          </strong>
-        </p>
+        <div className="create-modal-header">
+          <div>
+            <h2>New project</h2>
+            <p className="template-context">
+              Using{' '}
+              <strong>
+                {hasZipTemplate ? displayZipName?.replace('.zip', '') : selectedTemplate?.name}
+              </strong>
+            </p>
+          </div>
+          <IconButton
+            variant="ghost"
+            className="create-project-close"
+            onClick={onCancel}
+            aria-label="Close dialog"
+            title="Close dialog"
+            icon={<CloseIcon size={16} />}
+          />
+        </div>
 
         <form
           onSubmit={(e) => {
@@ -528,7 +510,7 @@ export function CreateProject({
           }}
         >
           <label>
-            Project name
+            Project Name
             <input
               type="text"
               value={projectName}
@@ -554,7 +536,7 @@ export function CreateProject({
               Back
             </Button>
             <Button variant="primary" type="submit">
-              Create project
+              Create Project
             </Button>
           </div>
         </form>
@@ -563,13 +545,15 @@ export function CreateProject({
   };
 
   return (
+    // The shared ModalFrame (scrim, Escape, focus) around the original
+    // layout: its own header with the step's subtitle, so no frame header.
     <ModalFrame
       isOpen
       onClose={onCancel}
-      title="New project"
+      ariaLabel="New project"
       dismissable={!isCreating}
-      showCloseButton={!isCreating}
-      className="create-project-modal"
+      showCloseButton={false}
+      className="create-modal"
     >
       {renderContent()}
     </ModalFrame>

@@ -252,7 +252,7 @@ function Checks({ card }: { card: ResultCard }) {
 }
 
 /** Everything but the actions: shared by the live card, a version switched to and an older one opened up. */
-function ResultBody({
+export function ResultBody({
   agent,
   card,
   preview,
@@ -315,15 +315,21 @@ function ResultBody({
 
 const projectName = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
 
-/** A site's live preview: where it runs, and the two ways in. */
-function PreviewPanel({
+/**
+ * A site's live preview: where it runs, and the ways in. "Open in browser"
+ * is offered only where the preview pane is (`onBrowser`): the pane starts
+ * the site if it isn't up, and opens the address it is really served at.
+ */
+export function PreviewPanel({
   project,
   onOpen,
   onTest,
+  onBrowser,
 }: {
   project: string;
   onOpen: () => void;
   onTest?: () => void;
+  onBrowser?: () => void;
 }) {
   return (
     <div className="agent-result__preview" role="group" aria-label="Live preview">
@@ -342,6 +348,16 @@ function PreviewPanel({
             Test it
           </Button>
         )}
+        {onBrowser && (
+          <Button
+            variant="secondary"
+            leftIcon={<ExternalLinkIcon size={12} />}
+            onClick={onBrowser}
+            title="Opens the preview, and the same page in your browser"
+          >
+            Open in browser
+          </Button>
+        )}
         <Button variant="strong" leftIcon={<GlobeIcon size={14} />} onClick={onOpen}>
           Open preview
         </Button>
@@ -351,7 +367,7 @@ function PreviewPanel({
 }
 
 /** Ask for changes, in the card: one field, sent as a request to revise this result. */
-function AskComposer({
+export function AskComposer({
   card,
   onSend,
   onClose,
@@ -602,6 +618,11 @@ export const ResultCardView = memo(function ResultCardView({
                 onTest={
                   preview
                     ? () => preview.open(message.agentId, message.id, { test: true })
+                    : undefined
+                }
+                onBrowser={
+                  preview
+                    ? () => preview.open(message.agentId, message.id, { inBrowser: true })
                     : undefined
                 }
               />

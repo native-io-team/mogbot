@@ -3,7 +3,8 @@
 use super::*;
 
 /// `onward`: for an answer, who the request was asked on behalf of, by the
-/// helper's id (see [`ONWARD`]); the turn's outcome goes to them.
+/// helper's id (see [`ONWARD`]); the turn's outcome goes to them. Any other
+/// answer is told to the user (`switchboard`).
 pub(super) fn compose(batch: &[Inbound], onward: &HashMap<String, Vec<AgentRef>>) -> String {
     batch
         .iter()
@@ -23,7 +24,11 @@ pub(super) fn compose(batch: &[Inbound], onward: &HashMap<String, Vec<AgentRef>>
                         .unwrap_or_default(),
                     false => Vec::new(),
                 };
-                prompts::from_agent(&sender.name, &m.text, m.reply, &back_to)
+                let reply = match m.reply {
+                    false => prompts::Incoming::Request,
+                    true => prompts::Incoming::AnswerForUser,
+                };
+                prompts::from_agent(&sender.name, &m.text, reply, &back_to)
             }
         })
         .collect::<Vec<_>>()
@@ -120,37 +125,35 @@ pub fn describe_activity(line: &str) -> Option<String> {
     super::work::claude_actions(&value).pop().map(|a| a.doing)
 }
 
-/// The system prompt for a turn. A bound agent's own CLAUDE.md is carried
-/// in it, because its working directory is the project, not its home.
+/// The system prompt for a turn, the same shape for every agent: who it is
+/// and the short brief (`prompts::system_prompt`), where new projects go, how
+/// much to do on its own, apps the user declined, an admin's powers, the
+/// skills its engine doesn't read itself; the Chief's team, first-run
+/// guide and usage line on top. A bound agent's own CLAUDE.md is carried in
+/// it, because its working directory is the project, not its home.
 pub(in crate::agents) fn system_prompt_for(
     agent: &store::Agent,
     home: &std::path::Path,
     layout: &super::project::Layout,
 ) -> String {
     let mut prompt = system_prompt_base(agent, home, layout);
-    prompt.push_str("\n\n");
-    prompt.push_str(&prompts::usage_section(
-        super::usage_plan::mode().0,
-        agent.is_main,
-    ));
+    // Where a new project goes, so it shows in the user's Projects.
+    if let Ok(root) = crate::utils::projects_root() {
+        prompt.push_str(&format!(
+            "\n\n## Projects\n\nEvery new site or app is a new folder directly in `{}` (git init it), even when it goes with a project that lives somewhere else: only there does it show in the user's Projects. Work on an existing project where it already is; offer to move one that sits outside that folder, don't move it unasked.",
+            root.to_string_lossy()
+        ));
+    }
     // How much to do on its own: the user's level, or the strictest for a
     // turn answering outside text. Fixed per level, so the cache holds.
     prompt.push_str("\n\n");
-    // Its own level when its settings give it one (`policy`).
     prompt.push_str(&super::independence::prompt_section(
         super::policy::independence_for(agent, from_outside(&agent.id)),
     ));
-    // What it may do, the user's rules for it, and how to change either.
-    prompt.push_str("\n\n");
-    prompt.push_str(&super::policy::prompt_section(
-        &super::policy::effective(agent),
-        agent,
-    ));
-    // An admin's powers, said only in a turn that has them: fixed text, so
-    // the prompt changes only when the user flips the switch.
-    if super::admin::admin_now(agent) {
+    // Apps the user chose not to connect: don't ask, work around them.
+    if let Some(declined) = super::declined::prompt_section() {
         prompt.push_str("\n\n");
-        prompt.push_str(super::admin::PROMPT_SECTION);
+        prompt.push_str(&declined);
     }
     // Skills it saved, named with their files where its engine doesn't read
     // them itself (Codex, OpenCode, a turn in a project): `skills_learn`.
@@ -158,31 +161,8 @@ pub(in crate::agents) fn system_prompt_for(
         prompt.push_str("\n\n");
         prompt.push_str(&skills);
     }
-    // Apps the user chose not to connect: don't ask, work around them.
-    if let Some(declined) = super::declined::prompt_section() {
-        prompt.push_str("\n\n");
-        prompt.push_str(&declined);
-    }
-    // Who else is here and their latest result, in a few lines
-    // (`team_record`): enough to know whom to check with, never their chats.
-    if let Some(roster) = crate::agents::team_record::roster_for(agent) {
-        prompt.push_str("\n\n");
-        prompt.push_str(&roster);
-    }
-    // Its own open asks, so none drops between turns (`tasks`).
-    if let Some(own) = crate::agents::tasks::briefing_for(agent) {
-        prompt.push_str("\n\n");
-        prompt.push_str(&own);
-    }
     if agent.is_main {
-        if let Some(m) = crate::agents::missions::briefing(&crate::agents::missions::list()) {
-            prompt.push_str("\n\n");
-            prompt.push_str(&m);
-        }
-        if let Some(board) = crate::agents::tasks::board_for_chief() {
-            prompt.push_str("\n\n");
-            prompt.push_str(&board);
-        }
+        // Names and roles only, so it stays put (and cached) until the team changes.
         if let Some(team) = store::list()
             .ok()
             .and_then(|all| prompts::team(&all, &agent.id))
@@ -212,13 +192,11 @@ pub(super) fn system_prompt_base(
         .chars()
         .take(40_000)
         .collect();
-    prompts::system_prompt(
-        agent,
-        Some(&prompts::Bound {
-            home: &home.to_string_lossy(),
-            project: &project.to_string_lossy(),
-            identity: &identity,
-            copy: layout.copy.as_ref(),
-        }),
-    )
+    let bound = prompts::Bound {
+        home: &home.to_string_lossy(),
+        project: &project.to_string_lossy(),
+        identity: &identity,
+        copy: layout.copy.as_ref(),
+    };
+    prompts::system_prompt(agent, Some(&bound))
 }

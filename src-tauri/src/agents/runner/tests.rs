@@ -2,22 +2,6 @@
 
 use super::*;
 
-fn from_user(text: &str) -> Inbound {
-    Inbound {
-        id: String::new(),
-        text: text.into(),
-        from: From::User,
-        reply: false,
-        routine: false,
-        ticket: None,
-        room: None,
-        outside: false,
-        resume: 0,
-        typed: None,
-        conversation: None,
-    }
-}
-
 #[test]
 fn only_notes_and_what_others_said_leave_a_turn_silent() {
     for kind in [
@@ -34,99 +18,6 @@ fn only_notes_and_what_others_said_leave_a_turn_silent() {
     for kind in [MessageKind::User, MessageKind::Note, MessageKind::FromAgent] {
         assert!(!shows_user(kind), "{kind:?} isn't");
     }
-}
-
-#[test]
-fn a_take_over_waits_for_the_session_to_be_free_and_holds_it() {
-    let mut r = Runtime::default();
-    // Idle: the user can take it.
-    assert_eq!(r.claim(), Ok(()));
-    assert!(r.driven);
-    // Never twice.
-    assert_eq!(r.claim(), Err(Claim::Driven));
-
-    // A turn running, or waiting for a slot, is in the session.
-    let mut busy = Runtime {
-        running: true,
-        ..Default::default()
-    };
-    assert_eq!(busy.claim(), Err(Claim::Busy));
-    assert!(!busy.driven);
-    let mut waiting = Runtime {
-        queued: true,
-        ..Default::default()
-    };
-    assert_eq!(waiting.claim(), Err(Claim::Busy));
-}
-
-#[test]
-fn while_driven_nothing_starts_and_everything_waits_in_order() {
-    let mut r = Runtime::default();
-    r.claim().unwrap();
-    assert!(matches!(r.admit(from_user("one")), Ok(false)));
-    assert!(matches!(
-        r.admit(Inbound {
-            id: String::new(),
-            text: "from Finance".into(),
-            from: From::Agent {
-                sender: AgentRef {
-                    id: "f".into(),
-                    name: "Finance".into(),
-                },
-                hop: 1,
-            },
-            reply: false,
-            routine: false,
-            ticket: None,
-            room: None,
-            outside: false,
-            resume: 0,
-            typed: None,
-            conversation: None,
-        }),
-        Ok(false)
-    ));
-    assert!(!r.running, "no worker may start on a driven session");
-    let texts: Vec<_> = r.queue.iter().map(|m| m.text.as_str()).collect();
-    assert_eq!(texts, ["one", "from Finance"]);
-}
-
-#[test]
-fn handing_back_resumes_with_what_waited_and_tells_the_next_turn() {
-    let mut r = Runtime::default();
-    r.claim().unwrap();
-    r.admit(from_user("while you drove")).unwrap();
-    assert!(
-        r.release(Some("[handed back]".into()), false),
-        "a worker starts for the queue"
-    );
-    assert!(!r.driven);
-    assert!(r.running);
-    assert_eq!(r.interrupted.as_deref(), Some("[handed back]"));
-
-    // Nothing waiting: no worker, but the next turn is still told.
-    let mut quiet = Runtime::default();
-    quiet.claim().unwrap();
-    assert!(!quiet.release(Some("[handed back]".into()), false));
-    assert_eq!(quiet.interrupted.as_deref(), Some("[handed back]"));
-    assert!(
-        matches!(quiet.admit(from_user("later")), Ok(true)),
-        "an ordinary message starts a turn again"
-    );
-
-    // A hand-back of an agent nobody drove changes nothing.
-    let mut never = Runtime::default();
-    assert!(!never.release(Some("x".into()), false));
-    assert_eq!(never.interrupted, None);
-}
-
-#[test]
-fn a_take_over_that_failed_to_open_leaves_no_trace() {
-    let mut r = Runtime::default();
-    r.claim().unwrap();
-    assert!(!r.release(None, false));
-    assert_eq!(r.interrupted, None);
-    assert!(!r.driven);
 }
 
 #[test]
@@ -175,6 +66,8 @@ fn plain_text_is_not_an_activity() {
 fn agent_messages_are_framed_as_not_from_the_user() {
     let batch = vec![
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text: "Do X".into(),
             from: From::User,
@@ -188,6 +81,8 @@ fn agent_messages_are_framed_as_not_from_the_user() {
             conversation: None,
         },
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text: "Done Y".into(),
             from: From::Agent {
@@ -229,162 +124,6 @@ fn test_agent(model: Option<&str>) -> store::Agent {
     .unwrap();
     agent.model = model.map(str::to_string);
     agent
-}
-
-/// Agents made or imported by an older build (a registry entry without
-/// any of the usage fields) get the usage section on their next turn:
-/// it is app-owned, built into the system prompt from code, so nothing in
-/// their own CLAUDE.md is rewritten. The Chief also gets its own lines,
-/// and both get the user's mode.
-#[test]
-fn agents_from_an_older_build_are_told_to_show_their_work_without_touching_their_files() {
-    let _serial = store::tests_lock();
-    let root = tempfile::tempdir().unwrap();
-    store::set_root_for_tests(Some(root.path().to_path_buf()));
-    let home = tempfile::tempdir().unwrap();
-    let claude_md = home.path().join("CLAUDE.md");
-    let before = "Design the bakery site.\n\n## Memory\n\n- Prefers serif headings\n";
-    std::fs::write(&claude_md, before).unwrap();
-    let old: store::Agent = serde_json::from_value(serde_json::json!({
-        "id": "des1", "name": "Designer", "role": "Design", "shape": 0,
-        "color": "red", "createdAt": 0
-    }))
-    .unwrap();
-    let layout = super::super::project::layout(&old, home.path(), vec![]);
-    let prompt = system_prompt_for(&old, home.path(), &layout);
-    store::set_root_for_tests(None);
-
-    assert!(prompt.contains(prompts::SHOW_WORK));
-    assert!(prompt.contains("checkpoint: true"));
-    assert!(prompt.contains("ONE card"));
-    assert!(prompt.contains("Look before you scale"));
-    assert!(prompt.contains("Plumbing stays out of the chat"));
-    assert!(!prompt.contains("One short line before a long job is fine"));
-    // Nothing app-owned names an app (\"Ship Studio\" or this one).
-    assert!(!prompt.contains("Ship Studio"));
-    assert_eq!(std::fs::read_to_string(&claude_md).unwrap(), before);
-}
-
-#[test]
-fn agents_from_an_older_build_get_the_usage_section_without_touching_their_files() {
-    let _serial = store::tests_lock();
-    let root = tempfile::tempdir().unwrap();
-    store::set_root_for_tests(Some(root.path().to_path_buf()));
-    let home = tempfile::tempdir().unwrap();
-    let claude_md = home.path().join("CLAUDE.md");
-    let before = "Old instructions.\n\n## Memory\n\n- Likes tea\n";
-    std::fs::write(&claude_md, before).unwrap();
-    let old: store::Agent = serde_json::from_value(serde_json::json!({
-        "id": "imp1", "name": "Imported", "role": "Research", "shape": 0,
-        "color": "red", "createdAt": 0
-    }))
-    .unwrap();
-    let mut chief = old.clone();
-    chief.is_main = true;
-    let mode = super::super::usage_plan::Mode::UseItAll;
-    super::super::usage_plan::set_mode(mode, 1).unwrap();
-    let layout = super::super::project::layout(&old, home.path(), vec![]);
-    let agent_prompt = system_prompt_for(&old, home.path(), &layout);
-    let chief_prompt = system_prompt_for(&chief, home.path(), &layout);
-    store::set_root_for_tests(None);
-
-    assert!(agent_prompt.contains(&prompts::usage_section(mode, false)));
-    assert!(agent_prompt.contains("## Usage limits"));
-    assert!(agent_prompt.contains("Use it all before the refill"));
-    assert!(!agent_prompt.contains("set_usage_mode"));
-    assert!(chief_prompt.contains("set_usage_mode"));
-    assert_eq!(std::fs::read_to_string(&claude_md).unwrap(), before);
-}
-
-#[test]
-fn an_unbound_agents_command_line_is_unchanged() {
-    let agent = test_agent(Some("opus"));
-    let dirs = vec!["/u/ShipStudio".to_string(), "/ext/site".to_string()];
-    let layout = super::super::project::layout(&agent, std::path::Path::new("/h"), dirs.clone());
-    assert_eq!(layout.cwd, std::path::PathBuf::from("/h"));
-    let prompt = {
-        let _serial = store::tests_lock();
-        let root = tempfile::tempdir().unwrap();
-        store::set_root_for_tests(Some(root.path().to_path_buf()));
-        let prompt = system_prompt_for(&agent, std::path::Path::new("/h"), &layout);
-        let policy =
-            super::super::policy::prompt_section(&super::super::policy::effective(&agent), &agent);
-        store::set_root_for_tests(None);
-        (prompt, policy)
-    };
-    let (prompt, policy) = prompt;
-    // The same prompt, plus the app-owned usage, independence and
-    // "What you may do" sections every agent gets.
-    let usage = prompts::usage_section(super::super::usage_plan::Mode::Normal, false);
-    let independence =
-        super::super::independence::prompt_section(super::super::independence::Level::Judgement);
-    assert_eq!(
-        prompt,
-        format!(
-            "{}\n\n{usage}\n\n{independence}\n\n{policy}",
-            prompts::system_prompt(&agent, None)
-        )
-    );
-    let args = super::super::claude::args(
-        agent.model.as_deref(),
-        "sid",
-        true,
-        "http://x",
-        "/s/prompt.md",
-        &layout.add_dirs,
-    );
-    let expected: Vec<String> = [
-        "--print",
-        "--input-format",
-        "stream-json",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--include-partial-messages",
-        "--chrome",
-        "--settings",
-        r#"{"autoCompactEnabled":true}"#,
-        "--resume",
-        "sid",
-        "--permission-mode",
-        "acceptEdits",
-        "--permission-prompt-tool",
-        "mcp__app__approve",
-        "--mcp-config",
-        "http://x",
-        "--allowedTools",
-        "mcp__app",
-        "--append-system-prompt-file",
-        "/s/prompt.md",
-        "--add-dir",
-        "/u/ShipStudio",
-        "--add-dir",
-        "/ext/site",
-        "--disallowedTools",
-        "Edit(**/.git/**)",
-        "Edit(**/.shipstudio/**)",
-        "Edit(//u/ShipStudio/**/.git/**)",
-        "Edit(//u/ShipStudio/**/.shipstudio/**)",
-        "Edit(//ext/site/**/.git/**)",
-        "Edit(//ext/site/**/.shipstudio/**)",
-        "PREVIEW_ISOLATION",
-        "--disallowedTools=SendMessage,ListAgents",
-        "--model",
-        "opus",
-    ]
-    .map(String::from)
-    .to_vec();
-    let mut expected = expected;
-    for a in expected.iter_mut().filter(|a| *a == "PREVIEW_ISOLATION") {
-        *a = crate::preview_isolation::claude_flag();
-    }
-    // The shell deny rules follow the file-tool ones, in the same list.
-    let at = expected
-        .iter()
-        .position(|a| *a == crate::preview_isolation::claude_flag())
-        .unwrap();
-    expected.splice(at..at, super::super::reach::claude_bash_deny_rules());
-    assert_eq!(args, expected);
 }
 
 #[test]
@@ -448,6 +187,8 @@ fn a_queue_survives_on_disk_and_is_taken_once() {
     store::set_root_for_tests(Some(dir.path().to_path_buf()));
     let queue: VecDeque<Inbound> = [
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text: "Also check the footer".into(),
             from: From::User,
@@ -461,6 +202,8 @@ fn a_queue_survives_on_disk_and_is_taken_once() {
             conversation: None,
         },
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text: "Receipts filed.\nDetails follow".into(),
             from: From::Agent {
@@ -616,6 +359,8 @@ fn a_tidy_that_cant_compact_falls_back_to_a_fresh_start_from_the_worker() {
             .unwrap()
             .queue
             .push_back(Inbound {
+                call: None,
+                cap: None,
                 id: "m1".into(),
                 text: "next".into(),
                 from: From::User,
@@ -673,6 +418,8 @@ fn starting_fresh_waits_for_a_card_or_a_delegated_answer() {
             let r = runtimes.get_mut(&b.id).unwrap();
             r.owed.clear();
             r.queue.push_back(Inbound {
+                call: None,
+                cap: None,
                 id: String::new(),
                 text: "Draw the logo".into(),
                 from: From::Agent {
@@ -776,34 +523,6 @@ fn a_fresh_start_or_an_engine_switch_drops_the_preamble_for_the_old_conversation
 }
 
 #[test]
-fn moving_a_driven_agent_out_of_its_session_is_refused_for_every_caller() {
-    in_scratch_store(|| {
-        let a = conversing("Finance");
-        claim_for_takeover(&a.id).unwrap();
-        let err = update_settings(&a.id, true, |a| a.switch_engine(Engine::Codex))
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("You're driving Finance"), "{err}");
-        assert_eq!(store::get(&a.id).unwrap().engine, Engine::Claude);
-        // What doesn't move the session is fine meanwhile.
-        let renamed = update_settings(&a.id, false, |a| a.role = "Counts".into()).unwrap();
-        assert_eq!(renamed.role, "Counts");
-        RUNTIMES.lock().unwrap().remove(&a.id);
-    });
-}
-
-#[test]
-fn releasing_a_deleted_agents_take_over_drops_what_waited_and_starts_nothing() {
-    let mut r = Runtime::default();
-    r.claim().unwrap();
-    r.admit(from_user("while you drove")).unwrap();
-    assert!(!r.release(Some("[handed back]".into()), true));
-    assert!(r.queue.is_empty());
-    assert!(!r.running && !r.driven);
-    assert_eq!(r.interrupted, None);
-}
-
-#[test]
 fn one_list_of_session_variables_for_turns_and_terminals() {
     let names = [
         "HOME",
@@ -896,11 +615,13 @@ fn the_recap_starts_after_the_last_fresh_start() {
     divider.fresh = true;
     let log = vec![
         said(MessageKind::User, "The old budget is secret"),
-        said(MessageKind::Agent, "Noted"),
+        said(MessageKind::Agent, "Which budget?"),
         divider,
         said(MessageKind::User, "New topic"),
         said(MessageKind::Agent, "Sure"),
     ];
+    // A routine or teammate can speak first after the switch.
+    assert!(recap_open(&log[..3]).is_empty());
     assert_eq!(recap_lines(&log), vec!["User: New topic", "You: Sure"]);
     assert_eq!(recap_lines(&log[..2]).len(), 2, "no divider: all of it");
 }
@@ -975,6 +696,8 @@ fn a_message_sent_mid_turn_reaches_the_agent_once() {
     let reply = new_message(id, MessageKind::Agent, "On it");
     let later = new_message(id, MessageKind::User, "Also add the event dates");
     let inbound = |m: &AgentMessage| Inbound {
+        call: None,
+        cap: None,
         id: m.id.clone(),
         text: m.text.clone(),
         from: From::User,
@@ -1058,4 +781,41 @@ async fn keep_makes_a_tidy_give_way_but_never_the_users_turn() {
     assert!(RUNTIMES.lock().unwrap().get(id).unwrap().interrupt);
     drop(quiet);
     RUNTIMES.lock().unwrap().remove(id);
+}
+
+/// Only work the user waits on notifies when it ends: their own ask, a
+/// routine or an app note (no agent origin), or an answer to a request made
+/// for them. Another agent's word alone is the team talking among itself.
+#[test]
+fn a_turn_answering_only_other_agents_notifies_nobody() {
+    assert!(
+        waited_on(false, false, false),
+        "the user, a routine or the app"
+    );
+    assert!(!waited_on(true, false, false), "another agent alone");
+    assert!(
+        waited_on(true, true, false),
+        "the user's words carried over"
+    );
+    assert!(waited_on(true, false, true), "an answer asked for the user");
+
+    let id = "waits-on-test";
+    {
+        let mut rt = RUNTIMES.lock().unwrap();
+        let r = rt.entry(id.into()).or_default();
+        r.running = true;
+        r.origin = Some("chief".into());
+    }
+    assert!(!user_waits_on(id));
+    RUNTIMES.lock().unwrap().get_mut(id).unwrap().for_user = true;
+    assert!(user_waits_on(id));
+    {
+        let mut rt = RUNTIMES.lock().unwrap();
+        let r = rt.get_mut(id).unwrap();
+        r.for_user = false;
+        r.origin = None;
+    }
+    assert!(user_waits_on(id));
+    RUNTIMES.lock().unwrap().remove(id);
+    assert!(user_waits_on("never-ran"), "nothing known: say it");
 }

@@ -38,11 +38,35 @@ You can also ask the Chief in chat: "Make me an agent that…". It replies with 
 
 There are also ready-made agents to start from (Research assistant, Inbox triage, Weekly review).
 
+## How every agent works
+
+Every agent, the Chief included, works the way its engine does on its own, as if you were using
+Claude Code, Codex or OpenCode directly: it keeps its own to-do list and can use helpers
+for parallel work. When it needs something from a
+teammate it asks and waits for the answer; if the teammate takes longer than a few minutes, it
+tells you who's still on it, and the answer comes back to it when it's ready.
+
+After this update the Chief's chat shows a short note once (if you had already written to the
+Chief): **What changed with your agents**. **Got it** puts it away, **Send
+feedback** opens the bug report form, or, in builds without one, puts "Report this problem to the
+people who make the app: " in the Chief's message box for you to finish and send (the Chief then
+shows you the exact report on a card before it goes). To see it again, press ⌘K and choose **What
+changed with agents**.
+
+If an agent had to-dos on the list the app used to keep, its chat shows them once, in a bar above
+the message box, as "N to-dos from before this update": **Keep in memory** puts one line about them in its memory,
+**Clear** puts them away. A paused agent that has messages from teammates waiting is named once in
+the Chief's chat; they run when you resume it.
+
 ## The briefing
 
 An agent's briefing is what it's told to do and how. Change it in the agent's editor (**Edit
 agent**), or tell the Chief what to change. A new agent opens with a short welcome in its
 own voice and three things you can tap to start.
+
+When a briefing changes, an existing Codex conversation gets the update on its next turn,
+and keeps its chat and history. An older Codex can't take the update: the conversation
+carries on with its earlier briefing until Codex is updated or you start a new conversation.
 
 ## Edit agent
 
@@ -58,10 +82,10 @@ On **Agent**, the rows are grouped:
 - **How it runs**: Claude Code, Codex or OpenCode (a choice once two are set up), the model, and
   the project it works in. Change the model or effort from **Model** in the agent's **⋯** menu; it applies from its next
   message. The message box is one bar with a **+** to attach files, your words, the microphone and Send.
-- **On its own**: its independence, what it may always do beyond its level, and the Admin switch. An admin (the Chief by default) answers its team's requests that aren't sends: local work, and web or app reads. Sending, posting, spending, pushing, deleting, logins and the browser stay yours.
+- **On its own**: its independence, and what it may always do beyond its level. No agent answers another agent's requests: every card waits for you (or for what your independence level covers).
 - **What it can use**: its apps and access, and its skills.
 
-A row with a › opens its own page in place; **‹ Edit agent** comes back. Independence, Admin,
+A row with a › opens its own page in place; **‹ Edit agent** comes back. Independence,
 apps and skills change the moment you change them. The name, line, briefing, model and project
 save when you press **Done**; **Cancel** leaves them as they were. **Delete agent** is the red row
 at the bottom.
@@ -158,18 +182,3 @@ Outreach. Folders are optional; until you make one, your agents stay in one list
 Folders are kept on your computer, so your phone and the Chief see the same ones. ⌘K → **Show
 agents in one list** hides them in that window, and **Group agents by project** groups by
 project instead.
-
-## Share an agent as a recipe
-
-A recipe is an agent's definition without anything it knows: its role, briefing, routines (as
-words), the apps it uses by name, its look, and a suggested independence level.
-
-- Choose **Share as a recipe…** from the agent's menu, or ask the Chief.
-- The sheet shows exactly what's in the file, and counts what was removed (emails, phone numbers,
-  file paths, anything that looks like a key).
-- **Never in a recipe:** memory, conversations, logins, keys, or which accounts it uses.
-- **Save file…** or **Copy as text**.
-
-To use a recipe, drop the file on the Agents window, or paste it into the Chief's chat. You review
-it on one card before anything is made. Its routines arrive paused, and its suggested independence
-is only applied if it's stricter than your team's.

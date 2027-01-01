@@ -1,6 +1,6 @@
 [package]
 name = "mogbot"
-version = "1.1.5"
+version = "1.1.10"
 description = "A desktop app for running your own team of AI agents."
 authors = ["Julian Galluzzo", "Ship Studio contributors"]
 license = "MIT"
@@ -37,6 +37,8 @@ iana-time-zone = "0.1"
 which = "6"
 base64 = "0.22"
 url = "2"
+# Reading the user's Codex config.toml to pin its approval settings (agents/codex_pins.rs).
+toml = "0.9"
 unicode-normalization = "0.1"
 regex = "1"
 tauri-plugin-screenshots = "2.2.0"

@@ -381,6 +381,7 @@ pub fn live_work() -> crate::agents::work::TurnWork {
                 summary: Some("42 passed, 3 failed".into()),
                 output: vec!["Tests: 3 failed, 42 passed, 45 total".into()],
                 has_exact: false,
+                agent_id: None,
             },
         ],
         files: Vec::new(),
@@ -397,12 +398,14 @@ pub fn live_work() -> crate::agents::work::TurnWork {
             can_stop: true,
             chrome: false,
             locked: false,
+            agent_id: None,
         }),
         last_sign_at: Some(1_762_290_500_000),
         quiet_since: Some(1_762_290_420_000),
         project: None,
         own_browser: false,
         steps_omitted: false,
+        last_step_at: None,
         engine: None,
         account: None,
         model: None,
@@ -424,7 +427,6 @@ pub fn overview() -> Value {
         status,
         home: "/Users/julian/Library/Application Support/ShipStudio/agents/a1".into(),
         tasks: None,
-        takeover: None,
         // Its own level, above the team's Go hard.
         independence: Some(crate::agents::independence::Level::FullSend),
         ran_on: Some(crate::commands::agents::RanOn {
@@ -590,11 +592,9 @@ pub struct Stub {
     /// `agents.setAgentIndependence` calls: (agent, its own level or the team's).
     pub agent_levels: Mutex<Vec<(String, Option<crate::agents::independence::Level>)>>,
     pub import_choices: Mutex<Vec<crate::agents::import_choice::Choice>>,
-    pub admins: Mutex<Vec<(String, bool)>>,
     /// `agents.accounts.use` / `.reorder` calls: (engine, ids in order).
     pub account_orders: Mutex<Vec<(String, Vec<String>)>>,
     /// Usage changes from the phone: "mode save", "add <text>", "spend".
-    pub usage_changes: Mutex<Vec<String>>,
     /// Agents started fresh, by id.
     pub fresh: Mutex<Vec<String>>,
     /// The agent's conversations: (id, title), the first first; and the current one.
@@ -779,9 +779,7 @@ impl Stub {
             independence: Mutex::new(Vec::new()),
             agent_levels: Mutex::new(Vec::new()),
             import_choices: Mutex::new(Vec::new()),
-            admins: Mutex::new(Vec::new()),
             account_orders: Mutex::new(Vec::new()),
-            usage_changes: Mutex::new(Vec::new()),
             fresh: Mutex::new(Vec::new()),
             rewinds: Mutex::new(Vec::new()),
             forks: Mutex::new(Vec::new()),
@@ -1607,14 +1605,6 @@ impl Backend for Stub {
         Ok(json!({ "choice": choice }))
     }
 
-    async fn set_admin(&self, agent_id: &str, admin: bool) -> Result<Value, CommandError> {
-        self.admins
-            .lock()
-            .unwrap()
-            .push((agent_id.to_string(), admin));
-        Ok(json!({ "agentId": agent_id, "admin": admin }))
-    }
-
     async fn set_agent_independence(
         &self,
         agent_id: &str,
@@ -2119,84 +2109,6 @@ impl Backend for Stub {
         Ok(json!({ "window": window }))
     }
 
-    async fn missions(&self) -> Result<Value, CommandError> {
-        use crate::agents::engine::Engine;
-        use crate::agents::missions::*;
-        let mut m = Mission::new(
-            "Get the pipeline to 20 qualified leads",
-            vec![Criterion {
-                id: "c1".into(),
-                text: "20 leads with a call booked".into(),
-                kind: CriterionKind::Count,
-                target: Some(20.0),
-                start: Some(0.0),
-                value: Some(11.0),
-                unit: Some("leads".into()),
-                status: Status::InProgress,
-                source: Some("Native OS · read 11:02 pm".into()),
-                note: Some("6 from agencies".into()),
-            }],
-            vec![
-                Share::usage(Engine::Claude, 30.0),
-                Share::time(Engine::OpenCode, 86_400_000),
-            ],
-            1_762_675_200_000,
-        );
-        m.state = State::Blocked;
-        m.end_at = Some(1_763_000_000_000);
-        m.asks_first = vec!["Never email a client".into()];
-        m.updates = Updates {
-            when_blocked: true,
-            each_milestone: true,
-            daily_at: Some(1080),
-        };
-        m.blocked = Some(Blocked {
-            what: "Can't read Native OS".into(),
-            app: Some("Native OS".into()),
-            affects: Some("Scout".into()),
-        });
-        m.push_event("Scout", "Booked 2 calls.", 1_762_675_300_000);
-        m.checked_by = Some(Engine::Codex);
-        m.verdicts = vec![Verdict {
-            criterion: "c1".into(),
-            result: Met::Met,
-            evidence: Some("Native OS shows 20".into()),
-        }];
-        m.finished_at = Some(1_762_675_400_000);
-        m.paused_by = Some(Engine::Claude);
-        m.summary = Some("3 more are in conversation.".into());
-        m.agents = vec![MissionAgent {
-            name: "Scout".into(),
-            engine: Engine::Claude,
-            status: "Working".into(),
-        }];
-        m.asks = vec![Ask {
-            id: "a1".into(),
-            text: "Your OK on 12 intro emails".into(),
-            detail: Some("Nothing goes out until you approve.".into()),
-        }];
-        m.shares[0].account_id = Some("acct1".into());
-        m.heartbeat_at = Some(1_762_675_390_000);
-        m.shares[0].used_pct = 11.0;
-        m.shares[0].read_at = Some(1_762_675_350_000);
-        m.id = "m1".into();
-        Ok(serde_json::to_value(vec![m]).unwrap())
-    }
-
-    async fn mission_act(
-        &self,
-        _id: &str,
-        action: &str,
-        _engine: Option<&str>,
-        _points: Option<f64>,
-    ) -> Result<Value, CommandError> {
-        Ok(json!({ "said": action }))
-    }
-
-    async fn mission_setup(&self, action: &str, _draft: Value) -> Result<Value, CommandError> {
-        Ok(json!({ "said": action }))
-    }
-
     async fn morning_brief(&self) -> Result<Value, CommandError> {
         Ok(
             json!({ "on": true, "at": 8 * 60, "always": false, "lastPostedAt": 1_762_675_200_000_i64 }),
@@ -2264,53 +2176,14 @@ impl Backend for Stub {
         }))
     }
 
-    async fn end_of_day(&self) -> Result<Value, CommandError> {
-        Ok(json!({ "on": true, "at": 18 * 60 }))
-    }
-
-    async fn set_end_of_day(&self, on: bool, at: u32) -> Result<Value, CommandError> {
-        Ok(json!({ "on": on, "at": at }))
-    }
-
-    async fn usage_set_mode(&self, mode: &str) -> Result<Value, CommandError> {
-        self.usage_changes
-            .lock()
-            .unwrap()
-            .push(format!("mode {mode}"));
-        self.usage_plan().await
-    }
-
-    async fn spare_add(&self, text: &str, agent_id: Option<&str>) -> Result<Value, CommandError> {
-        self.usage_changes.lock().unwrap().push(match agent_id {
-            Some(a) => format!("add {text} for {a}"),
-            None => format!("add {text}"),
-        });
-        self.usage_plan().await
-    }
-
-    async fn spare_spend_now(&self) -> Result<Value, CommandError> {
-        self.usage_changes.lock().unwrap().push("spend".into());
-        Ok(
-            json!({ "line": "Chief of Staff is starting your ideas for leftover usage (2 waiting)." }),
-        )
-    }
-
     async fn usage_plan(&self) -> Result<Value, CommandError> {
         use crate::agents::engine::Engine;
-        use crate::agents::forecast::PerRun;
         use crate::agents::inventory::*;
         use crate::agents::quota::QuotaWindow;
-        use crate::agents::usage_plan::{ItemState, Mode, Spare, SpareItem};
-        // Every optional field set: a reading with a plan, an account out,
-        // other compute running and not, a spare window, an estimate.
-        let per = PerRun {
-            estimate: true,
-            tokens: 41_000,
-            low: 12_000,
-            high: 90_000,
-            runs: 37,
-            days: 5,
-        };
+        use crate::agents::usage_plan::Mode;
+        // A reading with a plan, an account out, other compute running and
+        // not. Modes, the list, forecasts and "Where it went" were removed
+        // (17 Dec 2026): their fields are sent empty for older phones.
         let window = QuotaWindow {
             kind: "five_hour".into(),
             used_percent: Some(38.0),
@@ -2349,29 +2222,8 @@ impl Backend for Stub {
                 same_as: None,
                 maybe_same_as: None,
                 org_name: Some("Example".into()),
-                spent: vec![crate::agents::usage_story::ChangeRun {
-                    agent_id: "a1".into(),
-                    name: "Riley".into(),
-                    routine: None,
-                    turns: 4,
-                    tokens: 182_000,
-                }],
-                changes: vec![crate::agents::usage_story::UsageChange {
-                    kind: "five_hour".into(),
-                    window_minutes: None,
-                    from: 20.0,
-                    to: 38.0,
-                    since: 1_762_280_000_000,
-                    until: 1_762_290_000_000,
-                    runs: vec![crate::agents::usage_story::ChangeRun {
-                        agent_id: "a1".into(),
-                        name: "Riley".into(),
-                        routine: Some("Morning brief".into()),
-                        turns: 2,
-                        tokens: 90_000,
-                    }],
-                    nothing_here: false,
-                }],
+                spent: Vec::new(),
+                changes: Vec::new(),
             },
             AccountLine {
                 engine: Engine::Claude,
@@ -2441,8 +2293,8 @@ impl Backend for Stub {
         // set (a soonest reset, who is back first, a run-out estimate).
         let totals = crate::agents::compute::totals(&accounts, 1_762_295_000_000);
         let inv = Inventory {
-            mode: Mode::UseItAll,
-            mode_set_at: Some(1_762_200_000_000),
+            mode: Mode::Normal,
+            mode_set_at: None,
             engines: vec![EngineLine {
                 id: Engine::Claude,
                 label: "Claude Code",
@@ -2451,7 +2303,7 @@ impl Backend for Stub {
                 agents: 3,
                 next_account: Some("This Mac".into()),
                 all_out: false,
-                per_turn: Some(per.clone()),
+                per_turn: None,
             }],
             accounts,
             local: vec![
@@ -2468,40 +2320,22 @@ impl Backend for Stub {
                     agents: None,
                 },
             ],
-            spare: vec![Spare {
-                engine: Engine::Claude,
-                account_id: "default".into(),
-                account_name: "This Mac".into(),
-                next: true,
-                kind: "five_hour".into(),
-                window_minutes: Some(300),
-                used_percent: 38.0,
-                resets_at: 1_762_300_000_000,
-                observed_at: 1_762_290_000_000,
-            }],
-            backlog: vec![SpareItem {
-                id: "s1".into(),
-                text: "Read the three papers in Downloads and summarise them".into(),
-                agent_id: Some(AGENT.into()),
-                added_by: "you".into(),
-                added_at: 1_762_100_000_000,
-                state: ItemState::Started,
-                started_at: Some(1_762_295_000_000),
-            }],
+            spare: Vec::new(),
+            backlog: Vec::new(),
             agents: vec![AgentLine {
                 id: AGENT.into(),
                 name: "Finance".into(),
                 engine: Engine::Claude,
                 model: Some("sonnet".into()),
                 is_main: false,
-                per_turn: Some(per.clone()),
+                per_turn: None,
             }],
             routines: vec![RoutineLine {
                 agent_id: AGENT.into(),
                 id: "r1".into(),
                 what: "Morning brief".into(),
                 when: false,
-                per_run: Some(per),
+                per_run: None,
             }],
             totals,
             sign_in_changes: vec![crate::agents::sign_in_change::SignInChange {
@@ -3048,7 +2882,7 @@ pub fn apps_fixture() -> Value {
 pub fn on_its_own_fixture() -> Value {
     use crate::agents::connections::Access;
     use crate::agents::independence::Level;
-    use crate::agents::on_its_own::{build, AppFact, BrowserFact, Facts, SlackFact};
+    use crate::agents::on_its_own::{build, AppFact, BrowserFact, Facts};
     use crate::agents::permissions::{Rule, RuleKind, Scope};
     let rule = |id: &str, value: &str, said: Option<&str>| Rule {
         id: id.into(),
@@ -3094,9 +2928,7 @@ pub fn on_its_own_fixture() -> Value {
             your_chrome: false,
             agents_browser: true,
         },
-        admin: true,
         pinned_account: Some("Work".into()),
-        slack: Some(SlackFact { by_itself: true }),
     });
     serde_json::to_value(v).unwrap()
 }
@@ -3426,6 +3258,9 @@ pub fn login_card() -> crate::agents::store::AgentMessage {
                 url: None,
                 opened_at: None,
             }),
+            site: Some("mail.google.com".into()),
+            chrome_sign_in: false,
+            on_behalf: false,
             also_for: vec!["Ops".into()],
         }),
         send_from: None,

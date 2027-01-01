@@ -38,7 +38,6 @@ import {
 import { Button } from '../primitives/Button';
 import { IconButton } from '../primitives/IconButton';
 import { TextField } from '../primitives/TextField';
-import { SegmentedControl } from '../primitives/SegmentedControl';
 import { StatusPill, type StatusTone } from '../primitives/StatusPill';
 import { Dropdown, DropdownDivider, DropdownItem } from '../primitives/Dropdown';
 import type { AgentEngine } from '../../lib/agents';
@@ -62,7 +61,6 @@ import {
   type GlanceUsed,
 } from '../../../packages/companion-protocol/src/usageGlance';
 import { pinnedLine } from '../../../packages/companion-protocol/src/accountSwitcher';
-import { AgentKey } from './AgentKey';
 import { THIS_COMPUTER } from '../../lib/computer';
 
 export const ENGINE_ICON: Record<AgentEngine, typeof ClaudeIcon> = {
@@ -457,8 +455,8 @@ function Section({
 /**
  * One account, in full: its name, state and what tells it apart, with
  * "Use this one now" and its menu (rename, move, sign in again, remove);
- * its notices; its limits against pace, or who used it (Limits | Tokens);
- * and where its usage went.
+ * its notices; and its limits against pace. ("Where it went" and who used
+ * it this week were removed on 17 Dec 2026.)
  */
 export function AccountDetail({
   k,
@@ -475,7 +473,6 @@ export function AccountDetail({
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(k.name);
   const [confirming, setConfirming] = useState(false);
-  const [view, setView] = useState<'limits' | 'tokens'>('limits');
   const pinned = pinnedLine(k.pinnedBy);
   const Icon = ENGINE_ICON[k.engine];
   const save = async () => {
@@ -485,7 +482,6 @@ export function AccountDetail({
     }
     if (await actions.onRename(name)) setEditing(false);
   };
-  const tokens = view === 'tokens' && k.agents.length > 0;
 
   return (
     <article
@@ -641,29 +637,8 @@ export function AccountDetail({
       {pinned && <p className="usage-section__muted">{pinned}</p>}
 
       {k.state !== 'same' && k.signedIn && (
-        <Section
-          id={`usage-account-${k.id}-limits`}
-          title={tokens ? 'Used by these agents this week' : 'Limits'}
-          aside={
-            k.agents.length > 0 ? (
-              <div className="usage-switch" data-testid="usage-view-switch">
-                <SegmentedControl
-                  aria-label="Show limits or tokens"
-                  value={view}
-                  size="default"
-                  options={[
-                    { value: 'limits', label: 'Limits' },
-                    { value: 'tokens', label: 'Tokens' },
-                  ]}
-                  onValueChange={(v) => setView(v)}
-                />
-              </div>
-            ) : null
-          }
-        >
-          {tokens ? (
-            <AgentsTable k={k} />
-          ) : k.limits.length > 0 ? (
+        <Section id={`usage-account-${k.id}-limits`} title="Limits">
+          {k.limits.length > 0 ? (
             <div className="usage-key__limits">
               {k.limits.map((l) => (
                 <LimitRow key={l.key} limit={l} />
@@ -678,81 +653,7 @@ export function AccountDetail({
           )}
         </Section>
       )}
-
-      {k.changes.length > 0 && (
-        <Section id={`usage-account-${k.id}-story`} title="Where it went">
-          <ol className="usage-key__story" aria-label={`Where ${k.name}’s usage went`}>
-            {k.changes.map((c) => (
-              <li
-                key={c.key}
-                className="usage-key__change"
-                data-elsewhere={c.elsewhere ? true : undefined}
-              >
-                <div className="usage-key__change-head">
-                  <span className="usage-key__change-title">{c.title}</span>
-                  <span className="usage-key__change-when">{c.when}</span>
-                </div>
-                {c.runs.length > 0 && (
-                  <ul className="usage-key__change-runs">
-                    {c.runs.map((r) => (
-                      <li key={r}>{r}</li>
-                    ))}
-                  </ul>
-                )}
-                {c.elsewhere && <p className="usage-key__elsewhere">{c.elsewhere}</p>}
-              </li>
-            ))}
-          </ol>
-          <p className="usage-section__muted">
-            Each task shows the tokens its engine reported; a rise isn’t divided between tasks. Use
-            of the same plan outside these agents counts too.
-          </p>
-        </Section>
-      )}
     </article>
-  );
-}
-
-/** Who used this account this week: agent key, name, tokens, messages, in aligned columns. */
-function AgentsTable({ k }: { k: StackKey }) {
-  return (
-    <div className="usage-table" role="table" aria-label={`Who used ${k.name} this week`}>
-      <div className="usage-table__row usage-table__row--head" role="row">
-        <span role="columnheader" className="usage-table__agent">
-          Agent
-        </span>
-        <span role="columnheader" className="usage-table__num">
-          Tokens
-        </span>
-        <span role="columnheader" className="usage-table__num">
-          Messages
-        </span>
-      </div>
-      {k.agents.map((a) => (
-        <div key={a.key} className="usage-table__row" role="row">
-          <span role="cell" className="usage-table__agent">
-            <AgentKey id={a.agentId} name={a.name} size="sm" />
-            <span className="usage-table__name">{a.name}</span>
-            <span
-              className="usage-table__share"
-              style={{ '--usage-table-share': `${a.share}%` } as CSSProperties}
-              role="img"
-              aria-label={`${a.share}% of its tokens`}
-            />
-          </span>
-          <span role="cell" className="usage-table__num">
-            {a.tokensText}
-          </span>
-          <span role="cell" className="usage-table__num">
-            {a.turns}
-          </span>
-        </div>
-      ))}
-      <p className="usage-section__muted usage-table__note">
-        Tokens as Claude Code or Codex reported them for what these agents did. Not a cost: your
-        plan isn’t billed per token.
-      </p>
-    </div>
   );
 }
 

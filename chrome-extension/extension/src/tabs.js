@@ -229,10 +229,15 @@ export class Tabs {
     return null;
   }
 
-  /** Make the tab the shown one of its window: Chrome paints only that. */
-  async focus(agent, tabId) {
+  /**
+   * Make the tab the shown one of its window: Chrome paints only that.
+   * `raise`: its window comes to the front too, for the user to sign in.
+   */
+  async focus(agent, tabId, raise = false) {
     await this.owned(agent, tabId);
     const tab = await this.chrome.tabs.update(tabId, { active: true });
+    if (raise && tab && tab.windowId !== undefined)
+      await this.chrome.windows.update(tab.windowId, { focused: true });
     return this.info(tab, agent);
   }
 

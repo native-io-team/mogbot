@@ -1380,9 +1380,6 @@ pub async fn bring_in(app: &AppHandle, agent_id: &str) {
     let Some(copy) = store::get(agent_id).ok().and_then(|a| waiting_copy(&a)) else {
         return;
     };
-    if super::runner::driven(agent_id) {
-        return;
-    }
     let _guard = lock(&copy.project).await;
     let Ok(agent) = store::get(agent_id) else {
         return;
@@ -1728,13 +1725,6 @@ pub(super) async fn refuse_while_working(agent: &store::Agent) -> Result<(), Com
             agent.name
         )));
     }
-    // A take-over's terminal runs in the copy: it can't go from under it.
-    if super::runner::driven(&agent.id) {
-        return Err(CommandError::expected(format!(
-            "You're driving {} in a terminal, in this copy. Hand it back first.",
-            agent.name
-        )));
-    }
     Ok(())
 }
 
@@ -2049,6 +2039,9 @@ mod tests {
     }
 
     async fn copy_of(repo: &Path, root: &Path, agent: &str, ask: &str) -> TaskCopy {
+        // As `start` makes one: under the repository's lock. Two at once without it
+        // can trip git on the other's half-written records.
+        let _one_at_a_time = lock(&repo.to_string_lossy()).await;
         create(repo, root, &format!("id-{agent}"), agent, ask)
             .await
             .unwrap()

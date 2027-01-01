@@ -1,8 +1,9 @@
 /**
  * Desk-only views for people who want to see under the hood
- * (`commands/agents_desk.rs`): which account and model ran a turn, a step's
- * exact command, what a turn was told, every routine at once, and the logs.
- * The phone has none of these: what they return is kept on this Mac only.
+ * (`commands/agents_desk.rs`): a step's exact command, what a turn was
+ * told, every routine at once, and the logs. The phone has none of these:
+ * what they return is kept on this Mac only. (Which engine, account and
+ * model ran a turn rides on the turn itself, so the phone says it too.)
  *
  * @module lib/agentDesk
  */
@@ -19,30 +20,8 @@ import {
   type TurnWork,
 } from './agents';
 
-/**
- * A model id as the engine reported it, in the Model menu's own words:
- * "claude-opus-4-6" is "Opus" (the family the menu names beside Smartest).
- * Anything else (Codex's models) is shown by its own name.
- */
-export function modelWords(model: string): string {
-  const family = /(?:^|[-_.\s])(opus|sonnet|haiku)(?:$|[-_.\s\d])/i.exec(model)?.[1];
-  return family ? family[0].toUpperCase() + family.slice(1).toLowerCase() : model;
-}
-
-/**
- * "Claude Code · work@acme.com · Opus": only the parts the Mac recorded, the
- * model in plain words. `exact` keeps the model id as reported, for the tooltip.
- */
-export function ranOnLine(
-  work: Pick<TurnWork, 'engine' | 'account' | 'model'>,
-  exact = false
-): string | null {
-  const model = work.model && !exact ? modelWords(work.model) : work.model;
-  const parts = [work.engine, work.account, model].filter(
-    (p): p is string => typeof p === 'string' && p.trim().length > 0
-  );
-  return parts.length > 0 ? parts.join(' · ') : null;
-}
+/** What a turn ran on, worded once for desk and phone (`ranOnLine`). */
+export { modelWords, ranOnLine } from '../../packages/companion-protocol/src/work';
 
 /** A step's index among all the turn's steps, from its place in the kept ones. */
 export function stepIndex(work: Pick<TurnWork, 'stepCount' | 'steps'>, kept: number): number {

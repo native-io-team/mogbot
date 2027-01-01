@@ -14,8 +14,7 @@
  *   that engine has two or more (`agents.update` with `account`, from a
  *   Mac that serves `agents.accounts.use`). Pinned, it never moves to
  *   another account when that one runs out.
- * - Usage: the team's mode, read-only (there's no per-agent budget), and a
- *   way to the usage sheet.
+ * - Usage: a way to the usage sheet (there's no per-agent budget).
  * - Apps: "Apps your agents can use", opened for it (`agents.apps`).
  * - More about it: the agent sheet.
  *
@@ -32,7 +31,6 @@ import {
   INDEPENDENCE_LEVELS,
   INDEPENDENCE_STILL_ASKS,
   MAC_FEATURES,
-  USAGE_MODE_LABEL,
   effectiveIndependence,
   sameAsTeamLabel,
   type Agent,
@@ -43,10 +41,9 @@ import {
   accountLabel,
   RUNS_ON_ANY,
   RUNS_ON_ANY_DETAIL,
-  type UsageMode,
 } from '@shipstudio/companion-protocol';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import { useAccent } from '../lib/accent';
 import { chipLabel, controlsLocked, effortRows } from '../lib/agentControls';
@@ -66,7 +63,6 @@ import { Icon, Row, Section, T } from './ui';
 import { useComputer } from '../lib/computer';
 
 export function AgentControls({ agentId }: { agentId: string }) {
-  const comp = useComputer();
   const styles = useStyles();
   const colors = useColors();
   const router = useRouter();
@@ -75,11 +71,9 @@ export function AgentControls({ agentId }: { agentId: string }) {
   const servesApps = useServed('agents.apps');
   const team = useApp((s) => s.overview?.independence ?? null);
   const live = useLinkLive();
-  const welcome = useApp((s) => s.welcome);
   const switches = useServed('agents.update', MAC_FEATURES.engine);
   const efforts = useServed('agents.update', MAC_FEATURES.effort);
   const levels = useServed('agents.setAgentIndependence');
-  const mode = useUsageMode(canCall('agents.usagePlan', welcome) && live);
   const [error, setError] = useState<string | null>(null);
   if (!agent) return null;
 
@@ -197,11 +191,7 @@ export function AgentControls({ agentId }: { agentId: string }) {
       <Section>
         <Row
           label="Usage"
-          detail={
-            mode
-              ? `${USAGE_MODE_LABEL[mode]}, for the whole team. Change it on ${comp.the} or ask your Chief of Staff.`
-              : undefined
-          }
+          detail="What is left of the accounts your agents run on."
           onPress={() => router.push({ pathname: '/usage', params: { id: agent.id } })}
         />
         {servesApps && (
@@ -386,23 +376,6 @@ function LevelChoices({
       </View>
     </Section>
   );
-}
-
-/** The team's usage mode, read once while the sheet is open; null until read. */
-function useUsageMode(serves: boolean): UsageMode | null {
-  const [mode, setMode] = useState<UsageMode | null>(null);
-  const read = useCallback(async () => {
-    try {
-      setMode((await call('agents.usagePlan', {})).mode);
-    } catch {
-      // Unanswered: no line rather than a guess.
-    }
-  }, []);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetches on mount; the setState happens after the await
-    if (serves) void read();
-  }, [serves, read]);
-  return mode;
 }
 
 const useStyles = makeStyles(() => ({

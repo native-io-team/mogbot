@@ -110,6 +110,13 @@ fn dir(agent_id: &str) -> Option<PathBuf> {
     Some(store::agent_home(agent_id).ok()?.join("briefings"))
 }
 
+/// Codex keeps the first developer instructions on resume. Remember the
+/// last briefing actually delivered per native thread, never its text.
+pub(super) fn codex_marker(home: &std::path::Path, thread: &str) -> PathBuf {
+    home.join("briefings")
+        .join(format!("codex-{}", key_of(thread, None)))
+}
+
 fn valid_key(key: &str) -> bool {
     !key.is_empty() && key.len() <= 64 && key.chars().all(|c| c.is_ascii_hexdigit())
 }

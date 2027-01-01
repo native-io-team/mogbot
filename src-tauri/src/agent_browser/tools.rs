@@ -25,8 +25,12 @@ use tauri::AppHandle;
 
 use super::axtree::{self, RefTarget};
 use super::keys::Key;
+use super::page::PageCdp;
 use super::service::{self, Owner, Service, Tab};
 use crate::agents::browser_gate::{self, Gate, AGENTS_SERVER};
+use crate::agents::browser_step::{self, By};
+use crate::agents::connections::AGENTS_BROWSER_FOR_TURNS;
+use crate::user_chrome::tools::AT_POINT_REF;
 
 /// "Step in": the user takes the agent's tab for a step only a person can pass.
 
@@ -162,7 +166,7 @@ fn take_cleared(agent_id: &str, tool: &str, input: &Value) -> bool {
 type RefMap = HashMap<String, RefTarget>;
 static REFS: Mutex<Option<HashMap<(String, String), RefMap>>> = Mutex::new(None);
 
-fn set_refs(agent: &str, tab: &Tab, refs: RefMap) {
+fn set_refs(agent: &str, tab: &Tab, refs: RefMap, places: HashMap<String, String>) {
     let labels: HashMap<String, String> = refs
         .iter()
         .map(|(k, v)| (k.clone(), v.label.clone()))
@@ -172,7 +176,9 @@ fn set_refs(agent: &str, tab: &Tab, refs: RefMap) {
         .get_or_insert_with(HashMap::new)
         .insert((agent.to_string(), tab.target_id.clone()), refs);
     browser_gate::note_agents_page(agent, |p| {
+        browser_gate::look_at(p, Some(tab.id as u64));
         p.refs = labels;
+        p.places = places;
     });
 }
 
@@ -196,12 +202,15 @@ fn clear_refs(agent: &str, tab: &Tab) {
 
 /// Where each of the agent's tabs is, for the gate's "is this a checkout".
 fn note_where(agent: &str, svc: &Service, active: Option<&Tab>) {
+    // Closing the default tab makes another one the default.
+    let active = active.cloned().or_else(|| svc.tab_for(agent, None).ok());
     let tabs = svc.tabs_of(&Owner::Agent(agent.to_string()));
     browser_gate::note_agents_page(agent, |p| {
-        p.tabs = tabs.iter().map(|t| (t.id as u64, t.url.clone())).collect();
-        if let Some(a) = active {
-            p.url = Some(a.url.clone());
-        }
+        browser_gate::note_tabs(
+            p,
+            tabs.iter().map(|t| (t.id as u64, t.url.clone())).collect(),
+            active.map(|a| (a.id as u64, a.url.clone())),
+        );
     });
 }
 
@@ -232,6 +241,133 @@ fn web_url(u: &str) -> Result<String, String> {
 /// The tab a call names (or the one it used last).
 fn tab_of(svc: &Service, agent: &str, args: &Value) -> Result<Tab, String> {
     svc.tab_for(agent, tab_arg(args))
+}
+
+/// The arguments with the tab they will act on named, so the check, the
+/// card, a one-time pass and the call itself all mean the same one. Tools
+/// that take no tab, and `close_tab` (it must be told), stay as they are.
+pub fn pinned(agent: &str, name: &str, args: &Value) -> Value {
+    let takes_one = name != "close_tab"
+        && TOOLS
+            .iter()
+            .find(|t| t.name == name)
+            .is_some_and(|t| (t.schema)().pointer("/properties/tab").is_some());
+    let mut args = args.clone();
+    if takes_one && tab_arg(&args).is_none() {
+        if let (Some(tab), Some(o)) = (
+            service::running()
+                .and_then(|svc| svc.tab_for(agent, None).ok())
+                .map(|t| t.id),
+            args.as_object_mut(),
+        ) {
+            o.insert("tab".into(), json!(tab));
+        }
+    }
+    args
+}
+
+/// Tell the gate which tab a call will act in, named or not, before it is
+/// judged: here, and where the engine asks first (`mcp::decide`).
+pub fn note_acting(agent: &str, args: &Value) {
+    let tab = service::running().and_then(|svc| tab_of(&svc, agent, args).ok());
+    browser_gate::note_agents_page(agent, |p| {
+        browser_gate::note_acting_in(p, tab.map(|t| t.id as u64));
+    });
+}
+
+/// The arguments to act with (their tab named), and those a call is judged
+/// by: with what the app read about the control (`browser_step`). Only a
+/// browser that is already running is asked. Blocking.
+pub fn judged(agent: &str, name: &str, args: &Value) -> (Value, Value) {
+    let args = pinned(agent, name, &browser_step::with(args, None));
+    note_acting(agent, &args);
+    let Some(by) = browser_step::by(name, &args) else {
+        return (args.clone(), args);
+    };
+    let at = service::running().and_then(|svc| {
+        let tab = tab_of(&svc, agent, &args).ok()?;
+        Some((svc, tab))
+    });
+    let key = browser_gate::agents_key(agent);
+    let at = at.map(|(svc, tab)| {
+        let tab = svc.refreshed(&tab);
+        note_where(agent, &svc, Some(&tab));
+        (svc, tab)
+    });
+    let found = at.as_ref().and_then(|(svc, tab)| match &by {
+        By::Ref(r) if browser_step::as_read(&key, tab.id as u64, &tab.url) => {
+            ref_of(agent, tab, r).ok()
+        }
+        By::Ref(_) => None,
+        _ => browser_step::look(&svc.page(tab), &by),
+    });
+    let place = at
+        .as_ref()
+        .and_then(|(_, tab)| browser_step::address(&tab.url));
+    let on = browser_step::describe(
+        &by,
+        place.as_deref(),
+        found.as_ref(),
+        browser_gate::words_mark(&key),
+    );
+    let mut seen = args.clone();
+    // A click by position is judged as one on the control found there.
+    if let (By::Point(..), Some(t)) = (&by, &found) {
+        browser_gate::note_agents_page(agent, |p| {
+            browser_gate::look_at(p, tab_arg(&args).map(|t| t as u64));
+            p.refs.insert(AT_POINT_REF.into(), t.label.clone());
+        });
+        if let Some(o) = seen.as_object_mut() {
+            o.remove("x");
+            o.remove("y");
+            o.insert("ref".into(), json!(AT_POINT_REF));
+        }
+    }
+    let seen = browser_step::with(&seen, Some(on));
+    (args, seen)
+}
+
+/// Right before a step on `tab` runs: it is still the one that was judged.
+/// `on`: what it was judged by; `None` for a step that acts on no control.
+fn same_step(
+    svc: &Service,
+    agent: &str,
+    tab: &Tab,
+    (name, args): (&str, &Value),
+    on: Option<&Value>,
+) -> Result<(), String> {
+    let (Some(on), Some(by)) = (on, browser_step::by(name, args)) else {
+        return Ok(());
+    };
+    let node = match &by {
+        By::Ref(r) => Some(ref_of(agent, tab, r)?.backend_node_id),
+        _ => None,
+    };
+    let words = browser_gate::words_mark(&browser_gate::agents_key(agent));
+    let url = svc.refreshed(tab).url;
+    browser_step::still_there(&svc.page(tab), &by, &url, node, on, words)
+}
+
+/// For a click by position that is about to ask: what the page shows
+/// there, kept for its card's words only (`Page::at_point`; the gate has
+/// already decided, and never reads it). Only a browser that is already
+/// running is asked.
+fn note_point_text(agent: &str, args: &Value) {
+    let point = match (
+        args.get("x").and_then(Value::as_f64),
+        args.get("y").and_then(Value::as_f64),
+    ) {
+        (Some(x), Some(y)) if x >= 0.0 && y >= 0.0 => (x, y),
+        _ => return,
+    };
+    let found = service::running().and_then(|svc| {
+        let tab = tab_of(&svc, agent, args).ok()?;
+        svc.page(&tab).text_at(point.0, point.1)
+    });
+    browser_gate::note_agents_page(agent, |p| {
+        browser_gate::look_at(p, tab_arg(args).map(|t| t as u64));
+        p.at_point = found.map(|t| (point.0.round() as i64, point.1.round() as i64, t));
+    });
 }
 
 fn tab_arg(args: &Value) -> Option<u32> {
@@ -278,7 +414,14 @@ fn where_line(svc: &Service, tab: &Tab) -> String {
 }
 
 /// Run one tool, blocking. `Err` is told to the agent as an error result.
-pub fn run(agent: &str, name: &str, args: &Value) -> Result<Vec<Value>, String> {
+/// `on`: what the step was judged by ([`judged`]), read again right before
+/// it acts.
+pub fn run(
+    agent: &str,
+    name: &str,
+    args: &Value,
+    on: Option<&Value>,
+) -> Result<Vec<Value>, String> {
     let svc = service::ensure()?;
     svc.touch();
     let owner = Owner::Agent(agent.to_string());
@@ -321,6 +464,8 @@ pub fn run(agent: &str, name: &str, args: &Value) -> Result<Vec<Value>, String> 
         "read_page" | "find" => {
             let tab = tab_of(&svc, agent, args)?;
             svc.set_active(agent, &tab);
+            let tab = svc.refreshed(&tab);
+            browser_step::note_read(&browser_gate::agents_key(agent), tab.id as u64, &tab.url);
             let interactive = name == "read_page"
                 && args.get("interactive").and_then(Value::as_bool) == Some(true);
             let r = axtree::render(&svc.ax_nodes(&tab)?, interactive);
@@ -335,7 +480,7 @@ pub fn run(agent: &str, name: &str, args: &Value) -> Result<Vec<Value>, String> 
             } else {
                 r.text.clone()
             };
-            set_refs(agent, &tab, r.refs);
+            set_refs(agent, &tab, r.refs, r.places);
             note_where(agent, &svc, Some(&svc.refreshed(&tab)));
             Ok(vec![text(out)])
         }
@@ -367,6 +512,7 @@ pub fn run(agent: &str, name: &str, args: &Value) -> Result<Vec<Value>, String> 
                     _ => return Err("Click takes a ref, or x and y.".into()),
                 },
             };
+            same_step(&svc, agent, &tab, (name, args), on)?;
             svc.click(&tab, x, y)?;
             svc.settle(&tab, Duration::from_secs(5));
             clear_refs(agent, &tab);
@@ -390,6 +536,7 @@ pub fn run(agent: &str, name: &str, args: &Value) -> Result<Vec<Value>, String> 
                     return Err(NO_PASSWORDS.into());
                 }
                 let (x, y) = svc.center_of(&tab, node.backend_node_id)?;
+                same_step(&svc, agent, &tab, (name, args), on)?;
                 svc.click(&tab, x, y)?;
             }
             match svc.focused_field(&tab) {
@@ -405,6 +552,7 @@ pub fn run(agent: &str, name: &str, args: &Value) -> Result<Vec<Value>, String> 
             let key = Key::parse(k).ok_or_else(|| format!("\"{k}\" isn't a key this browser presses. One of: Enter, Tab, Escape, Backspace, Delete, Space, the arrows, PageUp, PageDown, Home, End."))?;
             let tab = tab_of(&svc, agent, args)?;
             svc.set_active(agent, &tab);
+            same_step(&svc, agent, &tab, (name, args), on)?;
             svc.key(&tab, key)?;
             if key == Key::Enter {
                 svc.settle(&tab, Duration::from_secs(5));
@@ -542,6 +690,12 @@ pub async fn handle_rpc(
     dispatch(Some(app), &agent, turn, message).await
 }
 
+/// Why no call goes through while agents don't get this browser (`on`:
+/// `connections::AGENTS_BROWSER_FOR_TURNS`).
+pub fn off_for_agents(on: bool) -> Option<&'static str> {
+    (!on).then_some("The agents' browser is off for agents. Use the user's own Chrome (the mcp__user_chrome__* tools) if you have it; without it, call request_login for the site you need.")
+}
+
 /// [`handle_rpc`] for a known agent. `app`: where a call that asks puts its
 /// card; with none (the live check, `examples/agent_browser_turn`) such a
 /// call is refused, never let through.
@@ -562,6 +716,11 @@ pub async fn dispatch(
         json!({ "jsonrpc": "2.0", "id": id, "result": result })
     };
     let fail = |code: i64, msg: &str| json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": msg } });
+    // Not only left out of what a turn is offered: every call that arrives
+    // anyway is refused, before the browser is looked at.
+    if let Some(why) = off_for_agents(AGENTS_BROWSER_FOR_TURNS) {
+        return fail(-32001, why);
+    }
     match method {
         "initialize" => ok(initialize_result(params)),
         "ping" => ok(json!({})),
@@ -579,15 +738,28 @@ pub async fn dispatch(
             if !TOOLS.iter().any(|t| t.name == name) {
                 return fail(-32602, &format!("Unknown tool: {name}"));
             }
+            if let Some(why) = browser_step::unpressable(&name, &args) {
+                return ok(result(vec![text(why)], true));
+            }
             let tool = format!("{AGENTS_SERVER}{name}");
+            let (a, n) = (agent_id.to_string(), name.clone());
+            let Ok((args, judged)) =
+                tokio::task::spawn_blocking(move || judged(&a, &n, &args)).await
+            else {
+                return ok(result(vec![text("The browser didn't answer.")], true));
+            };
             let outside = crate::agents::runner::from_outside(agent_id);
-            match browser_gate::gate(agent, &tool, &args, outside) {
+            let gate = browser_gate::gate(agent, &tool, &judged, outside);
+            if !matches!(gate, Gate::Refuse(_)) && browser_step::gone(&name, &judged) {
+                return ok(result(vec![text(browser_step::CHANGED)], true));
+            }
+            match gate {
                 Gate::Allow | Gate::NotBrowser => {}
                 Gate::Refuse(why) => return ok(result(vec![text(why)], true)),
                 Gate::Ask => {
                     // Asked already (the engine's own approval), or the user
                     // is at the keyboard (a take-over): through. Else a card.
-                    if !take_cleared(agent_id, &tool, &args) && turn.is_some() {
+                    if !take_cleared(agent_id, &tool, &judged) && turn.is_some() {
                         let Some(app) = app else {
                             return ok(result(
                                 vec![text(
@@ -596,8 +768,15 @@ pub async fn dispatch(
                                 true,
                             ));
                         };
+                        // A click by position: its card says what the page
+                        // shows there, when that can be read.
+                        if name == "click" && judged.get("ref").is_none() {
+                            let (a, g) = (agent_id.to_string(), args.clone());
+                            let _ =
+                                tokio::task::spawn_blocking(move || note_point_text(&a, &g)).await;
+                        }
                         if let Err(why) =
-                            crate::agents::mcp::decide_agents_browser(app, agent_id, &tool, &args)
+                            crate::agents::mcp::decide_agents_browser(app, agent_id, &tool, &judged)
                                 .await
                         {
                             return ok(result(vec![text(why)], true));
@@ -606,9 +785,19 @@ pub async fn dispatch(
                 }
             }
             // What it types, for a later send card's exact words.
-            browser_gate::note_typed_agents(agent_id, &name, &args);
+            let noted = browser_step::noting_words(
+                &browser_gate::agents_key(agent_id),
+                &name,
+                &judged,
+                || browser_gate::note_typed_agents(agent_id, &name, &args),
+            );
+            let on = match noted {
+                Ok(on) => on,
+                Err(why) => return ok(result(vec![text(why)], true)),
+            };
             let a = agent_id.to_string();
-            let done = tokio::task::spawn_blocking(move || run(&a, &name, &args)).await;
+            let done =
+                tokio::task::spawn_blocking(move || run(&a, &name, &args, on.as_ref())).await;
             match done {
                 Ok(Ok(content)) => ok(result(content, false)),
                 Ok(Err(why)) => ok(result(vec![text(why)], true)),

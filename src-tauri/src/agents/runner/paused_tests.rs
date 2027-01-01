@@ -2,6 +2,8 @@ use super::*;
 
 fn msg(from: From, routine: bool, outside: bool) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: "m1".into(),
         text: "hello".into(),
         from,
@@ -106,6 +108,7 @@ fn in_room(mut m: Inbound) -> Inbound {
         hop: 1,
         asker: super::super::rooms::Asker::User,
     });
+    m.conversation = Some(super::super::rooms::conversation_id("room1"));
     m
 }
 
@@ -244,7 +247,7 @@ fn a_delete_takes_what_was_held_and_a_rooms_stop_takes_its_asks() {
     assert!(dropped.is_empty());
     assert_eq!(held_ids("p7"), ["a1", "room1"]);
     // The room's Stop takes its own ask only.
-    assert!(stop_in_room("p7", "room1"));
+    assert_eq!(stop_in_room_queue("p7", "room1").1.len(), 1);
     assert_eq!(held_ids("p7"), ["a1"]);
     // A delete takes the rest, so the asker is told.
     let (_, dropped) = stop_queue("p7", true);
@@ -311,7 +314,7 @@ fn a_held_message_is_on_its_way_and_owed_and_waiting_in_its_room() {
         runtimes.entry("p4".into()).or_default();
         assert_eq!(owes_reply(&runtimes, "mail").as_deref(), Some("p4"));
     }
-    assert!(queued_for_room("p4", "room1"));
+    assert!(queued_for_room("p4", "room-room1"));
     RUNTIMES.lock().unwrap().remove("p4");
     with_held("p4", std::mem::take);
     store::set_root_for_tests(None);
@@ -382,14 +385,18 @@ fn a_paused_agent_with_only_a_held_file_is_found_after_a_restart() {
     // A restart: held.json is on disk, no runtime, nothing in memory.
     HELD.lock().unwrap().as_mut().unwrap().remove(&held.id);
     RUNTIMES.lock().unwrap().remove(&held.id);
-    assert!(queued_for_room(&held.id, "room1"));
+    assert!(queued_for_room(&held.id, "room-room1"));
     assert_eq!(
         owes_reply(&HashMap::new(), &asker.id).as_deref(),
         Some(held.id.as_str())
     );
-    assert!(stop_in_room(&held.id, "room1"), "the room's Stop takes it");
+    assert_eq!(
+        stop_in_room_queue(&held.id, "room1").1.len(),
+        1,
+        "the room's Stop takes it"
+    );
     assert!(held_ids(&held.id).is_empty());
-    assert!(!queued_for_room(&held.id, "room1"));
+    assert!(!queued_for_room(&held.id, "room-room1"));
     store::set_root_for_tests(None);
 }
 

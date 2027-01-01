@@ -2,7 +2,7 @@
  * The body of a "Do these under your name?" card (`ask_plan`): every action
  * the agent will take as you, numbered, with where it happens, and why. The
  * card around it is the ordinary request card: one Allow covers each listed
- * action (for an hour, and for any agent it hands the work to).
+ * action (for `PLAN_LASTS`, and for any agent it hands the work to).
  */
 
 import type { PlanCard } from '@shipstudio/companion-protocol';

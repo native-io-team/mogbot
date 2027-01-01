@@ -146,7 +146,6 @@
 @import './features/agents-team.css';
 @import './features/agents-routines.css';
 @import './features/agents-requests.css';
-@import './features/agents-catchup-v3.css';
 @import './features/agents-new-agent.css';
 @import './features/agents-team-setup.css';
 @import './features/agents-motion.css';
@@ -160,10 +159,11 @@
 @import './features/agents-policy.css';
 @import './features/agents-skills.css';
 @import './features/agents-on-its-own.css';
-@import './features/agents-recipe.css';
 @import './features/agents-steps.css';
 @import './features/agents-project.css';
 @import './features/agents-work.css';
+@import './features/agents-activity.css';
+@import './features/agents-activity-result.css';
 @import './features/agents-browser.css';
 @import './features/agents-results.css';
 @import './features/agents-blocks.css';
@@ -171,9 +171,7 @@
 @import './features/agents-page.css';
 @import './features/agents-preview.css';
 @import './features/agents-rooms.css';
-@import './features/agents-takeover.css';
 @import './features/agents-quota.css';
-@import './features/agents-mission.css';
 @import './features/agents-usage-ring.css';
 @import './features/usage-view.css';
 @import './features/agents-usage.css';

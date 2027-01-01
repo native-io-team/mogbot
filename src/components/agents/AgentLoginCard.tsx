@@ -6,6 +6,11 @@
  * kept there), Use my browser lets the agent work in the user's own Chrome,
  * and only a real API key gets a masked field. Never a password.
  *
+ * When all a site needs is the user signed in, in their own Chrome where the
+ * agent works (`login.chromeSignIn`), the card is only that: "Sign in to …
+ * in your Chrome", what it's for, Open it (the tab in front), then I'm
+ * signed in. The Mac closes it by itself once it sees the sign-in.
+ *
  * The card follows a sign-in under way (`login.flow`), on this Mac or started
  * from the phone, and lands on its outcome. Nobody waits on it.
  *
@@ -36,6 +41,7 @@ import {
   loginCardView,
   loginNotNeeded,
   retriesPrimary,
+  SIGNED_IN_OPTION,
   saveLoginKey,
   startLogin,
   abilitiesLine,
@@ -90,7 +96,10 @@ export const LoginCard = memo(function LoginCard({ message, agentName, arrived }
       setKeyValue('');
     });
   const signingIn = view.phase === 'signing-in';
-  const chooseable = pending && !signingIn;
+  const opened = view.phase === 'opened';
+  const chooseable = pending && !signingIn && !opened;
+  // A sign-in in the user's Chrome says only what it's for; other ways only if it has any.
+  const signIn = !!login.chromeSignIn;
   const keyField = login.key?.fields[0];
   // A way in that failed, other than the lead one, is shown where its retry is.
   const failedElsewhere =
@@ -133,21 +142,37 @@ export const LoginCard = memo(function LoginCard({ message, agentName, arrived }
       >
         Not now
       </Button>
-      {view.primary && (
+      {opened ? (
         <Button
           tabIndex={0}
           variant="strong"
           data-allow
-          data-option={view.primary.id}
-          title={view.primary.detail}
+          data-option={SIGNED_IN_OPTION}
           disabled={busy}
           {...keyProps}
-          onClick={guard(() => choose(view.primary!))}
+          onClick={guard(
+            () => void run(() => startLogin(message.agentId, approval.requestId, SIGNED_IN_OPTION))
+          )}
         >
-          {retriesPrimary(view.phase, login?.flow?.option, view.primary.id)
-            ? 'Try again'
-            : view.primary.label}
+          I’m signed in
         </Button>
+      ) : (
+        view.primary && (
+          <Button
+            tabIndex={0}
+            variant="strong"
+            data-allow
+            data-option={view.primary.id}
+            title={view.primary.detail}
+            disabled={busy}
+            {...keyProps}
+            onClick={guard(() => choose(view.primary!))}
+          >
+            {retriesPrimary(view.phase, login?.flow?.option, view.primary.id)
+              ? 'Try again'
+              : view.primary.label}
+          </Button>
+        )
       )}
     </>
   );
@@ -203,9 +228,16 @@ export const LoginCard = memo(function LoginCard({ message, agentName, arrived }
         <p className="agent-secret__purpose">{login.why}</p>
         {pending && (
           <>
-            <p className="agent-login__abilities" aria-label="What it will be able to do">
-              {abilitiesLine(view.abilities)}
-            </p>
+            {!signIn && (
+              <p className="agent-login__abilities" aria-label="What it will be able to do">
+                {abilitiesLine(view.abilities)}
+              </p>
+            )}
+            {opened && view.flowLine && (
+              <p className="agent-card__note" role="status">
+                {view.flowLine}
+              </p>
+            )}
             {login.noConnector && !view.primary && (
               <p className="agent-card__note">{login.noConnector}</p>
             )}
@@ -237,12 +269,12 @@ export const LoginCard = memo(function LoginCard({ message, agentName, arrived }
                 <span>{view.flowLine}</span>
               </p>
             )}
-            {chooseable && !keyOpen && view.primary && (
+            {chooseable && !keyOpen && view.primary && !signIn && (
               <p className="agent-card__note" data-lead-line>
                 {wayLine(view.primary, login.title)}
               </p>
             )}
-            {chooseable && !keyOpen && (
+            {chooseable && !keyOpen && (!signIn || view.others.length > 0) && (
               <TextButton
                 tabIndex={0}
                 className="agent-login__more"

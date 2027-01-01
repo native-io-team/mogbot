@@ -138,8 +138,7 @@ export function AgentTeamPolicySettings() {
           body={
             <p>
               {own.join(', ')} {own.length === 1 ? 'loses its' : 'lose their'} own settings, level
-              included, and {own.length === 1 ? 'goes' : 'go'} back to the team’s. Who’s an admin
-              stays as it is.
+              included, and {own.length === 1 ? 'goes' : 'go'} back to the team’s.
             </p>
           }
           hint="It applies from each agent’s next message."

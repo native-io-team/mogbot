@@ -246,7 +246,7 @@ describe('APNs', () => {
     expect(headers['apns-collapse-id']).toBe(`needs_you.${AGENT}`);
     expect(JSON.parse(init.body as string)).toEqual({
       aps: {
-        alert: { title: 'An agent needs you' },
+        alert: { body: 'An agent needs you' },
         badge: 3,
         sound: 'default',
         'interruption-level': 'time-sensitive',
@@ -285,7 +285,7 @@ describe('APNs', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toContain('api.sandbox.push.apple.com');
     expect(JSON.parse(init.body as string).aps).toEqual({
-      alert: { title: 'An agent finished' },
+      alert: { body: 'An agent finished' },
       'interruption-level': 'active',
     });
   });

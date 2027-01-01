@@ -120,10 +120,7 @@ export function CopyActions({
     answeredBranch ??
     (stuck?.outcome === 'otherBranch' ? { current: stuck.current, base: stuck.base } : null);
   const working = holdsCopy(agent.status);
-  // You're driving it by hand: the copy may be mid-edit in the terminal, and
-  // the backend refuses Keep and Discard until it's handed back.
-  const driven = Boolean(agent.takeover);
-  const held = working || driven;
+  const held = working;
   const fail = (e: unknown) => showToast(formatCommandError(asCommandError(e)), 'error');
 
   // Not the click that only brought the window forward (lib/firstClick), and
@@ -177,11 +174,7 @@ export function CopyActions({
     onPreview(copy.path);
   };
 
-  const waitHint = driven
-    ? `You’re driving ${agent.name}: hand it back first`
-    : working
-      ? `${agent.name} is still working on it`
-      : undefined;
+  const waitHint = working ? `${agent.name} is still working on it` : undefined;
 
   // ⌘K: Keep / Review / Discard this card's changes, while it's the live one.
   // Discard opens the card's own confirm, never discards from the palette.

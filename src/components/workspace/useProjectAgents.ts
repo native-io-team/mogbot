@@ -30,6 +30,7 @@ import { logger } from '../../lib/logger';
 import { requestAgentsIntent } from '../../commands/useAgentsCommands';
 import { agentsAtWork, atWorkText } from '../../../packages/companion-protocol/src/work';
 import { keyLookFor } from '../../../packages/companion-protocol/src/agentKeys';
+import { errorText } from '../../lib/errors';
 
 export interface ProjectAgentRow {
   key: string;
@@ -108,7 +109,7 @@ export function useAgentsAtWork(enabled: boolean): Agent[] {
           known = new Set(list.map((a) => a.id));
           setAgents(list);
         })
-        .catch((e) => logger.warn('[Agents] project agents failed', { error: String(e) }));
+        .catch((e) => logger.warn('[Agents] project agents failed', { error: errorText(e) }));
     void refetch();
     const unlistens: Promise<UnlistenFn>[] = [];
     const on: typeof listen = (event, handler) => {

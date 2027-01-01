@@ -1,5 +1,5 @@
 //! More of the features that had only unit tests, live on Haiku (part of
-//! `newfeat`; run one with `scripts/agents-e2e.sh nf-slack`):
+//! `newfeat`; run one with `scripts/agents-e2e.sh nf-crossover`):
 //!
 //! - `nf-turn-end`: a turn that launches a background helper (Claude Code's
 //!   Agent tool) and ends its first `result` early stays open until the
@@ -9,10 +9,6 @@
 //!   (a token that works nowhere) marked out until a known reset: an agent
 //!   set to the out account stops with the Note and never runs; one on Any
 //!   account runs on this Mac's own sign-in
-//! - `nf-slack`: a fake Slack Web API served on 127.0.0.1: the owner's
-//!   "mogbot: what's 2+2" starts a turn and the reply card carries the
-//!   exact words, which Allow posts; another person's message, with others
-//!   not let in, starts nothing
 //! - `nf-crossover`: every Claude Code account marked out and a fake Codex
 //!   account "signed in" (an `auth.json` nothing can use): the turn never
 //!   runs, the crossover card appears, and Wait leaves it on its line
@@ -20,15 +16,13 @@
 //! Every child keeps Keychain items in memory (`keychain::use_memory_for_e2e`),
 //! so nothing here reaches the owner's Keychain.
 
-use serde_json::{json, Value};
-use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use serde_json::Value;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use app_lib::agents::engine::Engine;
-use app_lib::agents::{runner, slack, slack_api, store, wallet};
+use app_lib::agents::{runner, store, wallet};
 use app_lib::commands::agents as cmd;
 use store::{ApprovalStatus, MessageKind};
 use tauri::Listener;
@@ -36,57 +30,6 @@ use tauri::Listener;
 use super::{ensure, of_kind, H};
 
 type Detail = Result<String, String>;
-
-/* ------------------------------------------------------- a tiny server */
-
-/// One request: (method path, form body).
-type Handler = dyn Fn(&str, &HashMap<String, String>) -> (&'static str, String) + Send + Sync;
-
-/// A loopback HTTP server, one thread per connection, `Connection: close`.
-fn serve(handler: Arc<Handler>) -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let handler = handler.clone();
-            std::thread::spawn(move || {
-                let _ = answer(stream, &*handler);
-            });
-        }
-    });
-    port
-}
-
-fn answer(stream: std::net::TcpStream, handler: &Handler) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut first = String::new();
-    reader.read_line(&mut first)?;
-    let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 || line.trim().is_empty() {
-            break;
-        }
-        if let Some((k, v)) = line.split_once(':') {
-            if k.eq_ignore_ascii_case("content-length") {
-                length = v.trim().parse().unwrap_or(0);
-            }
-        }
-    }
-    let mut body = vec![0u8; length];
-    reader.read_exact(&mut body)?;
-    let form: HashMap<String, String> = url::form_urlencoded::parse(&body).into_owned().collect();
-    let (kind, text) = handler(&path, &form);
-    let mut out = stream;
-    write!(
-        out,
-        "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
-        text.len()
-    )?;
-    out.flush()
-}
 
 /* -------------------------------------------------------------- helpers */
 
@@ -421,206 +364,6 @@ pub async fn account_pin(h: &H) -> Detail {
     )?;
     super::no_errors(&free.id)?;
     Ok(format!("pinned: {:?}; free ran on this Mac", e.text))
-}
-
-/* ---------------------------------------------------------------- slack */
-
-const ME: &str = "U0ROBIN";
-const SAM: &str = "U0SAM";
-const SELF_DM: &str = "D0SELF";
-const LAUNCH: &str = "C0LAUNCH";
-
-#[derive(Default)]
-struct FakeSlack {
-    history: HashMap<String, Vec<Value>>,
-    posted: Vec<HashMap<String, String>>,
-    calls: Vec<String>,
-}
-
-/// A message from the owner starts a turn and its reply goes on a card with
-/// the exact words; someone else's starts nothing.
-pub async fn slack_scenario(h: &H) -> Detail {
-    let state: Arc<Mutex<FakeSlack>> = Default::default();
-    let s = state.clone();
-    let port = serve(Arc::new(
-        move |path: &str, form: &HashMap<String, String>| {
-            let method = path.trim_start_matches("/api/").to_string();
-            let mut st = s.lock().unwrap();
-            st.calls.push(method.clone());
-            let channel = form.get("channel").cloned().unwrap_or_default();
-            let v = match method.as_str() {
-                "auth.test" => {
-                    json!({"ok": true, "user_id": ME, "user": "robin", "team_id": "T0NW", "team": "Northwind"})
-                }
-                "conversations.history" => {
-                    let mut all = st.history.get(&channel).cloned().unwrap_or_default();
-                    all.reverse();
-                    json!({"ok": true, "messages": all})
-                }
-                "conversations.replies" => json!({"ok": true, "messages": []}),
-                "users.info" => {
-                    let name = if form.get("user").map(String::as_str) == Some(SAM) {
-                        "Sam"
-                    } else {
-                        "Robin"
-                    };
-                    json!({"ok": true, "user": {"name": name.to_lowercase(), "profile": {"display_name": name}}})
-                }
-                "chat.postMessage" => {
-                    st.posted.push(form.clone());
-                    json!({"ok": true, "ts": "1999999999.000100"})
-                }
-                _ => json!({"ok": false, "error": "unknown_method"}),
-            };
-            ("application/json", v.to_string())
-        },
-    ));
-    slack_api::use_fake_for_e2e(&format!("http://127.0.0.1:{port}/api/"))?;
-    app_lib::keychain::write(
-        &app_lib::brand::scoped("slack"),
-        "user-token",
-        "xoxp-e2e-fake-token-0000000000000000",
-    )?;
-    let a = h.agent(
-        "Slacker",
-        "Answers from Slack",
-        "Answer in one short line, with no tools.",
-    );
-    slack::change(|s| {
-        s.account = Some(slack::Account {
-            user_id: ME.into(),
-            user: "robin".into(),
-            team_id: "T0NW".into(),
-            team: "Northwind".into(),
-            connected_at: store::now_ms(),
-        });
-        s.enabled = true;
-        s.agent_id = Some(a.id.clone());
-        s.conversations = vec![
-            slack::Conversation {
-                id: SELF_DM.into(),
-                kind: "self".into(),
-                name: "Your own DM".into(),
-            },
-            slack::Conversation {
-                id: LAUNCH.into(),
-                kind: "channel".into(),
-                name: "#launch".into(),
-            },
-        ];
-    })
-    .map_err(|e| e.to_string())?;
-    // The baseline: nothing yet, so nothing already there ever counts.
-    slack::pass(&h.app, true).await;
-    ensure(
-        slack::load().cursors.len() == 2,
-        format!("no baseline: {:?}", state.lock().unwrap().calls),
-    )?;
-    let trigger = slack::default_trigger();
-    let t_own = slack::now_ts(store::now_ms() + 2_000);
-    let t_sam = slack::now_ts(store::now_ms() + 3_000);
-    {
-        let mut st = state.lock().unwrap();
-        st.history.entry(SELF_DM.into()).or_default().push(
-            json!({"type": "message", "ts": t_own, "user": ME, "text": format!("{trigger} what's 2+2")}),
-        );
-        st.history.entry(LAUNCH.into()).or_default().push(
-            json!({"type": "message", "ts": t_sam, "user": SAM, "text": format!("<@{ME}> {trigger} what's 3+3")}),
-        );
-    }
-    tokio::time::sleep(Duration::from_secs(4)).await;
-    slack::pass(&h.app, true).await;
-    let users = of_kind(&a.id, MessageKind::User);
-    ensure(
-        users.len() == 1
-            && users[0].text == "what's 2+2"
-            && users[0].via.as_ref().is_some_and(|v| v.source == "slack"),
-        format!(
-            "the chat lines from Slack: {:?}",
-            users.iter().map(|m| &m.text).collect::<Vec<_>>()
-        ),
-    )?;
-    h.until("the Slack turn", Duration::from_secs(30), || {
-        runner::in_turn(&a.id) || turns(&a.id) > 0
-    })
-    .await?;
-    h.turn(&a.id).await?;
-    let reply = replies(&a.id)
-        .last()
-        .cloned()
-        .ok_or("the agent didn't reply")?;
-    // The loop's next passes put it on a card.
-    let mut card = None;
-    for _ in 0..20 {
-        slack::pass(&h.app, false).await;
-        card = store::pending_approvals(&a.id)
-            .unwrap_or_default()
-            .into_iter()
-            .find(|c| c.slack_reply.is_some());
-        if card.is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
-    let card = card.ok_or_else(|| format!("no reply card; notes {:?}", notes(&a.id)))?;
-    let r = card.slack_reply.clone().unwrap();
-    ensure(
-        r.text == reply.trim() && card.detail == r.text,
-        format!("the card's words {:?} aren't the reply {:?}", r.text, reply),
-    )?;
-    ensure(
-        r.text.contains('4'),
-        format!("2+2 came back as {:?}", r.text),
-    )?;
-    ensure(
-        r.channel == SELF_DM && r.thread_ts == t_own,
-        format!("the card would post to {} / {}", r.channel, r.thread_ts),
-    )?;
-    ensure(
-        state.lock().unwrap().posted.is_empty(),
-        "posted before the card was answered",
-    )?;
-    cmd::agents_answer_approval(
-        h.app.clone(),
-        a.id.clone(),
-        card.request_id.clone(),
-        true,
-        None,
-        None,
-        None,
-    )
-    .await
-    .map_err(|e| format!("Allow: {e}"))?;
-    h.until("the post", Duration::from_secs(20), || {
-        !state.lock().unwrap().posted.is_empty()
-    })
-    .await?;
-    let post = state.lock().unwrap().posted[0].clone();
-    ensure(
-        post.get("text") == Some(&r.text)
-            && post.get("channel").map(String::as_str) == Some(SELF_DM)
-            && post.get("thread_ts") == Some(&t_own),
-        format!("posted {post:?}"),
-    )?;
-    // Sam's ask: nothing started, no line, nothing waiting.
-    for _ in 0..2 {
-        slack::pass(&h.app, true).await;
-    }
-    let n = notes(&a.id);
-    ensure(
-        !n.iter().any(|t| t.contains("asked in Slack")) && turns(&a.id) == 1,
-        format!("someone else's message started something: {n:?}"),
-    )?;
-    ensure(
-        slack::load().pending.is_empty(),
-        format!("still waiting: {:?}", slack::load().pending),
-    )?;
-    ensure(
-        state.lock().unwrap().posted.len() == 1,
-        "posted more than once",
-    )?;
-    super::no_errors(&a.id)?;
-    Ok(format!("card and post: {:?}", r.text))
 }
 
 /* ------------------------------------------------------------ crossover */

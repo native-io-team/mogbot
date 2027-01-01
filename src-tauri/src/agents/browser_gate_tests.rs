@@ -1460,7 +1460,6 @@ fn opening_things_never_asks_but_the_send_button_still_does() {
         "link \"Post by Ada: shipping today\"",
         "link \"Merge conflicts in settings\"",
         "link \"Share\"",
-        "link \"Buy now\"",
         "row \"Reply from Bradford\"",
         "tab \"Comments\"",
         "heading \"Order #1234\"",
@@ -1472,6 +1471,26 @@ fn opening_things_never_asks_but_the_send_button_still_does() {
     assert!(final_submit("button \"Post\"", Level::GoHard).is_some());
     assert!(final_submit("button \"Merge pull request\"", Level::GoHard).is_some());
     assert!(final_submit("button \"Buy now\"", Level::FullSend).is_some());
+    // A short link that says it acts, does; only money at Unleashed.
+    for l in [
+        "link \"Delete project\"",
+        "link \"Remove\"",
+        "link \"Invite people\"",
+        "link \"Send invoice\"",
+        "link \"Buy now\"",
+    ] {
+        assert!(final_submit(l, Level::GoHard).is_some(), "{l}");
+        assert_eq!(
+            final_submit(l, Level::FullSend).is_some(),
+            l.contains("Buy"),
+            "{l}"
+        );
+    }
+    assert!(final_submit(
+        "link \"Remove the old banner from the pricing page\"",
+        Level::GoHard
+    )
+    .is_none());
     assert!(final_submit("textbox \"Post\"", Level::GoHard).is_none());
 }
 
@@ -1552,7 +1571,7 @@ fn allowed_send(id: &str) -> (Agent, String) {
     let mut p = Page::default();
     on_answer(
         &mut p,
-        "textbox \"Text editor for creating content\" [ref_1]\nbutton \"Post\" [ref_16]\nbutton \"Confirm\" [ref_2]\nbutton \"Schedule\" [ref_21]\nbutton \"Delete project\" [ref_30]\nbutton \"Delete account\" [ref_31]\nbutton \"Invite\" [ref_32]\nbutton \"Enviar\" [ref_33]\nbutton \"Share\" [ref_34]\nbutton \"Merge\" [ref_35]\nbutton \"Publish\" [ref_60]\nbutton \"Send\" [ref_61]\nbutton \"Reply\" [ref_62]\nbutton \"Send now\" [ref_63]\nbutton \"Post now\" [ref_64]\nbutton \"Send it\" [ref_65]",
+        "textbox \"Text editor for creating content\" [ref_1]\nbutton \"Post\" [ref_16]\nbutton \"Confirm\" [ref_2]\nbutton \"Schedule\" [ref_21]\nbutton \"Delete project\" [ref_30]\nbutton \"Delete account\" [ref_31]\nbutton \"Invite\" [ref_32]\nbutton \"Enviar\" [ref_33]\nbutton \"Share\" [ref_34]\nbutton \"Merge\" [ref_35]\nbutton \"Publish\" [ref_60]\nbutton \"Publish now\" [ref_61]\nbutton \"Publish post\" [ref_62]\nbutton \"Post it\" [ref_63]\nbutton \"Post now\" [ref_64]\nbutton \"Publish it\" [ref_65]",
     );
     p.tabs.insert(5, "https://www.linkedin.com/feed/".into());
     on_typed(
@@ -1672,7 +1691,7 @@ fn an_allowed_post_covers_only_steps_of_getting_words_out() {
     }
     assert!(!same_send_allowed(&a, &tool, &click_ref("ref_65")));
     assert!(continues_a_send(None));
-    assert!(continues_a_send(Some("button")));
+    assert!(!continues_a_send(Some("button")));
     assert!(continues_a_send(Some("button \"Post now\"")));
     assert!(!continues_a_send(Some("button \"Post to anyone\"")));
     assert!(!continues_a_send(Some("button \"Delete post\"")));
@@ -1735,8 +1754,623 @@ fn three_position_clicks_in_your_chrome_are_one_card() {
     label("Post");
     note_allowed_send(&a, &tool, &labelled);
     for (x, l) in [(100, "Confirm"), (200, "Schedule")] {
-        assert!(same_send_allowed(&a, &tool, &raw(x)), "raw {l}");
+        // Not read yet: that says nothing about what it does.
+        assert!(!same_send_allowed(&a, &tool, &raw(x)), "raw {l}");
         label(l);
         assert!(same_send_allowed(&a, &tool, &labelled), "labelled {l}");
+    }
+}
+
+/// A CMS form in the user's Chrome (a Sanity Studio, 2026-12-17): fields
+/// that only add or choose, a comment box, and Publish.
+fn cms_form() -> Page {
+    let mut p = Page {
+        url: Some("https://acme.sanity.studio/structure/post;abc".into()),
+        ..Page::default()
+    };
+    for (r, l) in [
+        ("ref_1", "textbox \"Tags\""),
+        ("ref_2", "combobox \"Status\""),
+        ("ref_3", "option \"Published\""),
+        ("ref_4", "textbox \"Add a comment\""),
+        ("ref_5", "button \"Publish\""),
+        ("ref_6", "button \"Drop hero image here\""),
+        ("ref_7", "textbox"),
+        ("ref_8", "searchbox \"Search\""),
+    ] {
+        p.refs.insert(r.into(), l.into());
+    }
+    p
+}
+
+#[test]
+fn a_tag_typed_with_enter_is_typing_but_enter_in_a_message_box_still_asks() {
+    let p = cms_form();
+    let ty = |r: &str| json!({"ref": r, "text": "launch", "enter": true});
+    for level in [Level::Judgement, Level::GoHard] {
+        let g = |r: &str| gate_user_chrome_with(true, level, &agent(), "type", &ty(r), false, &p);
+        assert_eq!(g("ref_1"), Gate::Allow, "a tag box, {level:?}");
+        assert_eq!(g("ref_8"), Gate::Allow, "a search box, {level:?}");
+        assert_eq!(g("ref_4"), Gate::Ask, "a comment box, {level:?}");
+        // A box with no name can't be told from a message box.
+        assert_eq!(g("ref_7"), Gate::Ask, "an unnamed box, {level:?}");
+        // The same typing without Enter is free anywhere it was before.
+        let plain = json!({"ref": "ref_4", "text": "launch"});
+        assert_eq!(
+            gate_user_chrome_with(true, level, &agent(), "type", &plain, false, &p),
+            Gate::Allow
+        );
+    }
+    // "Check with me often" asks for every interaction, as before.
+    assert_eq!(
+        gate_user_chrome_with(
+            true,
+            Level::Often,
+            &agent(),
+            "type",
+            &ty("ref_1"),
+            false,
+            &p
+        ),
+        Gate::Ask
+    );
+    // A send in the exact-text sense only where Enter could send.
+    assert!(!outward_step_on(
+        &agent(),
+        "form_input",
+        &agents_equivalent("type", &ty("ref_1")).1,
+        &p
+    ));
+    assert!(outward_step_on(
+        &agent(),
+        "form_input",
+        &agents_equivalent("type", &ty("ref_4")).1,
+        &p
+    ));
+    // The card says Enter.
+    let (title, said) = describe_agents(&format!("{USER_CHROME_SERVER}type"), &ty("ref_4"), &p);
+    assert!(title.contains("press Enter"), "{title}");
+    assert_eq!(said, "This could send what it typed.");
+}
+
+#[test]
+fn adds_value_only_for_named_one_line_boxes_that_send_nothing() {
+    assert!(adds_value("textbox \"Tags\""));
+    assert!(adds_value("combobox \"Keywords\""));
+    for no in [
+        "textbox",
+        "textbox \"Message\"",
+        "textbox \"Write a reply…\"",
+        "textbox \"To recipients\"",
+        "button \"Add tag\"",
+        "textbox \"Password\"",
+        "textbox \"Post\"",
+    ] {
+        assert!(!adds_value(no), "{no}");
+    }
+}
+
+#[test]
+fn choosing_in_a_dropdown_is_filling_in_a_field() {
+    let p = cms_form();
+    for (r, v) in [("ref_2", "Published"), ("ref_3", "")] {
+        let input = json!({"ref": r, "value": v});
+        for level in [Level::Judgement, Level::GoHard, Level::FullSend] {
+            assert_eq!(
+                gate_user_chrome_with(true, level, &agent(), "select", &input, false, &p),
+                Gate::Allow,
+                "{r} {level:?}"
+            );
+        }
+        assert_eq!(
+            gate_user_chrome_with(true, Level::Often, &agent(), "select", &input, false, &p),
+            Gate::Ask
+        );
+    }
+    let (n, i) = agents_equivalent(
+        "select",
+        &json!({"ref": "ref_2", "value": "Draft", "tab": 3}),
+    );
+    assert_eq!(n, "form_input");
+    assert_eq!(i["value"], "Draft");
+    assert_eq!(i["tabId"], 3);
+}
+
+#[test]
+fn an_upload_to_a_form_is_judged_as_an_upload() {
+    let p = cms_form();
+    let input = json!({"ref": "ref_6", "path": "/Users/someone/Desktop/hero.png"});
+    assert_eq!(agents_equivalent("upload", &input).0, "file_upload");
+    // Below Bold every upload asks; at Bold one that isn't the agent's own
+    // media asks; Unleashed asks only for secrets.
+    for level in [Level::Often, Level::Judgement, Level::GoHard] {
+        assert_eq!(
+            gate_user_chrome_with(true, level, &agent(), "upload", &input, false, &p),
+            Gate::Ask,
+            "{level:?}"
+        );
+    }
+    assert_eq!(
+        gate_user_chrome_with(true, Level::FullSend, &agent(), "upload", &input, false, &p),
+        Gate::Allow
+    );
+    let key = json!({"ref": "ref_6", "path": "/Users/someone/.ssh/id_ed25519"});
+    assert_eq!(
+        gate_user_chrome_with(true, Level::FullSend, &agent(), "upload", &key, false, &p),
+        Gate::Ask
+    );
+    // Never under a plan: uploads stay off plan grants, as before.
+    let a = agent();
+    note_user_chrome_page(&a.id, |pg| *pg = cms_form());
+    assert_eq!(
+        plan_step(&a, &format!("{USER_CHROME_SERVER}upload"), &input),
+        None
+    );
+    let (title, _) = describe_agents(&format!("{USER_CHROME_SERVER}upload"), &input, &p);
+    assert!(title.starts_with("Upload a file"), "{title}");
+}
+
+/// Found 2026-12-17: Enter after typing into a box by ref was judged as
+/// Enter in a box clicked by position ("Nothing ran"), because the user's
+/// Chrome never noted which box its `type` and `click` named.
+#[test]
+fn enter_goes_to_the_box_the_last_type_or_click_named() {
+    let id = "enter-target-test";
+    note_user_chrome_page(id, |pg| *pg = cms_form());
+    note_typed_user_chrome(id, "type", &json!({"ref": "ref_8", "text": "launch"}));
+    let p = page_of(&user_chrome_key(id));
+    assert_eq!(p.last_target.as_deref(), Some("searchbox \"Search\""));
+    let enter = json!({"key": "Enter"});
+    assert_eq!(
+        gate_user_chrome_with(true, Level::Judgement, &agent(), "press", &enter, false, &p),
+        Gate::Allow
+    );
+    assert!(!only_unlabelled_enter(
+        Level::Judgement,
+        &agent(),
+        false,
+        "computer",
+        &agents_equivalent("press", &enter).1,
+        &p
+    ));
+    // Into a tag box, a bare Enter still asks (it could submit a form): the
+    // free way is type with enter, which the page checks.
+    note_typed_user_chrome(id, "click", &json!({"ref": "ref_1"}));
+    let p = page_of(&user_chrome_key(id));
+    assert_eq!(p.last_target.as_deref(), Some("textbox \"Tags\""));
+    assert_eq!(
+        gate_user_chrome_with(true, Level::Judgement, &agent(), "press", &enter, false, &p),
+        Gate::Ask
+    );
+    // The agents' own browser notes it too.
+    note_agents_page(id, |pg| *pg = cms_form());
+    note_typed_agents(id, "type", &json!({"ref": "ref_8", "text": "x"}));
+    assert_eq!(
+        page_of(&agents_key(id)).last_target.as_deref(),
+        Some("searchbox \"Search\"")
+    );
+}
+
+/* ------------------------------------------- what a click's card says */
+
+/// A fictional farm app the agent read: a named button, controls with no
+/// name (one inside a named form), and a page it typed on.
+fn farm() -> Page {
+    let mut p = Page::default();
+    p.url = Some("https://app.fictional-farm.example/fields/12".into());
+    p.refs.insert("ref_1".into(), "button \"Save\"".into());
+    p.refs.insert("ref_2".into(), "button".into());
+    p.refs.insert("ref_3".into(), "combobox".into());
+    p.refs.insert("ref_4".into(), "button \"Submit\"".into());
+    p.places.insert("ref_2".into(), "Contact us".into());
+    p.places.insert("ref_4".into(), "Contact us".into());
+    p
+}
+
+fn click_card(input: serde_json::Value, p: &Page) -> (String, String) {
+    describe_agents(&format!("{USER_CHROME_SERVER}click"), &input, p)
+}
+
+#[test]
+fn a_click_on_a_named_control_says_its_name_and_site() {
+    let (title, why) = click_card(json!({"ref": "ref_1"}), &farm());
+    assert_eq!(title, "Click “Save” on app.fictional-farm.example");
+    assert_eq!(why, "In your signed-in Chrome.");
+    // One that sends says so, and names the form it is in when that was read.
+    let (title, why) = click_card(json!({"ref": "ref_4"}), &farm());
+    assert_eq!(title, "Click “Submit” on app.fictional-farm.example");
+    assert_eq!(
+        why,
+        "This would submit it as you (“Contact us”), in your signed-in Chrome."
+    );
+    // A long name is one clipped line.
+    let mut p = farm();
+    p.refs.insert(
+        "ref_9".into(),
+        format!(
+            "button \"{}\"",
+            "Save every field in this season\n".repeat(4)
+        ),
+    );
+    let (title, _) = click_card(json!({"ref": "ref_9"}), &p);
+    assert!(
+        !title.contains('\n') && title.chars().count() < 90,
+        "{title}"
+    );
+}
+
+#[test]
+fn a_click_on_a_control_with_no_name_says_its_role_and_where_it_sits() {
+    let (title, why) = click_card(json!({"ref": "ref_2"}), &farm());
+    assert_eq!(
+        title,
+        "Click the unnamed button in “Contact us” on app.fictional-farm.example"
+    );
+    assert_eq!(
+        why,
+        "The button has no name, so the app can't tell what it does."
+    );
+    // No named form or dialog around it: only the role is known.
+    let (title, _) = click_card(json!({"ref": "ref_3"}), &farm());
+    assert_eq!(
+        title,
+        "Click an unnamed dropdown on app.fictional-farm.example"
+    );
+    // The role is never shown as if it were the control's name.
+    assert!(!title.contains("“"), "{title}");
+}
+
+#[test]
+fn a_click_by_position_is_named_by_the_control_found_under_it() {
+    // What `user_chrome::tools::gated_args` hands on when a control was
+    // found under the point: a click on that control.
+    let mut p = farm();
+    p.refs
+        .insert("@point".into(), "button \"Record harvest\"".into());
+    let (title, _) = click_card(json!({"ref": "@point"}), &p);
+    assert_eq!(
+        title,
+        "Click “Record harvest” on app.fictional-farm.example"
+    );
+}
+
+#[test]
+fn a_click_by_position_on_no_control_says_the_text_under_it() {
+    let mut p = farm();
+    p.at_point = Some((765, 329, "text \"North field, 120 acres\"".into()));
+    let (title, why) = click_card(json!({"x": 765, "y": 329}), &p);
+    assert_eq!(
+        title,
+        "Click the text “North field, 120 acres” on app.fictional-farm.example"
+    );
+    assert_eq!(why, UNKNOWN_CLICK);
+    p.at_point = Some((765, 329, "cell \"Soybeans\"".into()));
+    let (title, _) = click_card(json!({"x": 765, "y": 329}), &p);
+    assert_eq!(
+        title,
+        "Click the cell “Soybeans” on app.fictional-farm.example"
+    );
+    // Text looked up for another point says nothing about this click.
+    let (title, _) = click_card(json!({"x": 40, "y": 40}), &p);
+    assert_eq!(title, "Click on app.fictional-farm.example");
+    let detail = card_detail(
+        &format!("{USER_CHROME_SERVER}click"),
+        &json!({"x": 765, "y": 329}),
+        &p,
+    )
+    .unwrap();
+    assert!(
+        detail.contains("Under the click: cell \"Soybeans\""),
+        "{detail}"
+    );
+    // What is under it stands for the position: no raw coordinates beside it.
+    assert!(!detail.contains("765"), "{detail}");
+    assert!(detail.contains("Page: app.fictional-farm.example/fields/12"));
+    // Nothing read there: the position is all there is to show.
+    let detail = card_detail(
+        &format!("{USER_CHROME_SERVER}click"),
+        &json!({"x": 40, "y": 40}),
+        &p,
+    )
+    .unwrap();
+    assert!(detail.contains("At: 40, 40 on the page"), "{detail}");
+}
+
+/// The owner's card, 18 Dec 2026: "Ref ref_2 / Tab 686937655" under
+/// "Click “F Pay 75 RSD” on localhost". The card's rows are the control's
+/// words and the page (host and path); no ref, tab id or position.
+#[test]
+fn a_click_cards_rows_name_the_control_and_the_page_never_a_ref_or_tab() {
+    let mut p = Page::default();
+    p.tabs
+        .insert(686937655, "http://localhost:5173/checkout?step=2".into());
+    p.refs
+        .insert("ref_2".into(), "button \"F Pay 75 RSD\"".into());
+    for server in [USER_CHROME_SERVER, AGENTS_SERVER] {
+        let detail = card_detail(
+            &format!("{server}click"),
+            &json!({"ref": "ref_2", "tab": 686937655u64}),
+            &p,
+        )
+        .unwrap();
+        assert_eq!(
+            detail,
+            "Control: button \"F Pay 75 RSD\"\nPage: localhost/checkout"
+        );
+    }
+    // Claude in Chrome's own shape of the same click.
+    let detail = card_detail(
+        &format!("{SERVER}computer"),
+        &json!({"action": "left_click", "ref": "ref_2", "tabId": 686937655u64, "coordinate": [10, 20]}),
+        &p,
+    )
+    .unwrap();
+    assert_eq!(
+        detail,
+        "Control: button \"F Pay 75 RSD\"\nPage: localhost/checkout"
+    );
+    // A page the app read nothing about: the fallback words carry what the
+    // call says, without the ids, and the call itself is left whole.
+    let call = json!({"ref": "ref_9", "tab": 1u64, "frameId": 4, "text": "hello"});
+    assert!(card_detail(
+        &format!("{USER_CHROME_SERVER}type"),
+        &call,
+        &Page::default()
+    )
+    .is_none());
+    assert_eq!(shown_input(&call), json!({"text": "hello"}));
+    assert_eq!(call["ref"], "ref_9");
+    // The wording never decides: the gate's answer for the click is the
+    // same as before (it reads the real input and the page).
+    let agent = agent();
+    assert_eq!(
+        gate_user_chrome_with(
+            true,
+            Level::GoHard,
+            &agent,
+            "click",
+            &json!({"ref": "ref_2", "tab": 686937655u64}),
+            false,
+            &p
+        ),
+        Gate::Ask
+    );
+}
+
+#[test]
+fn a_click_nothing_is_known_about_says_only_the_site() {
+    let (title, why) = click_card(json!({"x": 12, "y": 900}), &farm());
+    assert_eq!(title, "Click on app.fictional-farm.example");
+    assert_eq!(why, UNKNOWN_CLICK);
+    // No page either: nothing is made up.
+    let (title, _) = click_card(json!({"x": 12, "y": 900}), &Page::default());
+    assert_eq!(title, "Click on the page");
+}
+
+/// The text under a point and a control's place are words for a card: no
+/// decision changes with them, at any level, typed on the page or not.
+#[test]
+fn what_a_card_says_never_changes_whether_it_asks() {
+    let agent = agent();
+    for typed in [false, true] {
+        for level in [
+            Level::Often,
+            Level::Judgement,
+            Level::GoHard,
+            Level::FullSend,
+        ] {
+            for input in [json!({"x": 765, "y": 329}), json!({"ref": "ref_2"})] {
+                let mut bare = farm();
+                bare.places.clear();
+                if typed {
+                    bare.typed.push("Rain on Friday".into());
+                }
+                let mut told = bare.clone();
+                told.places.insert("ref_2".into(), "Send message".into());
+                told.at_point = Some((765, 329, "text \"Send\"".into()));
+                assert_eq!(
+                    gate_user_chrome_with(true, level, &agent, "click", &input, false, &bare),
+                    gate_user_chrome_with(true, level, &agent, "click", &input, false, &told),
+                    "{level:?} {input}"
+                );
+                let (n, i) = agents_equivalent("click", &input);
+                assert_eq!(
+                    outward_step_on(&agent, &n, &i, &bare),
+                    outward_step_on(&agent, &n, &i, &told),
+                    "{level:?} {input}"
+                );
+                assert_eq!(
+                    only_unlabelled_click(level, &agent, true, &n, &i, &bare),
+                    only_unlabelled_click(level, &agent, true, &n, &i, &told),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_words_going_out_lead_when_readable_and_are_one_short_note_when_not() {
+    use crate::agents::mcp::with_exact_text;
+    use crate::agents::outward::{card_block_for, texts, NO_WORDS_ON_PAGE};
+    let tool = format!("{USER_CHROME_SERVER}click");
+    let (_, why) = click_card(json!({"ref": "ref_4"}), &farm());
+    // Readable: the exact words lead, as before.
+    let t = texts(
+        &tool,
+        &json!({}),
+        None,
+        &["See you at the co-op.".to_string()],
+    );
+    let summary = with_exact_text(Some(why.clone()), Some(card_block_for(&t, true))).unwrap();
+    assert!(
+        summary.starts_with("Goes out under your name, exactly:\n“See you at the co-op.”"),
+        "{summary}"
+    );
+    // Unreadable: what and why first, then one short note. One line.
+    let t = texts(&tool, &json!({}), None, &[]);
+    let (_, why) = click_card(json!({"x": 1, "y": 2}), &farm());
+    let summary = with_exact_text(Some(why), Some(card_block_for(&t, true))).unwrap();
+    assert_eq!(summary, format!("{UNKNOWN_CLICK} {NO_WORDS_ON_PAGE}"));
+    assert!(
+        summary.chars().count() <= 140,
+        "{}",
+        summary.chars().count()
+    );
+    assert!(!summary.contains('\n'));
+    // Where it runs stays its own paragraph.
+    let both = with_exact_text(
+        Some(format!("{UNKNOWN_CLICK}\n\nIn Chrome profile “Work”.")),
+        Some(NO_WORDS_ON_PAGE.to_string()),
+    )
+    .unwrap();
+    assert_eq!(
+        both,
+        format!("{UNKNOWN_CLICK} {NO_WORDS_ON_PAGE}\n\nIn Chrome profile “Work”.")
+    );
+}
+
+#[test]
+fn a_step_on_a_list_carries_what_is_clicked_and_why() {
+    assert_eq!(
+        step_line(
+            "Click “Submit” on app.fictional-farm.example",
+            Some("Goes out under your name, exactly:\n“See you at the co-op.”\n\nThis would submit it as you, in your signed-in Chrome.")
+        ),
+        "Click “Submit” on app.fictional-farm.example · would submit it as you"
+    );
+    assert_eq!(
+        step_line(
+            "Click the text “North field” on app.fictional-farm.example",
+            Some(&format!(
+                "{UNKNOWN_CLICK} {}",
+                crate::agents::outward::NO_WORDS_ON_PAGE
+            ))
+        ),
+        "Click the text “North field” on app.fictional-farm.example · the app can't tell what this click does"
+    );
+    // No reason beyond where it runs: the title alone.
+    assert_eq!(
+        step_line(
+            "Click “Save” on example.com",
+            Some("In the agents' browser.")
+        ),
+        "Click “Save” on example.com"
+    );
+    assert_eq!(
+        step_line("Click “Save” on example.com", None),
+        "Click “Save” on example.com"
+    );
+}
+
+/// What the browser's own server read about the keyboard's place or a point
+/// (`browser_step`), as a call carries it; `None`: nothing could be read.
+fn read_as(mut args: serde_json::Value, label: Option<&str>) -> serde_json::Value {
+    let mut on = json!({ "page": "example.com/a", "label": label, "node": label.map(|_| 5) });
+    if label.is_none() {
+        on["unknown"] = json!(true);
+    }
+    args["frame"] = on;
+    args
+}
+
+fn at_page(url: &str, name: &str, args: &serde_json::Value, level: Level) -> Gate {
+    let p = Page {
+        url: Some(url.into()),
+        ..Page::default()
+    };
+    gate_user_chrome_with(true, level, &agent(), name, args, false, &p)
+}
+
+#[test]
+fn ordinary_keys_and_controls_stay_free() {
+    let free = |url: &str, key: &str, on: Option<&str>| {
+        for level in [Level::Judgement, Level::GoHard, Level::FullSend] {
+            let args = read_as(json!({ "key": key }), on);
+            assert_eq!(
+                at_page(url, "press", &args, level),
+                Gate::Allow,
+                "{level:?} {key} {on:?}"
+            );
+        }
+    };
+    let url = "https://example.com/a";
+    free(url, "Space", Some("textbox \"Message\""));
+    free(url, "Space", Some("checkbox \"Remember me\""));
+    free(url, "Enter", Some("searchbox \"Search\""));
+    free(url, "Enter", Some("button \"Next\""));
+    free(url, "Enter", Some("link \"Inbox\""));
+    free(url, "ArrowDown", Some("combobox \"Country\""));
+    free(url, "ArrowDown", None);
+    free(url, "Tab", None);
+    free(url, "Backspace", Some("textbox \"Message\""));
+    free(url, "Delete", Some("combobox \"To\""));
+    free(url, "Enter", Some("button \"发送设置\""));
+    // Choices that aren't about access.
+    for label in [
+        "option \"Canada\"",
+        "radio \"Monthly\"",
+        "switch \"Dark mode\"",
+        "checkbox \"Select row\"",
+        "button \"Edit role\"",
+        "menuitem \"Manage access\"",
+        "option \"Editor\"",
+    ] {
+        assert!(
+            !crate::agents::browser_access::changes(label, Some(url), None, true),
+            "{label}"
+        );
+    }
+    // Opening the dropdown changes nothing yet.
+    assert!(!crate::agents::browser_access::changes(
+        "combobox \"Role\"",
+        Some(url),
+        None,
+        true
+    ));
+}
+
+#[test]
+fn a_key_on_a_button_says_so_on_its_card() {
+    let args = read_as(json!({ "key": "Enter" }), Some("button \"Publish\""));
+    let tool = format!("{USER_CHROME_SERVER}press");
+    let (title, why) = describe_agents(&tool, &args, &Page::default());
+    assert_eq!(title, "Press Enter on “Publish” on the page");
+    assert!(why.contains("publish it as you"), "{why}");
+    let detail = card_detail(&tool, &args, &Page::default()).unwrap();
+    assert!(detail.contains("Control: button \"Publish\""), "{detail}");
+}
+
+#[test]
+fn typing_goes_where_text_goes() {
+    let typing = |on: Option<&str>| {
+        let args = read_as(json!({ "text": "hello" }), on);
+        let (n, i) = agents_equivalent("type", &args);
+        by_ref_first(
+            Gate::Allow,
+            Level::GoHard,
+            &agent(),
+            &n,
+            &i,
+            &Page::default(),
+        )
+    };
+    for on in [
+        Some("textbox \"Message\""),
+        Some("searchbox \"Search\""),
+        Some("combobox \"Country\""),
+        None,
+    ] {
+        assert_eq!(typing(on), Gate::Allow, "{on:?}");
+    }
+    assert_eq!(typing(Some("button \"Next\"")), Gate::Refuse(NO_BOX.into()));
+}
+
+#[test]
+fn a_long_title_is_only_a_title() {
+    for l in [
+        "link \"Remove unused icons from the build\"",
+        "link \"Send weekly reports to the team\"",
+    ] {
+        assert_eq!(final_submit(l, Level::GoHard), None, "{l}");
     }
 }

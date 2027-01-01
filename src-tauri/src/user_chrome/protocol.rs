@@ -178,8 +178,15 @@ pub enum Op {
     /// Close one of the agent's tabs.
     TabClose { agent: String, tab_id: i64 },
     /// Make one of the agent's tabs the shown tab of its window (Chrome
-    /// paints only shown tabs, so a screenshot needs it).
-    TabFocus { agent: String, tab_id: i64 },
+    /// paints only shown tabs, so a screenshot needs it). `raise`: its
+    /// window comes to the front too, for the user to sign in there (a
+    /// sign-in card's "Open it"); an older extension ignores it.
+    TabFocus {
+        agent: String,
+        tab_id: i64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        raise: bool,
+    },
     /// Close every tab the agent opened.
     Release { agent: String },
     /// One allow-listed CDP command on one of the agent's tabs, through

@@ -18,7 +18,12 @@ import {
   draftOf,
   attachmentsOutsideBlocks,
   readBlocks,
+  proseChoiceBlocks,
+  isEmptyAgentLine,
+  wordsSayNothing,
   STEP_IN_RETIRED_LINE,
+  expiredHead,
+  expiredItems,
   type Agent,
   type AgentMessage,
   type ResultRef,
@@ -57,6 +62,7 @@ import { makeStyles, useColors } from '../lib/appearance';
 import { Attachments } from './attachments';
 import { LocalLinks } from './localLinks';
 import { useReveal } from '../lib/reveal';
+import { RedrawContext, useRedrawKey } from '../lib/redraw';
 import { BubbleSize, Markdown } from './Markdown';
 import { CheckedReply } from './replyPaths';
 import { useUserBubble } from '../lib/userBubble';
@@ -64,6 +70,7 @@ import { REPLY } from '@shipstudio/companion-protocol';
 import { replyRefFor } from '../lib/reply';
 import { ReplyPill, SwipeReply, useReplyActions } from './Reply';
 import { Blocks } from './blocks/Blocks';
+import { useBlockReplies } from '../lib/blocks';
 import { Card, Line, TextAction } from './surfaces';
 import { Button, Icon, T } from './ui';
 import { AgentKey } from './AgentKey';
@@ -82,8 +89,6 @@ import { LoginCard } from './LoginCard';
 import { servesLogins } from '../lib/logins';
 import { useTaskName } from './session';
 import { LiveStep, WorkLine } from './work';
-import { liveCallShown } from '../lib/work';
-import { useClock } from '../lib/useClock';
 import { CopyCard } from './copy';
 import { ResultCardView, useCanRevise } from './result';
 import { setComposer } from '../lib/drafts';
@@ -139,6 +144,7 @@ const MessageRowBody = memo(function MessageRowBody({
 }) {
   const styles = useStyles();
   const colors = useColors();
+  const replies = useBlockReplies();
   const look = useUserBubble(agent);
   // Only a screen wider than the cap (a tablet) needs one; a phone's bubble is bound by its column.
   const wide = useWindowDimensions().width > composer.replyMax + 2 * space.lg;
@@ -257,9 +263,14 @@ const MessageRowBody = memo(function MessageRowBody({
         </View>
       );
     case 'agent': {
-      // Blocks (`show`): drawn from data; the text is their plain version.
-      const set = readBlocks(message);
+      // An old blank or "[nothing new]" line: never an empty bubble.
+      if (isEmptyAgentLine(message)) return null;
+      // Blocks (`show`): drawn from data; the text is their plain version. The
+      // newest reply ending on an obvious question gets its answers as choices.
+      const set = readBlocks(message) ?? proseChoiceBlocks(message, replies?.newest === message.id);
       const files = attachmentsOutsideBlocks(message.attachments, set);
+      // A copy of other agents' cards with no words of its own: just the cards.
+      const cardsOnly = !!message.decide?.length && wordsSayNothing(message.text);
       return (
         <Pressable
           onLongPress={hold}
@@ -279,7 +290,7 @@ const MessageRowBody = memo(function MessageRowBody({
         >
           {set ? (
             <Blocks message={message} set={set} />
-          ) : (
+          ) : cardsOnly ? null : (
             // A bubble, as yours is, on the other side: a quieter fill and the
             // small corner toward the agent.
             // Paths in it are checked on the Mac: images drawn under it,
@@ -398,11 +409,15 @@ const MessageRowBody = memo(function MessageRowBody({
     }
     case 'session':
       return message.session ? <SessionCard message={message} onError={onError} /> : null;
-    case 'note':
+    case 'note': {
       // "Remembered: Lead Gen can always …": Undo while the rule is in force.
       if (message.remembered) return <RememberedLine message={message} onError={onError} />;
+      // "12 requests expired unanswered": the list on a tap (`expiredNotes`).
+      const expired = expiredItems(message.text);
+      if (expired && expired.length > 1) return <ExpiredLine items={expired} />;
       // "Started fresh · memory kept", a take-over that closed: something that happened.
       return <Line text={message.text} />;
+    }
     case 'sent_to_agent':
     case 'from_agent':
       if (message.peer) return <PeerRow message={message} />;
@@ -946,24 +961,31 @@ export function DraftRow({
  */
 function Prose({ id, text, streaming = false }: { id: string; text: string; streaming?: boolean }) {
   const shown = useReveal(id, text, streaming);
+  const redraw = useRedrawKey();
   // A reply's first frame reveals nothing yet: hold its first line's height,
   // or the working line goes, the list drops a line, and comes back up.
   if (streaming && !shown) return <Markdown text={'\u200b'} />;
-  return shown.length < text.length || streaming ? (
-    <Markdown text={shown} streaming />
-  ) : (
-    <Markdown text={text} />
+  return (
+    <RedrawContext.Provider value={redraw}>
+      {shown.length < text.length || streaming ? (
+        <Markdown text={shown} streaming />
+      ) : (
+        <Markdown text={text} />
+      )}
+    </RedrawContext.Provider>
   );
 }
 
 /**
- * The working row: one line that opens into the turn's steps so far
- * (`LiveStep`). Mid-import (no words) the bar says it: just the dots.
+ * The working row where it is still a line of the chat: a room's (under the
+ * speaker's name, opening the sheet on that member's turn), "Needs your OK
+ * on N" with a real Review, and mid-import (no words) just the dots, since
+ * the bar says it. An agent's own chat shows its turn in the row above the
+ * composer instead (`LiveStep` in `ChatView`).
  */
 export function WorkingRow({
   label,
   agent,
-  onError,
   bare,
   needsOk,
 }: {
@@ -977,10 +999,6 @@ export function WorkingRow({
 }) {
   const colors = useColors();
   const styles = useStyles();
-  const work = agent?.status.work;
-  const live = label ? liveCallShown(work, agent?.status.activity) : undefined;
-  const ticking = !!label && (work != null || live != null);
-  const now = useClock(ticking);
   if (needsOk && agent) {
     return (
       <Animated.View entering={FadeIn.duration(250)} style={styles.working}>
@@ -1002,17 +1020,7 @@ export function WorkingRow({
   return (
     <Animated.View entering={FadeIn.duration(250)} style={styles.working}>
       {agent && label ? (
-        <LiveStep
-          agentId={agent.id}
-          agent={agent}
-          work={work}
-          call={live}
-          label={label}
-          now={now}
-          activity={agent.status.activity}
-          onError={onError}
-          bare={bare}
-        />
+        <LiveStep agent={agent} label={label} bare={bare} />
       ) : (
         <View style={styles.workingRow}>
           {/* No words (mid-import, when the bar says it): the dots speak. */}
@@ -1131,4 +1139,19 @@ function RememberedLine({
         }
       : undefined;
   return <Line text={message.text} action={action} />;
+}
+
+/** "12 requests expired unanswered", the list under it on a tap. */
+function ExpiredLine({ items }: { items: string[] }) {
+  const colors = useColors();
+  return (
+    <Line
+      text={expiredHead(items.length)}
+      detail={
+        <T variant="caption" color={colors.textMuted}>
+          {items.join('\n')}
+        </T>
+      }
+    />
+  );
 }

@@ -12,7 +12,6 @@ import { useGlance } from '../lib/glance';
 import { NewAgentDefaults } from '../components/NewAgentDefaults';
 import { IndependenceSetting } from '../components/IndependenceSetting';
 import { MorningBriefSetting } from '../components/MorningBriefSetting';
-import { EndOfDaySetting } from '../components/EndOfDaySetting';
 import { DictationWordsSetting } from '../components/DictationWordsSetting';
 import { QuietHoursSetting } from '../components/QuietHoursSetting';
 import { formatDate } from '../lib/agents';
@@ -25,7 +24,7 @@ import { setPref } from '../lib/prefs';
 import { alertsWhileOpen, canReceivePush, isOfficialBuild, pushLine } from '../lib/push';
 import { canCall, enableAlerts, unpair } from '../lib/session';
 import { MAC_FEATURES, ON_ITS_OWN_TEAM_TITLE } from '@shipstudio/companion-protocol';
-import { useApp, useServed, type AppearancePref } from '../lib/store';
+import { getApp, useApp, useServed, type AppearancePref } from '../lib/store';
 import { useAccent, useSwitchColors } from '../lib/accent';
 import { brand } from '../lib/brand';
 import { useColors } from '../lib/appearance';
@@ -98,7 +97,12 @@ export default function Settings() {
 
   const readAlerts = useCallback(() => {
     Notifications.getPermissionsAsync().then(
-      (p) => setAlerts(p.status),
+      (p) => {
+        setAlerts(p.status);
+        // Turned on in iOS Settings since the last connect: hand the Mac the token now.
+        const was = getApp().push;
+        if (p.granted && (was === 'denied' || was === 'not_asked')) void enableAlerts();
+      },
       () => {}
     );
   }, []);
@@ -289,8 +293,6 @@ export default function Settings() {
       <QuietHoursSetting />
 
       <MorningBriefSetting />
-
-      <EndOfDaySetting />
 
       <DictationWordsSetting />
 

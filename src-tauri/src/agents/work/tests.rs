@@ -28,7 +28,6 @@ fn every_tool_of_ours_has_its_own_words() {
         .map(|t| t.name)
         .chain(super::super::preview_test::TOOLS.iter().map(|t| t.name))
         .chain(super::super::admin::TOOLS.iter().map(|t| t.name))
-        .chain(super::super::room_tools::TOOLS.iter().map(|t| t.name))
         .chain(super::super::sessions::TOOLS.iter().map(|t| t.name));
     for name in names {
         let label = describe_tool(&ours(name), Some(&json!({})))
@@ -239,12 +238,15 @@ fn the_agents_own_browser_is_told_apart_from_the_users_chrome() {
         "mcp__browser__open",
         json!({"url": "https://www.example.com/a?token=x"}),
     );
-    assert_eq!(open.label, "Used its own browser · example.com");
-    assert_eq!(open.doing, "Using its own browser · example.com");
+    assert_eq!(open.label, "Opened a page in its own browser · example.com");
+    assert_eq!(
+        open.doing,
+        "Opening a page in its own browser · example.com"
+    );
     assert_eq!(open.kind, StepKind::Web);
     let shot = d("mcp__browser__screenshot", json!({}));
     assert_eq!(shot.kind, StepKind::Screenshot);
-    assert_eq!(shot.label, "Used its own browser");
+    assert_eq!(shot.label, "Took a screenshot in its own browser");
     // The user's Chrome still reads as before, never as its own browser.
     let chrome = d(
         "mcp__claude-in-chrome__navigate",
@@ -263,10 +265,50 @@ fn the_agents_own_browser_is_told_apart_from_the_users_chrome() {
     });
     begin(agent, 0);
     let doing = on_action(agent, d("mcp__browser__read_page", json!({})), 1);
-    assert_eq!(doing, "Using its own browser · news.example.org");
+    assert_eq!(
+        doing,
+        "Reading the page in its own browser · news.example.org"
+    );
     let steps = live(agent).unwrap().steps;
-    assert_eq!(steps[0].label, "Used its own browser · news.example.org");
+    assert_eq!(
+        steps[0].label,
+        "Read the page in its own browser · news.example.org"
+    );
     forget_agent(agent);
+
+    // A run of browser steps says what each one did, by its tool alone:
+    // never what was typed, a control's ref or a page's path.
+    let chrome = |tool: &str, input: Value| {
+        d(
+            &format!("mcp__{}__{tool}", crate::user_chrome::tools::SERVER_KEY),
+            input,
+        )
+        .label
+    };
+    assert_eq!(
+        chrome(
+            "navigate",
+            json!({"url": "http://localhost:5173/play?k=secret"})
+        ),
+        "Opened a page in your Chrome · localhost"
+    );
+    assert_eq!(
+        chrome("screenshot", json!({})),
+        "Took a screenshot in your Chrome"
+    );
+    assert_eq!(
+        chrome("click", json!({"ref": "e12"})),
+        "Clicked in your Chrome"
+    );
+    assert_eq!(
+        chrome("type", json!({"text": "hunter2", "ref": "e3"})),
+        "Typed in a field in your Chrome"
+    );
+    assert_eq!(
+        chrome("read_page", json!({})),
+        "Read the page in your Chrome"
+    );
+    assert_eq!(chrome("something_new", json!({})), "Used your Chrome");
 }
 
 #[test]
@@ -745,6 +787,7 @@ fn a_result_card_is_where_the_turn_ends() {
         project: None,
         test: None,
         checkpoint: false,
+        reviewed: false,
     });
     let merged = super::super::results::ride_on(message(MessageKind::Changes, "c"), card);
     assert_eq!(
@@ -932,6 +975,8 @@ fn a_page_can_leave_steps_out_and_say_so() {
     omit_steps(&mut page);
     let folded = page[0].work.as_ref().unwrap();
     assert!(folded.steps.is_empty() && folded.steps_omitted);
+    // When its newest step was seen stays, so the chat can tell the reply from what came before.
+    assert_eq!(folded.last_step_at, Some(1));
     assert_eq!(
         (
             folded.step_count,
@@ -998,12 +1043,12 @@ fn a_settings_call_that_only_asked_says_it_asked() {
     );
     assert_eq!(
         said(
-            "set_usage_mode",
+            "set_engine_fallback",
             Outcome::Failed,
             "The user said no. Don't change it."
         ),
         (
-            "Asked to change how your limits are used — you said no".into(),
+            "Asked to change what happens when an engine runs out — you said no".into(),
             Some(StepOutcome::Declined)
         )
     );
@@ -1084,6 +1129,7 @@ fn only_claude_in_chrome_calls_can_wait_on_chromes_allow_window() {
         can_stop: false,
         chrome: false,
         locked: false,
+        agent_id: None,
     };
     assert!(serde_json::to_value(&call).unwrap().get("chrome").is_none());
     let chrome = serde_json::to_value(LiveCall {
@@ -1093,4 +1139,31 @@ fn only_claude_in_chrome_calls_can_wait_on_chromes_allow_window() {
     .unwrap();
     assert_eq!(chrome["chrome"], json!(true));
     assert!(chrome.get("locked").is_none());
+}
+
+/// Asking a teammate waits on its turn (`runner::switchboard`): the step
+/// and the running call carry who it asked, and the wait isn't "stuck".
+#[test]
+fn a_call_to_a_teammate_says_who_and_waits_on_it() {
+    let mut a = call(
+        &ours("message_agent"),
+        "c",
+        json!({"agent": "Scout", "message": "go"}),
+    );
+    assert_eq!(a.label, "Messaged Scout");
+    // Resolved from the registry in the app; set here as it would be.
+    a.peer = Some("scout".into());
+    let mut live = Live::default();
+    live.action(a, 1);
+    assert_eq!(live.work.steps[0].agent_id.as_deref(), Some("scout"));
+    let running = live.current.as_ref().unwrap();
+    assert_eq!(running.peer.as_deref(), Some("scout"));
+    assert!(running.waits);
+    // On the wire, only where there is one.
+    let step = serde_json::to_value(&live.work.steps[0]).unwrap();
+    assert_eq!(step["agentId"], json!("scout"));
+    assert!(serde_json::to_value(WorkStep::blank())
+        .unwrap()
+        .get("agentId")
+        .is_none());
 }

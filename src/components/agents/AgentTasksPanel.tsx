@@ -8,11 +8,10 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AddIcon, CheckIcon, ChevronRightIcon, CloseIcon } from '@/components/icons';
+import { CheckIcon, ChevronRightIcon, CloseIcon } from '@/components/icons';
 import { IconButton } from '../primitives/IconButton';
-import { TextField } from '../primitives/TextField';
 import { getTaskBoard, type AgentTask } from '../../lib/agentTasks';
-import { addAgentTask, type TaskCounts } from '../../lib/agents';
+import { type TaskCounts } from '../../lib/agents';
 
 export const TASK_COPY = {
   title: 'Tasks',
@@ -101,10 +100,6 @@ export function AgentTasksPanel({
   const [lists, setLists] = useState<{ open: AgentTask[]; recent: AgentTask[] } | null>(null);
   const [failedAt, setFailedAt] = useState<number | null>(null);
   const [, setAsOf] = useState<number>(() => Date.now());
-  // "＋ Add a task": one line that becomes an input; the new line lands in Next.
-  const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [addFailed, setAddFailed] = useState(false);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -127,20 +122,6 @@ export function AgentTasksPanel({
     // The board is read when the panel opens; a registry change re-opens it.
     load();
   }, [load, counts?.toDo, counts?.waits, counts?.doing]);
-  const submit = () => {
-    const title = draft.trim();
-    if (!title) return;
-    setAddFailed(false);
-    addAgentTask(agentId, title)
-      .then(() => {
-        if (!live.current) return;
-        setDraft('');
-        setAdding(false);
-        load();
-      })
-      .catch(() => live.current && setAddFailed(true));
-  };
-
   const groups = lists ? groupTasks(lists.open, lists.recent) : [];
   const openCount = counts?.toDo ?? lists?.open.filter((t) => t.state !== 'doing').length ?? 0;
   const empty = lists !== null && groups.every((g) => g.tasks.length === 0);
@@ -192,39 +173,6 @@ export function AgentTasksPanel({
             </section>
           ))
       )}
-      <div className="agent-tasks__add">
-        {adding ? (
-          <>
-            <TextField
-              className="agent-tasks__add-input"
-              aria-label={TASK_COPY.add}
-              placeholder={TASK_COPY.addPlaceholder}
-              value={draft}
-              maxLength={400}
-              autoFocus
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') submit();
-                if (e.key === 'Escape') {
-                  setAdding(false);
-                  setDraft('');
-                  setAddFailed(false);
-                }
-              }}
-            />
-            {addFailed && (
-              <p className="agent-tasks__failed" role="status">
-                {TASK_COPY.addFailed}
-              </p>
-            )}
-          </>
-        ) : (
-          <button type="button" className="agent-tasks__add-row" onClick={() => setAdding(true)}>
-            <AddIcon size={14} />
-            {TASK_COPY.add}
-          </button>
-        )}
-      </div>
     </aside>
   );
 }
