@@ -56,10 +56,10 @@ fn a_session_never_passes_for_a_stored_agent() {
 fn claude_gets_a_config_file_and_codex_an_env_var_never_the_secret_in_argv() {
     let url = "http://127.0.0.1:4000/mcp/user-chrome";
     let secret = "f".repeat(64);
-    let c = spawn_for("claude-code", url, &secret, Some("/tmp/mcp-1.json"));
-    assert_eq!(c.args, vec!["--mcp-config", "/tmp/mcp-1.json"]);
+    let c = spawn_for("claude-code", url, &secret, Some("/tmp/mcp-1.json"), false);
+    assert_eq!(&c.args[..2], ["--mcp-config", "/tmp/mcp-1.json"]);
     assert_eq!(c.env, vec![(TOKEN_ENV.to_string(), secret.clone())]);
-    let x = spawn_for("codex", url, &secret, None);
+    let x = spawn_for("codex", url, &secret, None, true);
     assert_eq!(
         x.args,
         vec![
@@ -73,7 +73,7 @@ fn claude_gets_a_config_file_and_codex_an_env_var_never_the_secret_in_argv() {
         assert!(s.args.iter().all(|a| !a.contains(&secret)));
     }
     // A shell tab: only the environment, for a launcher started inside it.
-    let sh = spawn_for("terminal", url, &secret, None);
+    let sh = spawn_for("terminal", url, &secret, None, false);
     assert!(sh.args.is_empty());
     assert_eq!(sh.env.len(), 1);
     // The config names the one server with the secret as a header.
@@ -82,6 +82,68 @@ fn claude_gets_a_config_file_and_codex_an_env_var_never_the_secret_in_argv() {
     assert_eq!(srv["type"], "http");
     assert_eq!(srv["url"], url);
     assert_eq!(srv["headers"]["Authorization"], format!("Bearer {secret}"));
+}
+
+#[test]
+fn a_project_tab_is_told_to_browse_in_the_users_chrome_before_playwright() {
+    let url = "http://127.0.0.1:4000/mcp/user-chrome";
+    let secret = "f".repeat(64);
+    let hint = format!("--append-system-prompt={BROWSE_HINT}");
+    // Claude Code: one `=` argument, after the config pair.
+    let c = spawn_for("claude-code", url, &secret, Some("/tmp/mcp-1.json"), false);
+    assert_eq!(
+        c.args,
+        vec![
+            "--mcp-config".into(),
+            "/tmp/mcp-1.json".into(),
+            hint.clone()
+        ]
+    );
+    // Placed before the first flag, the opening prompt stays the prompt.
+    let mut a: Vec<String> = vec!["fix the header".into(), "--resume".into(), "x".into()];
+    place(&mut a, Some("claude-code"), c.args);
+    assert_eq!(a[0], "fix the header");
+    assert_eq!(a[3], hint);
+    assert_eq!(a[4], "--resume");
+    // Codex: developer_instructions, unless the user's config sets its own.
+    let x = spawn_for("codex", url, &secret, None, false);
+    let n = x.args.len();
+    assert_eq!(x.args[n - 2], "-c");
+    assert_eq!(
+        x.args[n - 1],
+        format!(
+            "developer_instructions={}",
+            serde_json::to_string(BROWSE_HINT).unwrap()
+        )
+    );
+    let own = spawn_for("codex", url, &secret, None, true);
+    assert!(own
+        .args
+        .iter()
+        .all(|a| !a.starts_with("developer_instructions")));
+    // No Chrome, no hint: a tab with no config file gets nothing.
+    assert!(spawn_for("claude-code", url, &secret, None, false)
+        .args
+        .is_empty());
+    // It names the tools, puts Playwright second and headless.
+    assert!(BROWSE_HINT.contains("mcp__user_chrome__"));
+    assert!(BROWSE_HINT.contains("Playwright only"));
+    assert!(BROWSE_HINT.contains("headless"));
+    // It survives `cmd.exe /C` on Windows and a TOML string.
+    assert!(!BROWSE_HINT.chars().any(|ch| "\"&|<>^%`\\\n".contains(ch)));
+}
+
+#[test]
+fn a_codex_configs_own_instructions_are_found() {
+    assert!(declares_instructions(
+        "model = \"o3\"\ndeveloper_instructions = \"be brief\"\n"
+    ));
+    assert!(declares_instructions("  developer_instructions=\"x\""));
+    assert!(!declares_instructions("# developer_instructions = \"x\"\n"));
+    assert!(!declares_instructions(
+        "developer_instructions_file = \"x\"\n"
+    ));
+    assert!(!declares_instructions("model = \"o3\"\n"));
 }
 
 #[test]
