@@ -618,7 +618,7 @@ fn list(items: &[String]) -> String {
 /// The recap's opening for the first turn on the other engine.
 pub fn carry_header(from: Engine, to: Engine) -> String {
     format!(
-        "[This conversation started on {from}. Every {from} account is out of usage, so it continues here on {to}, which can't open that session. This is the recent conversation from your own chat, newest last: what \"You\" said, you said, and you know it. Your instructions and memory are the same as before (CLAUDE.md in your home), and memory you save goes there as always. Pick up from here without mentioning the move unless asked; never ask the user to repeat or paste anything in it. search_my_chat finds anything older.]",
+        "[This conversation started on {from}. Every {from} account is out of usage, so it continues here on {to}, which can't open that session. This is the recent conversation from your own chat, newest last: what \"You\" said, you said, and you know it. Your instructions and memory are the same as before (CLAUDE.md in your home), and memory you save goes there as always. Pick up from here without mentioning the move unless asked; never ask the user to repeat or paste anything in it. search_my_chat finds anything older, read_my_chat reads around what it finds.]",
         from = from.label(),
         to = to.label()
     )

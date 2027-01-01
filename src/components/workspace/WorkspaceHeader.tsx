@@ -13,6 +13,7 @@
  * @module components/WorkspaceHeader
  */
 
+import { Kanvas } from '../kanvas/Kanvas';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BranchIndicator } from '../branches/BranchIndicator';
 import { BranchesMenu } from '../branches/BranchesMenu';
@@ -448,6 +449,7 @@ export function WorkspaceHeader({
             isSidebarHidden={isSidebarHidden}
             onToggleSidebar={onToggleSidebar}
           />
+          <Kanvas key={projectPath} projectPath={projectPath} />
           {projectTitle}
           <div className="workspace-titlebar-actions">{titlebarEnd}</div>
         </WorkspaceTitlebar>
@@ -480,6 +482,7 @@ export function WorkspaceHeader({
             aria-label={`Open ${projectPath} in Finder`}
           />
           <div className="workspace-titlebar-divider" aria-hidden="true" />
+          <Kanvas key={projectPath} projectPath={projectPath} />
           <div className="workspace-titlebar-tools">{workspaceToolButtons}</div>
         </div>
         <div className="workspace-titlebar-center">

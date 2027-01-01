@@ -310,6 +310,47 @@ pub fn own_messages(
     scan_log(&path, &terms, limit, |message, _| Some(message.clone()))
 }
 
+/// The messages around one in an agent's log, oldest first: up to `before`
+/// ahead of it, the message itself, and up to `after` behind it. `None` when
+/// the id isn't in the log. The read-back half of search (`read_my_chat`):
+/// a hit is a pointer, this is the verbatim stretch it points into, so
+/// nothing has to be summarised at write time.
+pub fn window(
+    agent_id: &str,
+    around: &str,
+    before: usize,
+    after: usize,
+) -> Result<Option<Vec<AgentMessage>>, CommandError> {
+    let mut page = store::messages_page(agent_id, before, Some(around), None)?;
+    let rest = store::messages_where(agent_id, &|m| m.id == around)?;
+    let Some(target) = rest.into_iter().next() else {
+        return Ok(None);
+    };
+    let ts = target.ts;
+    let ahead: std::collections::HashSet<String> = page.iter().map(|m| m.id.clone()).collect();
+    // ponytail: a same-millisecond twin older than the `before` window shows
+    // up after the target; log positions would fix it if it ever matters.
+    let later = store::messages_where(agent_id, &|m| {
+        m.ts >= ts && m.id != around && !ahead.contains(&m.id)
+    })?;
+    page.push(target);
+    page.extend(later.into_iter().take(after));
+    Ok(Some(page))
+}
+
+/// An agent's messages from `from` up to (not including) `to`, in ms since
+/// the epoch, oldest first, at most `limit` (the earliest ones).
+pub fn between(
+    agent_id: &str,
+    from: i64,
+    to: i64,
+    limit: usize,
+) -> Result<Vec<AgentMessage>, CommandError> {
+    let mut found = store::messages_where(agent_id, &|m| m.ts >= from && m.ts < to)?;
+    found.truncate(limit);
+    Ok(found)
+}
+
 /// Hits in one log, newest first, read from its end in growing chunks.
 fn scan_log<T>(
     path: &std::path::Path,
@@ -657,6 +698,30 @@ mod tests {
                 found.iter().map(|h| h.ts).collect::<Vec<_>>(),
                 vec![29, 28, 27, 26, 25]
             );
+        });
+    }
+
+    #[test]
+    fn read_back_windows_around_a_hit_and_between_days() {
+        with_root(|| {
+            let a = agent("Finance");
+            let ids: Vec<String> = (0..10)
+                .map(|ts| say(&a, MessageKind::Agent, ts * 1000, &format!("line {ts}")))
+                .collect();
+            let got = window(&a.id, &ids[5], 2, 3).unwrap().unwrap();
+            assert_eq!(
+                got.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+                vec!["line 3", "line 4", "line 5", "line 6", "line 7", "line 8"]
+            );
+            assert!(window(&a.id, "nope", 2, 2).unwrap().is_none());
+            let edge = window(&a.id, &ids[0], 5, 0).unwrap().unwrap();
+            assert_eq!(edge.len(), 1);
+            let span = between(&a.id, 2000, 5000, 60).unwrap();
+            assert_eq!(
+                span.iter().map(|m| m.ts).collect::<Vec<_>>(),
+                vec![2000, 3000, 4000]
+            );
+            assert_eq!(between(&a.id, 0, 10_000, 2).unwrap().len(), 2);
         });
     }
 

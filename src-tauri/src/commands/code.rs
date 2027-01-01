@@ -430,3 +430,79 @@ mod tests {
         assert!(!should_skip_path(&real));
     }
 }
+
+#[tauri::command]
+pub async fn kanvas_board(
+    project_path: String,
+    body: Option<String>,
+    expected: Option<String>,
+) -> Result<(u16, String, String), String> {
+    let root = validate_project_path(&project_path).map_err(|_| "Invalid project")?;
+    board_io(&root, body, expected).map_err(|e| e.to_string())
+}
+
+fn board_io(
+    root: &Path,
+    body: Option<String>,
+    expected: Option<String>,
+) -> std::io::Result<(u16, String, String)> {
+    use sha2::{Digest, Sha256};
+    use std::{
+        fs,
+        io::{Error, Write},
+    };
+    let path = root.join("kanvas.json");
+    // Same exclusive lock as the Kanvas CLI. TempPath removes it on all exits.
+    let _lock = if body.is_some() {
+        let lock = root.join("kanvas.json.lock");
+        fs::File::create_new(&lock)?;
+        Some(tempfile::TempPath::from_path(lock))
+    } else {
+        None
+    };
+    let current=match fs::symlink_metadata(&path){
+ Ok(m) if m.is_file() && m.len()<=8*1024*1024=>fs::read_to_string(&path)?,
+ Err(e) if e.kind()==std::io::ErrorKind::NotFound=>serde_json::json!({"kanvas":1,"title":root.file_name().unwrap_or_default().to_string_lossy(),"groups":[],"tasks":[]}).to_string(),
+ _=>return Err(Error::other("Expected a regular kanvas.json up to 8 MiB"))
+ };
+    let tag = |s: &str| format!("{:x}", Sha256::digest(s.as_bytes()));
+    let old = tag(&current);
+    let validate = |s: &str| -> std::io::Result<()> {
+        let v: serde_json::Value = serde_json::from_str(s)?;
+        if v["kanvas"] != 1
+            || !v["groups"].is_array()
+            || !v["tasks"].is_array()
+            || s.len() > 8 * 1024 * 1024
+        {
+            return Err(Error::other("Unsupported Kanvas board"));
+        }
+        Ok(())
+    };
+    validate(&current)?;
+    if let Some(next) = body {
+        if expected.as_ref() != Some(&old) {
+            return Ok((409, current, old));
+        }
+        validate(&next)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(root)?;
+        tmp.write_all(next.as_bytes())?;
+        tmp.persist(path)?;
+        return Ok((200, next.clone(), tag(&next)));
+    }
+    if expected.as_ref() == Some(&old) {
+        return Ok((304, String::new(), old));
+    }
+    Ok((200, current, old))
+}
+
+#[test]
+fn kanvas_sync() {
+    let dir = tempfile::tempdir().unwrap();
+    let io = |b, e| board_io(dir.path(), b, e).unwrap();
+    let (_, s, t) = io(None, None);
+    assert!(!dir.path().join("kanvas.json").exists());
+    let next = s.replace("[]", "[{}]");
+    assert_eq!(io(Some(next.clone()), Some(t.clone())).0, 200);
+    assert_eq!(io(Some(s), Some(t)).0, 409);
+    assert_eq!(io(None, None).1, next);
+}

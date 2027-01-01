@@ -417,6 +417,16 @@ own reports, errors shown to the user and its approval cards included, then
 what is still open (cards waiting, questions unanswered), and it is told never
 to ask the user to repeat any of it; `search_my_chat` reaches further back.
 
+**Long memory is the log, read back.** Nothing is summarised to be
+remembered: `messages.jsonl` is the lossless record, and the agent searches
+it at question time, in a loop. `search_my_chat` hits carry each message's
+`#id`; `read_my_chat` returns the verbatim stretch around one (`before` /
+`after`, 8 each by default, 40 at most) or everything between two days
+(`from` / `to`, 60 messages at most), on `search_my_chat`'s permissions for a
+teammate's chat (`search::window`, `search::between`). The `## Memory` section
+stays the small hot cache on top. The design follows "The bitter lesson for
+agent memory" (hatchery.build): compress at query time, not at write time.
+
 **Do it, don't ask.** Every agent's prompt (`prompts::AGENCY`) has it look
 before asking (`search_my_chat` over its own chat, a teammate's, or with
 `agent: "team"` every agent's chat and memory at once, for the Chief
