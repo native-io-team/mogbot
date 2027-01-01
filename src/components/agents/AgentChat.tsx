@@ -145,6 +145,7 @@ import {
 } from './AgentChatItems';
 import { DecideCards } from './AgentAdmin';
 import { needsOkLine } from '../../../packages/companion-protocol/src/workIndicator';
+import { cardsWaitingOnYou } from '../../lib/needsOk';
 import { lastStepAt } from '../../../packages/companion-protocol/src/chatter';
 import { turnSideLines } from '../../../packages/companion-protocol/src/turnLines';
 import { TurnChatterContext } from './AgentWork';
@@ -1364,13 +1365,13 @@ export const AgentChat = memo(function AgentChat({
   // Needs you on the first waiting card.
   const openNeedsYou = useOpenNeedsYou();
   const needsOk = useMemo(() => {
-    const pending = (messages ?? []).filter((m) => m.approval?.status === 'pending');
+    const pending = cardsWaitingOnYou(messages ?? [], agent.pendingApprovals ?? 0);
     if (pending.length === 0) return undefined;
     return {
       line: needsOkLine(pending.map((m) => m.approval!)),
       onReview: () => openNeedsYou(pending[0].id),
     };
-  }, [messages, openNeedsYou]);
+  }, [messages, agent.pendingApprovals, openNeedsYou]);
   const waitingHere = agent.status.state === 'waiting' && !!needsOk;
   // The working line stays until the reply is there; it lands whole.
   // While the panel lists what waits, the chat keeps to its one quiet line.
