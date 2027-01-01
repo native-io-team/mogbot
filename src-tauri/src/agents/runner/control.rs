@@ -388,6 +388,49 @@ pub(super) fn begin_fresh_as(
     Ok((agent, line))
 }
 
+/// The chat's line for "Compact now".
+pub const COMPACT_LINE: &str = "Compacting the conversation now";
+
+/// "Compact now": the engine compacts the agent's conversation in a turn of
+/// its own, queued like any message (`enqueue_user_in`), so it never runs
+/// beside another turn. Claude Code gets `/compact` as the prompt; Codex is
+/// asked to compact its thread (`tidy::request_compaction`); OpenCode has no
+/// request to make and is refused. Refused while the agent is working.
+pub fn compact_now(app: &AppHandle, agent_id: &str) -> Result<(), CommandError> {
+    let agent = store::get(agent_id)?;
+    if is_working(agent_id) {
+        return Err(CommandError::expected(format!(
+            "{} is working. Compact once it's done.",
+            agent.name
+        )));
+    }
+    if agent.engine == Engine::OpenCode {
+        return Err(CommandError::expected(format!(
+            "{} runs on OpenCode, which compacts on its own and can't be asked to.",
+            agent.name
+        )));
+    }
+    if !agent.has_conversation() {
+        return Err(CommandError::expected(format!(
+            "{} has no conversation to compact yet.",
+            agent.name
+        )));
+    }
+    if agent.engine == Engine::Codex {
+        super::super::tidy::request_compaction(agent_id);
+    }
+    record(app, new_message(agent_id, MessageKind::Note, COMPACT_LINE))?;
+    enqueue_user_in(
+        app,
+        agent_id,
+        &uuid::Uuid::new_v4().to_string(),
+        super::super::tidy::compact_prompt(),
+        None,
+        None,
+    );
+    Ok(())
+}
+
 /// Another agent with a request from `agent_id` it hasn't answered yet:
 /// working on it (owed), or not started on it (queued).
 pub(super) fn owes_reply(runtimes: &HashMap<String, Runtime>, agent_id: &str) -> Option<String> {

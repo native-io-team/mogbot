@@ -42,9 +42,20 @@ export interface AgentActions {
   onStartFresh: (agent: Agent) => void;
   /** "What can it do on its own?": its level and every standing rule. */
   onOnItsOwn?: (agent: Agent) => void;
+  /** "Compact now" (asks nothing; refused while it works). Desk and phone wire it. */
+  onCompactNow?: (agent: Agent) => void;
+  /** Set the share of its window it compacts at; 0 is the engine default. */
+  onSetContextLimit?: (agent: Agent, percent: number) => void;
   /** "What it was told": the briefing its newest turn was given, read-only. Desk only. */
   onWhatItWasTold?: (agent: Agent) => void;
 }
+
+/** The limits "Compact at" offers; 0 is the engine default (85%). */
+export const CONTEXT_LIMIT_CHOICES = [
+  { label: '60%', percent: 60 },
+  { label: '75%', percent: 75 },
+  { label: 'the default', percent: 0 },
+];
 
 /** The header's way back from a wrong turn: ⌘K's words, so the two are one thing. */
 export const GO_BACK_MENU = 'Go back to an earlier message…';
@@ -68,6 +79,8 @@ export function AgentActionItems({
   onEdit,
   onDelete,
   onStartFresh,
+  onCompactNow,
+  onSetContextLimit,
   onOnItsOwn,
   onWhatItWasTold,
   onSchedule,
@@ -133,6 +146,16 @@ export function AgentActionItems({
       run: () => onToggleHidden(agent),
     },
     ...withDivider([
+      ...(onCompactNow
+        ? [{ label: 'Compact now', icon: <PlusIcon size={12} />, run: () => onCompactNow(agent) }]
+        : []),
+      ...(onSetContextLimit
+        ? CONTEXT_LIMIT_CHOICES.map((c) => ({
+            label: `Compact at ${c.label}`,
+            icon: <PlusIcon size={12} />,
+            run: () => onSetContextLimit(agent, c.percent),
+          }))
+        : []),
       ...(onGoBack
         ? [{ label: GO_BACK_MENU, icon: <HistoryIcon size={12} />, run: onGoBack }]
         : []),

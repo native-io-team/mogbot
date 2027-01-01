@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { AgentChat } from '../agents/AgentChat';
 import { PaneBoundary } from '../agents/AgentsErrorBoundary';
 import { Spinner } from '../primitives/Spinner';
-import { focusAgent, markAgentUnread, updateAgent, type Agent } from '../../lib/agents';
+import { compactNow, focusAgent, markAgentUnread, updateAgent, type Agent } from '../../lib/agents';
 import { agentIn, readChat, startConversation, useAgentsList } from '../../lib/agentsStore';
 import { asCommandError, formatCommandError } from '../../lib/errors';
 import { conversationForProject } from '../../lib/agentConversations';
@@ -81,6 +81,9 @@ export function SessionAgentChat({
       onEdit: (a: Agent) => inAgents(a.id),
       onDelete: (a: Agent) => inAgents(a.id),
       onStartFresh: (a: Agent) => run(() => startConversation(a.id)),
+      onCompactNow: (a: Agent) => run(() => compactNow(a.id)),
+      onSetContextLimit: (a: Agent, percent: number) =>
+        run(() => updateAgent(a.id, { contextLimitPercent: percent })),
     }),
     [run, inAgents]
   );

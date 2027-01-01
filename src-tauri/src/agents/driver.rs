@@ -67,6 +67,9 @@ pub struct TurnSpec<'a> {
     /// The model's context window from the agent's last reading, for
     /// Codex's compaction threshold (`tidy::codex_config`).
     pub window: Option<u64>,
+    /// The agent's own compaction limit (`Agent::context_limit_percent`),
+    /// for Codex's threshold (`tidy::codex_config`).
+    pub context_limit: Option<u8>,
 }
 
 impl Driver {
@@ -127,7 +130,7 @@ impl Driver {
 
     /// Every argument the turn's process gets.
     pub fn args(self, spec: &TurnSpec) -> Vec<String> {
-        let args = with_compaction(self, self.base_args(spec), spec.window);
+        let args = with_compaction(self, self.base_args(spec), spec.window, spec.context_limit);
         let args = with_effort(self, args, spec.effort);
         match spec.access {
             Some(access) => with_access(self, args, access),
@@ -276,11 +279,16 @@ impl Conversation {
 
 /// Codex's compaction, on and tuned (`tidy`), as `-c` overrides placed where
 /// [`with_access`] puts its own. Claude Code's is in its own command line.
-fn with_compaction(driver: Driver, mut args: Vec<String>, window: Option<u64>) -> Vec<String> {
+fn with_compaction(
+    driver: Driver,
+    mut args: Vec<String>,
+    window: Option<u64>,
+    limit: Option<u8>,
+) -> Vec<String> {
     if driver.engine() != Engine::Codex {
         return args;
     }
-    let extra: Vec<String> = super::tidy::codex_config(window)
+    let extra: Vec<String> = super::tidy::codex_config(window, limit)
         .into_iter()
         .flat_map(|c| ["-c".to_string(), c])
         .collect();
@@ -386,6 +394,7 @@ mod tests {
             protected: None,
             access: None,
             window: None,
+            context_limit: None,
         }
     }
 

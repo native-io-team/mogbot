@@ -17,11 +17,22 @@
 //!
 //! Observed versus assumed: docs/agents.md, "Keeping context healthy".
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
-/// The share at which the engine compacts on its own, mid-turn.
+/// The share at which the engine compacts on its own, mid-turn, when the
+/// agent has no limit of its own.
 pub const ENGINE_PERCENT: u64 = 85;
+
+/// The range of a limit an agent may set (`Agent::context_limit_percent`).
+pub const LIMIT_MIN: u64 = 20;
+pub const LIMIT_MAX: u64 = 95;
+
+/// The share an agent's engine compacts at: its own limit, clamped to
+/// [`LIMIT_MIN`]..=[`LIMIT_MAX`], else [`ENGINE_PERCENT`].
+pub fn percent_for(limit: Option<u8>) -> u64 {
+    limit.map_or(ENGINE_PERCENT, |p| u64::from(p).clamp(LIMIT_MIN, LIMIT_MAX))
+}
 
 /// The chat's line for a tidy.
 pub const LINE: &str = "Tidied this conversation's memory — nothing lost";
@@ -42,6 +53,13 @@ const CODEX_COMPACT: &str = "You are compacting this conversation so it can cont
 smaller context. Write a hand-off summary for yourself, in plain prose and short lists, that \
 lets you carry on without asking again.";
 
+/// What "Compact now" sends as the turn's prompt: Claude Code's own
+/// `/compact`, given what the summary keeps. Codex ignores the words: its
+/// compaction is asked with `thread/compact/start` (see [`request_compaction`]).
+pub fn compact_prompt() -> String {
+    format!("/compact {KEEP}")
+}
+
 /// The `--settings` a Claude Code turn gets.
 pub fn claude_settings() -> String {
     serde_json::json!({ "autoCompactEnabled": true }).to_string()
@@ -50,23 +68,25 @@ pub fn claude_settings() -> String {
 /// Variables of this app's environment that would turn compaction off.
 pub const CLAUDE_ENV_OFF: [&str; 2] = ["DISABLE_AUTO_COMPACT", "DISABLE_COMPACT"];
 
-/// The variables a Claude Code turn gets.
-pub fn claude_env() -> [(&'static str, String); 1] {
+/// The variables a Claude Code turn gets. `limit`: the agent's own
+/// `context_limit_percent`, if it has one.
+pub fn claude_env(limit: Option<u8>) -> [(&'static str, String); 1] {
     [(
         "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
-        ENGINE_PERCENT.to_string(),
+        percent_for(limit).to_string(),
     )]
 }
 
 /// The `-c` overrides a Codex turn gets. `window`: the model's context
-/// window from the agent's last reading, when there is one.
-pub fn codex_config(window: Option<u64>) -> Vec<String> {
+/// window from the agent's last reading, when there is one. `limit`: the
+/// agent's own `context_limit_percent`, if it has one.
+pub fn codex_config(window: Option<u64>, limit: Option<u8>) -> Vec<String> {
     let prompt = format!("{CODEX_COMPACT} {KEEP}");
     let mut out = vec![format!("compact_prompt={}", super::codex::toml(&prompt))];
     if let Some(window) = window.filter(|w| *w > 0) {
         out.push(format!(
             "model_auto_compact_token_limit={}",
-            window * ENGINE_PERCENT / 100
+            window * percent_for(limit) / 100
         ));
     }
     out
@@ -114,6 +134,26 @@ impl Drop for QuietTurn {
     }
 }
 
+/// "Compact now" was asked for this agent's next turn. Codex is asked to
+/// compact its thread then (`thread/compact/start`), not given a prompt; the
+/// flag is taken by that turn, once.
+static COMPACT_NEXT: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+pub fn request_compaction(agent_id: &str) {
+    COMPACT_NEXT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(agent_id.to_string());
+}
+
+/// Taken by the turn that compacts: true once per request.
+pub fn take_compaction_request(agent_id: &str) -> bool {
+    COMPACT_NEXT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(agent_id)
+}
+
 /// The agent's turn in progress is the app's own.
 pub fn is_quiet(agent_id: &str) -> bool {
     quiet_map().contains_key(agent_id)
@@ -154,12 +194,37 @@ mod tests {
     #[test]
     fn engines_are_told_to_compact_whatever_the_users_config_says() {
         assert_eq!(claude_settings(), r#"{"autoCompactEnabled":true}"#);
-        assert_eq!(claude_env()[0].1, "85");
-        let codex = codex_config(Some(200_000));
+        assert_eq!(claude_env(None)[0].1, "85");
+        let codex = codex_config(Some(200_000), None);
         assert!(codex[0].starts_with("compact_prompt=\"You are compacting"));
         assert_eq!(codex[1], "model_auto_compact_token_limit=170000");
         // No reading yet: Codex's own threshold, with our instructions.
-        assert_eq!(codex_config(None).len(), 1);
+        assert_eq!(codex_config(None, None).len(), 1);
+    }
+
+    #[test]
+    fn a_set_limit_moves_the_threshold_and_none_keeps_the_engine_percent() {
+        assert_eq!(percent_for(None), ENGINE_PERCENT);
+        assert_eq!(claude_env(None)[0].1, "85");
+        assert_eq!(claude_env(Some(60))[0].1, "60");
+        // Out of range is clamped, never refused at read time.
+        assert_eq!(claude_env(Some(5))[0].1, "20");
+        assert_eq!(claude_env(Some(250))[0].1, "95");
+        let codex = codex_config(Some(200_000), Some(60));
+        assert_eq!(codex[1], "model_auto_compact_token_limit=120000");
+        assert_eq!(
+            codex_config(Some(200_000), None)[1],
+            "model_auto_compact_token_limit=170000"
+        );
+    }
+
+    #[test]
+    fn a_compaction_request_is_taken_once() {
+        let id = "compact-request-test-agent";
+        request_compaction(id);
+        assert!(take_compaction_request(id));
+        assert!(!take_compaction_request(id));
+        assert!(compact_prompt().starts_with("/compact Keep"));
     }
 
     /// The `compact_boundary` a real `/compact` in `--print` printed on
@@ -192,5 +257,20 @@ mod tests {
         // The engine's own, mid-turn: nothing to mark.
         note_compacted(id);
         assert!(!is_quiet(id));
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+
+    #[test]
+    fn a_limit_sets_the_share_and_none_keeps_the_engines_own() {
+        assert_eq!(percent_for(None), ENGINE_PERCENT);
+        assert_eq!(percent_for(Some(60)), 60);
+        assert_eq!(percent_for(Some(5)), LIMIT_MIN);
+        assert_eq!(percent_for(Some(99)), LIMIT_MAX);
+        assert_eq!(claude_env(Some(60))[0].1, "60");
+        assert_eq!(claude_env(None)[0].1, ENGINE_PERCENT.to_string());
     }
 }
